@@ -27,7 +27,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.3a Input documents | `milestone-1.3a` | Done 2026-11-20; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 2) |
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
 | 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
-| 1.6 Transverse leakage and the three-dimensional nodal solution | — | Not started |
+| 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | In progress since 2026-11-28; contract frozen (plan §3 1.6) |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
 
 ## 2. Prerequisites

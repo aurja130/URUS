@@ -452,6 +452,38 @@ dimensions; the 1.5 restriction removed.
 **Acceptance.** IAEA 2D and 3D benchmarks (§5); the 1D cases of 1.5 unchanged when run as
 thin 3D problems with reflective transverse faces.
 
+**Settled at freeze (2026-11-28).**
+
+- The quadratic of TM Eq. (5.4) is built for every node and direction u at each nodal update:
+  ℓ̄ of the node and of its two neighbours along u, each the sum over the other two directions
+  of L of TM Eq. (3.9) from the CMFD currents on the D̂ before the update (step 4.1); ρ₁ and ρ₂
+  by Eqs. (5.5)–(5.6) with the neighbours' widths along u.
+- A missing neighbour (bounding face or face toward an excluded position) follows O7 group by
+  group: where the face's albedo is zero in group g, the mirror image (ℓ̄±_g = ℓ̄_g, r± = 1);
+  otherwise the zero-leakage ghost node (ℓ̄±_g = 0, r± = 1). Zero-flux, vacuum and non-zero
+  albedo faces all take the ghost [OURS, O7].
+- The flat-leakage option of TM §5.2 becomes a setting: `transverse_leakage` in the settings
+  document, `quadratic` (default) or `flat` (ρ₁ = ρ₂ = 0, the 1.5 behaviour); additive, problem
+  input format version 2 kept. `methods/transverse_leakage` in the output names it (additive,
+  output format version 2 kept). Ignored by the finite-difference kernel.
+- The 1.5 restriction is removed: a nodal kernel is accepted on any reactor.
+- IAEA cases, in memory like the slab cases. Data, geometry and maps from ANL-7416
+  Supplement 2, ID.11-A2 (2D) and ID.11-A1 (3D), transcribed into a committed table with page
+  citations and checked against the page images. Quarter core, reflective at the symmetry
+  faces. External faces: albedo 0.4692 in both groups, the specification's equivalent of no
+  incoming current, as in TM §19.1 item 1 (its 10 cm result, 1.029609 with NEM, is 0.2 pcm from
+  MEDIUM-2's own 10 cm value 1.029611, ID.11-A2-3). 2D:
+  one axial layer with reflective z faces, the axial buckling 0.8 × 10⁻⁴ cm⁻² entered as
+  D_g B_z² added to Σ_ag (the specification's equation). Assembly power: the volume integral of
+  νΣ_f φ (κΣ_f ∝ νΣ_f in the fixture) over each fuel assembly, normalized to a fuel-assembly
+  average of 1, compared on the octant numbering of the specification's Fig. 1.
+- IAEA runs at the verification tolerances of §2.1. 2D: finite difference, `nem`, `anm` and
+  `hybrid` against the TM §19.1 row 1 values (0.1 pcm), and `hybrid` against MEDIUM-2 (3 pcm,
+  0.003); flat against quadratic leakage reported. 3D: `hybrid` against VENTURE extrapolated
+  (5 pcm, 0.005).
+- Thin 3D slab cases: the 1.5 slabs with two positions along each transverse axis and
+  reflective transverse faces give the 1.5 results within the 1.5 tolerances.
+
 ### 1.7 Adjoint, BEAVRS on the present library, milestone gate
 
 **Builds.** The adjoint of the final CMFD operator with D̂ frozen (TM §9.1, Eq. (9.1)), with
@@ -564,3 +596,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-27 | 1.5 started on `milestone-1.5`. The IAEA prerequisite obtained (ANL-7416 Supplement 2 from IAEA INIS); the Captain set the published IAEA references and tolerances (option A, §5) before any engine comparison. Her directive on meshes: node sizes are never built into the engine; the reactor document's widths and map define the mesh, matching them to the data is the user's responsibility, and the verification inputs carry the meshes of §5. Details the plan left open, settled in §3 1.5: the 1.5 restriction, flat transverse leakage, the faces a nodal update covers, the safeguards extended to singular systems, the iteration's update and stopping points, two additive output datasets, and the slab data recovered from the TM §19.1 script. |
 | 2026-11-28 | 1.5 details settled during the work: the analytic kernel returns no response for a node whose two-group operator is defective (repeated eigenvalue), so the face update is skipped and counted; a leaky node near k∞ = k loses accuracy as round-off over the determinant of the operator (accepted; the hybrid switch avoids it). The ill-conditioned large-width interface case (h = 3000 cm, k = 1; 400- and 800-digit arithmetic give currents differing in the third digit) is checked for finiteness only, and continuity in width is checked on a well-conditioned case. Albedos above 1 enter Eq. (5.25) with the row divided by α, as in Eq. (4.4), so no product α·f overflows up to the largest double. |
 | 2026-11-28 | 1.5 review. Round 1 on the working snapshot: Kernels approved with one minor finding (no oracle for the expansion kernel's leakage terms: a moment-equation test and a node-balance test added) and notes (TM section citations, wrong comments, branches only checked for finiteness: tests added); Iteration requested tests only (no test exercised the transverse leakage, the update and stopping rules, or the sign of the flux handed to the update: three tests added and zero skipped updates asserted in every verification run), and notes (`check_solvable` took the reactor twice, now read from the input; the `converged` row of the output contract reworded for nodal kernels; the end-to-end line case described as such). The orchestrator's blocker B1: the boundary solve overflowed for an albedo near the largest double; fixed by the row scaling above with a regression test. Round 2: both approved. clang-tidy findings (includes, parentheses, optional access in tests) fixed; round 3: both approved the final snapshot. Local CI passed all 14 steps on it (1237 tests per preset, 250 pytest). Nodes `NodalKernels`, `AnmKernel`, `NemKernel`, `KernelSwitch`, `DiscontinuityFactors`, `InterfaceSolve`, `EigenvalueSolve` and `EsConverged`, `EsNodalDue`, `EsNodalUpdate`, `EsLimit`, `RunRecord`, and the parents `Neutronics` and `Results` implemented; `TransverseLeakage` stays planned for 1.6. |
+| 2026-11-28 | 1.6 started on `milestone-1.6`; no decision was due from the Captain. Details the plan left open, settled in §3 1.6: the neighbours' leakage, the missing-neighbour rule of O7 applied group by group, the flat-leakage option as the setting `transverse_leakage`, the 1.5 restriction removed, the IAEA cases (in memory, albedo 0.4692 on the external faces as in TM §19.1, the 2D axial buckling in Σ_a, assembly power from νΣ_f φ) and which kernels run against which reference, the thin 3D slab cases. |
