@@ -175,6 +175,8 @@ void write_convergence(const H5::Group& run_record, const ConvergenceState& conv
     write_scalar_int(group, "outer_iterations", convergence.outer_iterations);
     write_scalar_int(group, "inner_iterations", convergence.inner_iterations);
     write_scalar_int(group, "nodal_updates", convergence.nodal_updates);
+    write_scalar_int(group, "skipped_face_updates", convergence.skipped_face_updates);
+    write_scalar_int(group, "dominance_loss_faces", convergence.dominance_loss_faces);
     write_scalar_double(group, "eigenvalue_change", convergence.eigenvalue_change,
                         dimensionless_units);
     write_scalar_double(group, "fission_source_l2_change", convergence.fission_source_l2_change,

@@ -58,6 +58,17 @@ class Case:
 type CaseBuilder = Callable[[Path], Case]
 
 
+def _library_binding(library: Path) -> pi.LibraryBinding:
+    """The test library's fuel and reflector compositions, both of set `test_set`."""
+    return pi.LibraryBinding(
+        library_file=library,
+        compositions=(
+            pi.InputComposition(library_set=FIXTURE_SET, library_composition=FUEL),
+            pi.InputComposition(library_set=FIXTURE_SET, library_composition=REFLECTOR),
+        ),
+    )
+
+
 def _reactor(library: Path) -> pi.ReactorDocument:
     """A 3 x 3 x 2 core; one reflector node at the top corner, the rest fuel.
 
@@ -80,13 +91,7 @@ def _reactor(library: Path) -> pi.ReactorDocument:
             z_minus=reflective,
             z_plus=vacuum,
         ),
-        library=pi.LibraryBinding(
-            library_file=library,
-            compositions=(
-                pi.InputComposition(library_set=FIXTURE_SET, library_composition=FUEL),
-                pi.InputComposition(library_set=FIXTURE_SET, library_composition=REFLECTOR),
-            ),
-        ),
+        library=_library_binding(library),
     )
 
 
@@ -130,7 +135,42 @@ def _linked(library: Path) -> Case:
     )
 
 
+def _nodal_slab(library: Path) -> Case:
+    """A five-node line on the nodal verification mesh: 4 fuel nodes and 1 reflector node of 30 cm.
+
+    One-dimensional (one position per transverse axis), so the nodal kernels are accepted
+    by `check_solvable`. Reflective at x_minus and on the transverse faces, vacuum at x_plus.
+    An end-to-end input only: the verification slab of tests/verification/nodal_slab_test.cpp is
+    a separate case (tools/references/nodal_slab.py). No settings: the default hybrid kernel runs.
+    """
+    composition_map = np.zeros((1, 1, 5), dtype=np.int64)  # [z][y][x]
+    composition_map[0, 0, 4] = 1
+    reflective = pi.BoundaryCondition(pi.BoundaryKind.REFLECTIVE)
+    vacuum = pi.BoundaryCondition(pi.BoundaryKind.VACUUM)
+    reactor = pi.ReactorDocument(
+        reactor=pi.ReactorDescription(
+            width_x_cm=(30.0, 30.0, 30.0, 30.0, 30.0),
+            width_y_cm=(10.0,),
+            width_z_cm=(10.0,),
+            composition_map=composition_map,
+            x_minus=reflective,
+            x_plus=vacuum,
+            y_minus=reflective,
+            y_plus=reflective,
+            z_minus=reflective,
+            z_plus=reflective,
+        ),
+        library=_library_binding(library),
+    )
+    return Case(_problem(reactor, _state(), None))
+
+
 def _default_kernel(library: Path) -> Case:
+    """The 3 x 3 x 2 core with the default hybrid kernel, rejected by `check_solvable`.
+
+    More than one axis has more than one position, which a nodal kernel does not accept in
+    this engine version.
+    """
     return Case(_problem(_reactor(library), _state(), None))
 
 
@@ -183,6 +223,7 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "valid": _valid,
     "linked": _linked,
     "default_kernel": _default_kernel,
+    "nodal_slab": _nodal_slab,
     "adjoint": _adjoint,
     "invalid": _invalid,
     "not_converged": _not_converged,

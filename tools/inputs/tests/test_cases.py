@@ -111,6 +111,26 @@ def test_default_kernel_has_no_settings_document(tmp_path: Path) -> None:
     assert problem.settings is None
 
 
+def test_nodal_slab_is_a_one_dimensional_five_node_line(tmp_path: Path) -> None:
+    problem = _write(tmp_path, "nodal_slab")
+    reactor = problem.reactor.reactor
+    assert problem.reactor.library.library_file == _library(tmp_path)
+    assert reactor.width_x_cm == (30.0, 30.0, 30.0, 30.0, 30.0)
+    assert reactor.width_y_cm == (10.0,)
+    assert reactor.width_z_cm == (10.0,)
+    expected_map = np.zeros((1, 1, 5), dtype=np.int64)
+    expected_map[0, 0, 4] = 1
+    np.testing.assert_array_equal(reactor.composition_map, expected_map)
+    assert reactor.x_minus.kind == pi.BoundaryKind.REFLECTIVE
+    assert reactor.x_plus.kind == pi.BoundaryKind.VACUUM
+    assert reactor.y_minus.kind == pi.BoundaryKind.REFLECTIVE
+    assert reactor.y_plus.kind == pi.BoundaryKind.REFLECTIVE
+    assert reactor.z_minus.kind == pi.BoundaryKind.REFLECTIVE
+    assert reactor.z_plus.kind == pi.BoundaryKind.REFLECTIVE
+    assert reactor.exterior is None
+    assert problem.settings is None
+
+
 def test_adjoint_asks_for_the_adjoint_with_finite_difference(tmp_path: Path) -> None:
     problem = _write(tmp_path, "adjoint")
     assert _settings(problem).kernel == pi.KernelChoice.FINITE_DIFFERENCE

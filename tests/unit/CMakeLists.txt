@@ -21,6 +21,9 @@ add_executable(nts_unit_tests
     io/problem_position_test.cpp
     io/problem_state_test.cpp
     io/problem_test.cpp
+    nodal/interface_solve_test.cpp
+    nodal/nodal_update_test.cpp
+    nodal/node_response_test.cpp
     solve/core_fixture.cpp
     solve/eigenvalue_test.cpp
     solve/steady_state_test.cpp

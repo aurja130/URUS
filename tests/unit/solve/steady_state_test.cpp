@@ -39,6 +39,30 @@ struct Slab {
     return slab;
 }
 
+[[nodiscard]] std::array<BoundaryCondition, face_count> reflective_faces() {
+    std::array<BoundaryCondition, face_count> faces{};
+    for (BoundaryCondition& face : faces) {
+        face = boundary(BoundaryKind::reflective);
+    }
+    return faces;
+}
+
+// A reactor with `nx` x `ny` x `nz` equal nodes of 10 cm and `xs` of example fuel per node.
+struct Grid {
+    ReactorDescription reactor;
+    std::vector<NodeCrossSections> xs;
+};
+
+[[nodiscard]] Grid make_grid(std::size_t nx, std::size_t ny, std::size_t nz) {
+    Grid grid{.reactor = make_reactor(uniform_widths(10.0 * static_cast<double>(nx), nx),
+                                      uniform_widths(10.0 * static_cast<double>(ny), ny),
+                                      uniform_widths(10.0 * static_cast<double>(nz), nz),
+                                      reflective_faces()),
+              .xs = {}};
+    grid.xs.assign(grid.reactor.node_count(), example_fuel());
+    return grid;
+}
+
 } // namespace
 
 TEST(EigenvalueSolve, PowerSumsToTheThermalPowerAndFollowsVkappaPhi) {
@@ -99,17 +123,47 @@ TEST(EigenvalueSolve, NonConvergedResultIsStillScaledToThePower) {
     EXPECT_NEAR(total_w, thermal_power_w, 1.0e-12 * thermal_power_w);
 }
 
+TEST(EigenvalueSolve, FiniteDifferenceSolveHasNoNodalUpdates) {
+    const Slab slab = make_slab();
+    const SteadyState state =
+        solve_steady_state(slab.reactor, slab.xs, verification_options(), 1.0e6);
+    EXPECT_TRUE(state.convergence.converged);
+    EXPECT_EQ(state.convergence.nodal_updates, 0);
+    EXPECT_EQ(state.convergence.skipped_face_updates, 0);
+    EXPECT_EQ(state.convergence.dominance_loss_faces, 0);
+}
+
+// TM §6.1: with a nodal kernel the coupling corrections are updated in the outer loop; the
+// solution is still scaled to the power.
+TEST(EigenvalueSolve, NodalSolveConvergesAndScalesToThePower) {
+    const Slab slab = make_slab();
+    SolverOptions options = verification_options();
+    options.kernel = KernelChoice::anm;
+    const double thermal_power_w = 2.5e6;
+    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w);
+
+    EXPECT_TRUE(state.convergence.converged);
+    EXPECT_GE(state.convergence.nodal_updates, 1);
+    double total_w = 0.0;
+    for (double const power : state.power_w) {
+        total_w += power;
+    }
+    EXPECT_NEAR(total_w, thermal_power_w, 1.0e-12 * thermal_power_w);
+}
+
 namespace {
 
-ProblemInput in_place_input() {
+// The problem input of `reactor`; every settings document is in place.
+ProblemInput in_place_input(const ReactorDescription& reactor) {
     ProblemInput input;
     input.file = "problem.toml";
+    input.reactor = reactor;
     return input;
 }
 
 // The settings document is a linked file; the other documents are in place.
-ProblemInput linked_settings_input() {
-    ProblemInput input = in_place_input();
+ProblemInput linked_settings_input(const ReactorDescription& reactor) {
+    ProblemInput input = in_place_input(reactor);
     input.document_files[static_cast<std::size_t>(InputDocument::settings)] = "settings.toml";
     return input;
 }
@@ -117,84 +171,115 @@ ProblemInput linked_settings_input() {
 } // namespace
 
 TEST(EigenvalueSolve, CheckSolvableAcceptsTheFiniteDifferenceEigenvalueProblem) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
-    const Diagnostics diagnostics = check_solvable(in_place_input(), verification_options(), xs);
+    const Slab slab = make_slab();
+    const Diagnostics diagnostics =
+        check_solvable(in_place_input(slab.reactor), verification_options(), slab.xs);
     EXPECT_TRUE(diagnostics.empty());
 }
 
-TEST(EigenvalueSolve, CheckSolvableRejectsTheHybridKernel) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+// A nodal kernel is accepted on a problem with at most one axis of more than one position.
+TEST(EigenvalueSolve, CheckSolvableAcceptsNodalKernelsOnOneDimensionalProblems) {
+    const Slab slab = make_slab();
+    const Grid along_y = make_grid(1, 3, 1);
+    const Grid along_z = make_grid(1, 1, 3);
+    const Grid single = make_grid(1, 1, 1);
+    for (const KernelChoice kernel : {KernelChoice::hybrid, KernelChoice::nem, KernelChoice::anm}) {
+        SolverOptions options = verification_options();
+        options.kernel = kernel;
+        EXPECT_TRUE(check_solvable(in_place_input(slab.reactor), options, slab.xs).empty());
+        EXPECT_TRUE(check_solvable(in_place_input(along_y.reactor), options, along_y.xs).empty());
+        EXPECT_TRUE(check_solvable(in_place_input(along_z.reactor), options, along_z.xs).empty());
+        EXPECT_TRUE(check_solvable(in_place_input(single.reactor), options, single.xs).empty());
+    }
+}
+
+TEST(EigenvalueSolve, CheckSolvableRejectsANodalKernelOnATwoDimensionalProblem) {
+    const Grid grid = make_grid(2, 2, 1);
     SolverOptions options = verification_options();
     options.kernel = KernelChoice::hybrid;
-    const Diagnostics diagnostics = check_solvable(in_place_input(), options, xs);
+    const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "problem.toml");
     EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
 }
 
+TEST(EigenvalueSolve, CheckSolvableRejectsANodalKernelOnAThreeDimensionalProblem) {
+    const Grid grid = make_grid(2, 2, 2);
+    SolverOptions options = verification_options();
+    options.kernel = KernelChoice::anm;
+    const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
+}
+
 TEST(EigenvalueSolve, CheckSolvableRejectsTheAdjointProblem) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    const Slab slab = make_slab();
     SolverOptions options = verification_options();
     options.adjoint = true;
-    const Diagnostics diagnostics = check_solvable(in_place_input(), options, xs);
+    const Diagnostics diagnostics = check_solvable(in_place_input(slab.reactor), options, slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "problem.toml");
     EXPECT_EQ(diagnostics[0].location, "/settings/adjoint");
 }
 
 TEST(EigenvalueSolve, CheckSolvableNamesTheLinkedSettingsFile) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    const Slab slab = make_slab();
     SolverOptions options = verification_options();
     options.adjoint = true;
-    const Diagnostics diagnostics = check_solvable(linked_settings_input(), options, xs);
+    const Diagnostics diagnostics =
+        check_solvable(linked_settings_input(slab.reactor), options, slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "settings.toml");
     EXPECT_EQ(diagnostics[0].location, "/adjoint");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsAWielandtShiftThatCannotMoveK) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    const Slab slab = make_slab();
     SolverOptions options = verification_options();
     options.wielandt_shift = 0.5 * minimum_wielandt_shift;
-    const Diagnostics diagnostics = check_solvable(in_place_input(), options, xs);
+    const Diagnostics diagnostics = check_solvable(in_place_input(slab.reactor), options, slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "problem.toml");
     EXPECT_EQ(diagnostics[0].location, "/settings/wielandt_shift");
 }
 
 TEST(EigenvalueSolve, CheckSolvableAcceptsTheWielandtShiftAtTheFloor) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    const Slab slab = make_slab();
     SolverOptions options = verification_options();
     options.wielandt_shift = minimum_wielandt_shift;
-    EXPECT_TRUE(check_solvable(in_place_input(), options, xs).empty());
+    EXPECT_TRUE(check_solvable(in_place_input(slab.reactor), options, slab.xs).empty());
 }
 
 TEST(EigenvalueSolve, CheckSolvableReportsEachFailedCheck) {
-    const std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    const Grid grid = make_grid(2, 2, 1);
     SolverOptions options = verification_options();
     options.kernel = KernelChoice::hybrid;
     options.adjoint = true;
-    const Diagnostics diagnostics = check_solvable(in_place_input(), options, xs);
-    EXPECT_EQ(diagnostics.size(), 2U);
+    const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
+    ASSERT_EQ(diagnostics.size(), 2U);
+    EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
+    EXPECT_EQ(diagnostics[1].location, "/settings/adjoint");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsDataWithoutFissionProduction) {
-    std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
-    for (NodeCrossSections& node : xs) {
+    Slab slab = make_slab();
+    for (NodeCrossSections& node : slab.xs) {
         node.nu_fission_per_cm = {0.0, 0.0};
     }
-    const Diagnostics diagnostics = check_solvable(in_place_input(), verification_options(), xs);
+    const Diagnostics diagnostics =
+        check_solvable(in_place_input(slab.reactor), verification_options(), slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "problem.toml");
     EXPECT_EQ(diagnostics[0].location, "cross sections");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsDataWithoutFissionEnergy) {
-    std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
-    for (NodeCrossSections& node : xs) {
+    Slab slab = make_slab();
+    for (NodeCrossSections& node : slab.xs) {
         node.kappa_fission_j_per_cm = {0.0, 0.0};
     }
-    const Diagnostics diagnostics = check_solvable(in_place_input(), verification_options(), xs);
+    const Diagnostics diagnostics =
+        check_solvable(in_place_input(slab.reactor), verification_options(), slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "problem.toml");
     EXPECT_EQ(diagnostics[0].location, "cross sections");

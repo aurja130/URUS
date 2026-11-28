@@ -151,8 +151,8 @@ Kinetics["Kinetics"] -->|transient source and terms| CmfdSolve
 CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
-class ControlRods,XenonSamarium,NodalKernels,CriticalBoron,AdjointEdits,Kinetics,DecayHeat,PinPower planned
-class CrossSectionModel,CmfdSolve,EigenvalueSolve implemented
+class ControlRods,XenonSamarium,CriticalBoron,AdjointEdits,Kinetics,DecayHeat,PinPower planned
+class CrossSectionModel,CmfdSolve,NodalKernels,EigenvalueSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -160,8 +160,8 @@ class CrossSectionModel,CmfdSolve,EigenvalueSolve implemented
 | `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. | cross section, multilinear interpolation, table clamp, node state | implemented |
 | `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | planned |
 | `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels. | CMFD, coupling correction | implemented |
-| `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | planned |
-| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system. | eigenvalue, Wielandt shift | implemented |
+| `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
+| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen. Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update | implemented |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical. | critical boron, boron | planned |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | planned |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | planned |
@@ -176,25 +176,31 @@ classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
 classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
 classDef planned stroke-dasharray:6 4
 classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
-EsStart["Start from a flat flux and k = 1"] --> EsShift["Shift the eigenvalue estimate"]
+EsStart["Start from a flat flux, k = 1 and zero coupling corrections"] --> EsShift["Shift the eigenvalue estimate"]
 EsShift --> EsInner["Solve the shifted system"]
 EsInner --> EsUpdate["Update the eigenvalue and the fission source"]
 EsUpdate --> EsConverged{"All changes below tolerance?"}
-EsConverged -->|no| EsLimit{"Outer iteration limit reached?"}
+EsConverged -->|"yes, finite differences or just after a nodal update"| EsFinish["Scale to the core power and record the convergence state"]
+EsConverged -->|"yes, otherwise"| EsNodalUpdate["Update the coupling corrections"]
+EsConverged -->|no| EsNodalDue{"Nodal update due?"}
+EsNodalDue -->|yes| EsNodalUpdate
+EsNodalDue -->|no| EsLimit{"Outer iteration limit reached?"}
+EsNodalUpdate --> EsLimit
 EsLimit -->|no| EsShift
-EsLimit -->|yes| EsFinish["Scale to the core power and record the convergence state"]
-EsConverged -->|yes| EsFinish
-class EsStart,EsShift,EsInner,EsUpdate,EsConverged,EsLimit,EsFinish implemented
+EsLimit -->|yes| EsFinish
+class EsStart,EsShift,EsInner,EsUpdate,EsConverged,EsNodalDue,EsNodalUpdate,EsLimit,EsFinish implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `EsStart` | Every node starts with flux 1 in both groups and the eigenvalue estimate 1. | eigenvalue | implemented |
+| `EsStart` | Every node starts with flux 1 in both groups and the eigenvalue estimate 1; every coupling correction starts at zero. Changed 2026-11-27; was "Every node starts with flux 1 in both groups and the eigenvalue estimate 1." | eigenvalue, coupling correction | implemented |
 | `EsShift` | The shifted eigenvalue is the current estimate plus the Wielandt shift; the coarse-mesh matrix is shifted by the fission term divided by it. | Wielandt shift, CMFD | implemented |
 | `EsInner` | The shifted system, with the fission source scaled by the difference of the inverse eigenvalues on the right, is solved by inner iterations from the last flux. | inner iteration, fission source | implemented |
 | `EsUpdate` | The new fission source gives the new eigenvalue through the Rayleigh-quotient form of the shifted iteration; the flux is not rescaled. | outer iteration, eigenvalue, fission source | implemented |
-| `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. | tolerance, convergence state | implemented |
-| `EsLimit` | Asks whether the outer iteration limit of the solver options is reached; a result at the limit is reported as not converged. | outer iteration, exit status | implemented |
+| `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. With a nodal kernel the answer ends the solve only on the outer iteration just after a nodal update; otherwise it triggers one. Changed 2026-11-27; was the question alone, which ended every solve. | tolerance, convergence state, nodal update | implemented |
+| `EsNodalDue` | Asks whether a nodal kernel is chosen and the nodal update period of outer iterations has passed since the start or the last nodal update. | nodal update, outer iteration | implemented |
+| `EsNodalUpdate` | New coupling corrections from the nodal kernels at the current fluxes and eigenvalue, under-relaxed, with the skipped face updates and the faces that lose diagonal dominance counted; the coarse-mesh matrix is reassembled. | nodal update, coupling correction, skipped face update, dominance-loss face | implemented |
+| `EsLimit` | Asks whether the outer iteration limit of the solver options is reached; a result at the limit is reported as not converged. Reached also after a nodal update. | outer iteration, exit status | implemented |
 | `EsFinish` | The flux is scaled so that the node powers sum to the core power, the residual is evaluated, and the iteration counts, final changes and residual are recorded. | node power, residual, convergence state | implemented |
 
 #### L3 · Control rods (`ControlRods`)
@@ -230,17 +236,18 @@ KernelSwitch -.->|chooses per node| NemKernel
 AnmKernel -->|node response| InterfaceSolve["Interface solve"]
 NemKernel -->|node response| InterfaceSolve
 DiscontinuityFactors["Discontinuity factors"] -->|flux jump| InterfaceSolve
-class TransverseLeakage,AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve planned
+class TransverseLeakage planned
+class AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `TransverseLeakage` | The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes. | transverse leakage | planned |
-| `AnmKernel` | The analytic nodal method: the exact solution of the two-group one-dimensional equation inside a node. | analytic nodal method, node response | planned |
-| `NemKernel` | The nodal expansion method: a fourth-order polynomial flux with weighted-residual moments. | nodal expansion method, node response | planned |
-| `KernelSwitch` | The rule that uses the expansion method in nodes too close to critical for the analytic kernel to be well conditioned. | kernel switch, analytic nodal method | planned |
-| `DiscontinuityFactors` | Assembly factors that let the homogeneous flux jump at an interface so that the nodal model keeps the heterogeneous reaction rates and leakage. | discontinuity factor | planned |
-| `InterfaceSolve` | Flux and current continuity at an interface, solved for the face current and turned into the coupling correction. | coupling correction, node response | planned |
+| `AnmKernel` | The analytic nodal method: the exact solution of the two-group one-dimensional equation inside a node. | analytic nodal method, node response | implemented |
+| `NemKernel` | The nodal expansion method: a fourth-order polynomial flux with weighted-residual moments. | nodal expansion method, node response | implemented |
+| `KernelSwitch` | The rule that uses the expansion method in nodes too close to critical for the analytic kernel to be well conditioned. | kernel switch, analytic nodal method | implemented |
+| `DiscontinuityFactors` | Assembly factors that let the homogeneous flux jump at an interface so that the nodal model keeps the heterogeneous reaction rates and leakage. | discontinuity factor | implemented |
+| `InterfaceSolve` | Flux and current continuity at an interface, or the boundary condition at a face without neighbour, solved for the face current and turned into the coupling correction. Changed 2026-11-27; was "Flux and current continuity at an interface, solved for the face current and turned into the coupling correction." | coupling correction, node response | implemented |
 
 #### L3 · Kinetics (`Kinetics`)
 ```mermaid

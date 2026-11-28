@@ -61,6 +61,8 @@ nts::ConvergenceState converged_state() {
     convergence.outer_iterations = 12;
     convergence.inner_iterations = 34;
     convergence.nodal_updates = 2;
+    convergence.skipped_face_updates = 7;
+    convergence.dominance_loss_faces = 3;
     convergence.eigenvalue_change = 2.5e-7;
     convergence.fission_source_l2_change = 3.0e-6;
     convergence.fission_source_linf_change = 4.0e-5;
@@ -297,6 +299,8 @@ Members contract_members() {
     add_member(table, "/run_record/convergence/outer_iterations", "dataset", "int64");
     add_member(table, "/run_record/convergence/inner_iterations", "dataset", "int64");
     add_member(table, "/run_record/convergence/nodal_updates", "dataset", "int64");
+    add_member(table, "/run_record/convergence/skipped_face_updates", "dataset", "int64");
+    add_member(table, "/run_record/convergence/dominance_loss_faces", "dataset", "int64");
     add_member(table, "/run_record/convergence/eigenvalue_change", "dataset", "float64", {}, "1");
     add_member(table, "/run_record/convergence/fission_source_l2_change", "dataset", "float64", {},
                "1");
@@ -454,6 +458,8 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     EXPECT_EQ(int_dataset(convergence, "converged"), 1);
     EXPECT_EQ(int_dataset(convergence, "outer_iterations"), 12);
     EXPECT_EQ(int_dataset(convergence, "inner_iterations"), 34);
+    EXPECT_EQ(int_dataset(convergence, "skipped_face_updates"), 7);
+    EXPECT_EQ(int_dataset(convergence, "dominance_loss_faces"), 3);
     EXPECT_EQ(double_dataset(convergence, "eigenvalue_change"), 2.5e-7);
     EXPECT_EQ(double_dataset(convergence, "residual"), 5.0e-9);
 

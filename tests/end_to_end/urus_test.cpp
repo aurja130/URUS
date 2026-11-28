@@ -422,8 +422,34 @@ TEST_F(UrusEndToEnd, LinkedCaseReadsItsDocumentFilesAndRecordsThem) {
 }
 
 TEST_F(UrusEndToEnd, DefaultKernelIsRejectedWithExitStatus2AndNoOutput) {
-    expect_rejected("default_kernel", diagnostic_prefix(fs::path{"default_kernel"} / problem_file,
-                                                        "/settings/kernel"));
+    const fs::path file = fs::path{"default_kernel"} / problem_file;
+    expect_rejected("default_kernel", diagnostic_prefix(file, "/settings/kernel") +
+                                          " kernel \"hybrid\" needs a one-dimensional problem"
+                                          " in this engine version");
+}
+
+TEST_F(UrusEndToEnd, NodalLineWithTheDefaultHybridKernelConvergesWithoutSkips) {
+    const std::string input = write_case("nodal_slab");
+    const RunResult run =
+        run_urus(std::format("{} -o nodal_slab.h5", shell_quote(input)), "nodal_slab");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "nodal_slab.h5"));
+
+    const H5::H5File file((root_ / "nodal_slab.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    EXPECT_GT(scalar_double(root.openGroup("eigenvalue"), "k_eff"), 0.0);
+
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(int_attribute(record, "exit_status"), status_ok);
+    EXPECT_EQ(string_attribute(record, "reason"), "converged");
+    const H5::Group options = record.openGroup("options");
+    EXPECT_EQ(scalar_string(options, "kernel"), "hybrid");
+
+    const H5::Group convergence = record.openGroup("convergence");
+    EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+    EXPECT_GE(scalar_int(convergence, "nodal_updates"), 1);
+    // This line has no zero-flux face-group, so the update skips nothing.
+    EXPECT_EQ(scalar_int(convergence, "skipped_face_updates"), 0);
 }
 
 TEST_F(UrusEndToEnd, AdjointIsRejectedWithExitStatus2AndNoOutput) {
