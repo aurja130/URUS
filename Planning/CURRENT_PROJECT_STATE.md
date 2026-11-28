@@ -26,7 +26,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.3 Problem input and cross-section model | `milestone-1.3` | Done 2026-11-19; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 1) |
 | 1.3a Input documents | `milestone-1.3a` | Done 2026-11-20; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 2) |
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
-| 1.5 Nodal kernels and the interface solve | `milestone-1.5` | In progress since 2026-11-27; contract frozen (plan §3 1.5) |
+| 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
 | 1.6 Transverse leakage and the three-dimensional nodal solution | — | Not started |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
 
@@ -74,9 +74,10 @@ States: open, done (with date), waived (by the Captain, with date).
 
 ## 3. Last gate results
 
-1.4 close, 2026-11-27, on the final snapshot: both reviewers (numerics; output and run record)
-approved after three rounds (ledger in plan §9); only `Planning/` documents changed after the
-run. `python3 -m tools.ci.local_ci` passed all 14 steps in 1133.2 s.
+1.5 close, 2026-11-28, on the final snapshot: both reviewers (kernels and interface solve;
+nodal update, iteration and output) approved after three rounds (ledger in plan §9); only
+`Planning/` documents changed after the run. `python3 -m tools.ci.local_ci` passed all 14 steps
+in 2268.1 s.
 
 | Step | Result |
 |---|---|
@@ -85,22 +86,42 @@ run. `python3 -m tools.ci.local_ci` passed all 14 steps in 1133.2 s.
 | clang-format | No change needed |
 | ruff check, ruff format | Clean |
 | basedpyright | 0 errors |
-| pytest | 226 passed |
+| pytest | 250 passed |
 | dbc | `check_dbc.py` ok |
-| preset `dev-gcc` | 1191 of 1191 tests passed |
-| preset `dev-clang` | 1191 of 1191 tests passed |
-| preset `asan-ubsan-clang` | 1191 of 1191 tests passed |
-| preset `tsan-gcc` | 1191 of 1191 tests passed |
-| preset `release-gcc` | 1191 of 1191 tests passed |
+| preset `dev-gcc` | 1237 of 1237 tests passed |
+| preset `dev-clang` | 1237 of 1237 tests passed |
+| preset `asan-ubsan-clang` | 1237 of 1237 tests passed |
+| preset `tsan-gcc` | 1237 of 1237 tests passed |
+| preset `release-gcc` | 1237 of 1237 tests passed |
 | clang-tidy | No finding on every engine source in the `dev-clang` database |
 
-Bare homogeneous slab and cuboid benchmark (BENCHMARKS), in every preset: 17 cases of
-finite differences with zero coupling corrections against the analytic two-group eigenvalue,
-observed order 2 ± 0.1 from the three finest of four meshes in every case; infinite medium
-within 1e-11 of k_∞; mirror symmetry in x, y and z within 1e-10; neutron balance within 1e-9.
-Every run converged at the verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10, ε_erf
-0.01, one inner iteration, Wielandt shift 0.04); final δ_k ≤ 2.9e-13, δ_L2 ≤ 9.7e-12,
-δ_L∞ ≤ 2.9e-11, residual ≤ 1.9e-12 (values per case in the benchmark's Comments).
+One-dimensional fuel and reflector slab and the two-region slab with discontinuity factors
+(BENCHMARKS), against the reference script (k 1.0507066586811504 without factors,
+1.0507347593021112 with), at the verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10,
+Wielandt shift 0.04); every run converged with no skipped face update, final δ_k ≤ 1.6e-13,
+residual ≤ 3.1e-13, last coupling-correction change ≤ 4.6e-12 (dev-gcc values):
+
+| Run | k error (pcm) | Outer iterations | Nodal updates |
+|---|---|---|---|
+| Analytic kernel, 30 cm | +4.0e-9 | 77 | 16 |
+| Analytic kernel, 15 cm | −2.4e-9 | 80 | 17 |
+| Analytic kernel with factors, 30 cm | +3.7e-9 | 82 | 17 |
+| Analytic kernel with factors, 15 cm | −2.1e-9 | 83 | 18 |
+| Expansion kernel, 30 cm | −8.9106 | 76 | 16 |
+| Expansion kernel, 15 cm | −1.0269 | 80 | 17 |
+| Finite difference, 30 cm | +32.903 | 27 | 0 |
+| Finite difference, 15 cm | −17.613 | 25 | 0 |
+
+Node fluxes within their tolerances; the slab along y and z and mirrored gives the same k to the
+last digit. Known limits of the analytic kernel: a node whose two-group operator has a repeated
+eigenvalue (defective) gives no response and the face update is skipped and counted; a leaky
+node very close to k∞ = k loses accuracy as round-off divided by the determinant of the
+operator (the particular solution inverts it); the hybrid kernel switch sends such nodes to the
+expansion kernel.
+
+1.4 close, 2026-11-27: local CI passed all 14 steps (1191 tests per preset, 226 pytest); bare
+homogeneous benchmark results in BENCHMARKS.
+
 Submodule `external/BEAVRS_minimal` at `f041ee7` since 2026-11-20 (was `4bf2d26`, then
 `aedc5a8`): adds the DM1 sizing campaign (`dm1_sizing/`) on ENDF/B-VII.1 with one
 photon-transport run, reviewed and approved; local end-to-end test with OpenMC 0.15.3 (setup,

@@ -5,14 +5,18 @@
 #pragma once
 
 // The steady-state eigenvalue of the CMFD system: Wielandt-shifted inverse iteration
-// (TM §4.4-§4.6, Eqs. (4.8)-(4.10)).
+// (TM §4.4-§4.6, Eqs. (4.8)-(4.10)), with the nodal update of the coupling corrections for the
+// nodal kernels (TM §6.1).
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
 
 #include <Eigen/Core>
 
 #include <cstdint>
+#include <functional>
+#include <span>
 #include <vector>
 
 namespace nts {
@@ -24,6 +28,8 @@ struct ConvergenceState {
     std::int64_t outer_iterations = 0;
     std::int64_t inner_iterations = 0;       // BiCGSTAB iterations summed over all outer iterations
     std::int64_t nodal_updates = 0;          // 0 for the finite-difference kernel
+    std::int64_t skipped_face_updates = 0;   // face-group updates skipped, summed over the run
+    std::int64_t dominance_loss_faces = 0;   // face-group pairs with |D̂| > D̃, last update
     double eigenvalue_change = 0.0;          // δ_k of the last outer iteration, TM Eq. (4.10)
     double fission_source_l2_change = 0.0;   // δ_L2 of the last outer iteration
     double fission_source_linf_change = 0.0; // δ_L∞, over nodes with νΣ_f > 0
@@ -48,6 +54,17 @@ struct InnerSolveResult {
                                            Eigen::VectorXd& x, double reduction,
                                            std::int64_t iteration_limit);
 
+// The result of a nodal update (TM §6.1 step 4–5): the record and the CMFD system rebuilt with
+// the new D̂.
+struct NodalUpdate {
+    NodalUpdateRecord record;
+    CmfdSystem system;
+};
+
+// Performs the nodal update for the flux (unknown_index layout, sign normalised) and eigenvalue
+// k_eff of the current outer iteration, and returns the rebuilt system.
+using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, double k_eff)>;
+
 struct EigenvalueSolution {
     double k_eff = 0.0;       // the eigenvalue of the last outer iteration
     std::vector<double> flux; // unknown_index layout; arbitrary amplitude, Σ Fφ > 0
@@ -60,11 +77,20 @@ struct EigenvalueSolution {
 // options.inner_iteration_limit); ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩;
 // 1/k' = 1/k_s + γ (1/k − 1/k_s); then the tests of Eq. (4.10) against
 // options.eigenvalue_tolerance, fission_source_l2_tolerance and fission_source_linf_tolerance
-// (δ_L∞ over nodes whose F row is non-zero). φ is not rescaled between iterations. Stops when
-// all three tests hold (converged) or after options.outer_iteration_limit iterations (not
-// converged). The other fields of `options` are not used.
+// (δ_L∞ over nodes whose F row is non-zero). φ is not rescaled between iterations.
+//
+// Without `nodal_update` (finite-difference kernel, TM §4.6): stops when all three tests hold
+// (converged) or after options.outer_iteration_limit iterations (not converged).
+//
+// With `nodal_update` (nodal kernels, TM §6.1): after each outer iteration, if the tests hold
+// and the previous iteration was a nodal update, the solve is converged. If the tests hold
+// otherwise, or if nodal_update_period outer iterations have passed since the start or the last
+// update, a nodal update is performed and the system is rebuilt from it. The outer iteration
+// limit counts all iterations; reaching it ends the solve not converged, also right after an
+// update. The residual uses the last system.
 // Preconditions: M and F square of the same size, F has a non-zero entry.
 [[nodiscard]] EigenvalueSolution solve_eigenvalue(const CmfdSystem& system,
-                                                  const SolverOptions& options);
+                                                  const SolverOptions& options,
+                                                  const NodalUpdateHook& nodal_update = {});
 
 } // namespace nts

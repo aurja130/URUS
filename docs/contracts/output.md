@@ -91,7 +91,7 @@ and the groups below.
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
-| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at some outer iteration within the limit, else 0 |
+| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update; else 0 |
 | `outer_iterations` | integer | — | outer iterations done |
 | `inner_iterations` | integer | — | linear-solver iterations, summed over all outer iterations |
 | `nodal_updates` | integer | — | nodal updates done; 0 for the finite-difference kernel |

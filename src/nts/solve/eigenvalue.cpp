@@ -18,6 +18,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace nts {
@@ -100,25 +103,38 @@ InnerSolveResult solve_inner(const SparseMatrix& a, const Eigen::VectorXd& b, Ei
     return result;
 }
 
-EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOptions& options) {
-    const SparseMatrix& m = system.migration;
-    const SparseMatrix& f = system.production;
-    NTS_ASSERT(m.rows() == m.cols(), "M must be square");
-    NTS_ASSERT(f.rows() == m.rows() && f.cols() == m.cols(), "F must have the shape of M");
-    NTS_ASSERT(m.rows() % static_cast<Eigen::Index>(energy_group_count) == 0,
+EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOptions& options,
+                                    const NodalUpdateHook& nodal_update) {
+    NTS_ASSERT(system.migration.rows() == system.migration.cols(), "M must be square");
+    NTS_ASSERT(system.production.rows() == system.migration.rows() &&
+                   system.production.cols() == system.migration.cols(),
+               "F must have the shape of M");
+    NTS_ASSERT(system.migration.rows() % static_cast<Eigen::Index>(energy_group_count) == 0,
                "the unknowns must come in groups of two per node");
-    NTS_ASSERT(f.nonZeros() > 0, "F must have a non-zero entry");
+    NTS_ASSERT(system.production.nonZeros() > 0, "F must have a non-zero entry");
     NTS_ASSERT(options.outer_iteration_limit >= 1, "at least one outer iteration is needed");
+    NTS_ASSERT(!nodal_update || options.nodal_update_period >= 1,
+               "the nodal update period must be at least one outer iteration");
 
-    const std::vector<std::size_t> fissile = fissile_nodes(f);
-    const auto n = static_cast<Eigen::Index>(m.rows());
+    // The system in use: `system` until the first nodal update, then the rebuilt one (TM §6.1).
+    // F does not depend on D̂, so `fissile` holds for every system.
+    const std::vector<std::size_t> fissile = fissile_nodes(system.production);
+    const auto n = static_cast<Eigen::Index>(system.migration.rows());
+    const CmfdSystem* active = &system;
+    std::optional<CmfdSystem> rebuilt;
     Eigen::VectorXd phi = Eigen::VectorXd::Ones(n);
     double k = 1.0;
+    // Outer iterations since the start or the last nodal update, and whether the previous outer
+    // iteration was a nodal update.
+    std::int64_t since_update = 0;
+    bool after_update = false;
 
     EigenvalueSolution solution;
     ConvergenceState& conv = solution.convergence;
     while (!conv.converged && conv.outer_iterations < options.outer_iteration_limit) {
         ++conv.outer_iterations;
+        const SparseMatrix& m = active->migration;
+        const SparseMatrix& f = active->production;
         // TM Eq. (4.8): Wielandt shift k_s = k + δk; A = M − F/k_s.
         const double inv_k = 1.0 / k;
         const double k_s = k + options.wielandt_shift;
@@ -155,24 +171,52 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
                                              std::abs(psi_new[static_cast<Eigen::Index>(row)])));
         }
         conv.fission_source_linf_change = linf;
-        conv.converged = conv.eigenvalue_change < options.eigenvalue_tolerance &&
-                         conv.fission_source_l2_change < options.fission_source_l2_tolerance &&
-                         conv.fission_source_linf_change < options.fission_source_linf_tolerance;
+        const bool tests_hold =
+            conv.eigenvalue_change < options.eigenvalue_tolerance &&
+            conv.fission_source_l2_change < options.fission_source_l2_tolerance &&
+            conv.fission_source_linf_change < options.fission_source_linf_tolerance;
 
         phi = phi_new;
         k = k_new;
+        ++since_update;
+        conv.converged = false;
+        bool updated = false;
+        if (!nodal_update) {
+            conv.converged = tests_hold;
+        } else if (tests_hold && after_update) {
+            conv.converged = true;
+        } else if (tests_hold || since_update >= options.nodal_update_period) {
+            // The hook takes the sign-normalised flux: D̂ is invariant under a sign change of φ.
+            Eigen::VectorXd flux_for_update = phi;
+            if (psi_new.sum() < 0.0) {
+                flux_for_update = -flux_for_update;
+            }
+            NodalUpdate update = nodal_update(
+                std::span<const double>(flux_for_update.data(),
+                                        static_cast<std::size_t>(flux_for_update.size())),
+                k);
+            ++conv.nodal_updates;
+            conv.skipped_face_updates += update.record.skipped_face_updates;
+            conv.dominance_loss_faces = update.record.dominance_loss_faces;
+            conv.coupling_correction_change = update.record.largest_change;
+            rebuilt = std::move(update.system);
+            active = &*rebuilt;
+            since_update = 0;
+            updated = true;
+        }
+        after_update = updated;
     }
 
-    // Final residual ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ with λ = 1/k (TM §4.6).
+    // Final residual ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ with λ = 1/k (TM §4.6), on the last system.
     const double lambda = 1.0 / k;
-    const Eigen::VectorXd lambda_f_phi = lambda * (f * phi);
+    const Eigen::VectorXd lambda_f_phi = lambda * (active->production * phi);
     solution.convergence.residual =
-        safe_ratio((m * phi - lambda_f_phi).norm(), lambda_f_phi.norm());
+        safe_ratio((active->migration * phi - lambda_f_phi).norm(), lambda_f_phi.norm());
     solution.k_eff = k;
     // While k_s lies below the eigenvalue, A is indefinite and each solve flips the sign of φ;
     // Eq. (4.9) is invariant under that. Return the eigenvector with a positive total fission
     // source.
-    if ((f * phi).sum() < 0.0) {
+    if ((active->production * phi).sum() < 0.0) {
         phi = -phi;
     }
     solution.flux.assign(phi.data(), phi.data() + phi.size());

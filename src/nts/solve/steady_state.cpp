@@ -8,6 +8,7 @@
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/invariant.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -21,8 +22,26 @@
 
 namespace nts {
 
+namespace {
+
+// The number of axes along which the reactor has more than one position (excluded positions
+// included); a nodal kernel needs at most one (TM §6.1, one-dimensional problem).
+[[nodiscard]] std::size_t axes_with_many_positions(const ReactorDescription& reactor) {
+    std::size_t count = 0;
+    for (const std::vector<double>* widths :
+         {&reactor.width_x_cm, &reactor.width_y_cm, &reactor.width_z_cm}) {
+        if (widths->size() > 1) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+} // namespace
+
 Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& options,
                            std::span<const NodeCrossSections> cross_sections) {
+    const ReactorDescription& reactor = input.reactor;
     // A settings check names the settings document's file: the problem input when that document
     // is in place or absent, else its linked file. The location is `/settings/<name>` in the
     // problem input and `/<name>` in a linked settings file.
@@ -34,14 +53,18 @@ Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& optio
 
     const std::string file = input.file.string();
     Diagnostics diagnostics;
-    if (options.kernel != KernelChoice::finite_difference) {
+    if (options.kernel != KernelChoice::finite_difference &&
+        axes_with_many_positions(reactor) > 1) {
         diagnostics.push_back(Diagnostic{
             .file = settings_file,
             .location = settings_prefix + "kernel",
             .entry = {},
             .message = std::format(
-                R"(kernel "{}" is not available in this engine version; only "finite_difference" is)",
-                kernel_choice_name(options.kernel)),
+                R"(kernel "{}" needs a one-dimensional problem in this engine version: the )"
+                R"(reactor has {} x {} x {} positions along x, y, z; transverse leakage )"
+                R"(arrives in 1.6)",
+                kernel_choice_name(options.kernel), reactor.width_x_cm.size(),
+                reactor.width_y_cm.size(), reactor.width_z_cm.size()),
         });
     }
     if (options.adjoint) {
@@ -99,9 +122,21 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
     NTS_ASSERT(cross_sections.size() == reactor.node_count(),
                "one cross-section set is needed per node");
 
-    const CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections);
+    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections);
     const CmfdSystem system = assemble_cmfd_system(reactor, coupling, cross_sections);
-    EigenvalueSolution eigen = solve_eigenvalue(system, options);
+    // Nodal kernels: each outer iteration updates D̂ (TM §6.1) and rebuilds the system.
+    NodalUpdateHook hook;
+    if (options.kernel != KernelChoice::finite_difference) {
+        hook = [&reactor, &cross_sections, &options, &coupling](std::span<const double> flux,
+                                                                double k_eff) {
+            NodalUpdate update;
+            update.record = update_coupling_corrections(reactor, cross_sections, options, flux,
+                                                        k_eff, coupling);
+            update.system = assemble_cmfd_system(reactor, coupling, cross_sections);
+            return update;
+        };
+    }
+    EigenvalueSolution eigen = solve_eigenvalue(system, options, hook);
 
     SteadyState result;
     result.k_eff = eigen.k_eff;
