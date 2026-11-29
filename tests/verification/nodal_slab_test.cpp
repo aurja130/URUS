@@ -25,6 +25,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -122,27 +123,19 @@ struct ReferenceMesh {
 
 // The slab as solver input. `axis` is the direction of the slab (0 x, 1 y, 2 z); `mirrored`
 // reverses the node order and the boundary conditions (vacuum at the origin, reflective at 150).
+// `transverse_cm` are the node widths of the two other axes; {1.0} is the one-dimensional slab.
 struct SlabCase {
     ReactorDescription reactor;
     std::vector<NodeCrossSections> xs;
-    std::vector<double> node_width_cm;
+    std::vector<std::size_t> axial; // axial node of each node, in the reference order
+    std::vector<double> volume_cm3; // axial width times column area of each node
+    double transverse_area_cm2 = 1.0;
 };
 
-[[nodiscard]] SlabCase build_slab(double node_width_cm, bool factored, std::size_t axis,
-                                  bool mirrored) {
-    const auto count = static_cast<std::size_t>(std::lround(slab_cm / node_width_cm));
-    const std::vector<double> widths(count, node_width_cm);
-    const std::vector<double> one = {1.0};
-
-    // Material per node in the reference order: fuel where the node centre is below 120 cm.
-    std::vector<bool> fuel(count);
-    for (std::size_t node = 0; node < count; ++node) {
-        fuel[node] = (static_cast<double>(node) + 0.5) * node_width_cm < fuel_cm;
-    }
-    if (mirrored) {
-        std::ranges::reverse(fuel);
-    }
-
+// Reflective everywhere except along `axis`: reflective at the origin and vacuum at 150 cm, or
+// the reverse when `mirrored`.
+[[nodiscard]] std::array<BoundaryCondition, face_count> slab_faces(std::size_t axis,
+                                                                   bool mirrored) {
     std::array<BoundaryCondition, face_count> faces{};
     for (std::size_t a = 0; a < 3; ++a) {
         BoundaryKind minus = BoundaryKind::reflective;
@@ -154,26 +147,72 @@ struct SlabCase {
         faces[2 * a] = boundary(minus);
         faces[(2 * a) + 1] = boundary(plus);
     }
+    return faces;
+}
 
-    SlabCase slab{.reactor = make_reactor(axis == 0 ? widths : one, axis == 1 ? widths : one,
-                                          axis == 2 ? widths : one, faces),
-                  .xs = {},
-                  .node_width_cm = widths};
-    slab.xs.reserve(count);
+// Fuel or reflector data of one node, with its discontinuity factors on every face when
+// `factored`.
+[[nodiscard]] NodeCrossSections slab_cross_sections(bool fuel, bool factored) {
+    NodeCrossSections xs = fuel ? make_cross_sections(1.5, 0.4, 0.01, 0.085, 0.02, 0.0, 0.135)
+                                : make_cross_sections(2.0, 0.3, 0.0, 0.01, 0.04, 0.0, 0.0);
+    if (factored) {
+        const std::array<double, energy_group_count> factor =
+            fuel ? std::array<double, energy_group_count>{1.05, 0.92}
+                 : std::array<double, energy_group_count>{0.97, 1.15};
+        for (std::size_t face = 0; face < face_count; ++face) {
+            xs.discontinuity_factor[face * energy_group_count] = factor[0];
+            xs.discontinuity_factor[(face * energy_group_count) + 1] = factor[1];
+        }
+    }
+    return xs;
+}
+
+[[nodiscard]] SlabCase build_slab(double node_width_cm, bool factored, std::size_t axis,
+                                  bool mirrored, const std::vector<double>& transverse_cm = {1.0}) {
+    const auto count = static_cast<std::size_t>(std::lround(slab_cm / node_width_cm));
+
+    // Material per axial node in the reference order: fuel where the node centre is below 120 cm.
+    std::vector<bool> fuel(count);
     for (std::size_t node = 0; node < count; ++node) {
-        NodeCrossSections xs = fuel[node]
-                                   ? make_cross_sections(1.5, 0.4, 0.01, 0.085, 0.02, 0.0, 0.135)
-                                   : make_cross_sections(2.0, 0.3, 0.0, 0.01, 0.04, 0.0, 0.0);
-        if (factored) {
-            const std::array<double, energy_group_count> factor =
-                fuel[node] ? std::array<double, energy_group_count>{1.05, 0.92}
-                           : std::array<double, energy_group_count>{0.97, 1.15};
-            for (std::size_t face = 0; face < face_count; ++face) {
-                xs.discontinuity_factor[face * energy_group_count] = factor[0];
-                xs.discontinuity_factor[(face * energy_group_count) + 1] = factor[1];
+        fuel[node] = (static_cast<double>(node) + 0.5) * node_width_cm < fuel_cm;
+    }
+    if (mirrored) {
+        std::ranges::reverse(fuel);
+    }
+
+    const std::array<BoundaryCondition, face_count> faces = slab_faces(axis, mirrored);
+
+    std::array<std::vector<double>, 3> widths{transverse_cm, transverse_cm, transverse_cm};
+    widths[axis] = std::vector<double>(count, node_width_cm);
+    double transverse_area = 1.0;
+    for (std::size_t a = 0; a < 3; ++a) {
+        if (a != axis) {
+            transverse_area *= std::accumulate(transverse_cm.begin(), transverse_cm.end(), 0.0);
+        }
+    }
+    SlabCase slab{.reactor = make_reactor(widths[0], widths[1], widths[2], faces),
+                  .xs = {},
+                  .axial = {},
+                  .volume_cm3 = {},
+                  .transverse_area_cm2 = transverse_area};
+
+    // Node k of the solver is position k with x fastest: i + nx (j + ny k).
+    const std::size_t nx = widths[0].size();
+    const std::size_t ny = widths[1].size();
+    const std::size_t positions = nx * ny * widths[2].size();
+    for (std::size_t position = 0; position < positions; ++position) {
+        const std::array<std::size_t, 3> at{position % nx, (position / nx) % ny,
+                                            position / (nx * ny)};
+        const std::size_t axial_node = at[axis];
+        double column_area = 1.0;
+        for (std::size_t a = 0; a < 3; ++a) {
+            if (a != axis) {
+                column_area *= widths[a][at[a]];
             }
         }
-        slab.xs.push_back(xs);
+        slab.xs.push_back(slab_cross_sections(fuel[axial_node], factored));
+        slab.axial.push_back(axial_node);
+        slab.volume_cm3.push_back(node_width_cm * column_area);
     }
     return slab;
 }
@@ -204,20 +243,22 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
     return state;
 }
 
-// Node fluxes scaled as the reference: Σ_n h_n (νΣf1 φ1 + νΣf2 φ2) = 1.
+// Node fluxes scaled as the reference: Σ_n h_n (νΣf1 φ1 + νΣf2 φ2) = 1 per unit transverse area.
+// The production is summed over node volumes, so it equals the transverse area times that sum.
 [[nodiscard]] std::vector<std::array<double, energy_group_count>>
 normalized_flux(const SlabCase& slab, const SteadyState& state) {
     double production = 0.0;
     for (std::size_t node = 0; node < slab.xs.size(); ++node) {
         for (std::size_t group = 0; group < energy_group_count; ++group) {
-            production += slab.node_width_cm[node] * slab.xs[node].nu_fission_per_cm[group] *
+            production += slab.volume_cm3[node] * slab.xs[node].nu_fission_per_cm[group] *
                           state.flux[unknown_index(node, group)];
         }
     }
     std::vector<std::array<double, energy_group_count>> flux(slab.xs.size());
     for (std::size_t node = 0; node < slab.xs.size(); ++node) {
         for (std::size_t group = 0; group < energy_group_count; ++group) {
-            flux[node][group] = state.flux[unknown_index(node, group)] / production;
+            flux[node][group] =
+                state.flux[unknown_index(node, group)] * slab.transverse_area_cm2 / production;
         }
     }
     return flux;
@@ -227,16 +268,23 @@ normalized_flux(const SlabCase& slab, const SteadyState& state) {
     return 1.0e5 * (k_eff - k_ref);
 }
 
+// Every node against the reference node of its axial layer (the transverse layers are the same).
 void expect_reference_fluxes(const std::vector<std::array<double, energy_group_count>>& flux,
-                             const ReferenceMesh& reference, const std::string& label) {
-    ASSERT_EQ(flux.size(), reference.flux.size()) << label;
+                             const std::vector<std::size_t>& axial, const ReferenceMesh& reference,
+                             const std::string& label) {
+    ASSERT_EQ(flux.size(), axial.size()) << label;
     for (std::size_t node = 0; node < flux.size(); ++node) {
         for (std::size_t group = 0; group < energy_group_count; ++group) {
-            const double want = reference.flux[node][group];
+            const double want = reference.flux[axial[node]][group];
             EXPECT_NEAR(flux[node][group], want, anm_flux_tolerance * want)
                 << label << " node " << node << " group " << group;
         }
     }
+}
+
+// Transverse node widths of the thin three-dimensional slab: two nodes per transverse axis.
+[[nodiscard]] std::vector<double> thin_transverse_cm() {
+    return {7.0, 13.0};
 }
 
 } // namespace
@@ -257,12 +305,37 @@ TEST(NodalSlab, AnmReproducesTheAnalyticSlab) {
             const double k_tolerance =
                 factored ? anm_k_tolerance_factors : anm_k_tolerance_no_factors;
             EXPECT_LE(std::abs((state.k_eff / reference.k_eff) - 1.0), k_tolerance) << label;
-            expect_reference_fluxes(normalized_flux(slab, state), reference, label);
+            expect_reference_fluxes(normalized_flux(slab, state), slab.axial, reference, label);
         }
     }
 }
 
-// NEM errors of the TM §19.1 script on the undecorated slab: −8.9 pcm (30 cm), −1.0 (15 cm).
+// The thin three-dimensional slab: each axial layer split into two transverse nodes per axis, with
+// reflective transverse faces. The flux does not depend on y or z, so the transverse leakage of the
+// x problem vanishes; along y and z the shape vanishes too, since the mirror images of equal
+// leakage give ρ1 = ρ2 = 0. ANM then reproduces the one-dimensional reference node by node.
+TEST(NodalSlab, ThinThreeDimensionalSlabReproducesTheAnalyticSlab) {
+    for (const bool factored : {false, true}) {
+        for (const double width : {30.0, 15.0}) {
+            const std::string case_name = factored ? "factors" : "no_factors";
+            const std::string label = "thin 3d " + case_name + " " + std::to_string(width) + " cm";
+            const ReferenceMesh reference = reference_mesh(case_name, width);
+            const SlabCase slab = build_slab(width, factored, 0, false, thin_transverse_cm());
+            const SteadyState state = solve(label, slab, KernelChoice::anm, reference.k_eff);
+
+            ASSERT_TRUE(state.convergence.converged) << label;
+            EXPECT_GE(state.convergence.nodal_updates, 1) << label;
+            const double k_tolerance =
+                factored ? anm_k_tolerance_factors : anm_k_tolerance_no_factors;
+            EXPECT_LE(std::abs((state.k_eff / reference.k_eff) - 1.0), k_tolerance) << label;
+            expect_reference_fluxes(normalized_flux(slab, state), slab.axial, reference, label);
+        }
+    }
+}
+
+// NEM errors of the TM §19.1 script on the undecorated slab: −8.9 pcm (30 cm), −1.0 (15 cm). The
+// thin three-dimensional slab: the transverse leakage of its x problem vanishes and, along y and
+// z, its shape vanishes, so it carries the same errors.
 TEST(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
     struct Expected {
         double width;
@@ -270,17 +343,25 @@ TEST(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
     };
     const std::array<Expected, 2> expected{Expected{.width = 30.0, .pcm = -8.91},
                                            Expected{.width = 15.0, .pcm = -1.03}};
+    const std::array<std::vector<double>, 2> layouts{std::vector<double>{1.0},
+                                                     thin_transverse_cm()};
     for (const auto& [width, pcm] : expected) {
-        const ReferenceMesh reference = reference_mesh("no_factors", width);
-        const SteadyState state =
-            solve("nem " + std::to_string(width) + " cm", build_slab(width, false, 0, false),
-                  KernelChoice::nem, reference.k_eff);
-        ASSERT_TRUE(state.convergence.converged) << width;
-        EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance) << width;
+        for (const auto& transverse : layouts) {
+            const std::string label = std::string("nem ") +
+                                      (transverse.size() == 1 ? "1d " : "thin 3d ") +
+                                      std::to_string(width) + " cm";
+            const ReferenceMesh reference = reference_mesh("no_factors", width);
+            const SteadyState state = solve(label, build_slab(width, false, 0, false, transverse),
+                                            KernelChoice::nem, reference.k_eff);
+            ASSERT_TRUE(state.convergence.converged) << label;
+            EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance)
+                << label;
+        }
     }
 }
 
-// The zero-correction kernel (finite difference, D̂ = 0): +32.9 pcm (30 cm), −17.6 pcm (15 cm).
+// The zero-correction kernel (finite difference, D̂ = 0): +32.9 pcm (30 cm), −17.6 pcm (15 cm). As
+// for NEM, the thin three-dimensional slab carries the same errors.
 TEST(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
     struct Expected {
         double width;
@@ -288,14 +369,21 @@ TEST(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
     };
     const std::array<Expected, 2> expected{Expected{.width = 30.0, .pcm = 32.9},
                                            Expected{.width = 15.0, .pcm = -17.6}};
+    const std::array<std::vector<double>, 2> layouts{std::vector<double>{1.0},
+                                                     thin_transverse_cm()};
     for (const auto& [width, pcm] : expected) {
-        const ReferenceMesh reference = reference_mesh("no_factors", width);
-        const SteadyState state = solve("finite difference " + std::to_string(width) + " cm",
-                                        build_slab(width, false, 0, false),
-                                        KernelChoice::finite_difference, reference.k_eff);
-        ASSERT_TRUE(state.convergence.converged) << width;
-        EXPECT_EQ(state.convergence.nodal_updates, 0) << width;
-        EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance) << width;
+        for (const auto& transverse : layouts) {
+            const std::string label = std::string("finite difference ") +
+                                      (transverse.size() == 1 ? "1d " : "thin 3d ") +
+                                      std::to_string(width) + " cm";
+            const ReferenceMesh reference = reference_mesh("no_factors", width);
+            const SteadyState state = solve(label, build_slab(width, false, 0, false, transverse),
+                                            KernelChoice::finite_difference, reference.k_eff);
+            ASSERT_TRUE(state.convergence.converged) << label;
+            EXPECT_EQ(state.convergence.nodal_updates, 0) << label;
+            EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance)
+                << label;
+        }
     }
 }
 

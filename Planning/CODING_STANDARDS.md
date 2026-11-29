@@ -29,7 +29,10 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 | `release-gcc` | GCC | Release (`-O3`) | off | none; invariant checks stay on |
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. One preset does not
-certify another.
+certify another. The IAEA 3D verification tests (`IaeaThreeDimensional.*`, about ten
+minutes single-threaded in release) run only in `release-gcc`; the four Debug test presets
+exclude them by name (the Captain's decision, 2026-11-28). Every other test runs in every
+preset.
 
 ## 2. Names and layout
 

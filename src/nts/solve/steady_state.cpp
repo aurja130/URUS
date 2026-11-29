@@ -22,26 +22,8 @@
 
 namespace nts {
 
-namespace {
-
-// The number of axes along which the reactor has more than one position (excluded positions
-// included); a nodal kernel needs at most one (TM §6.1, one-dimensional problem).
-[[nodiscard]] std::size_t axes_with_many_positions(const ReactorDescription& reactor) {
-    std::size_t count = 0;
-    for (const std::vector<double>* widths :
-         {&reactor.width_x_cm, &reactor.width_y_cm, &reactor.width_z_cm}) {
-        if (widths->size() > 1) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-} // namespace
-
 Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& options,
                            std::span<const NodeCrossSections> cross_sections) {
-    const ReactorDescription& reactor = input.reactor;
     // A settings check names the settings document's file: the problem input when that document
     // is in place or absent, else its linked file. The location is `/settings/<name>` in the
     // problem input and `/<name>` in a linked settings file.
@@ -53,20 +35,6 @@ Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& optio
 
     const std::string file = input.file.string();
     Diagnostics diagnostics;
-    if (options.kernel != KernelChoice::finite_difference &&
-        axes_with_many_positions(reactor) > 1) {
-        diagnostics.push_back(Diagnostic{
-            .file = settings_file,
-            .location = settings_prefix + "kernel",
-            .entry = {},
-            .message = std::format(
-                R"(kernel "{}" needs a one-dimensional problem in this engine version: the )"
-                R"(reactor has {} x {} x {} positions along x, y, z; transverse leakage )"
-                R"(arrives in 1.6)",
-                kernel_choice_name(options.kernel), reactor.width_x_cm.size(),
-                reactor.width_y_cm.size(), reactor.width_z_cm.size()),
-        });
-    }
     if (options.adjoint) {
         diagnostics.push_back(Diagnostic{
             .file = settings_file,

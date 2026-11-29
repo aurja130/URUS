@@ -28,6 +28,7 @@ using nts::NodeState;
 using nts::OperatingState;
 using nts::Problem;
 using nts::SolverOptions;
+using nts::TransverseLeakage;
 using nts::test::all_text;
 using nts::test::expect_one;
 using nts::test::FixtureDataset;
@@ -38,6 +39,7 @@ using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::integer_scalar;
 using nts::test::ProblemTest;
+using nts::test::string_array;
 using nts::test::string_scalar;
 
 constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
@@ -180,6 +182,7 @@ void expect_array_states(const OperatingState& state, const NodeField& field) {
 // The defaults of contract §7, restated.
 void expect_defaults(const SolverOptions& options) {
     EXPECT_EQ(options.kernel, KernelChoice::hybrid);
+    EXPECT_EQ(options.transverse_leakage, TransverseLeakage::quadratic);
     EXPECT_DOUBLE_EQ(options.kernel_switch_threshold, 0.01);
     EXPECT_DOUBLE_EQ(options.wielandt_shift, 0.04);
     EXPECT_DOUBLE_EQ(options.eigenvalue_tolerance, 5e-6);
@@ -442,6 +445,7 @@ TEST_F(SolverOptionsTest, AcceptsAnEmptySettingsDocumentWithTheDefaults) {
 
 TEST_F(SolverOptionsTest, ReadsEveryOptionSetToAValidValue) {
     set_option("kernel", string_scalar("nem"));
+    set_option("transverse_leakage", string_scalar("flat"));
     set_option("kernel_switch_threshold", number(0.0));
     set_option("wielandt_shift", number(0.1));
     set_option("eigenvalue_tolerance", number(1e-7));
@@ -457,6 +461,7 @@ TEST_F(SolverOptionsTest, ReadsEveryOptionSetToAValidValue) {
     const Problem loaded = accepted();
     const SolverOptions& options = loaded.input.solver_options;
     EXPECT_EQ(options.kernel, KernelChoice::nem);
+    EXPECT_EQ(options.transverse_leakage, TransverseLeakage::flat);
     EXPECT_DOUBLE_EQ(options.kernel_switch_threshold, 0.0);
     EXPECT_DOUBLE_EQ(options.wielandt_shift, 0.1);
     EXPECT_DOUBLE_EQ(options.eigenvalue_tolerance, 1e-7);
@@ -479,6 +484,13 @@ TEST_F(SolverOptionsTest, ReadsEachKernelName) {
     }
 }
 
+TEST_F(SolverOptionsTest, ReadsEachTransverseLeakageName) {
+    set_option("transverse_leakage", string_scalar("quadratic"));
+    EXPECT_EQ(accepted().input.solver_options.transverse_leakage, TransverseLeakage::quadratic);
+    set_option("transverse_leakage", string_scalar("flat"));
+    EXPECT_EQ(accepted().input.solver_options.transverse_leakage, TransverseLeakage::flat);
+}
+
 // Solver options carry no units (§1), so a float option without a `units` attribute is accepted.
 TEST_F(SolverOptionsTest, AcceptsAFloatOptionWithoutAUnitsAttribute) {
     set_option("wielandt_shift", number(0.1));
@@ -488,7 +500,23 @@ TEST_F(SolverOptionsTest, AcceptsAFloatOptionWithoutAUnitsAttribute) {
 
 TEST_F(SolverOptionsTest, RejectsAnUnknownKernel) {
     set_option("kernel", string_scalar("magic"));
-    expect_one(rejected(), "/settings/kernel", "unknown kernel");
+    expect_one(rejected(), "/settings/kernel",
+               "unknown kernel 'magic'; expected finite_difference, nem, anm or hybrid");
+}
+
+TEST_F(SolverOptionsTest, RejectsAnArrayTransverseLeakage) {
+    set_option("transverse_leakage", string_array({"flat", "flat"}));
+    expect_one(rejected(), "/settings/transverse_leakage", "is not a scalar");
+}
+
+TEST_F(SolverOptionsTest, RejectsAnUnknownTransverseLeakage) {
+    set_option("transverse_leakage", string_scalar("magic"));
+    expect_one(rejected(), "/settings/transverse_leakage", "unknown transverse_leakage");
+}
+
+TEST_F(SolverOptionsTest, RejectsANonStringTransverseLeakage) {
+    set_option("transverse_leakage", number(1.0));
+    expect_one(rejected(), "/settings/transverse_leakage", "not a string dataset");
 }
 
 TEST_F(SolverOptionsTest, RejectsANegativeKernelSwitchThreshold) {

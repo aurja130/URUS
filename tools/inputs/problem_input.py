@@ -69,6 +69,13 @@ class KernelChoice(StrEnum):
     HYBRID = "hybrid"
 
 
+class TransverseLeakage(StrEnum):
+    """Transverse leakage of the solver options (TM §5.2): quadratic, or flat (no shape)."""
+
+    QUADRATIC = "quadratic"
+    FLAT = "flat"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -137,6 +144,7 @@ class SolverOptions:
 
     kernel: KernelChoice | None = None
     kernel_switch_threshold: float | None = None
+    transverse_leakage: TransverseLeakage | None = None
     wielandt_shift: float | None = None
     eigenvalue_tolerance: float | None = None
     fission_source_l2_tolerance: float | None = None
@@ -454,6 +462,10 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
     options = settings.solver_options
     if options.kernel is not None:
         _put(root, "kernel", options.kernel.value, dtype=h5py.string_dtype())
+    if options.transverse_leakage is not None:
+        _put(
+            root, "transverse_leakage", options.transverse_leakage.value, dtype=h5py.string_dtype()
+        )
     for name, threshold in (
         ("kernel_switch_threshold", options.kernel_switch_threshold),
         ("wielandt_shift", options.wielandt_shift),
@@ -654,10 +666,10 @@ def _optional_int(group: _Group, name: str) -> int | None:
     return _int_scalar(group, name) if name in group else None
 
 
-def _optional_kernel(group: _Group) -> KernelChoice | None:
-    if "kernel" not in group:
+def _optional_enum[E: StrEnum](group: _Group, name: str, enum: type[E]) -> E | None:
+    if name not in group:
         return None
-    return KernelChoice(_text(_dataset(group, "kernel")[()]))
+    return enum(_text(_dataset(group, name)[()]))
 
 
 def _optional_flag(group: _Group, name: str) -> bool | None:
@@ -672,8 +684,9 @@ def _optional_flag(group: _Group, name: str) -> bool | None:
 
 def _read_solver_options(group: _Group) -> SolverOptions:
     return SolverOptions(
-        kernel=_optional_kernel(group),
+        kernel=_optional_enum(group, "kernel", KernelChoice),
         kernel_switch_threshold=_optional_float(group, "kernel_switch_threshold"),
+        transverse_leakage=_optional_enum(group, "transverse_leakage", TransverseLeakage),
         wielandt_shift=_optional_float(group, "wielandt_shift"),
         eigenvalue_tolerance=_optional_float(group, "eigenvalue_tolerance"),
         fission_source_l2_tolerance=_optional_float(group, "fission_source_l2_tolerance"),

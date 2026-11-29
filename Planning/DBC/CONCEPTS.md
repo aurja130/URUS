@@ -38,7 +38,7 @@ Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 class Knobs,CoreThermalHydraulics,PrimaryLoop,Coupling planned
-class ProblemInput,Neutronics,Results,Tooling implemented
+class Tooling,ProblemInput,Neutronics,Results implemented
 class NodalLibrary partial
 ```
 
@@ -67,7 +67,7 @@ SolverOptions["Solver options"] -->|tolerances, method choices| InputValidation
 LibraryBinding["Library binding"] -->|compositions, group structure| InputValidation
 InputDocuments["Input documents"] -->|reactor, initial state, control signals, settings| InputValidation
 InputWriter["Input writer"] -.->|writes the problem input and document files| InputValidation
-class ReactorDescription,LibraryBinding,OperatingState,SolverOptions,InputValidation,InputWriter,InputDocuments implemented
+class ReactorDescription,LibraryBinding,OperatingState,InputValidation,InputDocuments,SolverOptions,InputWriter implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -152,7 +152,7 @@ CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class ControlRods,XenonSamarium,CriticalBoron,AdjointEdits,Kinetics,DecayHeat,PinPower planned
-class CrossSectionModel,CmfdSolve,NodalKernels,EigenvalueSolve implemented
+class CrossSectionModel,EigenvalueSolve,CmfdSolve,NodalKernels implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -236,13 +236,12 @@ KernelSwitch -.->|chooses per node| NemKernel
 AnmKernel -->|node response| InterfaceSolve["Interface solve"]
 NemKernel -->|node response| InterfaceSolve
 DiscontinuityFactors["Discontinuity factors"] -->|flux jump| InterfaceSolve
-class TransverseLeakage planned
-class AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve implemented
+class TransverseLeakage,AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `TransverseLeakage` | The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes. | transverse leakage | planned |
+| `TransverseLeakage` | The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes, a missing neighbour standing in at the core edge; the flat shape is selectable for comparison. Changed 2026-11-28; was "The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes." | transverse leakage, quadratic transverse leakage, flat transverse leakage, missing neighbour | implemented |
 | `AnmKernel` | The analytic nodal method: the exact solution of the two-group one-dimensional equation inside a node. | analytic nodal method, node response | implemented |
 | `NemKernel` | The nodal expansion method: a fourth-order polynomial flux with weighted-residual moments. | nodal expansion method, node response | implemented |
 | `KernelSwitch` | The rule that uses the expansion method in nodes too close to critical for the analytic kernel to be well conditioned. | kernel switch, analytic nodal method | implemented |
@@ -412,7 +411,7 @@ BalanceChecks["Balance checks"] -->|balance residuals| RunRecord["Run record"]
 RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class BalanceChecks,HistoryOutput planned
-class RunRecord,FieldOutput implemented
+class FieldOutput,RunRecord implemented
 ```
 
 | Node | Meaning | Terms | Status |

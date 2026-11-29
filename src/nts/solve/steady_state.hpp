@@ -35,8 +35,8 @@ inline constexpr double minimum_wielandt_shift = 1.0e-6;
 
 // Checks that the options ask only for what this engine version provides and that the data can
 // give an eigenvalue and a power (output contract §6, "Methods this engine version provides"):
-// a nodal kernel (options.kernel != finite_difference) only for a one-dimensional problem, i.e.
-// at most one axis with more than one position (transverse leakage arrives in 1.6);
+// a nodal kernel (options.kernel != finite_difference) is accepted on any reactor (TM §6.1, with
+// the transverse leakage of TM §5.2);
 // !options.adjoint; wielandt_shift >= minimum_wielandt_shift; some node with
 // νΣ_f1 + νΣ_f2 > 0 and some node with κΣ_f1 + κΣ_f2 > 0. One diagnostic per failed check. The
 // settings checks name the file that holds the settings document (the problem input when that

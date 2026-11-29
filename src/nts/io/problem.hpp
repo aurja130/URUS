@@ -90,10 +90,15 @@ struct OperatingState {
 
 enum class KernelChoice : std::uint8_t { finite_difference, nem, anm, hybrid };
 
+// TM §5.2: quadratic transverse leakage (Eqs. (5.4)-(5.6)), or flat (ρ1 = ρ2 = 0).
+enum class TransverseLeakage : std::uint8_t { quadratic, flat };
+
 // Defaults: contract §7.
 struct SolverOptions {
     KernelChoice kernel = KernelChoice::hybrid;
-    double kernel_switch_threshold = 0.01;         // TM Eq. (5.27)
+    double kernel_switch_threshold = 0.01; // TM Eq. (5.27)
+    // TM §5.2, quadratic or flat leakage (see TransverseLeakage).
+    TransverseLeakage transverse_leakage = TransverseLeakage::quadratic;
     double wielandt_shift = 0.04;                  // TM Eq. (4.8)
     double eigenvalue_tolerance = 5.0e-6;          // TM Eq. (4.10)
     double fission_source_l2_tolerance = 5.0e-5;   // TM Eq. (4.10)
@@ -145,5 +150,6 @@ struct Problem {
 [[nodiscard]] std::string_view face_name(Face face);                    // "x_minus", ...
 [[nodiscard]] std::string_view boundary_kind_name(BoundaryKind kind);   // "reflective", ...
 [[nodiscard]] std::string_view kernel_choice_name(KernelChoice kernel); // "hybrid", ...
+[[nodiscard]] std::string_view transverse_leakage_name(TransverseLeakage shape); // "quadratic", ...
 
 } // namespace nts
