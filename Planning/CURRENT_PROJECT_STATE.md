@@ -48,7 +48,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Open |
-| DM1 | Run | Machine time for the development library | Scope 3 | Requested 2026-11-23: a 192-core server (no root rights); runs set up, start planned 2026-11-24 |
+| DM1 | Run | Machine time for the development library | Scope 3 | Granted: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; launched 2026-11-28 with 24 runners × 16 threads at nice 18; relaunch pending after the 2026-11-29 fix |
 | DM1 | Run | Machine time for the production runs and reflector models | Scope 4 | Open |
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |
@@ -197,3 +197,11 @@ relative (OpenMC skips a `fission` score where the material does not fission, so
 uses `(n,fission)`). The library tallies cost about 15 % of the active rate (two states, 20
 batches each). Estimate [inference]: 6–7 min per run on an adama runner; on 12 runners × 16
 threads, 1–2 days for the coarse tier and 4–7 days for all runs.
+
+First launch on banyan (2026-11-28, 24 runners × 16 threads, nice 18): 57 runs done at about
+6,800 active histories/s per runner, then from 12:41 every run failed within a second (17,223
+error records, no physics failure). Cause: the runners inherited the TMPDIR of the nix-shell
+they were started from; it was deleted when that shell exited, and OpenMC's run wrapper creates
+a temporary file there. Reproduced locally by deleting TMPDIR under a running runner. Fixed in
+the submodule (2026-11-29): `start_campaign.sh` gives the runners `ROOT/tmp`, and a runner stops
+after 5 failed runs in a row. The 57 finished runs stand; relaunching reruns the failed ones.
