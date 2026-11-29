@@ -245,12 +245,14 @@ per-node checks when the map is; the failures that caused the skip are reported.
 
 ## 10. Changes and versions
 
-Additive changes keep format version 2: a new optional group or dataset, a new setting with a
-default that reproduces the version-2 behaviour, a new boundary `kind`, a new value of
-`source`. The engine of the same commit knows every member it accepts; an older engine
-rejects a newer member (§1). Anything else (a changed unit, shape, rule, default or meaning,
-or a new required member) needs a new format version of the document it changes and of the
-problem input.
+Additive changes keep format version 2: a new optional group or dataset, a new setting, a new
+boundary `kind`, a new value of `source`. A new setting's default may select a changed engine
+method, so an earlier input then gives a different result, provided the input keeps its
+meaning, the output records the method used under `methods/`, and a value of the setting
+reproduces the earlier method. The engine of the same commit knows every member it accepts;
+an older engine rejects a newer member (§1). Anything else (a changed unit, shape, rule,
+default or meaning, or a new required member) needs a new format version of the document it
+changes and of the problem input.
 
 | Date | Change |
 |---|---|
@@ -260,3 +262,4 @@ problem input.
 | 2026-11-20 | Version 2, frozen at the start of sub-milestone 1.3a (the Captain's decision, milestone 1 plan §9): four input documents in place or in linked document files (§2); the library path resolves against the reactor document's file (§5); the initial state's `source` (§6); library coverage is an input error unless `allow_table_clamps` is 1, replacing version 1 §6, where a state outside the table was clamped and counted without error (§6, §7); the settings document holds the solver options of version 1 §7 under the same names and defaults; control signals must be empty (§8). Version 1 is no longer read. |
 | 2026-11-20 | §9 items 3 and 10 wording before delivery, from the first implementation: unknown members and external links of a document's root are reported at item 3, so a member of the control signals document is reported there. |
 | 2026-11-28 | Additive, format version 2 kept: the setting `transverse_leakage` (§7), `quadratic` (default) or `flat`. Every version-2 input keeps its meaning; the engine's nodal method changes: a nodal kernel now uses the quadratic transverse leakage of TM §5.2 by default, where the engine of sub-milestone 1.5 used flat leakage, so a one-dimensional nodal line with non-reflective transverse faces gives a different k; `flat` reproduces the earlier result. The method used is recorded in the output's `methods/transverse_leakage` and provenance. |
+| 2026-11-29 | Rule wording above, the Captain's decision: a new setting is additive when its default selects a changed engine method recorded under `methods/` and a value of the setting reproduces the earlier method; it was "a new setting with a default that reproduces the version-2 behaviour". No input changes meaning. |
