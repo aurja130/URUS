@@ -28,6 +28,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
 | 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
 | 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
+| PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Contract frozen 2026-11-29 (milestone 1 plan §3); in progress |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
 
 ## 2. Prerequisites

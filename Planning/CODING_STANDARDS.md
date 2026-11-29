@@ -12,7 +12,9 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 - CMake ≥ 3.28 with presets, Ninja generator. Binary directories `build/<preset>`.
 - Dependencies, all GPL-3.0-compatible and found through CMake imported targets, so that
   their headers are system headers and warnings-as-errors applies to our code only:
-  HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1 (MPL-2.0), GoogleTest 1.17 (BSD-3-Clause).
+  HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1 (MPL-2.0), GoogleTest 1.17 (BSD-3-Clause),
+  OpenMP (GCC's libgomp, GPL with the runtime exception; LLVM's libomp and its Archer tool,
+  Apache-2.0 with the LLVM exception), linked privately to `nts_core`.
   A dependency is added in the sub-milestone that first uses it.
 - Warnings: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` on every target of ours
   (interface target `nts_warnings`). Never `-ffast-math` or any flag that relaxes IEEE 754.
@@ -20,13 +22,13 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 ### 1.1 Build presets
 
-| Preset | Compiler | Build | Floating-point traps | Sanitizers |
-|---|---|---|---|---|
-| `dev-gcc` | GCC | Debug | on | none |
-| `dev-clang` | Clang | Debug | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
-| `asan-ubsan-clang` | Clang | Debug | on | address and undefined behaviour, no recovery |
-| `tsan-gcc` | GCC | Debug | on | thread (never combined with address) |
-| `release-gcc` | GCC | Release (`-O3`) | off | none; invariant checks stay on |
+| Preset | Compiler | Build | OpenMP runtime | Floating-point traps | Sanitizers |
+|---|---|---|---|---|---|
+| `dev-gcc` | GCC | Debug | libgomp | on | none |
+| `dev-clang` | Clang | Debug | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
+| `asan-ubsan-clang` | Clang | Debug | libgomp (`NTS_OPENMP_RUNTIME=libgomp`) | on | address and undefined behaviour, no recovery |
+| `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1` |
+| `release-gcc` | GCC | Release (`-O3`) | libgomp | off | none; invariant checks stay on |
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. One preset does not
 certify another. The IAEA 3D verification tests (`IaeaThreeDimensional.*`, about ten
@@ -73,6 +75,17 @@ preset.
   The program tells the sanitizer runtimes not to catch SIGFPE, so a trap stops it under a
   sanitizer too. Invariant checks and floating-point traps together are the runtime checks.
 - No raw `new`/`delete`; no mutable globals.
+- **Parallel code** (from PostM1.6-x1). OpenMP directives and calls appear only in the
+  execution layer (`nts/common/parallel.cpp`); everything else calls its `for_each_block`,
+  `reduce_blocks` and `deterministic_sum`. The thread count is passed down as an
+  `nts::Parallelism`, never read from a global or set with `omp_set_num_threads`. Work blocks
+  have a fixed size per item kind, never derived from the thread count. The blocks of one loop
+  write disjoint memory; a container written from several blocks never packs elements into
+  shared words (no `std::vector<bool>`). Every sum, maximum or count across blocks is folded in
+  block order (`reduce_blocks`); no OpenMP `reduction` clause, no floating-point atomics, no
+  locks around accumulators. A loop body neither throws (an exception leaving a parallel region
+  terminates the program) nor starts another parallel loop. Results are bit-for-bit identical
+  for every thread count, and tests check it by exact equality.
 
 ## 5. Equations and departures
 

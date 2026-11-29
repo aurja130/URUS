@@ -25,17 +25,22 @@ The engine writes it (`src/nts/io/output.hpp`); nothing in the engine reads it y
 ## 2. Command and exit status
 
 ```text
-urus <problem input> -o <output>
+urus <problem input> -o <output> [--threads <n>]
 ```
 
-Both arguments are required, in this form. `urus` reads and validates the problem input
+The problem input and `-o <output>` are required, in this form; `--threads <n>` may follow
+them. `<n>` is the number of threads the solve uses, a decimal integer from 1 to 4096 written
+with digits only; without the option the solve uses every hardware thread of the machine
+(`std::thread::hardware_concurrency()`, or 1 where it reports none). The results do not depend
+on the thread count: k_eff, the fields and the convergence state are bit-for-bit the same for
+every `<n>` (milestone 1 plan §3 PostM1.6-x1). `urus` reads and validates the problem input
 (problem input contract §9), solves the steady state, writes the output and prints the
 eigenvalue and the convergence state to standard output. Diagnostics go to standard error.
 
 | Exit status | Meaning | Output written |
 |---|---|---|
 | 0 | Valid result: converged, no table clamp | yes |
-| 1 | Usage error, or the output could not be written | no |
+| 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached | yes |
 | 4 | Converged with table clamps | yes |
@@ -121,8 +126,8 @@ contract §7 under the same name and type (`kernel` and `transverse_leakage` str
 | `kernel` | the `kernel` setting as used: `finite_difference`, `nem`, `anm` or `hybrid` |
 | `transverse_leakage` | the `transverse_leakage` setting as used: `quadratic` or `flat`; the finite-difference kernel does not use it |
 | `eigenvalue_iteration` | `Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))` |
-| `linear_solver` | `BiCGSTAB (Eigen)` |
-| `preconditioner` | `incomplete LU with dual threshold (Eigen IncompleteLUT)` |
+| `linear_solver` | `BiCGSTAB (PARCS §3.2.1)` |
+| `preconditioner` | `BILU3D (PARCS §3.2.3-3.2.6)` |
 
 **`provenance/`**:
 
@@ -139,6 +144,7 @@ contract §7 under the same name and type (`kernel` and `transverse_leakage` str
 | `build_preset` | string | the CMake preset of the build; `none` when configured without one |
 | `build_type` | string | the CMake build type; `unspecified` when no build type was set |
 | `wall_time` | float64, `units` = `s` | wall time from the start of `urus` to the end of the solve |
+| `threads` | integer | the number of threads the solve used (§2) |
 
 **Methods this engine version provides.** All four kernels, on any reactor. A nodal kernel (`nem`,
 `anm`, `hybrid`) uses the quadratic transverse leakage of TM §5.2, or flat leakage (ρ₁ = ρ₂ = 0)
@@ -164,3 +170,4 @@ removed member) needs a new format version.
 | 2026-11-27 | Version 2: `coupling_correction_change` units `cm` -> `1` (D̂ is dimensionless, TM Eqs. (4.1)-(4.2)); plus the clarifications of §2 and §6 (`unspecified` build type; unreadable input and `wielandt_shift` give exit status 2; diagnostics name the settings file and location). Version 1 was frozen on 2026-11-26 and never written. |
 | 2026-11-27 | Format version 2 kept (additive): `convergence/skipped_face_updates` and `convergence/dominance_loss_faces`; `methods/kernel` takes the four kernel names; the nodal kernels provided for one-dimensional problems (§6). |
 | 2026-11-28 | Format version 2 kept (additive): `options/transverse_leakage` and `methods/transverse_leakage`; the nodal kernels are provided on any reactor, with the quadratic transverse leakage of TM §5.2 (flat when set) in place of the one-dimensional restriction (§6). |
+| 2026-11-29 | Format version 2 kept (additive): the `--threads` option of §2 and `provenance/threads`; `methods/linear_solver` and `methods/preconditioner` take the values of the engine's own BiCGSTAB and BILU3D preconditioner (milestone 1 plan §3 PostM1.6-x1), which replace Eigen's BiCGSTAB and incomplete LU. The converged solution does not depend on the linear solver or the preconditioner (TM §4.5); round-off changes once. |

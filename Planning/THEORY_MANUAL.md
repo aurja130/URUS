@@ -399,9 +399,11 @@ iteration is usually enough (PARCS §10.1.7). The inner iteration stops when the
 dropped by the factor $\varepsilon_\text{erf}$ (PARCS Eq. (10.4), typical value 0.01) or after
 $N_\text{in}$ iterations.
 
-The converged solution does not depend on the linear solver or the preconditioner. The first
-milestone may therefore start with a simpler preconditioner, provided the residual-based
-stopping rule is kept; BILU3D is a performance item, not a physics item.
+The converged solution does not depend on the linear solver or the preconditioner; BILU3D is a
+performance item, not a physics item. The engine's first versions used a general incomplete LU
+factorization with the same residual-based stopping rule; BiCGSTAB with BILU3D replaced it in
+milestone 1 (sub-milestone PostM1.6-x1). The planes are factorized independently, so their
+factorizations run in parallel; the substitutions sweep the planes in axial order.
 
 ### 4.6 Convergence of the steady state [PARCS]
 
