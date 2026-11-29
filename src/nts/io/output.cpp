@@ -208,6 +208,8 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     const SolverOptions& options = record.options;
     write_scalar_string(group, "kernel", kernel_choice_name(options.kernel));
     write_scalar_double(group, "kernel_switch_threshold", options.kernel_switch_threshold);
+    write_scalar_string(group, "transverse_leakage",
+                        transverse_leakage_name(options.transverse_leakage));
     write_scalar_double(group, "wielandt_shift", options.wielandt_shift);
     write_scalar_double(group, "eigenvalue_tolerance", options.eigenvalue_tolerance);
     write_scalar_double(group, "fission_source_l2_tolerance", options.fission_source_l2_tolerance);
@@ -223,9 +225,11 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
 }
 
 // Output contract §6, methods/.
-void write_methods(const H5::Group& run_record, KernelChoice kernel) {
+void write_methods(const H5::Group& run_record, const SolverOptions& options) {
     const H5::Group group = run_record.createGroup("methods");
-    write_scalar_string(group, "kernel", kernel_choice_name(kernel));
+    write_scalar_string(group, "kernel", kernel_choice_name(options.kernel));
+    write_scalar_string(group, "transverse_leakage",
+                        transverse_leakage_name(options.transverse_leakage));
     write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method);
     write_scalar_string(group, "linear_solver", linear_solver_method);
     write_scalar_string(group, "preconditioner", preconditioner_method);
@@ -264,7 +268,7 @@ void write_run_record(const H5::H5File& file, const RunRecord& record) {
     write_convergence(group, record.convergence);
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
-    write_methods(group, record.options.kernel);
+    write_methods(group, record.options);
     write_provenance(group, record);
 }
 

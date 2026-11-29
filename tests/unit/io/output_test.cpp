@@ -317,6 +317,7 @@ Members contract_members() {
     add_member(table, "/run_record/options", "group", "");
     add_member(table, "/run_record/options/kernel", "dataset", "utf8");
     add_member(table, "/run_record/options/kernel_switch_threshold", "dataset", "float64");
+    add_member(table, "/run_record/options/transverse_leakage", "dataset", "utf8");
     add_member(table, "/run_record/options/wielandt_shift", "dataset", "float64");
     add_member(table, "/run_record/options/eigenvalue_tolerance", "dataset", "float64");
     add_member(table, "/run_record/options/fission_source_l2_tolerance", "dataset", "float64");
@@ -331,6 +332,7 @@ Members contract_members() {
 
     add_member(table, "/run_record/methods", "group", "");
     add_member(table, "/run_record/methods/kernel", "dataset", "utf8");
+    add_member(table, "/run_record/methods/transverse_leakage", "dataset", "utf8");
     add_member(table, "/run_record/methods/eigenvalue_iteration", "dataset", "utf8");
     add_member(table, "/run_record/methods/linear_solver", "dataset", "utf8");
     add_member(table, "/run_record/methods/preconditioner", "dataset", "utf8");
@@ -472,12 +474,15 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     const H5::Group options = run_record.openGroup("options");
     const std::string kernel(nts::kernel_choice_name(record.options.kernel));
     EXPECT_EQ(string_dataset(options, "kernel"), kernel);
+    const std::string transverse(nts::transverse_leakage_name(record.options.transverse_leakage));
+    EXPECT_EQ(string_dataset(options, "transverse_leakage"), transverse);
     EXPECT_EQ(double_dataset(options, "eigenvalue_tolerance"), record.options.eigenvalue_tolerance);
     EXPECT_EQ(int_dataset(options, "outer_iteration_limit"), record.options.outer_iteration_limit);
     EXPECT_EQ(int_dataset(options, "allow_table_clamps"), 0);
 
     const H5::Group methods = run_record.openGroup("methods");
     EXPECT_EQ(string_dataset(methods, "kernel"), kernel);
+    EXPECT_EQ(string_dataset(methods, "transverse_leakage"), transverse);
     EXPECT_EQ(string_dataset(methods, "linear_solver"), "BiCGSTAB (Eigen)");
 
     const H5::Group provenance = run_record.openGroup("provenance");
@@ -498,6 +503,20 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
         EXPECT_EQ(document_files[document], record.documents[document].file.string());
         EXPECT_EQ(document_hashes[document], record.documents[document].sha256);
     }
+}
+
+TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.options.transverse_leakage = nts::TransverseLeakage::flat;
+    const std::filesystem::path file = test_directory() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_EQ(string_dataset(run_record.openGroup("options"), "transverse_leakage"), "flat");
+    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "transverse_leakage"), "flat");
 }
 
 TEST(RunRecord, ClampedRunWritesStatusFourAndClampCounts) {

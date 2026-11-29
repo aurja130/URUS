@@ -26,6 +26,7 @@ using nts::InputDocument;
 using nts::KernelChoice;
 using nts::load_problem;
 using nts::Problem;
+using nts::TransverseLeakage;
 using nts::test::all_text;
 using nts::test::expect_one;
 using nts::test::FixtureGroup;
@@ -146,6 +147,7 @@ TEST_F(ProblemTest, ReadsEveryFieldOfTheValidProblem) {
     const auto& options = loaded.input.solver_options;
     EXPECT_FALSE(loaded.input.allow_table_clamps);
     EXPECT_EQ(options.kernel, KernelChoice::hybrid);
+    EXPECT_EQ(options.transverse_leakage, TransverseLeakage::quadratic);
     EXPECT_DOUBLE_EQ(options.kernel_switch_threshold, 0.01);
     EXPECT_DOUBLE_EQ(options.wielandt_shift, 0.04);
     EXPECT_DOUBLE_EQ(options.eigenvalue_tolerance, 5.0e-6);
@@ -295,6 +297,19 @@ TEST_F(ProblemTest, ReportsTheDefectsOfThreeSectionsInContractOrder) {
                                      "width -1 cm is not finite and positive"));
     EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/boron", "-1 ppm"));
     EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/kernel", "unknown kernel 'bogus'"));
+}
+
+TEST_F(ProblemTest, RejectsAnUnknownTransverseLeakageWithItsLocation) {
+    FixtureGroup& settings = problem().groups["settings"];
+    settings.attributes["document"] = std::string{"settings"};
+    settings.attributes["format_version"] = std::int64_t{2};
+    settings.datasets["transverse_leakage"] = string_scalar("magic");
+
+    const auto diagnostics = rejected();
+    ASSERT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
+    EXPECT_EQ(diagnostics[0].location, "/settings/transverse_leakage");
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/transverse_leakage",
+                               "unknown transverse_leakage 'magic'"));
 }
 
 } // namespace

@@ -138,8 +138,8 @@ def _linked(library: Path) -> Case:
 def _nodal_slab(library: Path) -> Case:
     """A five-node line on the nodal verification mesh: 4 fuel nodes and 1 reflector node of 30 cm.
 
-    One-dimensional (one position per transverse axis), so the nodal kernels are accepted
-    by `check_solvable`. Reflective at x_minus and on the transverse faces, vacuum at x_plus.
+    A one-dimensional line (one position per transverse axis). Reflective at x_minus and on the
+    transverse faces, vacuum at x_plus.
     An end-to-end input only: the verification slab of tests/verification/nodal_slab_test.cpp is
     a separate case (tools/references/nodal_slab.py). No settings: the default hybrid kernel runs.
     """
@@ -166,10 +166,9 @@ def _nodal_slab(library: Path) -> Case:
 
 
 def _default_kernel(library: Path) -> Case:
-    """The 3 x 3 x 2 core with the default hybrid kernel, rejected by `check_solvable`.
-
-    More than one axis has more than one position, which a nodal kernel does not accept in
-    this engine version.
+    """The 3 x 3 x 2 core with the default settings: the hybrid kernel and quadratic transverse
+    leakage (TM §5.2). More than one axis has more than one position, which the nodal kernels
+    accept.
     """
     return Case(_problem(_reactor(library), _state(), None))
 

@@ -27,7 +27,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.3a Input documents | `milestone-1.3a` | Done 2026-11-20; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 2) |
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
 | 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
-| 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | In progress since 2026-11-28; contract frozen (plan §3 1.6) |
+| 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
 
 ## 2. Prerequisites
@@ -73,6 +73,40 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+1.6 close, 2026-11-29, on the final snapshot: the three reviewers (engine leakage; settings,
+input and output; IAEA benchmarks) approved after up to four rounds (ledger in plan §9); only
+`Planning/` documents changed after the run. `python3 -m tools.ci.local_ci` passed all 14 steps
+in 1870.7 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 253 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-gcc` | 1253 of 1253 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` | 1255 of 1255 tests passed, the three-dimensional IAEA tests included |
+| clang-tidy | No finding on every engine source in the `dev-clang` database |
+
+IAEA PWR benchmarks (BENCHMARKS), hybrid kernel with quadratic transverse leakage, verification
+tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10, Wielandt shift 0.04), every run converged with no
+skipped face update. Values from a `release-gcc` run of the 1.6 engine before the review; the
+review changed only tests, comments and one parenthesisation with the same evaluation order, and
+the final release-gcc run passed the same assertions.
+
+| Case | k_eff | Against reference | Outer iterations | Nodal updates | Largest power error |
+|---|---|---|---|---|---|
+| 2D, 10 cm, against the TM §19.1 script (FD / NEM / ANM / hybrid) | 1.0296497 / 1.0296092 / 1.0296079 / 1.0296079 | −0.028 / +0.024 / −0.012 / −0.012 pcm (0.1 pcm) | 32 / 114 / 114 / 114 | 0 / 26 / 26 / 26 | — |
+| 2D, 10 cm, against MEDIUM-2 | 1.0296079 | +2.288 pcm (3 pcm) | 114 | 26 | 0.0023 at assembly 2 (0.003) |
+| 2D flat transverse leakage | 1.0297099 | +10.21 pcm above quadratic (reported) | 125 | 28 | — |
+| 3D, NESTLE mesh 5 × 5 × 10 cm, against NESTLE NEM | 1.0290747 | +0.47 pcm (5 pcm) | 124 | 30 | 0.0022 at assembly 2 (0.005) |
+| 3D, 10 cm radial mesh, against VENTURE extrapolated | 1.0290969 | +6.69 pcm (reported) | 120 | 28 | 0.0073 at assembly 11 (reported) |
+
+Final changes: 2D hybrid δ_k 5.5e-14, δ_L2 6.8e-12, residual 2.5e-13, last coupling-correction
+change 1.6e-9; 3D NESTLE mesh δ_k 2.7e-15, δ_L2 2.0e-12, residual 2.1e-13, coupling-correction
+change 5.0e-9. The NESTLE-mesh run takes about 9 min 20 s on one thread in release. The 1.5
+slab cases give the same results as thin three-dimensional problems (dev-gcc; BENCHMARKS).
 
 1.5 close, 2026-11-28, on the final snapshot: both reviewers (kernels and interface solve;
 nodal update, iteration and output) approved after three rounds (ledger in plan §9); only

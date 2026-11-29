@@ -1,0 +1,108 @@
+# IAEA 2D and 3D PWR benchmark assembly powers, ANL-7416 Supplement 2 (1977), transcribed for
+# milestone 1.6 (tests/verification/iaea_test.cpp). All three tables checked against the page images.
+# 2D-MEDIUM2: ID.11-A2-3 (MEDIUM-2 nodal solution, h = 3 1/3 cm), Table 3 "Average and Maximum
+#   Power Density per Subassembly", upper table, first number per cell (average), printed p. 464
+#   (PDF page 293); k_eff 1.029585 at printed p. 456.
+# 3D-VENTURE-EXTRAPOLATED: ID.11-A1-1 Table 3 "Subassembly Power Densities (Axial Average)",
+#   column "Extrapolated", printed p. 287 (PDF page 115); k_eff 1.02903 from ID.11-A1-1 Table 1.
+#   Reported only, not asserted (decision of 2026-11-28).
+# 3D-NESTLE-NEM-5CM: R. D. Mosteller, "Static Benchmarking of the NESTLE Advanced Nodal Code",
+#   LA-UR-97-871 (M&C 1997, OSTI 527546), Fig. 2 (PDF page 5), fourth line of each cell
+#   ("NESTLE (NEM), 5-cm x 5-cm x 10-cm mesh"); k_eff 1.02907 from Table I (PDF page 4).
+#   The asserted 3D reference (decision of 2026-11-28).
+# Decision of 2026-11-28: VENTURE's mesh series is not asymptotic; NESTLE's refined NEM differs
+# from the VENTURE extrapolated value by +4 pcm and up to 0.006 in power.
+# All three tables are normalised by their documents to a full-core average of 1. The rounded
+# published values give 0.99997 (2D), 1.00084 (VENTURE) and 1.00008 (NESTLE) when weighted by
+# the assembly multiplicities; the test renormalises its own powers to a full-core fuel average
+# of 1 and compares them directly.
+# id: assembly location of ID.11-A1 Fig. 1 (lower octant, 29 fuel locations); row = y index,
+# column = x index (row <= column).
+problem,id,row,column,power,source
+2D-MEDIUM2,1,1,1,0.746,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,2,1,2,1.310,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,3,1,3,1.454,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,4,1,4,1.211,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,5,1,5,0.610,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,6,1,6,0.935,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,7,1,7,0.934,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,8,1,8,0.755,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,10,2,2,1.435,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,11,2,3,1.480,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,12,2,4,1.315,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,13,2,5,1.070,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,14,2,6,1.036,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,15,2,7,0.950,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,16,2,8,0.736,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,18,3,3,1.469,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,19,3,4,1.345,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,20,3,5,1.179,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,21,3,6,1.070,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,22,3,7,0.975,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,23,3,8,0.692,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,25,4,4,1.193,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,26,4,5,0.967,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,27,4,6,0.906,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,28,4,7,0.846,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,31,5,5,0.471,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,32,5,6,0.686,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,33,5,7,0.597,ID.11-A2-3 Table 3 p.464
+2D-MEDIUM2,35,6,6,0.585,ID.11-A2-3 Table 3 p.464
+3D-VENTURE-EXTRAPOLATED,1,1,1,0.729,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,2,1,2,1.281,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,3,1,3,1.422,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,4,1,4,1.193,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,5,1,5,0.610,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,6,1,6,0.953,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,7,1,7,0.959,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,8,1,8,0.777,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,10,2,2,1.397,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,11,2,3,1.432,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,12,2,4,1.291,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,13,2,5,1.072,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,14,2,6,1.055,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,15,2,7,0.976,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,16,2,8,0.757,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,18,3,3,1.368,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,19,3,4,1.311,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,20,3,5,1.181,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,21,3,6,1.089,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,22,3,7,1.000,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,23,3,8,0.711,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,25,4,4,1.178,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,26,4,5,0.972,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,27,4,6,0.923,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,28,4,7,0.866,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,31,5,5,0.476,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,32,5,6,0.700,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,33,5,7,0.611,ID.11-A1-1 Table 3 extrapolated p.287
+3D-VENTURE-EXTRAPOLATED,35,6,6,0.597,ID.11-A1-1 Table 3 extrapolated p.287
+3D-NESTLE-NEM-5CM,1,1,1,0.727,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,2,1,2,1.278,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,3,1,3,1.417,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,4,1,4,1.190,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,5,1,5,0.610,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,6,1,6,0.953,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,7,1,7,0.961,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,8,1,8,0.780,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,10,2,2,1.391,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,11,2,3,1.426,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,12,2,4,1.286,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,13,2,5,1.069,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,14,2,6,1.055,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,15,2,7,0.977,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,16,2,8,0.760,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,18,3,3,1.363,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,19,3,4,1.307,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,20,3,5,1.179,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,21,3,6,1.089,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,22,3,7,1.001,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,23,3,8,0.714,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,25,4,4,1.175,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,26,4,5,0.971,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,27,4,6,0.923,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,28,4,7,0.868,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,31,5,5,0.476,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,32,5,6,0.701,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,33,5,7,0.613,LA-UR-97-871 Fig. 2
+3D-NESTLE-NEM-5CM,35,6,6,0.600,LA-UR-97-871 Fig. 2

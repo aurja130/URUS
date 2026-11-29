@@ -177,12 +177,15 @@ TEST(EigenvalueSolve, CheckSolvableAcceptsTheFiniteDifferenceEigenvalueProblem) 
     EXPECT_TRUE(diagnostics.empty());
 }
 
-// A nodal kernel is accepted on a problem with at most one axis of more than one position.
-TEST(EigenvalueSolve, CheckSolvableAcceptsNodalKernelsOnOneDimensionalProblems) {
+// A nodal kernel is accepted on a reactor of any dimension: transverse leakage (TM §5.2) is part of
+// every nodal response, so one-, two- and three-dimensional problems all get a nodal solve.
+TEST(EigenvalueSolve, CheckSolvableAcceptsNodalKernelsOnAnyDimension) {
     const Slab slab = make_slab();
     const Grid along_y = make_grid(1, 3, 1);
     const Grid along_z = make_grid(1, 1, 3);
     const Grid single = make_grid(1, 1, 1);
+    const Grid two_dimensional = make_grid(2, 2, 1);
+    const Grid three_dimensional = make_grid(2, 2, 2);
     for (const KernelChoice kernel : {KernelChoice::hybrid, KernelChoice::nem, KernelChoice::anm}) {
         SolverOptions options = verification_options();
         options.kernel = kernel;
@@ -190,26 +193,13 @@ TEST(EigenvalueSolve, CheckSolvableAcceptsNodalKernelsOnOneDimensionalProblems) 
         EXPECT_TRUE(check_solvable(in_place_input(along_y.reactor), options, along_y.xs).empty());
         EXPECT_TRUE(check_solvable(in_place_input(along_z.reactor), options, along_z.xs).empty());
         EXPECT_TRUE(check_solvable(in_place_input(single.reactor), options, single.xs).empty());
+        EXPECT_TRUE(
+            check_solvable(in_place_input(two_dimensional.reactor), options, two_dimensional.xs)
+                .empty());
+        EXPECT_TRUE(
+            check_solvable(in_place_input(three_dimensional.reactor), options, three_dimensional.xs)
+                .empty());
     }
-}
-
-TEST(EigenvalueSolve, CheckSolvableRejectsANodalKernelOnATwoDimensionalProblem) {
-    const Grid grid = make_grid(2, 2, 1);
-    SolverOptions options = verification_options();
-    options.kernel = KernelChoice::hybrid;
-    const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
-    ASSERT_EQ(diagnostics.size(), 1U);
-    EXPECT_EQ(diagnostics[0].file, "problem.toml");
-    EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
-}
-
-TEST(EigenvalueSolve, CheckSolvableRejectsANodalKernelOnAThreeDimensionalProblem) {
-    const Grid grid = make_grid(2, 2, 2);
-    SolverOptions options = verification_options();
-    options.kernel = KernelChoice::anm;
-    const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
-    ASSERT_EQ(diagnostics.size(), 1U);
-    EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsTheAdjointProblem) {
@@ -253,12 +243,12 @@ TEST(EigenvalueSolve, CheckSolvableAcceptsTheWielandtShiftAtTheFloor) {
 TEST(EigenvalueSolve, CheckSolvableReportsEachFailedCheck) {
     const Grid grid = make_grid(2, 2, 1);
     SolverOptions options = verification_options();
-    options.kernel = KernelChoice::hybrid;
     options.adjoint = true;
+    options.wielandt_shift = 0.5 * minimum_wielandt_shift;
     const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
     ASSERT_EQ(diagnostics.size(), 2U);
-    EXPECT_EQ(diagnostics[0].location, "/settings/kernel");
-    EXPECT_EQ(diagnostics[1].location, "/settings/adjoint");
+    EXPECT_EQ(diagnostics[0].location, "/settings/adjoint");
+    EXPECT_EQ(diagnostics[1].location, "/settings/wielandt_shift");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsDataWithoutFissionProduction) {

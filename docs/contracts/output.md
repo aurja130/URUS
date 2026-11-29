@@ -110,7 +110,7 @@ and the groups below.
 | `counts` | integer `[4][2]` | nodes clamped per state axis (rows in the library contract's vocabulary order: `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`) and side (column 0 below the first point, 1 above the last) |
 
 **`options/`**: every solver option as used, one scalar dataset per setting of problem input
-contract §7 under the same name and type (`kernel` a string, `adjoint` and
+contract §7 under the same name and type (`kernel` and `transverse_leakage` strings, `adjoint` and
 `allow_table_clamps` integers 0 or 1), whether it was given or defaulted. Settings carry no
 `units`.
 
@@ -119,6 +119,7 @@ contract §7 under the same name and type (`kernel` a string, `adjoint` and
 | Dataset | Value |
 |---|---|
 | `kernel` | the `kernel` setting as used: `finite_difference`, `nem`, `anm` or `hybrid` |
+| `transverse_leakage` | the `transverse_leakage` setting as used: `quadratic` or `flat`; the finite-difference kernel does not use it |
 | `eigenvalue_iteration` | `Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))` |
 | `linear_solver` | `BiCGSTAB (Eigen)` |
 | `preconditioner` | `incomplete LU with dual threshold (Eigen IncompleteLUT)` |
@@ -139,11 +140,10 @@ contract §7 under the same name and type (`kernel` a string, `adjoint` and
 | `build_type` | string | the CMake build type; `unspecified` when no build type was set |
 | `wall_time` | float64, `units` = `s` | wall time from the start of `urus` to the end of the solve |
 
-**Methods this engine version provides.** All four kernels. A nodal kernel (`nem`, `anm`,
-`hybrid`) is provided for one-dimensional problems only: a reactor with more than one
-position along more than one axis whose settings ask for one is rejected with exit status 2
-and a diagnostic naming the `kernel` setting. Transverse leakage is flat (milestone 1 plan
-§3 1.5). A problem whose settings ask for `adjoint` = 1 is rejected with exit status 2 and a
+**Methods this engine version provides.** All four kernels, on any reactor. A nodal kernel (`nem`,
+`anm`, `hybrid`) uses the quadratic transverse leakage of TM §5.2, or flat leakage (ρ₁ = ρ₂ = 0)
+when the `transverse_leakage` setting is `flat`. A problem whose settings ask for `adjoint` = 1 is
+rejected with exit status 2 and a
 diagnostic naming the setting. So is one whose `wielandt_shift` is below 1e-6, a floor far above the
 shift of about 1e-16·k at which k + δk rounds to k and the shifted source of TM Eq. (4.8)
 vanishes. So is a problem in which no node has νΣ_f > 0 or no node has
@@ -163,3 +163,4 @@ removed member) needs a new format version.
 | 2026-11-26 | Version 1, frozen at the start of sub-milestone 1.4. |
 | 2026-11-27 | Version 2: `coupling_correction_change` units `cm` -> `1` (D̂ is dimensionless, TM Eqs. (4.1)-(4.2)); plus the clarifications of §2 and §6 (`unspecified` build type; unreadable input and `wielandt_shift` give exit status 2; diagnostics name the settings file and location). Version 1 was frozen on 2026-11-26 and never written. |
 | 2026-11-27 | Format version 2 kept (additive): `convergence/skipped_face_updates` and `convergence/dominance_loss_faces`; `methods/kernel` takes the four kernel names; the nodal kernels provided for one-dimensional problems (§6). |
+| 2026-11-28 | Format version 2 kept (additive): `options/transverse_leakage` and `methods/transverse_leakage`; the nodal kernels are provided on any reactor, with the quadratic transverse leakage of TM §5.2 (flat when set) in place of the one-dimensional restriction (§6). |

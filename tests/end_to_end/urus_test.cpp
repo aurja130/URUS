@@ -391,8 +391,10 @@ TEST_F(UrusEndToEnd, ValidCaseWritesASolutionAndAValidRecord) {
     EXPECT_DOUBLE_EQ(scalar_double(options, "fission_source_l2_tolerance"), 5e-5);
     EXPECT_DOUBLE_EQ(scalar_double(options, "fission_source_linf_tolerance"), 5e-4);
 
+    EXPECT_EQ(scalar_string(options, "transverse_leakage"), "quadratic");
     const H5::Group methods = record.openGroup("methods");
     EXPECT_EQ(scalar_string(methods, "kernel"), "finite_difference");
+    EXPECT_EQ(scalar_string(methods, "transverse_leakage"), "quadratic");
     EXPECT_EQ(scalar_string(methods, "eigenvalue_iteration"),
               "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))");
     EXPECT_EQ(scalar_string(methods, "linear_solver"), "BiCGSTAB (Eigen)");
@@ -421,11 +423,25 @@ TEST_F(UrusEndToEnd, LinkedCaseReadsItsDocumentFilesAndRecordsThem) {
         {root_ / input, directory / "initial_state.h5", fs::path{}, directory / "settings.h5"});
 }
 
-TEST_F(UrusEndToEnd, DefaultKernelIsRejectedWithExitStatus2AndNoOutput) {
-    const fs::path file = fs::path{"default_kernel"} / problem_file;
-    expect_rejected("default_kernel", diagnostic_prefix(file, "/settings/kernel") +
-                                          " kernel \"hybrid\" needs a one-dimensional problem"
-                                          " in this engine version");
+TEST_F(UrusEndToEnd, DefaultKernelConvergesWithQuadraticTransverseLeakage) {
+    const std::string input = write_case("default_kernel");
+    const RunResult run =
+        run_urus(std::format("{} -o default_kernel.h5", shell_quote(input)), "default_kernel");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "default_kernel.h5"));
+
+    const H5::H5File file((root_ / "default_kernel.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    expect_solution(root);
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(string_attribute(record, "reason"), "converged");
+    EXPECT_EQ(scalar_string(record.openGroup("options"), "transverse_leakage"), "quadratic");
+    EXPECT_EQ(scalar_string(record.openGroup("methods"), "kernel"), "hybrid");
+    EXPECT_EQ(scalar_string(record.openGroup("methods"), "transverse_leakage"), "quadratic");
+    const H5::Group convergence = record.openGroup("convergence");
+    EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+    EXPECT_GE(scalar_int(convergence, "nodal_updates"), 1);
+    EXPECT_EQ(scalar_int(convergence, "skipped_face_updates"), 0);
 }
 
 TEST_F(UrusEndToEnd, NodalLineWithTheDefaultHybridKernelConvergesWithoutSkips) {

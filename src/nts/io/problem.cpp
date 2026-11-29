@@ -77,6 +77,16 @@ std::string_view kernel_choice_name(KernelChoice kernel) {
     std::unreachable();
 }
 
+std::string_view transverse_leakage_name(TransverseLeakage shape) {
+    switch (shape) {
+    case TransverseLeakage::quadratic:
+        return "quadratic";
+    case TransverseLeakage::flat:
+        return "flat";
+    }
+    std::unreachable();
+}
+
 namespace {
 
 using detail::check_units;
@@ -118,8 +128,9 @@ constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
 constexpr std::array<std::string_view, 2> composition_members{"library_set", "library_composition"};
 constexpr std::array<std::string_view, 5> initial_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature", "boron"};
-constexpr std::array<std::string_view, 13> settings_members{"kernel",
+constexpr std::array<std::string_view, 14> settings_members{"kernel",
                                                             "kernel_switch_threshold",
+                                                            "transverse_leakage",
                                                             "wielandt_shift",
                                                             "eigenvalue_tolerance",
                                                             "fission_source_l2_tolerance",
@@ -1275,24 +1286,18 @@ constexpr std::array integer_options{
     IntegerOption{.name = "nodal_update_period", .member = &SolverOptions::nodal_update_period},
 };
 
-std::optional<KernelChoice> parse_kernel(std::string_view text) {
-    for (const KernelChoice kernel : std::array{KernelChoice::finite_difference, KernelChoice::nem,
-                                                KernelChoice::anm, KernelChoice::hybrid}) {
-        if (kernel_choice_name(kernel) == text) {
-            return kernel;
-        }
-    }
-    return std::nullopt;
-}
-
-// Check 9, kernel (§7): a string naming one of the four kernels.
-void read_kernel(Reporter& reporter, const H5::Group& group, const std::string& path,
-                 SolverOptions& options) {
-    if (!group.nameExists("kernel")) {
+// Check 9 (§7): a string setting `name` naming one of `choices`, which `expected` lists for the
+// diagnostic. An unknown name is reported and leaves `choice` unchanged.
+template <typename Choice, std::size_t Count>
+void read_named_choice(Reporter& reporter, const H5::Group& group, const std::string& path,
+                       const std::string& name, const std::array<Choice, Count>& choices,
+                       std::string_view (*choice_name)(Choice), std::string_view expected,
+                       Choice& choice) {
+    if (!group.nameExists(name)) {
         return;
     }
-    const std::string location = child_location(path, "kernel");
-    const auto dataset = open_scalar(reporter, group, path, "kernel");
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
     if (!dataset) {
         return;
     }
@@ -1308,14 +1313,13 @@ void read_kernel(Reporter& reporter, const H5::Group& group, const std::string& 
     if (!text) {
         return;
     }
-    const std::optional<KernelChoice> kernel = parse_kernel(*text);
-    if (!kernel) {
-        reporter.add(location, std::format("unknown kernel '{}'; expected finite_difference, nem, "
-                                           "anm or hybrid",
-                                           *text));
-        return;
+    for (const Choice candidate : choices) {
+        if (choice_name(candidate) == *text) {
+            choice = candidate;
+            return;
+        }
     }
-    options.kernel = *kernel;
+    reporter.add(location, std::format("unknown {} '{}'; expected {}", name, *text, expected));
 }
 
 void read_float_options(Reporter& reporter, const H5::Group& group, const std::string& path,
@@ -1385,7 +1389,13 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
         return;
     }
     const H5::Group& group = *settings.root;
-    read_kernel(reporter, group, settings.root_path, options);
+    read_named_choice(reporter, group, settings.root_path, "kernel",
+                      std::array{KernelChoice::finite_difference, KernelChoice::nem,
+                                 KernelChoice::anm, KernelChoice::hybrid},
+                      kernel_choice_name, "finite_difference, nem, anm or hybrid", options.kernel);
+    read_named_choice(reporter, group, settings.root_path, "transverse_leakage",
+                      std::array{TransverseLeakage::quadratic, TransverseLeakage::flat},
+                      transverse_leakage_name, "quadratic or flat", options.transverse_leakage);
     read_float_options(reporter, group, settings.root_path, options);
     read_integer_options(reporter, group, settings.root_path, options);
     read_flag(reporter, group, settings.root_path, "adjoint", options.adjoint);

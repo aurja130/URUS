@@ -171,6 +171,7 @@ default. Every member is a scalar dataset.
 |---|---|---|---|---|---|
 | `kernel` | — | string | `finite_difference` (D̂ = 0), `nem`, `anm` or `hybrid` | `hybrid` | TM §5.8 |
 | `kernel_switch_threshold` | ε_k of TM Eq. (5.27) | float64 | finite, ≥ 0 | 0.01 | O8 |
+| `transverse_leakage` | — | string | `quadratic` (TM Eqs. (5.4)–(5.6)) or `flat` (ρ1 = ρ2 = 0) | `quadratic` | TM §5.2 |
 | `wielandt_shift` | δk of TM Eq. (4.8) | float64 | finite, > 0 | 0.04 | TM §4.4 |
 | `eigenvalue_tolerance` | ε_k of TM Eq. (4.10) | float64 | finite, > 0 | 5e-6 | TM §4.6 |
 | `fission_source_l2_tolerance` | ε_L2 | float64 | finite, > 0 | 5e-5 | TM §4.6 |
@@ -183,7 +184,7 @@ default. Every member is a scalar dataset.
 | `adjoint` | — | integer | 0 (off) or 1 (on) | 0 | — |
 | `allow_table_clamps` | — | integer | 0 (a node state outside its tables is an input error) or 1 (clamped and counted) | 0 | [OURS] (§6) |
 
-The first twelve are the **solver options**. The two ε_k are different quantities: the
+The first thirteen are the **solver options**. The two ε_k are different quantities: the
 kernel switch threshold compares k∞ with k_eff in a node; the eigenvalue tolerance bounds the
 change of k_eff between outer iterations. The tolerance defaults are PARCS's production
 values (milestone 1 plan §2.1); verification runs set the tighter ones explicitly. PARCS
@@ -258,3 +259,4 @@ problem input.
 | 2026-11-19 | §8 item 3 wording after review, behaviour unchanged: item 3 names the unknown root members; unknown members of a named group are reported with that group's section. |
 | 2026-11-20 | Version 2, frozen at the start of sub-milestone 1.3a (the Captain's decision, milestone 1 plan §9): four input documents in place or in linked document files (§2); the library path resolves against the reactor document's file (§5); the initial state's `source` (§6); library coverage is an input error unless `allow_table_clamps` is 1, replacing version 1 §6, where a state outside the table was clamped and counted without error (§6, §7); the settings document holds the solver options of version 1 §7 under the same names and defaults; control signals must be empty (§8). Version 1 is no longer read. |
 | 2026-11-20 | §9 items 3 and 10 wording before delivery, from the first implementation: unknown members and external links of a document's root are reported at item 3, so a member of the control signals document is reported there. |
+| 2026-11-28 | Additive, format version 2 kept: the setting `transverse_leakage` (§7), `quadratic` (default) or `flat`. Every version-2 input keeps its meaning; the engine's nodal method changes: a nodal kernel now uses the quadratic transverse leakage of TM §5.2 by default, where the engine of sub-milestone 1.5 used flat leakage, so a one-dimensional nodal line with non-reflective transverse faces gives a different k; `flat` reproduces the earlier result. The method used is recorded in the output's `methods/transverse_leakage` and provenance. |

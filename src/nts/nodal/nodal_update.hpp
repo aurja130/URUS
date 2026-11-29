@@ -12,6 +12,9 @@
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
+#include <Eigen/Core>
+
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -25,7 +28,37 @@ struct NodalUpdateRecord {
     double largest_change = 0.0;           // max |D̂_applied − D̂_old| over all face-groups
 };
 
-// TM §6.1 step 4.1–4.2 and §6.2, with flat transverse leakage (ρ1 = ρ2 = 0). Every current is
+// The neighbour of a node along one direction on one side, as TM Eq. (5.5) uses it: ℓ̄± per
+// group (cm^-3 s^-1, TM Eq. (5.4)) and r± = h±/h, the ratio of the widths along that direction.
+struct NeighbourLeakage {
+    Eigen::Vector2d average = Eigen::Vector2d::Zero();
+    double width_ratio = 1.0;
+};
+
+// The transverse leakage of a node along one direction, per group, in cm^-3 s^-1: ρ1 (the
+// coefficient of ξ) and ρ2 (the coefficient of 3ξ² − ¼) of TM Eq. (5.4), ξ ∈ [−½, ½].
+struct TransverseShape {
+    Eigen::Vector2d linear = Eigen::Vector2d::Zero();    // ρ1
+    Eigen::Vector2d quadratic = Eigen::Vector2d::Zero(); // ρ2
+};
+
+// TM §5.2 with the ghost node of O7, per group, for a face without neighbour (bounding face or
+// face toward an excluded position). Where the face's albedo is zero in group g the mirror image
+// is taken (ℓ̄±_g = ℓ̄_g, r± = 1); otherwise the zero-leakage ghost (ℓ̄±_g = 0, r± = 1).
+// `self_average` is the node's own ℓ̄ along the direction (cm^-3 s^-1).
+[[nodiscard]] NeighbourLeakage
+missing_neighbour_leakage(const Eigen::Vector2d& self_average,
+                          const std::array<double, energy_group_count>& albedo);
+
+// TM Eqs. (5.5)–(5.6): ρ1 and ρ2 of a node from its own ℓ̄ and its two neighbours along the
+// direction, `minus` and `plus`. For uniform widths (r± = 1) ρ1 = ½(ℓ̄+ − ℓ̄−) and
+// ρ2 = (ℓ̄+ + ℓ̄− − 2ℓ̄)/6.
+[[nodiscard]] TransverseShape transverse_shape(const Eigen::Vector2d& self_average,
+                                               const NeighbourLeakage& minus,
+                                               const NeighbourLeakage& plus);
+
+// TM §6.1 step 4.1–4.2 and §6.2, with the transverse leakage of `options.transverse_leakage`
+// (TM §5.2: quadratic, or flat with ρ1 = ρ2 = 0). Every current is
 // computed from the D̂ of `coupling` before any change; the new D̂ are then applied with the
 // relaxation ω_D of `options`. Preconditions: options.kernel != finite_difference; every
 // discontinuity factor finite and > 0; k_eff > 0; sizes consistent with `reactor`.

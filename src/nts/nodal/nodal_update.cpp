@@ -30,7 +30,9 @@ namespace {
 inline constexpr std::size_t axis_count = 3;
 inline constexpr std::size_t faces_per_axis = 2;
 
-using AxisLeakage = std::array<Eigen::Vector2d, axis_count>; // L_u per axis, per group
+using AxisLeakage = std::array<Eigen::Vector2d, axis_count>;    // L_u per axis, per group
+using AxisTransverse = std::array<Eigen::Vector2d, axis_count>; // ℓ̄_u per axis, per group
+using AxisShapes = std::array<TransverseShape, axis_count>;     // ρ1, ρ2 per axis, per group
 using AxisResponses = std::array<std::optional<NodeResponse>, axis_count>;
 
 // Candidate D̂ of the face-groups solved in this update; `set` marks the slots with a candidate.
@@ -111,30 +113,71 @@ struct Candidates {
     return leakage;
 }
 
-// Step 4.2: the nodal response of node `node` along every direction. The transverse leakage of
-// direction u is the sum of L over the other directions; ρ1 = ρ2 = 0 (TM Eqs. (5.1)-(5.4)).
-[[nodiscard]] AxisResponses responses_of_node(const ReactorDescription& reactor, std::size_t node,
-                                              const NodeCrossSections& xs,
-                                              const SolverOptions& options, double k_eff,
-                                              const Eigen::Vector2d& average_flux,
-                                              const AxisLeakage& leakage) {
+// TM Eq. (5.4): ℓ̄_u of a node is the sum of L over the directions other than u.
+[[nodiscard]] AxisTransverse transverse_of(const AxisLeakage& leakage) {
+    AxisTransverse transverse{Eigen::Vector2d::Zero(), Eigen::Vector2d::Zero(),
+                              Eigen::Vector2d::Zero()};
+    for (std::size_t axis = 0; axis < axis_count; ++axis) {
+        for (std::size_t other = 0; other < axis_count; ++other) {
+            if (other != axis) {
+                transverse[axis] += leakage[other];
+            }
+        }
+    }
+    return transverse;
+}
+
+// The neighbour of `node` along `axis` on the minus or plus side (TM Eq. (5.5)): its ℓ̄ along the
+// same direction and r± = h±/h. A face without neighbour is a missing neighbour (O7).
+[[nodiscard]] NeighbourLeakage neighbour_leakage(const ReactorDescription& reactor,
+                                                 const CmfdCoupling& coupling,
+                                                 const std::vector<AxisTransverse>& transverse,
+                                                 std::size_t node, std::size_t axis, bool plus) {
+    const NodeFace& face = coupling.faces[node][static_cast<std::size_t>(face_of(axis, plus))];
+    if (face.neighbour < 0) {
+        return missing_neighbour_leakage(transverse[node][axis], face.albedo);
+    }
+    const auto other = static_cast<std::size_t>(face.neighbour);
+    return NeighbourLeakage{.average = transverse[other][axis],
+                            .width_ratio = node_width_cm(reactor, other, axis) /
+                                           node_width_cm(reactor, node, axis)};
+}
+
+// TM Eqs. (5.4)–(5.6) for every direction of `node`. The flat option keeps ρ1 = ρ2 = 0.
+[[nodiscard]] AxisShapes shapes_of(const ReactorDescription& reactor, const CmfdCoupling& coupling,
+                                   const SolverOptions& options,
+                                   const std::vector<AxisTransverse>& transverse,
+                                   std::size_t node) {
+    AxisShapes shapes{};
+    if (options.transverse_leakage == TransverseLeakage::flat) {
+        return shapes;
+    }
+    for (std::size_t axis = 0; axis < axis_count; ++axis) {
+        shapes[axis] =
+            transverse_shape(transverse[node][axis],
+                             neighbour_leakage(reactor, coupling, transverse, node, axis, false),
+                             neighbour_leakage(reactor, coupling, transverse, node, axis, true));
+    }
+    return shapes;
+}
+
+// Step 4.2: the nodal response of node `node` along every direction, with the transverse leakage
+// `transverse` (ℓ̄) and the ρ1, ρ2 of `shapes`.
+[[nodiscard]] AxisResponses
+responses_of_node(const ReactorDescription& reactor, std::size_t node, const NodeCrossSections& xs,
+                  const SolverOptions& options, double k_eff, const Eigen::Vector2d& average_flux,
+                  const AxisTransverse& transverse, const AxisShapes& shapes) {
     const NodeKernel kernel =
         select_kernel(options.kernel, xs, k_eff, options.kernel_switch_threshold);
     AxisResponses responses;
     for (std::size_t axis = 0; axis < axis_count; ++axis) {
-        Eigen::Vector2d transverse = Eigen::Vector2d::Zero();
-        for (std::size_t other = 0; other < axis_count; ++other) {
-            if (other != axis) {
-                transverse += leakage[other];
-            }
-        }
         NodeProblem problem;
         problem.width_cm = node_width_cm(reactor, node, axis);
         problem.inverse_eigenvalue = 1.0 / k_eff; // λ = 1/k_eff
         problem.average_flux = average_flux;
-        problem.leakage_average = transverse;
-        problem.leakage_linear = Eigen::Vector2d::Zero();
-        problem.leakage_quadratic = Eigen::Vector2d::Zero();
+        problem.leakage_average = transverse[axis];
+        problem.leakage_linear = shapes[axis].linear;
+        problem.leakage_quadratic = shapes[axis].quadratic;
         responses[axis] = node_response(kernel, xs, problem);
     }
     return responses;
@@ -295,6 +338,33 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
 
 } // namespace
 
+NeighbourLeakage missing_neighbour_leakage(const Eigen::Vector2d& self_average,
+                                           const std::array<double, energy_group_count>& albedo) {
+    NeighbourLeakage neighbour;
+    for (std::size_t group = 0; group < energy_group_count; ++group) {
+        const auto g = static_cast<Eigen::Index>(group);
+        // O7: zero albedo in group g is a mirror image; otherwise the zero-leakage ghost.
+        neighbour.average[g] = (albedo[group] == 0.0) ? self_average[g] : 0.0;
+    }
+    return neighbour;
+}
+
+TransverseShape transverse_shape(const Eigen::Vector2d& self_average, const NeighbourLeakage& minus,
+                                 const NeighbourLeakage& plus) {
+    // TM Eq. (5.5)
+    const Eigen::Vector2d d_plus = (2.0 / (1.0 + plus.width_ratio)) * (plus.average - self_average);
+    const Eigen::Vector2d d_minus =
+        (2.0 / (1.0 + minus.width_ratio)) * (minus.average - self_average);
+    // TM Eq. (5.6)
+    const double denominator = 2.0 * (1.0 + plus.width_ratio + minus.width_ratio);
+    TransverseShape shape;
+    shape.linear =
+        ((1.0 + (2.0 * minus.width_ratio)) * d_plus - (1.0 + (2.0 * plus.width_ratio)) * d_minus) /
+        denominator;
+    shape.quadratic = (d_plus + d_minus) / denominator;
+    return shape;
+}
+
 NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
                                               std::span<const NodeCrossSections> cross_sections,
                                               const SolverOptions& options,
@@ -317,11 +387,17 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
 
     // Steps 4.1 and 4.2: all currents on the old D̂ first, then the nodal responses.
     const std::vector<AxisLeakage> leakage = leakage_by_axis(reactor, coupling, flux);
+    std::vector<AxisTransverse> transverse;
+    transverse.reserve(node_count);
+    for (const AxisLeakage& node_leakage : leakage) {
+        transverse.push_back(transverse_of(node_leakage));
+    }
     std::vector<AxisResponses> responses;
     responses.reserve(node_count);
     for (std::size_t node = 0; node < node_count; ++node) {
-        responses.push_back(responses_of_node(reactor, node, cross_sections[node], options, k_eff,
-                                              average_flux_of(flux, node), leakage[node]));
+        responses.push_back(responses_of_node(
+            reactor, node, cross_sections[node], options, k_eff, average_flux_of(flux, node),
+            transverse[node], shapes_of(reactor, coupling, options, transverse, node)));
     }
 
     // Steps 4.3–5: new D̂ from the responses, then the relaxed application and the dominance

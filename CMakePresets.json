@@ -68,11 +68,17 @@
             "output": { "outputOnFailure": true },
             "execution": { "noTestsAction": "error" }
         },
-        { "name": "dev-gcc", "inherits": "base-test", "configurePreset": "dev-gcc" },
-        { "name": "dev-clang", "inherits": "base-test", "configurePreset": "dev-clang" },
+        {
+            "name": "debug-test",
+            "hidden": true,
+            "inherits": "base-test",
+            "filter": { "exclude": { "name": "^IaeaThreeDimensional\\." } }
+        },
+        { "name": "dev-gcc", "inherits": "debug-test", "configurePreset": "dev-gcc" },
+        { "name": "dev-clang", "inherits": "debug-test", "configurePreset": "dev-clang" },
         {
             "name": "asan-ubsan-clang",
-            "inherits": "base-test",
+            "inherits": "debug-test",
             "configurePreset": "asan-ubsan-clang",
             "environment": {
                 "ASAN_OPTIONS": "abort_on_error=1:detect_leaks=1",
@@ -81,7 +87,7 @@
         },
         {
             "name": "tsan-gcc",
-            "inherits": "base-test",
+            "inherits": "debug-test",
             "configurePreset": "tsan-gcc",
             "environment": { "TSAN_OPTIONS": "halt_on_error=1" }
         },
