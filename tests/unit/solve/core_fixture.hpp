@@ -58,8 +58,9 @@ make_cross_sections(double d1_cm, double d2_cm, double absorption1_per_cm,
 
 namespace nts {
 
-// GoogleTest prints a Wielandt shift rule by its settings name, so the CTest names of the tests
-// parametrized by the rule end in `safeguarded` or `parcs`.
+// GoogleTest prints a Wielandt shift rule by its settings name. gtest_discover_tests builds the
+// CTest name of a parametrized test from that printed value (`# GetParam() = …`), so those names
+// end in `safeguarded` or `parcs`; the GoogleTest names come from each suite's name generator.
 inline std::ostream& operator<<(std::ostream& stream, WielandtShiftRule rule) {
     return stream << wielandt_shift_rule_name(rule);
 }

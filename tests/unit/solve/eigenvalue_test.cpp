@@ -16,6 +16,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
 
 #include <algorithm>
 #include <array>
@@ -473,6 +474,84 @@ TEST(EigenvalueSolve, PositiveOffDiagonalOfMFailsTheMMatrixTest) {
         solve_eigenvalue(system, verification_options(), Parallelism::serial());
     EXPECT_FALSE(solution.convergence.m_matrix);
     EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+}
+
+// TM §4.7 positivity continuation: it continues the outer iteration's own solve A φ' = rhs from
+// the current iterate, so from an iterate with a negative fission source it ends at the solution
+// of that system, which is positive for the M-matrix of finite differences; a solve with the new
+// iterate's own fission source would stay negative and give up.
+TEST(EigenvalueSolve, PositivityContinuationContinuesTheSameLinearSolve) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    const auto n = static_cast<Eigen::Index>(system.migration.rows());
+    const Eigen::VectorXd psi = system.production * Eigen::VectorXd::Ones(n);
+    std::vector<std::size_t> fissile;
+    for (std::size_t node = 0; node < slab.xs.size(); ++node) {
+        if (psi[static_cast<Eigen::Index>(unknown_index(node, 0))] +
+                psi[static_cast<Eigen::Index>(unknown_index(node, 1))] >
+            0.0) {
+            fissile.push_back(node);
+        }
+    }
+    ASSERT_EQ(fissile.size(), 2U);
+
+    // The unshifted step at k = 1: A = M, rhs = ψ, from φ' = −1.
+    SolverOptions options = verification_options();
+    options.inner_reduction = 1.0e-13;
+    options.inner_iteration_limit = 1000;
+    Eigen::VectorXd phi_new = -Eigen::VectorXd::Ones(n);
+    Eigen::VectorXd psi_new = system.production * phi_new;
+    double overlap = psi_new.dot(psi);
+    std::int64_t inner_iterations = 0;
+    const bool positive = detail::continue_until_positive(
+        system, system.migration, psi, fissile, options, Parallelism::serial(), psi, phi_new,
+        psi_new, overlap, inner_iterations);
+    ASSERT_TRUE(positive);
+    EXPECT_GT(inner_iterations, 0);
+
+    const Eigen::SparseMatrix<double> m = system.migration;
+    const Eigen::SparseLU<Eigen::SparseMatrix<double>> lu(m);
+    ASSERT_EQ(lu.info(), Eigen::Success);
+    const Eigen::VectorXd exact = lu.solve(psi);
+    EXPECT_LE((phi_new - exact).lpNorm<Eigen::Infinity>(),
+              1.0e-9 * exact.lpNorm<Eigen::Infinity>());
+    Eigen::VectorXd f_phi;
+    parallel_multiply(system.production, phi_new, f_phi, Parallelism::serial());
+    EXPECT_EQ(psi_new, f_phi);
+    EXPECT_EQ(overlap, parallel_dot(psi_new, psi, Parallelism::serial()));
+}
+
+// TM §4.7: when the exact solve itself has a non-positive fission source (here M is no
+// M-matrix: a large positive coupling of the fast flux of fuel node 0 to fuel node 1), the
+// continuation cannot restore positivity and the solve stops after that outer iteration: not
+// converged, k kept, δ_k = +inf, and no observer report.
+TEST(EigenvalueSolve, FissionSourceThatStaysNonPositiveStopsTheSolve) {
+    const Slab slab = make_slab();
+    CmfdSystem system = slab_system(slab);
+    const auto row = static_cast<Eigen::Index>(unknown_index(0, 0));
+    const auto col = static_cast<Eigen::Index>(unknown_index(1, 0));
+    system.migration.coeffRef(row, col) = 10.0 * system.migration.coeff(row, row);
+
+    // Precondition: the exact first (unshifted) step from φ = 1 has a negative fission source in
+    // fuel node 0.
+    const auto n = static_cast<Eigen::Index>(system.migration.rows());
+    const Eigen::VectorXd psi = system.production * Eigen::VectorXd::Ones(n);
+    const Eigen::SparseMatrix<double> m = system.migration;
+    const Eigen::SparseLU<Eigen::SparseMatrix<double>> lu(m);
+    ASSERT_EQ(lu.info(), Eigen::Success);
+    const Eigen::VectorXd step = system.production * lu.solve(psi);
+    ASSERT_LT(step[row] + step[static_cast<Eigen::Index>(unknown_index(0, 1))], 0.0);
+
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution = solve_eigenvalue(
+        system, verification_options(), Parallelism::serial(), {}, recording_observer(reports));
+    EXPECT_TRUE(solution.convergence.fission_source_not_positive);
+    EXPECT_FALSE(solution.convergence.converged);
+    EXPECT_EQ(solution.convergence.outer_iterations, 1);
+    EXPECT_EQ(solution.k_eff, 1.0);
+    EXPECT_TRUE(std::isinf(solution.convergence.eigenvalue_change));
+    EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+    EXPECT_TRUE(reports.empty());
 }
 
 } // namespace nts::test

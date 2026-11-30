@@ -243,6 +243,17 @@ void expect_bracket_contains(const std::vector<OuterIterationReport>& reports, d
     }
 }
 
+// The bracket is not vacuous: every outer iteration after the first, which starts from the flat
+// flux, gives a finite bracket with a positive lower end (TM Eq. (4.11)).
+void expect_bracket_defined(const std::vector<OuterIterationReport>& reports) {
+    for (const OuterIterationReport& report : reports) {
+        if (report.iteration > 1) {
+            EXPECT_GT(report.lower_bound, 0.0) << "outer " << report.iteration;
+            EXPECT_TRUE(std::isfinite(report.upper_bound)) << "outer " << report.iteration;
+        }
+    }
+}
+
 [[nodiscard]] std::size_t count_non_positive(std::span<const double> values) {
     return static_cast<std::size_t>(std::ranges::count_if(
         values, [](double value) { return !std::isfinite(value) || value <= 0.0; }));
@@ -285,6 +296,7 @@ TEST(FundamentalMode, SafeguardedShiftsConvergeToTheFundamentalMode) {
         EXPECT_EQ(count_non_positive(forward.eigen.flux), 0U);
         EXPECT_TRUE(forward.eigen.convergence.eigenvalue_bracket_proven);
         expect_bracket_contains(forward.reports, k_ref, reference_tolerance);
+        expect_bracket_defined(forward.reports);
         print_run("E1 forward shift " + std::to_string(shift), forward.eigen.convergence,
                   forward.eigen.k_eff);
 
@@ -292,7 +304,10 @@ TEST(FundamentalMode, SafeguardedShiftsConvergeToTheFundamentalMode) {
         ASSERT_TRUE(adjoint.solution.convergence.converged);
         EXPECT_NEAR(adjoint.solution.k_eff, k_ref, reference_tolerance);
         EXPECT_EQ(adjoint.solution.convergence.non_positive_flux_entries, 0);
+        EXPECT_EQ(count_non_positive(adjoint.solution.flux), 0U);
+        EXPECT_TRUE(adjoint.solution.convergence.eigenvalue_bracket_proven);
         expect_bracket_contains(adjoint.reports, k_ref, reference_tolerance);
+        expect_bracket_defined(adjoint.reports);
         print_run("E1 adjoint shift " + std::to_string(shift), adjoint.solution.convergence,
                   adjoint.solution.k_eff);
     }

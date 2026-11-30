@@ -629,8 +629,8 @@ TEST_F(UrusEndToEnd, NotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3
 }
 
 // With one inner iteration and shift 0.01 the forward solve converges in 13 outer iterations and
-// the adjoint needs 18; with the limit at 15 only the adjoint stops short, and the run record names
-// it (output contract §6).
+// the adjoint does not converge within 15; with the limit at 15 only the adjoint stops short, and
+// the run record names it (output contract §6).
 TEST_F(UrusEndToEnd, AdjointNotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3) {
     const std::string input = write_case("adjoint_not_converged");
     const RunResult run = run_urus(std::format("{} -o adjoint_not_converged.h5 --threads {}",

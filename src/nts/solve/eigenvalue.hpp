@@ -16,9 +16,11 @@
 
 #include <Eigen/Core>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -38,12 +40,12 @@ struct ConvergenceState {
     double fission_source_linf_change = 0.0; // δ_L∞, over nodes with νΣ_f > 0
     double residual = 0.0; // ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ at the returned flux and eigenvalue, λ = 1/k
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
-    // TM Eq. (4.11): the running eigenvalue bracket at the end of the solve, over the outer
-    // iterations since the last matrix change; 0 and +inf when none of them gave one.
+    // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration (an iteration
+    // stopped by the positivity check keeps the one before); 0 and +inf when it gave none.
     double eigenvalue_lower_bound = 0.0;
     double eigenvalue_upper_bound = std::numeric_limits<double>::infinity();
-    // The shift rule is safeguarded and the matrix the bracket was taken on passed the M-matrix
-    // test (no positive off-diagonal entry of M).
+    // The shift rule is safeguarded, a bound vector w > 0 with M w ≥ 1 of the final matrix was
+    // found (so M is an M-matrix and the bracket is a bound), and the upper bound is finite.
     bool eigenvalue_bracket_proven = false;
     // The final matrix passed the M-matrix test; selects the reason of a failed
     // fundamental-mode check.
@@ -114,9 +116,10 @@ struct EigenvalueSolution {
 // solution and convergence state are bit-for-bit the same for every thread count.
 // Safeguarded rule (TM §4.7): when ψ' of a shifted iteration is not positive at every fissile
 // node, or ⟨ψ', ψ⟩ ≤ 0, the iteration is redone unshifted (A = M); then, while that still holds,
-// the inner solve is repeated from φ' at most 20 times. If the fission source is still not
-// positive, the solve stops after that outer iteration: not converged, k kept, δ_k = +inf,
-// fission_source_not_positive set, and no observer report or nodal update for it. Under the
+// the same linear solve (same A and right-hand side) continues from φ' at most 20 times. If the
+// fission source is still not positive, the solve stops after that outer iteration: not
+// converged, k kept, δ_k = +inf, fission_source_not_positive set, and no observer report or
+// nodal update for it. Under the
 // safeguarded rule with an M-matrix, a bound vector w > 0 with M w ≥ 1 is found at the start and
 // after each nodal update (up to 20 solves of M w = 1, counted as inner iterations), and the
 // bracket of each iteration is the residual-corrected Eq. (4.11) at φ'; otherwise it is the node
@@ -133,5 +136,23 @@ struct EigenvalueSolution {
                                                   const Parallelism& parallelism,
                                                   const NodalUpdateHook& nodal_update = {},
                                                   const OuterIterationObserver& observer = {});
+
+namespace detail {
+
+// TM §4.7 positivity continuation, used by solve_eigenvalue and declared here for its regression
+// test. While the fission source psi_new = F phi_new is not positive at every node of `fissile`
+// (node indices) or overlap = ⟨psi_new, psi⟩ ≤ 0, continues the solve A phi_new = rhs of the
+// outer iteration from the current phi_new, at most 20 times. Returns whether the fission source
+// is positive at the end; psi_new and overlap follow phi_new, and the inner iterations are added
+// to inner_iterations. Preconditions: as for solve_inner; psi_new = F phi_new and overlap match
+// phi_new on entry.
+[[nodiscard]] bool
+continue_until_positive(const CmfdSystem& system, const SparseMatrix& a, const Eigen::VectorXd& rhs,
+                        const std::vector<std::size_t>& fissile, const SolverOptions& options,
+                        const Parallelism& parallelism, const Eigen::VectorXd& psi,
+                        Eigen::VectorXd& phi_new, Eigen::VectorXd& psi_new, double& overlap,
+                        std::int64_t& inner_iterations);
+
+} // namespace detail
 
 } // namespace nts

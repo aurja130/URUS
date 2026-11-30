@@ -46,7 +46,7 @@ VERIFICATION_EIGENVALUE_TOLERANCE: Final = 1e-12
 VERIFICATION_L2_TOLERANCE: Final = 1e-11
 VERIFICATION_LINF_TOLERANCE: Final = 1e-10
 
-# Between the outer iterations of the forward solve (13) and the adjoint solve (18) of
+# Above the outer iterations of the forward solve (13) and below those of the adjoint solve of
 # adjoint_not_converged at the production tolerances, with one inner iteration and shift 0.01.
 ADJOINT_OUTER_ITERATION_LIMIT: Final = 15
 ADJOINT_NOT_CONVERGED_WIELANDT_SHIFT: Final = 0.01

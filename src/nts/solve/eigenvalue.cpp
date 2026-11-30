@@ -138,23 +138,22 @@ constexpr std::int64_t bound_vector_solve_limit = 20;
     return non_positive == 0;
 }
 
-// TM §4.7 positivity continuation: while the fission source of phi_new is not positive, solve
-// A φ' = (1/k − 1/k_s) Fφ' again from the current φ' (at most positivity_continuation_limit
-// times). Returns whether the fission source is positive at the end; psi_new and overlap follow
-// phi_new, and the inner iterations are added to inner_iterations.
-[[nodiscard]] bool
-continue_until_positive(const CmfdSystem& system, const SparseMatrix& a, double coefficient,
-                        const std::vector<std::size_t>& fissile, const SolverOptions& options,
-                        const Parallelism& parallelism, const Eigen::VectorXd& psi,
-                        Eigen::VectorXd& phi_new, Eigen::VectorXd& psi_new, double& overlap,
-                        std::int64_t& inner_iterations) {
+} // namespace
+
+namespace detail {
+
+bool continue_until_positive(const CmfdSystem& system, const SparseMatrix& a,
+                             const Eigen::VectorXd& rhs, const std::vector<std::size_t>& fissile,
+                             const SolverOptions& options, const Parallelism& parallelism,
+                             const Eigen::VectorXd& psi, Eigen::VectorXd& phi_new,
+                             Eigen::VectorXd& psi_new, double& overlap,
+                             std::int64_t& inner_iterations) {
     std::int64_t continuations = 0;
     while (!fission_source_positive(psi_new, overlap, fissile, parallelism)) {
         if (continuations == positivity_continuation_limit) {
             return false;
         }
         ++continuations;
-        const Eigen::VectorXd rhs = coefficient * psi_new;
         const InnerSolveResult inner =
             solve_inner(system.layout, a, rhs, phi_new, options.inner_reduction,
                         options.inner_iteration_limit, parallelism);
@@ -164,6 +163,10 @@ continue_until_positive(const CmfdSystem& system, const SparseMatrix& a, double 
     }
     return true;
 }
+
+} // namespace detail
+
+namespace {
 
 // One outer iteration's eigenvalue bracket: the lowest and highest row or node estimate, and the
 // number of rows or nodes at which the estimate is not defined. Such an iteration has no bracket.
@@ -359,10 +362,10 @@ struct WielandtShift {
 }
 
 // TM §4.7, safeguarded rule: a shifted step (A = M − F/k_s) whose new fission source is not
-// positive is redone unshifted (A = M, from φ); then continue_until_positive runs on the step's
-// final A. Returns whether the fission source is positive at the end; shift and a hold the
-// step's final shift and matrix, psi_new and overlap follow phi_new, and the inner iterations are
-// added to inner_iterations.
+// positive is redone unshifted (A = M, from φ); then continue_until_positive continues the step's
+// final solve A φ' = (1/k − 1/k_s) ψ. Returns whether the fission source is positive at the end;
+// shift and a hold the step's final shift and matrix, psi_new and overlap follow phi_new, and the
+// inner iterations are added to inner_iterations.
 [[nodiscard]] bool restore_positivity(const CmfdSystem& system, const Eigen::VectorXd& phi,
                                       const Eigen::VectorXd& psi, double inv_k,
                                       const std::vector<std::size_t>& fissile,
@@ -381,8 +384,9 @@ struct WielandtShift {
         parallel_multiply(system.production, phi_new, psi_new, parallelism);
         overlap = parallel_dot(psi_new, psi, parallelism);
     }
-    return continue_until_positive(system, a, inv_k - shift.inv_k_s, fissile, options, parallelism,
-                                   psi, phi_new, psi_new, overlap, inner_iterations);
+    return detail::continue_until_positive(system, a, (inv_k - shift.inv_k_s) * psi, fissile,
+                                           options, parallelism, psi, phi_new, psi_new, overlap,
+                                           inner_iterations);
 }
 
 // TM Eq. (4.11): the bracket of one outer iteration, a bound when f_w (F w of the bound vector)

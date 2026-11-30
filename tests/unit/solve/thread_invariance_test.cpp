@@ -42,29 +42,6 @@ void expect_same_bits(const std::vector<double>& got, const std::vector<double>&
     }
 }
 
-// The adjoint solve (TM Eq. (9.1)): k, flux and every convergence field, bit for bit.
-void expect_same_adjoint(const AdjointSolution& got, const AdjointSolution& want,
-                         std::size_t threads) {
-    EXPECT_EQ(bits_of(got.k_eff), bits_of(want.k_eff)) << "threads " << threads;
-    expect_same_bits(got.flux, want.flux, threads);
-    EXPECT_EQ(got.convergence.converged, want.convergence.converged) << "threads " << threads;
-    EXPECT_EQ(got.convergence.outer_iterations, want.convergence.outer_iterations)
-        << "threads " << threads;
-    EXPECT_EQ(got.convergence.inner_iterations, want.convergence.inner_iterations)
-        << "threads " << threads;
-    EXPECT_EQ(bits_of(got.convergence.eigenvalue_change),
-              bits_of(want.convergence.eigenvalue_change))
-        << "threads " << threads;
-    EXPECT_EQ(bits_of(got.convergence.fission_source_l2_change),
-              bits_of(want.convergence.fission_source_l2_change))
-        << "threads " << threads;
-    EXPECT_EQ(bits_of(got.convergence.fission_source_linf_change),
-              bits_of(want.convergence.fission_source_linf_change))
-        << "threads " << threads;
-    EXPECT_EQ(bits_of(got.convergence.residual), bits_of(want.convergence.residual))
-        << "threads " << threads;
-}
-
 // Every convergence field of a solve, bit for bit: the TM §4.7 bracket, proof flags and checks
 // included.
 void expect_same_convergence(const ConvergenceState& got, const ConvergenceState& want,
@@ -95,6 +72,14 @@ void expect_same_convergence(const ConvergenceState& got, const ConvergenceState
         << "threads " << threads;
     EXPECT_EQ(got.fission_source_not_positive, want.fission_source_not_positive)
         << "threads " << threads;
+}
+
+// The adjoint solve (TM Eq. (9.1)): k, flux and every convergence field, bit for bit.
+void expect_same_adjoint(const AdjointSolution& got, const AdjointSolution& want,
+                         std::size_t threads) {
+    EXPECT_EQ(bits_of(got.k_eff), bits_of(want.k_eff)) << "threads " << threads;
+    expect_same_bits(got.flux, want.flux, threads);
+    expect_same_convergence(got.convergence, want.convergence, threads);
 }
 
 // A 10 × 10 × 11 core with the four corner columns excluded: 1056 nodes, 2112 unknowns, 17 node
