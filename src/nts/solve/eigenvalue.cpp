@@ -65,8 +65,10 @@ namespace {
                              [&v](std::size_t i) { return v[static_cast<Eigen::Index>(i)]; });
 }
 
-// TM Eq. (4.10): the largest relative change of the group-1 fission source over the fissile
-// nodes, max over blocks of node_block_size nodes.
+// TM Eq. (4.10): the largest relative change of the fission source over the fissile nodes, both
+// group rows of each node: Fᵀ has the non-zero row (n,1) = νΣ_f2 w_{n,0} when νΣ_f1 = 0, while the
+// forward row (n,1) is zero. A row with zero numerator counts 0. Max over blocks of
+// node_block_size.
 [[nodiscard]] double fissile_linf_change(const Eigen::VectorXd& psi_new, const Eigen::VectorXd& psi,
                                          const std::vector<std::size_t>& fissile,
                                          const Parallelism& parallelism) {
@@ -75,9 +77,11 @@ namespace {
         [&psi_new, &psi, &fissile](BlockRange range) {
             double linf = 0.0;
             for (std::size_t i = range.begin; i < range.end; ++i) {
-                const auto row = static_cast<Eigen::Index>(unknown_index(fissile[i], 0));
-                linf = std::max(
-                    linf, safe_ratio(std::abs(psi_new[row] - psi[row]), std::abs(psi_new[row])));
+                for (std::size_t group = 0; group < energy_group_count; ++group) {
+                    const auto row = static_cast<Eigen::Index>(unknown_index(fissile[i], group));
+                    const double change = std::abs(psi_new[row] - psi[row]);
+                    linf = std::max(linf, safe_ratio(change, std::abs(psi_new[row])));
+                }
             }
             return linf;
         },
@@ -207,6 +211,7 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     if (sum_of(f_phi, parallelism) < 0.0) {
         phi = -phi;
     }
+    solution.final_system = std::move(rebuilt);
     solution.flux.assign(phi.data(), phi.data() + phi.size());
     return solution;
 }

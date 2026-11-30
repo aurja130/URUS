@@ -25,6 +25,7 @@ add_executable(nts_unit_tests
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp
+    solve/adjoint_test.cpp
     solve/bilu3d_test.cpp
     solve/core_fixture.cpp
     solve/eigenvalue_test.cpp

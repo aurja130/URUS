@@ -11,6 +11,8 @@
 #include "nts/common/sha256.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/solve/adjoint.hpp"
+#include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -166,9 +168,14 @@ int run_urus(int argc, char** argv) {
     const double wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
-    record.classification =
-        nts::classify_run(state.convergence, options.outer_iteration_limit, field.clamp_counts);
+    std::optional<nts::ConvergenceState> adjoint_convergence;
+    if (state.adjoint) {
+        adjoint_convergence = state.adjoint->convergence;
+    }
+    record.classification = nts::classify_run(state.convergence, adjoint_convergence,
+                                              options.outer_iteration_limit, field.clamp_counts);
     record.convergence = state.convergence;
+    record.adjoint_convergence = adjoint_convergence;
     record.clamp_counts = field.clamp_counts;
     record.options = options;
     record.allow_table_clamps = problem.input.allow_table_clamps;
@@ -189,6 +196,14 @@ int run_urus(int argc, char** argv) {
                  state.convergence.eigenvalue_change);
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
+    if (state.adjoint) {
+        const nts::AdjointSolution& adjoint = *state.adjoint;
+        std::println("adjoint k_eff = {:.10f}", adjoint.k_eff);
+        std::println("eigenvalue difference = {:.3e}", adjoint.k_eff - state.k_eff);
+        std::println("adjoint converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",
+                     adjoint.convergence.converged, adjoint.convergence.outer_iterations,
+                     adjoint.convergence.eigenvalue_change);
+    }
     return static_cast<int>(record.classification.exit_status);
 }
 

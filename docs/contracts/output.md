@@ -42,7 +42,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 0 | Valid result: converged, no table clamp | yes |
 | 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
-| 3 | Not converged: the outer iteration limit was reached | yes |
+| 3 | Not converged: the outer iteration limit was reached, in the forward or the adjoint solve | yes |
 | 4 | Converged with table clamps | yes |
 
 When both 3 and 4 apply, the status is 3. The output is written to a temporary file in the
@@ -66,6 +66,12 @@ is left untouched.
 | Dataset | Symbol (TM §2) | Shape | Units |
 |---|---|---|---|
 | `k_eff` | k_eff, the eigenvalue of the last outer iteration (TM Eq. (4.9)) | scalar | `1` |
+| `adjoint_k_eff` | the eigenvalue of the last outer iteration of the adjoint solve (TM Eq. (9.1)) | scalar | `1` |
+| `adjoint_eigenvalue_difference` | `adjoint_k_eff` − `k_eff` | scalar | `1` |
+
+The two adjoint datasets are present exactly when an adjoint was solved: the setting `adjoint`
+is 1 and the forward solve converged. In exact arithmetic the difference is zero (the two are
+eigenvalues of transposed matrices); the run reports it and does not check it.
 
 ## 5. Fields
 
@@ -77,8 +83,15 @@ core equals the thermal power of the initial state (TM §3.3):
 | `flux` | $\bar\phi_g$, node-average scalar flux | `[2][nz][ny][nx]` | `cm^-2 s^-1` |
 | `power` | $P_f^m$, node fission power (TM Eq. (3.10)) | `[nz][ny][nx]` | `W` |
 | `power_density` | $P_f^m / V^m$ | `[nz][ny][nx]` | `W cm^-3` |
+| `adjoint_flux` | $\bar\phi^*_g$, node-average adjoint flux (TM §9.1), present exactly when an adjoint was solved (§4) | `[2][nz][ny][nx]` | `1` |
 
 With exit status 3 the fields are those of the last outer iteration, scaled the same way.
+
+The adjoint flux solves the transpose of the volume-integrated CMFD system of the final
+forward iteration, D̂ frozen: (VM)ᵀφ* = λ(VF)ᵀφ* (TM Eq. (9.1), PARCS §9.4), with M and F of
+TM Eq. (4.7) and V the diagonal of node volumes. It is dimensionless, scaled so that its
+fast-group mean weighted by the forward fission source is 1:
+Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m.
 
 ## 6. Run record
 
@@ -88,7 +101,7 @@ With exit status 3 the fields are those of the last outer iteration, scaled the 
 |---|---|---|
 | `valid` | integer | 1 for exit status 0, else 0 |
 | `exit_status` | integer | the exit status of §2: 0, 3 or 4 |
-| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; or `converged with table clamps: <n> node-axis clamps` |
+| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: adjoint outer iteration limit <n> reached`; or `converged with table clamps: <n> node-axis clamps` |
 
 and the groups below.
 
@@ -107,6 +120,12 @@ and the groups below.
 | `coupling_correction_change` | float64 | `1` | the largest change of a coupling correction D̂ (dimensionless, TM Eq. (4.1)) in the last nodal update; 0 when no nodal update was done |
 | `skipped_face_updates` | integer | — | face-group updates of D̂ skipped by the safeguards (milestone 1 plan §3 1.5: a non-positive flux in TM Eq. (4.3) or (5.26), or a singular kernel or interface system), summed over all nodal updates, an interior face counted once; 0 for the finite-difference kernel |
 | `dominance_loss_faces` | integer | — | face-group pairs with \|D̂_g\| > D̃_g after the last nodal update (TM §6.2), an interior face counted once; 0 when no nodal update was done |
+
+**`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
+`convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
+`residual` is ‖Mᵀw − λFᵀw‖₂ / ‖λFᵀw‖₂), δ_L∞ taken over both group rows of Fᵀw at nodes with
+fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss_faces` and
+`coupling_correction_change` 0 (D̂ is frozen).
 
 **`table_clamps/`**:
 
@@ -128,6 +147,7 @@ contract §7 under the same name and type (`kernel` and `transverse_leakage` str
 | `eigenvalue_iteration` | `Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))` |
 | `linear_solver` | `BiCGSTAB (PARCS §3.2.1)` |
 | `preconditioner` | `BILU3D (PARCS §3.2.3-3.2.6)` |
+| `adjoint_iteration` | `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)`; present exactly when an adjoint was solved (§4) |
 
 **`provenance/`**:
 
@@ -148,9 +168,9 @@ contract §7 under the same name and type (`kernel` and `transverse_leakage` str
 
 **Methods this engine version provides.** All four kernels, on any reactor. A nodal kernel (`nem`,
 `anm`, `hybrid`) uses the quadratic transverse leakage of TM §5.2, or flat leakage (ρ₁ = ρ₂ = 0)
-when the `transverse_leakage` setting is `flat`. A problem whose settings ask for `adjoint` = 1 is
-rejected with exit status 2 and a
-diagnostic naming the setting. So is one whose `wielandt_shift` is below 1e-6, a floor far above the
+when the `transverse_leakage` setting is `flat`. The adjoint flux when the setting `adjoint` is 1
+(§4, §5). A problem whose `wielandt_shift` is below 1e-6 is rejected with exit status 2 and a
+diagnostic naming the setting, a floor far above the
 shift of about 1e-16·k at which k + δk rounds to k and the shifted source of TM Eq. (4.8)
 vanishes. So is a problem in which no node has νΣ_f > 0 or no node has
 κΣ_f > 0, since it has no eigenvalue or no power to scale to; the diagnostic names the problem
@@ -171,3 +191,4 @@ removed member) needs a new format version.
 | 2026-11-27 | Format version 2 kept (additive): `convergence/skipped_face_updates` and `convergence/dominance_loss_faces`; `methods/kernel` takes the four kernel names; the nodal kernels provided for one-dimensional problems (§6). |
 | 2026-11-28 | Format version 2 kept (additive): `options/transverse_leakage` and `methods/transverse_leakage`; the nodal kernels are provided on any reactor, with the quadratic transverse leakage of TM §5.2 (flat when set) in place of the one-dimensional restriction (§6). |
 | 2026-11-29 | Format version 2 kept (additive): the `--threads` option of §2 and `provenance/threads`; `methods/linear_solver` and `methods/preconditioner` take the values of the engine's own BiCGSTAB and BILU3D preconditioner (milestone 1 plan §3 PostM1.6-x1), which replace Eigen's BiCGSTAB and incomplete LU. The converged solution does not depend on the linear solver or the preconditioner (TM §4.5); round-off changes once. |
+| 2026-11-30 | Format version 2 kept (additive): `eigenvalue/adjoint_k_eff`, `eigenvalue/adjoint_eigenvalue_difference`, `fields/adjoint_flux`, `run_record/adjoint_convergence/` and `methods/adjoint_iteration`, present when the setting `adjoint` is 1 and the forward solve converged; the reason `not converged: adjoint outer iteration limit <n> reached` with exit status 3; `adjoint` = 1 no longer rejected (milestone 1 plan §3 1.7). |

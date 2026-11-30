@@ -39,7 +39,7 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class Knobs,CoreThermalHydraulics,PrimaryLoop,Coupling planned
-class ProblemInput,Neutronics,Results,Tooling,Parallelism implemented
+class Tooling,Parallelism,ProblemInput,Neutronics,Results implemented
 class NodalLibrary partial
 ```
 
@@ -153,8 +153,8 @@ Kinetics["Kinetics"] -->|transient source and terms| CmfdSolve
 CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
-class ControlRods,XenonSamarium,CriticalBoron,AdjointEdits,Kinetics,DecayHeat,PinPower planned
-class CrossSectionModel,NodalKernels,EigenvalueSolve,CmfdSolve implemented
+class ControlRods,XenonSamarium,CriticalBoron,Kinetics,DecayHeat,PinPower planned
+class CrossSectionModel,NodalKernels,EigenvalueSolve,CmfdSolve,AdjointEdits implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -165,7 +165,7 @@ class CrossSectionModel,NodalKernels,EigenvalueSolve,CmfdSolve implemented
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen. Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update | implemented |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical. | critical boron, boron | planned |
-| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | planned |
+| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | planned |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | planned |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | planned |
@@ -292,6 +292,25 @@ class ExponentialTransform,ThetaMethod,PrecursorIntegration,TransientFixedSource
 | `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | planned |
 | `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | planned |
 | `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step. | coupling correction, nodal update | planned |
+
+#### L3 · Adjoint and reactivity edits (`AdjointEdits`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+AdjointFlux["Adjoint flux"] -->|importance weights| DynamicReactivity["Dynamic reactivity"]
+AdjointFlux -->|importance weights| PointKineticsParameters["Point-kinetics parameters"]
+class AdjointFlux implemented
+class DynamicReactivity,PointKineticsParameters planned
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `AdjointFlux` | The solution of the transposed coarse-mesh eigenvalue problem of the final forward iteration, coupling corrections frozen and node volumes weighted once, by the same shifted inverse iteration; normalized so that its fast-group mean weighted by the forward fission source is one; its eigenvalue differs from the forward one only by iteration error. | adjoint flux, CMFD, coupling correction, adjoint normalization, eigenvalue difference | implemented |
+| `DynamicReactivity` | The adjoint-weighted reactivity of a changed state, split by cause, with the unexplained remainder that checks the split. | reactivity, adjoint flux | planned |
+| `PointKineticsParameters` | The adjoint-weighted delayed-neutron fractions and generation time of the whole core, used as edits and to check the kinetics against point kinetics. | point kinetics, delayed-neutron precursor, adjoint flux | planned |
 
 ### L2 · Core thermal-hydraulics (`CoreThermalHydraulics`)
 ```mermaid
@@ -439,7 +458,7 @@ class FieldOutput,RunRecord implemented
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `FieldOutput` | Node and pin fields at the requested times: fluxes, powers, temperatures, densities, flows and boron. | solution field, output | implemented |
+| `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, temperatures, densities, flows and boron. Changed 2026-11-30; was "… fluxes, powers, …". | solution field, adjoint flux, output | implemented |
 | `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | planned |
 | `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, and how the result was computed (engine build and thread count). A run whose converged state is clamped is not valid. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count | implemented |
 | `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check | planned |

@@ -17,6 +17,7 @@ add_library(nts_core STATIC
     nts/nodal/interface_solve.cpp
     nts/nodal/nodal_update.cpp
     nts/nodal/node_response.cpp
+    nts/solve/adjoint.cpp
     nts/solve/bilu3d.cpp
     nts/solve/eigenvalue.cpp
     nts/solve/inner_solve.cpp

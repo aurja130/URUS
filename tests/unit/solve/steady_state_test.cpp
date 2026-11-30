@@ -206,25 +206,22 @@ TEST(EigenvalueSolve, CheckSolvableAcceptsNodalKernelsOnAnyDimension) {
     }
 }
 
-TEST(EigenvalueSolve, CheckSolvableRejectsTheAdjointProblem) {
+TEST(EigenvalueSolve, CheckSolvableAcceptsTheAdjointProblem) {
     const Slab slab = make_slab();
     SolverOptions options = verification_options();
     options.adjoint = true;
-    const Diagnostics diagnostics = check_solvable(in_place_input(slab.reactor), options, slab.xs);
-    ASSERT_EQ(diagnostics.size(), 1U);
-    EXPECT_EQ(diagnostics[0].file, "problem.toml");
-    EXPECT_EQ(diagnostics[0].location, "/settings/adjoint");
+    EXPECT_TRUE(check_solvable(in_place_input(slab.reactor), options, slab.xs).empty());
 }
 
 TEST(EigenvalueSolve, CheckSolvableNamesTheLinkedSettingsFile) {
     const Slab slab = make_slab();
     SolverOptions options = verification_options();
-    options.adjoint = true;
+    options.wielandt_shift = 0.0;
     const Diagnostics diagnostics =
         check_solvable(linked_settings_input(slab.reactor), options, slab.xs);
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics[0].file, "settings.toml");
-    EXPECT_EQ(diagnostics[0].location, "/adjoint");
+    EXPECT_EQ(diagnostics[0].location, "/wielandt_shift");
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsAWielandtShiftThatCannotMoveK) {
@@ -245,14 +242,17 @@ TEST(EigenvalueSolve, CheckSolvableAcceptsTheWielandtShiftAtTheFloor) {
 }
 
 TEST(EigenvalueSolve, CheckSolvableReportsEachFailedCheck) {
-    const Grid grid = make_grid(2, 2, 1);
+    Grid grid = make_grid(2, 2, 1);
+    for (NodeCrossSections& node : grid.xs) {
+        node.kappa_fission_j_per_cm = {0.0, 0.0};
+    }
     SolverOptions options = verification_options();
-    options.adjoint = true;
     options.wielandt_shift = 0.5 * minimum_wielandt_shift;
     const Diagnostics diagnostics = check_solvable(in_place_input(grid.reactor), options, grid.xs);
     ASSERT_EQ(diagnostics.size(), 2U);
-    EXPECT_EQ(diagnostics[0].location, "/settings/adjoint");
-    EXPECT_EQ(diagnostics[1].location, "/settings/wielandt_shift");
+    EXPECT_EQ(diagnostics[0].location, "/settings/wielandt_shift");
+    EXPECT_EQ(diagnostics[1].location, "cross sections");
+    EXPECT_NE(diagnostics[1].message.find("fission energy"), std::string::npos);
 }
 
 TEST(EigenvalueSolve, CheckSolvableRejectsDataWithoutFissionProduction) {

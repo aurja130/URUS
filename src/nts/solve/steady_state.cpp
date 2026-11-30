@@ -10,6 +10,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -36,14 +37,6 @@ Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& optio
 
     const std::string file = input.file.string();
     Diagnostics diagnostics;
-    if (options.adjoint) {
-        diagnostics.push_back(Diagnostic{
-            .file = settings_file,
-            .location = settings_prefix + "adjoint",
-            .entry = {},
-            .message = "the adjoint problem is not available in this engine version",
-        });
-    }
     if (options.wielandt_shift < minimum_wielandt_shift) {
         diagnostics.push_back(Diagnostic{
             .file = settings_file,
@@ -152,6 +145,13 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
                            result.flux[index] *= scale;
                        }
                    });
+    // TM Eq. (9.1): the adjoint on the final system, solved after the power scaling so that its
+    // normalization refers to the flux of the result.
+    if (options.adjoint && result.convergence.converged) {
+        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : system;
+        result.adjoint =
+            solve_adjoint(final_system, result.flux, result.volume_cm3, options, parallelism);
+    }
     return result;
 }
 

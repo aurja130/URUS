@@ -11,9 +11,11 @@
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -27,6 +29,8 @@ struct SteadyState {
     std::vector<double> power_w;    // per node: V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2), W
     std::vector<double> volume_cm3; // per node: h_x h_y h_z
     ConvergenceState convergence;
+    // Present exactly when options.adjoint and convergence.converged (milestone 1 plan §3 1.7).
+    std::optional<AdjointSolution> adjoint;
 };
 
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the
@@ -38,7 +42,7 @@ inline constexpr double minimum_wielandt_shift = 1.0e-6;
 // give an eigenvalue and a power (output contract §6, "Methods this engine version provides"):
 // a nodal kernel (options.kernel != finite_difference) is accepted on any reactor (TM §6.1, with
 // the transverse leakage of TM §5.2);
-// !options.adjoint; wielandt_shift >= minimum_wielandt_shift; some node with
+// wielandt_shift >= minimum_wielandt_shift; some node with
 // νΣ_f1 + νΣ_f2 > 0 and some node with κΣ_f1 + κΣ_f2 > 0. One diagnostic per failed check. The
 // settings checks name the file that holds the settings document (the problem input when that
 // document is in place or absent, else its linked file), at `/settings/<name>` in the problem
@@ -52,7 +56,9 @@ inline constexpr double minimum_wielandt_shift = 1.0e-6;
 // nodal kernel the coupling corrections are updated in the eigenvalue iteration
 // (update_coupling_corrections, then assemble_cmfd_system); for finite differences D̂ = 0 and
 // the iteration is the finite-difference one. The result of a solve that did not converge is
-// returned the same way, with convergence.converged == false.
+// returned the same way, with convergence.converged == false. With options.adjoint and a converged
+// forward solve, the adjoint is solved on the final system (solve_adjoint, TM Eq. (9.1)) after the
+// flux scaling, so the forward results are unchanged.
 // Preconditions: check_solvable(…) is empty; cross_sections.size() == reactor.node_count();
 // thermal_power_w > 0.
 [[nodiscard]] SteadyState solve_steady_state(const ReactorDescription& reactor,

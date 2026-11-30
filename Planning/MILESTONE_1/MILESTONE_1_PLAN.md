@@ -2,7 +2,8 @@
 
 **Status.** Approved by the Captain, 2026-11-17, as a working plan: problems found during
 implementation are corrected through §9. Each sub-milestone's contract freezes when its
-session starts (§4).
+session starts (§4). Done 2026-11-30: every sub-milestone closed and the §6 gate passed on
+`67877c0`; merged into `main`.
 
 **Outcome** (Project plan §3). The engine reads a problem input and a nodal library, solves
 the steady-state two-group eigenvalue problem with CMFD and the ANM/NEM hybrid, computes the
@@ -653,6 +654,9 @@ close.
 
 ### 1.7 Adjoint, BEAVRS on the present library, milestone gate
 
+**State.** Done 2026-11-30 on `milestone-1.7`, merged into `milestone-1`; output contract
+format version 2 kept, additive (§9).
+
 **Builds.** The adjoint of the final CMFD operator with D̂ frozen (TM §9.1, Eq. (9.1)), with
 volume weighting applied once, to the transposed volume-integrated system; adjoint flux and
 eigenvalue in the output. `tools/inputs/` gains the BEAVRS writer for the present library:
@@ -665,7 +669,61 @@ difference) also compute the adjoint flux (the Captain, 2026-11-30).
 
 **DBC.** `AdjointEdits` splits into an L3 diagram (adjoint flux, dynamic reactivity,
 point-kinetics parameters); the adjoint flux becomes `implemented`, the rest stays
-`planned`.
+`planned`. `FieldOutput`, `RunRecord` and `InputWriter` change.
+
+**Acceptance.** The forward–adjoint and volume-weighting rows of §5, for finite differences
+and for frozen nodal D̂, both groups, every boundary kind; the adjoint bit-for-bit identical at
+1, 2, 3 and 8 threads; the BEAVRS row of §5 with both kernels; every earlier §5 case unchanged.
+
+**Settled at freeze (2026-11-30).**
+
+- **Method** (TM §9.1, PARCS §9.4, no departure): after a converged forward solve, the
+  per-volume matrices M and F of the final CMFD system (the one the forward residual is taken
+  on; for a nodal kernel the system of the last nodal update, D̂ frozen) are transposed, and
+  Mᵀw = λFᵀw is solved by the same Wielandt-shifted inverse iteration, BiCGSTAB and BILU3D,
+  with the same solver options, from w = 1 and k = 1, without nodal updates. The adjoint flux
+  is φ*_g^m = w_g^m / V^m. This solves the transposed volume-integrated system
+  (VM)ᵀφ* = λ(VF)ᵀφ*, since V is diagonal, and weights the volume once (TM §9.1's warning).
+  Mᵀ and Mᵀ − Fᵀ/k_s keep the CMFD pattern (the node's 2×2 block and same-group neighbours), so
+  the inner solve and its preconditioner apply unchanged.
+- **Fission-source change of the adjoint.** Fᵀw has both groups' rows at a fissile node
+  (νΣ_fg w_1 in row g), while Fφ has only the fast one. δ_L∞ of TM Eq. (4.10) is taken over
+  both group rows of the fissile nodes, a row whose source is zero before and after counting 0;
+  this leaves every forward result bit for bit unchanged.
+- **Normalization** [OURS; PARCS fixes none, the TM §9.2–9.3 edits are ratios]: the adjoint
+  flux is dimensionless, scaled so that its fast-group mean weighted by the forward fission
+  source is 1: Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m with S^m = νΣ_f1 φ_1 + νΣ_f2 φ_2 of the forward
+  solution. Its sign follows.
+- **When it runs.** Only when the setting `adjoint` is 1 and the forward solve converged; a
+  forward solve that did not converge leaves no adjoint (exit status 3 for the forward).
+  `adjoint` = 1 is no longer rejected.
+- **Validity.** A run is valid only if every solve it asked for converged. An adjoint that
+  reaches the outer iteration limit gives exit status 3 with the reason
+  `not converged: adjoint outer iteration limit <n> reached`.
+- **Output** (format version 2 kept, additive): `eigenvalue/adjoint_k_eff` and
+  `eigenvalue/adjoint_eigenvalue_difference` (adjoint minus forward k_eff, reported in every
+  run, checked only by the benchmarks), `fields/adjoint_flux` `[2][nz][ny][nx]` with units `1`,
+  `run_record/adjoint_convergence/` with the datasets of `convergence/`, and
+  `methods/adjoint_iteration`, all present exactly when an adjoint was solved. `urus` prints the
+  adjoint k_eff, the difference and the adjoint convergence state.
+- **Verification.** Forward and adjoint k within 1e-10 at the verification tolerances
+  (finite differences, and frozen D̂ from the hybrid kernel; reflective, vacuum, zero-flux and
+  albedo faces and an excluded-position exterior; non-uniform widths); the volume-weighting
+  case of §5 (Σ₁₂ = 0, νΣ_f2 = 0, non-uniform widths), fast adjoint ∝ fast forward within 1e-9
+  per node, and a transposed-matrix residual check; bit-for-bit thread invariance at 1, 2, 3
+  and 8 threads with both kernels.
+- **BEAVRS writer** (`tools/inputs/`): widths from the library's `provenance/tally_mesh`
+  (15 × 15 × 17; 21.50364 cm radially, 365.76/17 cm axially); node (x, y, z) made of
+  `unrodded_x<x>_y<y>_z<z>` of set `beavrs_full_core`; the fuel positions from
+  `Core.core_lattice_template` of the submodule's `beavrs` package, imported from
+  `external/BEAVRS_minimal` explicitly (a plain `import beavrs` resolves to another
+  checkout) and without writing bytecode into the submodule; P_th = 3411 MWth (BEAVRS 2.0.2
+  specification, Table 1, "Core Power"); T_m = 575 K, unread by this composition set, whose
+  moderator temperature is provenance only. Production tolerances (the defaults).
+- **BEAVRS runs** end to end in every preset: hybrid and finite differences, adjoint on, each
+  exit status 0 (converged, forward and adjoint, no clamps), every forward and adjoint flux
+  finite and positive at every node; k_eff, the eigenvalue difference, the residuals and the
+  convergence states recorded in `CURRENT_PROJECT_STATE.md`.
 
 **Gate.** §6.
 
@@ -777,3 +835,5 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-29 | PostM1.6-x1 details settled during the work (§3): the default inner iteration limit 5 (the Captain's decision; with BILU3D and a limit of 1 the outer iteration diverged on IAEA 3D, PARCS §10.1.7 allows 3 or 5), recorded in the problem input contract §10 with format version 2 kept pending the Captain's confirmation; the axial-slab iteration counts accepted; the inner-solve exits; `asan-ubsan-clang` on LLVM's OpenMP runtime, because `-fopenmp=libgomp` under Clang had silently disabled OpenMP. Timings: IAEA 3D NESTLE in release 7.4 s on one thread and 5.7 s on four, against about 9 min 20 s for the 1.6 engine. |
 | 2026-11-30 | PostM1.6-x1 review and close. Round 1 on `3c23500`: execution layer approved with findings (the floating-point trap test could pass with the trap off in worker threads: the calling thread now never divides, and the test was shown to fail with the trap disabled in the workers; a throwing loop body ended the program at several threads but not at one: every block now runs through a `noexcept` wrapper that calls `std::terminate`, tested at 1 and 4 threads; `bool` partials rejected at compile time); BiCGSTAB and BILU3D approve after one blocker (no dense check of Eq. (3.27) in three dimensions with excluded positions: two tests against an independent dense factor, split and empty rows included) and two minor findings (a const rvalue layout accepted: deleted; equation citations of the backward sweeps corrected); one finding rejected (report a breakdown beyond the inner result: the frozen contract keeps it there); engine and API approved with findings (the invariance tests ran on a uniform core with one kernel: now a 10×10×11 core with excluded columns, mixed faces and widths, both kernel choices and every coupling correction compared; an end-to-end `urus --threads` test at 1, 2, 3 and 8 threads on a 1136-node case; the contract and README entries). Round 2 on `45c92c5`: all three approved, no new finding; two comment nits fixed after. Local CI passed all 14 steps in 918.9 s. |
 | 2026-11-30 | The Captain's decisions before the 1.7 freeze (no Project plan §5.1 item was due): format version 2 confirmed for the `inner_iteration_limit` default change (problem input contract §10); the gate is reviewed by the 1.7 reviewers plus one gate reviewer (§6); both BEAVRS runs also compute the adjoint flux, its eigenvalue difference reported (§3 1.7, §5). |
+| 2026-11-30 | 1.7 started on `milestone-1.7`; contract frozen in §3 1.7 with the details settled there: the adjoint on the transposed final system with w = Vφ* (no departure from TM §9.1 or PARCS §9.4), δ_L∞ over both group rows of the fissile nodes, the normalization to a fission-source-weighted mean fast importance of 1 [OURS], the adjoint only after a converged forward, exit status 3 for an adjoint that does not converge, five additive output members, the BEAVRS writer's data sources (P_th = 3411 MWth from the BEAVRS 2.0.2 specification Table 1) and its runs in every preset. |
+| 2026-11-30 | 1.7 review and milestone 1 gate. Round 1 on `fdd01fc` (local CI passed all 14 steps): Adjoint approved with two findings (A1: no end-to-end test of exit status 3 for an adjoint that stops at its outer iteration limit; the case `adjoint_not_converged` added, large grid, finite differences, production tolerances, limit 11, forward converged in 10 outer iterations, adjoint stopped at 11, the same in four builds; A2: the precondition in the adjoint header worded as its assertion); BEAVRS requested changes (B1: the adjoint flux not checked finite; N1: the run record's kernel, adjoint and tolerance options and `methods/kernel` not checked; both added to the BEAVRS test; N2: the BEAVRS writer imports `openmc` through the submodule, not listed in `pyproject.toml`, kept as a note); the gate reviewer approved with findings G1–G6 (G4 as B1; G3: the BEAVRS test prints every convergence member; G6: the terms "production tolerances" and "present library" defined; G1, G2 and G5 recorded at the close). Round 2 on `67877c0`: all three approved; local CI passed all 14 steps (`CURRENT_PROJECT_STATE.md` §3). Found during the work and logged for the Captain (E1, not a 1.7 rule): with a small Wielandt shift and a distant start the shifted inverse iteration can converge to a higher harmonic and report it converged; TM §2.1 and PARCS have no guard; the default shift is not affected in any case run. The Captain's decision, 2026-11-30: the local CI's tests run in parallel after milestone 1, on their own branch. Closed: nodes `AdjointFlux`, `FieldOutput`, `RunRecord` and `InputWriter` implemented, and with them `AdjointEdits`, `ProblemInput`, `Neutronics` and `Results` by the parent rule; `NodalLibrary` stays partial (DM1). Milestone 1 merged into `main`. |
