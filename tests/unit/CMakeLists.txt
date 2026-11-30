@@ -36,7 +36,9 @@ add_executable(nts_unit_tests
 )
 target_link_libraries(nts_unit_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
-target_include_directories(nts_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")
+target_include_directories(nts_unit_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/tests/unit/common" "${PROJECT_SOURCE_DIR}/tests/unit/solve")
 
-include(GoogleTest)
-gtest_discover_tests(nts_unit_tests DISCOVERY_MODE PRE_TEST)
+# The thread-count sweeps; every other unit test runs serially.
+nts_discover_tests(nts_unit_tests
+    THREADS ${NTS_THREAD_SWEEP_THREADS} "ParallelTest.*:*ThreadCount*")

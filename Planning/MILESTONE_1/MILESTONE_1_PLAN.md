@@ -70,7 +70,8 @@ only). This plan does not commit them.
 Fixed in `CODING_STANDARDS.md` in 1.1. Listed here so that the Captain approves them with
 the plan.
 
-- **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets; Ninja.
+- **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets (the presets need
+  CMake ≥ 4.3 from 1.8); Ninja.
   Dependencies, all GPL-3.0-compatible: HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1
   (MPL-2.0, sparse matrices; its BiCGSTAB and incomplete LU until PostM1.6-x1), GoogleTest 1.17
   (BSD-3-Clause), OpenMP from PostM1.6-x1 (the GCC presets use GCC's libgomp, GPL with the

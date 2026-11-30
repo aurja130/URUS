@@ -174,9 +174,10 @@ protected:
 
         const std::string input = (root_ / problem_dir / "problem.h5").string();
         const std::string output_name = kernel + ".h5";
-        const std::string run_command = std::format(
-            "cd {} && {} {} -o {}", shell_quote(root_.string()), shell_quote(NTS_URUS_EXECUTABLE),
-            shell_quote(input), shell_quote(output_name));
+        const std::string run_command =
+            std::format("cd {} && {} {} -o {} --threads {}", shell_quote(root_.string()),
+                        shell_quote(NTS_URUS_EXECUTABLE), shell_quote(input),
+                        shell_quote(output_name), NTS_TEST_THREADS);
         const RunResult run = run_shell(run_command, "run_" + kernel);
         ASSERT_EQ(run.status, status_ok) << run.err;
         EXPECT_NE(run.out.find("k_eff = "), std::string::npos);

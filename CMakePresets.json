@@ -1,5 +1,5 @@
 {
-    "version": 6,
+    "version": 11,
     "configurePresets": [
         {
             "name": "base",
@@ -66,7 +66,11 @@
             "name": "base-test",
             "hidden": true,
             "output": { "outputOnFailure": true },
-            "execution": { "noTestsAction": "error" }
+            "execution": {
+                "$comment": "jobs \"\" runs as many tests at once as the machine has hardware threads (ctest --parallel without a level); ctest -j N sets another count. A test's PROCESSORS counts against it.",
+                "noTestsAction": "error",
+                "jobs": ""
+            }
         },
         {
             "name": "debug-test",

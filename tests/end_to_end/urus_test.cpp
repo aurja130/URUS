@@ -569,7 +569,8 @@ TEST_F(UrusEndToEnd, AdjointSolvesTheTransposedSystemAndWritesItsMembers) {
 
 TEST_F(UrusEndToEnd, AdjointFluxIsNaNExactlyAtTheExcludedPositions) {
     const std::string input = write_case("adjoint_large_grid");
-    const RunResult run = run_urus(std::format("{} -o adjoint_large_grid.h5", shell_quote(input)),
+    const RunResult run = run_urus(std::format("{} -o adjoint_large_grid.h5 --threads {}",
+                                               shell_quote(input), NTS_TEST_THREADS),
                                    "adjoint_large_grid");
     ASSERT_EQ(run.status, status_ok) << run.err;
     ASSERT_TRUE(fs::exists(root_ / "adjoint_large_grid.h5"));
@@ -625,8 +626,9 @@ TEST_F(UrusEndToEnd, NotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3
 // only the adjoint stops short, and the run record names it (output contract §6).
 TEST_F(UrusEndToEnd, AdjointNotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3) {
     const std::string input = write_case("adjoint_not_converged");
-    const RunResult run = run_urus(
-        std::format("{} -o adjoint_not_converged.h5", shell_quote(input)), "adjoint_not_converged");
+    const RunResult run = run_urus(std::format("{} -o adjoint_not_converged.h5 --threads {}",
+                                               shell_quote(input), NTS_TEST_THREADS),
+                                   "adjoint_not_converged");
     ASSERT_EQ(run.status, status_not_converged) << run.err;
     EXPECT_NE(run.out.find("adjoint converged = false"), std::string::npos) << run.out;
     ASSERT_TRUE(fs::exists(root_ / "adjoint_not_converged.h5"));

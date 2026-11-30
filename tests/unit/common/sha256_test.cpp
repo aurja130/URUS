@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_directory.hpp"
+
 namespace {
 
 std::span<const std::byte> bytes_of(std::string_view text) {
@@ -102,10 +104,8 @@ TEST(RunRecord, IncrementalUpdatesMatchOneShotHash) {
 
 // sha256_file_hex reads in chunks; a file larger than one chunk must hash like its bytes do.
 TEST(RunRecord, FileHashMatchesHashOfItsBytesAcrossChunks) {
-    const std::filesystem::path directory =
-        std::filesystem::temp_directory_path() / "urus_sha256_test";
-    std::filesystem::create_directories(directory);
-    const std::filesystem::path file = directory / "chunked.bin";
+    const nts::test::TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "chunked.bin";
     const std::vector<std::byte> bytes = pattern_bytes((1U << 20U) + 17);
     {
         std::ofstream out(file, std::ios::binary);
@@ -116,12 +116,11 @@ TEST(RunRecord, FileHashMatchesHashOfItsBytesAcrossChunks) {
     const std::expected<std::string, std::string> hash = nts::sha256_file_hex(file);
     ASSERT_TRUE(hash.has_value()) << hash.error();
     EXPECT_EQ(*hash, nts::sha256_hex(bytes));
-    std::filesystem::remove(file);
 }
 
 TEST(RunRecord, MissingFileIsAnErrorNamingThePath) {
-    const std::filesystem::path missing =
-        std::filesystem::temp_directory_path() / "urus_sha256_test" / "no_such_file.bin";
+    const nts::test::TestDirectory scratch;
+    const std::filesystem::path missing = scratch.path() / "no_such_file.bin";
     const std::expected<std::string, std::string> hash = nts::sha256_file_hex(missing);
     ASSERT_FALSE(hash.has_value());
     EXPECT_NE(hash.error().find(missing.string()), std::string::npos) << hash.error();

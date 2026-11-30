@@ -483,7 +483,7 @@ class ToolchainPin,LocalCi partial
 | `ToolchainPin` | The recorded versions of every compiler and tool the project relies on, and the check that the machine still has them. | toolchain pin | partial |
 | `UsageGuard` | The check agents run at batch boundaries that reads the cached usage of the model provider and says whether to continue, wait or stop. | usage guard | implemented |
 | `BuildPresets` | Named build configurations: compilers, OpenMP runtimes, warnings as errors, sanitizers (the thread sanitizer with Archer), release and debug. Changed 2026-11-29; was "Named build configurations: compilers, warnings as errors, sanitizers, release and debug." | build preset, sanitizer, OpenMP, Archer | implemented |
-| `LocalCi` | One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail. | local CI | partial |
+| `LocalCi` | One local script that builds the presets, runs the tests in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters and the concept-map check, and reports pass or fail. Changed 2026-11-30; was "One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail." | local CI, test job, declared threads | partial |
 | `RuntimeChecks` | The checks inside the engine that stop a run where it goes wrong: invariant checks in every build, and floating-point traps in debug and sanitizer builds so that a NaN or an infinity stops the program where it is made. | invariant check, floating-point trap | implemented |
 
 ### L2 · Parallel execution (`Parallelism`)

@@ -88,7 +88,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         (22,),
         "install Clang (dnf install clang)",
     ),
-    _spec("cmake", rf"^cmake version {_NUMERIC_VERSION}", (4, 0), "install CMake"),
+    # CMakePresets.json uses preset schema version 11 (a test preset's empty job count).
+    _spec("cmake", rf"^cmake version {_NUMERIC_VERSION}", (4, 3), "install CMake"),
     _spec("ninja", rf"^{_NUMERIC_VERSION}$", (1, 11), "install Ninja (dnf install ninja-build)"),
     # The interpreter running this check is the one the Python tooling uses.
     ToolSpec(

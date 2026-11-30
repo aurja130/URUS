@@ -97,6 +97,32 @@ def test_each_preset_step_configures_builds_and_tests_its_preset(
     ]
 
 
+def test_jobs_is_passed_to_each_preset_ctest_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_commands(monkeypatch)
+    assert lc.main(["--jobs", "3", "--only", "presets", "--only", "pytest"]) == lc.EXIT_OK
+    capsys.readouterr()
+    expected: list[lc.Command] = [("python3", "-m", "pytest")]
+    for preset in lc.PRESETS:
+        expected += [
+            ("cmake", "--preset", preset),
+            ("cmake", "--build", "--preset", preset),
+            ("ctest", "--preset", preset, "--parallel", "3"),
+        ]
+    assert calls == expected
+
+
+@pytest.mark.parametrize("jobs", ["0", "-2", "many", ""])
+def test_jobs_below_one_or_not_a_number_is_a_usage_error(
+    jobs: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        lc.main(["--jobs", jobs, "--list"])
+    assert stopped.value.code == 2
+    assert "invalid job count" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("name", "argv"),
     [
