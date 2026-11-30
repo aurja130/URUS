@@ -34,7 +34,7 @@ namespace detail {
 // memory, and every reduction folds the per-block partials in block order after the loop
 // (reduce_blocks), never in the order the blocks finished.
 void run_blocks(std::size_t thread_count, std::size_t block_count,
-                void (*call)(void* context, std::size_t block), void* context) {
+                void (*call)(void* context, std::size_t block) noexcept, void* context) {
     NTS_ASSERT(thread_count >= 1, "a parallel loop needs at least one thread");
     if (thread_count == 1 || block_count <= 1) {
         for (std::size_t block = 0; block < block_count; ++block) {

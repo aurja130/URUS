@@ -69,8 +69,9 @@ the plan.
 - **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets; Ninja.
   Dependencies, all GPL-3.0-compatible: HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1
   (MPL-2.0, sparse matrices; its BiCGSTAB and incomplete LU until PostM1.6-x1), GoogleTest 1.17
-  (BSD-3-Clause), OpenMP from PostM1.6-x1 (GCC's libgomp, GPL with the runtime exception;
-  LLVM's libomp and Archer, Apache-2.0 with the LLVM exception). Third-party
+  (BSD-3-Clause), OpenMP from PostM1.6-x1 (the GCC presets use GCC's libgomp, GPL with the
+  runtime exception; the Clang presets use LLVM's libomp, with Archer in `tsan-clang`,
+  Apache-2.0 with the LLVM exception). Third-party
   headers are included as system headers so that warnings-as-errors applies to our code only.
 - **Names** (approved 2026-11-17). Library target `nts_core` and namespace `nts` ("nodal
   thermal-hydraulic simulator"); executable `urus` (Uppsala universitets reaktorsimulator).

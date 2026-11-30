@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -590,35 +591,54 @@ TEST_F(UrusEndToEnd, MalformedCommandLinesAreUsageErrorsWithExitStatus1AndNoOutp
 }
 
 TEST_F(UrusEndToEnd, ThreadCountDoesNotChangeTheResults) {
-    const std::string input = write_case("default_kernel");
+    // large_grid: 1136 nodes and 2272 unknowns span 18 node blocks and 3 vector blocks, so the
+    // parallel loops run in several blocks; the solution must be bit-identical for 1, 2, 3 and 8.
+    // The output flux covers the whole 12 × 12 × 8 grid, excluded positions included.
+    constexpr std::size_t grid_positions = std::size_t{12} * 12 * 8;
+    const auto bits = [](double value) { return std::bit_cast<std::uint64_t>(value); };
+    const std::string input = write_case("large_grid");
     const RunResult serial =
         run_urus(std::format("{} -o serial.h5 --threads 1", shell_quote(input)), "serial");
     ASSERT_EQ(serial.status, status_ok) << serial.err;
-    const RunResult threaded =
-        run_urus(std::format("{} -o threaded.h5 --threads 3", shell_quote(input)), "threaded");
-    ASSERT_EQ(threaded.status, status_ok) << threaded.err;
 
     const H5::H5File one((root_ / "serial.h5").string(), H5F_ACC_RDONLY);
-    const H5::H5File three((root_ / "threaded.h5").string(), H5F_ACC_RDONLY);
-    expect_solution(one.openGroup("/"));
-    expect_solution(three.openGroup("/"));
-    // The solution and the convergence state hold the same bytes for 1 and 3 threads.
-    for (const std::string path :
-         {"eigenvalue", "fields", "run_record/convergence", "run_record/table_clamps"}) {
-        const std::map<std::string, std::vector<std::byte>> expected =
-            raw_datasets(one.openGroup(path));
-        const std::map<std::string, std::vector<std::byte>> actual =
-            raw_datasets(three.openGroup(path));
-        EXPECT_FALSE(expected.empty()) << path;
-        EXPECT_EQ(actual.size(), expected.size()) << path;
-        for (const auto& [name, bytes] : expected) {
-            const auto found = actual.find(name);
-            ASSERT_NE(found, actual.end()) << path << "/" << name;
-            EXPECT_TRUE(bytes == found->second) << path << "/" << name;
-        }
-    }
+    const double k_one = scalar_double(one.openGroup("eigenvalue"), "k_eff");
+    const std::vector<double> flux_one = doubles(one.openGroup("fields"), "flux");
+    ASSERT_EQ(flux_one.size(), 2 * grid_positions);
     EXPECT_EQ(scalar_int(one.openGroup("run_record/provenance"), "threads"), 1);
-    EXPECT_EQ(scalar_int(three.openGroup("run_record/provenance"), "threads"), 3);
+
+    for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
+        const std::string tag = std::format("threaded_{}", threads);
+        const RunResult threaded = run_urus(
+            std::format("{} -o {}.h5 --threads {}", shell_quote(input), tag, threads), tag);
+        ASSERT_EQ(threaded.status, status_ok) << threaded.err;
+
+        const H5::H5File file((root_ / (tag + ".h5")).string(), H5F_ACC_RDONLY);
+        EXPECT_EQ(bits(scalar_double(file.openGroup("eigenvalue"), "k_eff")), bits(k_one))
+            << "threads " << threads;
+        const std::vector<double> flux = doubles(file.openGroup("fields"), "flux");
+        ASSERT_EQ(flux.size(), flux_one.size());
+        for (std::size_t i = 0; i < flux.size(); ++i) {
+            EXPECT_EQ(bits(flux[i]), bits(flux_one[i])) << "entry " << i << " threads " << threads;
+        }
+        // The solution and the convergence state hold the same bytes for every thread count.
+        for (const std::string path :
+             {"eigenvalue", "fields", "run_record/convergence", "run_record/table_clamps"}) {
+            const std::map<std::string, std::vector<std::byte>> expected =
+                raw_datasets(one.openGroup(path));
+            const std::map<std::string, std::vector<std::byte>> actual =
+                raw_datasets(file.openGroup(path));
+            EXPECT_FALSE(expected.empty()) << path;
+            EXPECT_EQ(actual.size(), expected.size()) << path;
+            for (const auto& [name, data] : expected) {
+                const auto found = actual.find(name);
+                ASSERT_NE(found, actual.end()) << path << "/" << name;
+                EXPECT_TRUE(data == found->second) << path << "/" << name;
+            }
+        }
+        EXPECT_EQ(scalar_int(file.openGroup("run_record/provenance"), "threads"),
+                  static_cast<std::int64_t>(threads));
+    }
 }
 
 TEST_F(UrusEndToEnd, RecordsTheThreadCountOfTheRun) {

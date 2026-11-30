@@ -16,7 +16,8 @@ come later; see `Planning/PROJECT_PLAN.md`.
 
 ## Requirements
 
-- GCC or Clang with C++23 support, CMake ≥ 3.28 and Ninja
+- GCC or Clang with C++23 support and OpenMP, CMake ≥ 3.28 and Ninja (the `asan-ubsan-clang`
+  and `tsan-clang` presets use LLVM's OpenMP runtime, `tsan-clang` with its Archer tool)
 - HDF5 ≥ 1.14 with its C++ API, Eigen ≥ 5.0 and GoogleTest
 - Python 3.13 with `h5py` and `numpy`, for writing problem inputs
 
@@ -54,11 +55,13 @@ python3 -m tools.ci.local_ci
 2. Run the engine:
 
    ```sh
-   build/release-gcc/app/urus problem.h5 -o output.h5
+   build/release-gcc/app/urus problem.h5 -o output.h5 [--threads N]
    ```
 
-   `urus` prints the eigenvalue and the convergence state. Diagnostics go to standard
-   error. The output file follows `docs/contracts/output.md`.
+   `--threads N` sets the number of threads, from 1 to 4096; the default is every hardware
+   thread. The results are bit-for-bit the same for every thread count. `urus` prints the
+   eigenvalue and the convergence state. Diagnostics go to standard error. The output file
+   follows `docs/contracts/output.md`.
 
 | Exit status | Meaning | Output written |
 |---|---|---|

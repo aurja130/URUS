@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <type_traits>
 #include <vector>
 
 #include "core_fixture.hpp"
@@ -138,7 +139,172 @@ void expect_bitwise_equal(const Eigen::VectorXd& a, const Eigen::VectorXd& b) {
     }
 }
 
+// Whether Ω keeps the block (n, m) of Δ_j^{-1}: n and m are one node or x-neighbours (PARCS
+// Eq. 3.25). Geometry only, read from the layout.
+[[nodiscard]] bool x_tridiagonal(const CmfdLayout& layout, std::size_t n, std::size_t m) {
+    const auto other = static_cast<std::int64_t>(m);
+    return n == m || layout.neighbours[n][static_cast<std::size_t>(Face::x_minus)] == other ||
+           layout.neighbours[n][static_cast<std::size_t>(Face::x_plus)] == other;
+}
+
+// Dense oracle of PARCS Eqs. (3.19), (3.26), (3.27), built from the entries of the dense matrix and
+// the layout only (no Bilu3d internals). Nodes index 2 × 2 blocks; a node list gives the global
+// ids of the blocks of a dense sub-matrix, in order.
+using NodeList = std::vector<std::size_t>;
+
+[[nodiscard]] Eigen::Index index_of(std::size_t i) {
+    return static_cast<Eigen::Index>(i);
+}
+
+[[nodiscard]] NodeList nodes_in(std::size_t begin, std::size_t end) {
+    NodeList nodes;
+    nodes.reserve(end - begin);
+    for (std::size_t n = begin; n < end; ++n) {
+        nodes.push_back(n);
+    }
+    return nodes;
+}
+
+// The row of every node of the layout.
+[[nodiscard]] std::vector<std::size_t> row_of_nodes(const CmfdLayout& layout) {
+    std::vector<std::size_t> row_of(layout.row_begin.back());
+    for (std::size_t r = 0; r + 1 < layout.row_begin.size(); ++r) {
+        for (std::size_t n = layout.row_begin[r]; n < layout.row_begin[r + 1]; ++n) {
+            row_of[n] = r;
+        }
+    }
+    return row_of;
+}
+
+// The 2 × 2 blocks (rows[i], cols[j]) of `a`, as a dense matrix indexed by list position.
+[[nodiscard]] Eigen::MatrixXd sub_blocks(const Eigen::MatrixXd& a, const NodeList& rows,
+                                         const NodeList& cols) {
+    Eigen::MatrixXd out =
+        Eigen::MatrixXd::Zero(2 * index_of(rows.size()), 2 * index_of(cols.size()));
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        for (std::size_t j = 0; j < cols.size(); ++j) {
+            out.block<2, 2>(2 * index_of(i), 2 * index_of(j)) =
+                a.block<2, 2>(2 * index_of(rows[i]), 2 * index_of(cols[j]));
+        }
+    }
+    return out;
+}
+
+// `m` (indexed as sub_blocks of rows × cols) with every block (rows[i], cols[j]) zeroed unless
+// keep(rows[i], cols[j]) holds.
+template <class Keep>
+[[nodiscard]] Eigen::MatrixXd keep_blocks(Eigen::MatrixXd m, const NodeList& rows,
+                                          const NodeList& cols, Keep keep) {
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        for (std::size_t j = 0; j < cols.size(); ++j) {
+            if (!keep(rows[i], cols[j])) {
+                m.block<2, 2>(2 * index_of(i), 2 * index_of(j)).setZero();
+            }
+        }
+    }
+    return m;
+}
+
+// P_k of PARCS Eq. (3.26) for plane `plane`, over its nodes in row order. Δ_1 = A_1 and
+// Δ_j = A_j − L_j Ω(Δ_{j−1}^{-1}) U_{j−1} (Eq. 3.19), where Ω keeps the x-tridiagonal blocks.
+[[nodiscard]] Eigen::MatrixXd dense_plane_factor(const Eigen::MatrixXd& a, const CmfdLayout& layout,
+                                                 const std::vector<std::size_t>& row_of,
+                                                 std::size_t plane) {
+    const std::size_t rows = layout.rows_per_plane;
+    std::vector<NodeList> row(rows);
+    NodeList nodes;
+    for (std::size_t j = 0; j < rows; ++j) {
+        const std::size_t r = (plane * rows) + j;
+        row[j] = nodes_in(layout.row_begin[r], layout.row_begin[r + 1]);
+        nodes.insert(nodes.end(), row[j].begin(), row[j].end());
+    }
+    std::vector<Eigen::MatrixXd> delta(rows);
+    for (std::size_t j = 0; j < rows; ++j) {
+        delta[j] = sub_blocks(a, row[j], row[j]);
+        if (j > 0 && !row[j].empty() && !row[j - 1].empty()) {
+            const Eigen::MatrixXd inverse = delta[j - 1].inverse();
+            const Eigen::MatrixXd omega = keep_blocks(
+                inverse, row[j - 1], row[j - 1],
+                [&layout](std::size_t n, std::size_t m) { return x_tridiagonal(layout, n, m); });
+            delta[j] -=
+                sub_blocks(a, row[j], row[j - 1]) * omega * sub_blocks(a, row[j - 1], row[j]);
+        }
+    }
+    // Δ of the plane: the row factors on the diagonal, the y-couplings L_2 below and U_2 above.
+    const Eigen::Index size = 2 * index_of(nodes.size());
+    Eigen::MatrixXd diagonal = Eigen::MatrixXd::Zero(size, size);
+    Eigen::Index offset = 0;
+    for (std::size_t j = 0; j < rows; ++j) {
+        const Eigen::Index block = delta[j].rows();
+        diagonal.block(offset, offset, block, block) = delta[j];
+        offset += block;
+    }
+    const Eigen::MatrixXd plane_a = sub_blocks(a, nodes, nodes);
+    const Eigen::MatrixXd lower =
+        keep_blocks(plane_a, nodes, nodes,
+                    [&row_of](std::size_t n, std::size_t m) { return row_of[n] == row_of[m] + 1; });
+    const Eigen::MatrixXd upper =
+        keep_blocks(plane_a, nodes, nodes,
+                    [&row_of](std::size_t n, std::size_t m) { return row_of[m] == row_of[n] + 1; });
+    return (lower + diagonal) *
+           (Eigen::MatrixXd::Identity(size, size) + diagonal.inverse() * upper);
+}
+
+// P of PARCS Eq. (3.27): the block diagonal of the plane factors P_k, with the axial couplings
+// L_3 below and U_3 above, P = (L_3 + diag P_k)(I + diag(P_k)^{-1} U_3).
+[[nodiscard]] Eigen::MatrixXd dense_eq327(const Eigen::MatrixXd& a, const CmfdLayout& layout) {
+    const std::size_t node_count = layout.row_begin.back();
+    const std::size_t rows = layout.rows_per_plane;
+    const std::vector<std::size_t> row_of = row_of_nodes(layout);
+    const auto plane_of = [&row_of, rows](std::size_t n) { return row_of[n] / rows; };
+    const NodeList all = nodes_in(0, node_count);
+    const Eigen::Index dim = 2 * index_of(node_count);
+    Eigen::MatrixXd diagonal = Eigen::MatrixXd::Zero(dim, dim);
+    for (std::size_t k = 0; k < layout.planes; ++k) {
+        const std::size_t begin = layout.row_begin[k * rows];
+        const Eigen::MatrixXd pk = dense_plane_factor(a, layout, row_of, k);
+        diagonal.block(2 * index_of(begin), 2 * index_of(begin), pk.rows(), pk.cols()) = pk;
+    }
+    const Eigen::MatrixXd lower =
+        keep_blocks(a, all, all, [&plane_of](std::size_t n, std::size_t m) {
+            return plane_of(n) == plane_of(m) + 1;
+        });
+    const Eigen::MatrixXd upper =
+        keep_blocks(a, all, all, [&plane_of](std::size_t n, std::size_t m) {
+            return plane_of(m) == plane_of(n) + 1;
+        });
+    return (lower + diagonal) * (Eigen::MatrixXd::Identity(dim, dim) + diagonal.inverse() * upper);
+}
+
+// Checks Bilu3d::solve against the dense Eq. (3.27) on a 3 × 3 × 3 reactor with `excluded`
+// positions, with random non-symmetric couplings in y and z and both groups.
+void expect_matches_dense_eq327(const std::vector<std::size_t>& excluded, std::uint64_t seed) {
+    const ReactorDescription reactor =
+        make_reactor(uniform_widths(3.0, 3), uniform_widths(3.0, 3), uniform_widths(3.0, 3),
+                     all_faces(BoundaryKind::vacuum), {}, excluded);
+    const CmfdLayout layout = make_cmfd_layout(reactor);
+    ValueStream rng(seed);
+    const SparseMatrix a = pattern_matrix(layout, rng, true, true);
+    const Bilu3d preconditioner(layout, a, Parallelism::serial());
+    const Eigen::MatrixXd p = dense_eq327(Eigen::MatrixXd(a), layout);
+
+    const Eigen::VectorXd r = random_vector(static_cast<std::size_t>(a.rows()), rng);
+    Eigen::VectorXd z;
+    preconditioner.solve(r, z);
+    const Eigen::VectorXd want = p.partialPivLu().solve(r);
+    EXPECT_LE((z - want).norm(), 1.0e-12 * want.norm());
+}
+
 } // namespace
+
+// The layout must outlive the preconditioner, so the constructor takes it by lvalue reference only:
+// a temporary, const or not, is rejected at compile time.
+static_assert(
+    std::is_constructible_v<Bilu3d, const CmfdLayout&, const SparseMatrix&, const Parallelism&>);
+static_assert(
+    !std::is_constructible_v<Bilu3d, CmfdLayout&&, const SparseMatrix&, const Parallelism&>);
+static_assert(
+    !std::is_constructible_v<Bilu3d, const CmfdLayout&&, const SparseMatrix&, const Parallelism&>);
 
 // One x-line: a single row has no y or z coupling, so the row factorisation is the exact block LU
 // and P = A (PARCS Eqs. 3.19–3.21 with Ω unused).
@@ -235,6 +401,19 @@ TEST(Bilu3d, TwoRowPlaneMatchesTruncatedRowFactorisation) {
     preconditioner.solve(r, z);
     const Eigen::VectorXd want = p.partialPivLu().solve(r);
     EXPECT_LE((z - want).norm(), 1.0e-12 * want.norm());
+}
+
+// Excluded positions {0, 4} on the 3 × 3 × 3 reactor: plane 0 has the split row y = 1 (gap at x =
+// 1) coupled in y to the row y = 0, and every plane couples in z (PARCS Eqs. 3.26–3.27).
+TEST(Bilu3d, ThreeDimensionalWithExclusionsMatchesDenseEq327) {
+    expect_matches_dense_eq327({0, 4}, 0xB17D0009);
+}
+
+// Excluded positions {3, 4, 5, 10}: row y = 1 of plane 0 is empty, which cuts the y-chain of that
+// plane, and row y = 0 of plane 1 is split into two segments by the gap at x = 1 (PARCS Eqs.
+// 3.19, 3.26–3.27).
+TEST(Bilu3d, EmptyAndSplitRowsMatchDenseEq327) {
+    expect_matches_dense_eq327({3, 4, 5, 10}, 0xB17D000A);
 }
 
 // A real CMFD matrix M − F/k_s on a 3 × 3 × 3 reactor with two excluded positions: the

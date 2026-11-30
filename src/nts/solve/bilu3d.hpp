@@ -29,7 +29,8 @@ public:
     // 2 · node count rows and compressed; every stored entry is a node's own 2 × 2 block or a
     // same-group entry to one of the node's neighbours in `layout`.
     Bilu3d(const CmfdLayout& layout, const SparseMatrix& a, const Parallelism& parallelism);
-    Bilu3d(CmfdLayout&& layout, const SparseMatrix& a, const Parallelism& parallelism) = delete;
+    Bilu3d(const CmfdLayout&& layout, const SparseMatrix& a,
+           const Parallelism& parallelism) = delete;
 
     // z = P^{-1} r, the preconditioned solve of PARCS Eqs. (3.28)–(3.33). Serial; uses no state
     // of the object beyond its factors, so concurrent calls on one object are safe.
@@ -57,9 +58,12 @@ private:
     void subtract_product(std::size_t m, std::size_t m_other, const Eigen::Matrix2d& omega);
     void factor_row(std::size_t begin, std::size_t end);
 
-    // Δ_j^{-1} v on the nodes [begin, end) of one row, in place (Eqs. 3.32–3.33).
+    // Δ_j^{-1} v on the nodes [begin, end) of one row, in place: forward Eq. (3.32), whose
+    // right-hand side is s̃ of Eq. (3.33); then back substitution of the (I + Γ^{-1}F) factor of Eq.
+    // (3.20).
     void solve_row(std::size_t begin, std::size_t end, Eigen::VectorXd& v) const;
-    // P_k^{-1} v on plane `plane`, in place (Eqs. 3.30–3.31); `scratch` is used internally.
+    // P_k^{-1} v on plane `plane`, in place: forward Eq. (3.30) with ŝ of Eq. (3.31), then back
+    // substitution of the (I + Δ^{-1}U) factor of Eq. (3.26); `scratch` is used internally.
     void solve_plane(std::size_t plane, Eigen::VectorXd& v, Eigen::VectorXd& scratch) const;
 
     const CmfdLayout& layout_;

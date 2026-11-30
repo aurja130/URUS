@@ -10,11 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -61,18 +64,32 @@ struct MaxEntry {
 // The floating-point trap must reach the worker threads. Traps are configured here, inside the
 // death-test statement, before the first parallel loop of the process creates the OpenMP pool, so
 // its threads (created by pthread_create, which copies the creating thread's floating-point
-// environment) run with the traps on. Block 0 does nothing; every other block divides 0.0 by 0.0.
+// environment) run with the traps on. The calling thread never divides: it only sleeps, so the
+// workers take the blocks. Every other thread divides 0.0 by 0.0, so the child dies by SIGFPE only
+// if a worker traps.
 void divide_zero_by_zero_in_worker_blocks() {
     nts::configure_floating_point_environment();
     const nts::Parallelism parallelism(4);
-    std::vector<double> results(4, 0.0);
-    nts::for_each_block(parallelism, results.size(), [&results](std::size_t block) {
-        if (block == 0) {
+    const std::thread::id calling_thread = std::this_thread::get_id();
+    std::vector<double> results(64, 0.0);
+    nts::for_each_block(parallelism, results.size(), [&results, calling_thread](std::size_t block) {
+        if (std::this_thread::get_id() == calling_thread) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
             return;
         }
         const volatile double zero = 0.0;
         const volatile double other_zero = 0.0;
         results[block] = zero / other_zero;
+    });
+}
+
+// A body that throws in block 3 of 8. The block trampoline is noexcept, so the exception calls
+// std::terminate on the serial path and on the OpenMP path alike.
+void throw_in_block_three(const nts::Parallelism& parallelism) {
+    nts::for_each_block(parallelism, 8, [](std::size_t block) {
+        if (block == 3) {
+            throw std::runtime_error("block 3 fails");
+        }
     });
 }
 
@@ -264,5 +281,14 @@ TEST(ParallelTest, FloatingPointTrapReachesWorkerBlocks) {
     const std::string previous_style = testing::FLAGS_gtest_death_test_style;
     testing::FLAGS_gtest_death_test_style = "threadsafe";
     EXPECT_EXIT(divide_zero_by_zero_in_worker_blocks(), testing::KilledBySignal(SIGFPE), "");
+    testing::FLAGS_gtest_death_test_style = previous_style;
+}
+
+TEST(ParallelTest, ThrowingBodyTerminatesAtEveryThreadCount) {
+    const std::string previous_style = testing::FLAGS_gtest_death_test_style;
+    testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_EXIT(throw_in_block_three(nts::Parallelism::serial()), testing::KilledBySignal(SIGABRT),
+                "");
+    EXPECT_EXIT(throw_in_block_three(nts::Parallelism(4)), testing::KilledBySignal(SIGABRT), "");
     testing::FLAGS_gtest_death_test_style = previous_style;
 }

@@ -80,7 +80,7 @@ double parallel_dot(const Eigen::VectorXd& x, const Eigen::VectorXd& y,
                              [xd, yd](std::size_t i) { return xd[i] * yd[i]; });
 }
 
-// BiCGSTAB preconditioned by BILU3D (PARCS §3.2.1, Eqs. 3.1–3.11 in the form of the spec): the
+// BiCGSTAB preconditioned by BILU3D (PARCS §3.2.1): the
 // preconditioner is built once per call from `a`; every product, dot and vector update is
 // elementwise or folded in block order, so the iterates are bit-for-bit thread invariant.
 InnerSolveResult solve_inner(const CmfdLayout& layout, const SparseMatrix& a,
@@ -108,7 +108,7 @@ InnerSolveResult solve_inner(const CmfdLayout& layout, const SparseMatrix& a,
         return result;
     }
 
-    // r₀ = b − A x₀ (the residual of x), r̂₀ = r₀, ρ₀ = α = ω₀ = 1, v₀ = p₀ = 0 (spec §3.2.1).
+    // r₀ = b − A x₀ (the residual of x), r̂₀ = r₀, ρ₀ = α = ω₀ = 1, v₀ = p₀ = 0 (PARCS §3.2.1).
     Eigen::VectorXd r(n);
     Eigen::VectorXd ax(n);
     parallel_multiply(a, x, ax, parallelism);
@@ -122,6 +122,7 @@ InnerSolveResult solve_inner(const CmfdLayout& layout, const SparseMatrix& a,
     Eigen::VectorXd t(n);
     const Bilu3d preconditioner(layout, a, parallelism);
 
+    // Stop once the residual norm is at or below reduction × the initial residual (TM §4.5).
     const double target = reduction * result.initial_residual;
     double rho_prev = 1.0;
     double alpha = 1.0;

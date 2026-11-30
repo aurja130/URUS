@@ -840,23 +840,43 @@ TEST(NodalUpdate, QuadraticTransverseLeakageOnAPlaneWithAnExcludedCornerMatchesH
     }
 }
 
-// The nodal update is bit-for-bit the same for every thread count: 6 × 6 × 4 = 144 nodes span
-// three node blocks, and the fluxes are non-uniform so that the D̂ are non-trivial.
+// The nodal update is bit-for-bit the same for every thread count: 6 × 6 × 5 = 180 positions with
+// the four corner columns excluded give 160 nodes in three node blocks. Widths of 8, 10 and 12 cm
+// alternate along each axis; x- reflective, y- albedo {0.3, 0.6}, z- reflective, the rest vacuum,
+// and the exterior of the excluded columns albedo {0.0, 0.5}. One node in three is reflector. The
+// hybrid kernel and non-uniform fluxes make the D̂ non-trivial.
 TEST(NodalUpdate, ResultIsBitIdenticalForEveryThreadCount) {
     std::array<BoundaryCondition, face_count> faces{};
     faces.fill(boundary(BoundaryKind::vacuum));
+    faces[static_cast<std::size_t>(Face::x_minus)] = boundary(BoundaryKind::reflective);
+    faces[static_cast<std::size_t>(Face::y_minus)] = boundary(BoundaryKind::albedo, {0.3, 0.6});
+    faces[static_cast<std::size_t>(Face::z_minus)] = boundary(BoundaryKind::reflective);
+    constexpr std::size_t nx = 6;
+    constexpr std::size_t ny = 6;
+    constexpr std::size_t nz = 5;
+    std::vector<std::size_t> excluded;
+    for (std::size_t z = 0; z < nz; ++z) {
+        for (const std::size_t y : {std::size_t{0}, ny - 1}) {
+            for (const std::size_t x : {std::size_t{0}, nx - 1}) {
+                excluded.push_back((((z * ny) + y) * nx) + x);
+            }
+        }
+    }
     const ReactorDescription reactor = make_reactor(
-        uniform_widths(30.0, 6), uniform_widths(30.0, 6), uniform_widths(20.0, 4), faces);
+        {8.0, 10.0, 12.0, 8.0, 10.0, 12.0}, {8.0, 10.0, 12.0, 8.0, 10.0, 12.0},
+        {8.0, 10.0, 12.0, 8.0, 10.0}, faces, boundary(BoundaryKind::albedo, {0.0, 0.5}), excluded);
     const std::size_t node_count = reactor.node_count();
-    ASSERT_EQ(node_count, 144U);
+    ASSERT_EQ(node_count, 160U);
     std::vector<NodeCrossSections> xs;
+    xs.reserve(node_count);
     std::vector<double> flux(2 * node_count);
     for (std::size_t node = 0; node < node_count; ++node) {
         xs.push_back((node % 3 == 0) ? example_reflector() : example_fuel());
         flux[unknown_index(node, 0)] = 1.0 + (0.013 * static_cast<double>(node));
         flux[unknown_index(node, 1)] = 0.4 + (0.007 * static_cast<double>(node % 11));
     }
-    const SolverOptions options = nodal_options(0.7);
+    SolverOptions options = nodal_options(0.7);
+    options.kernel = KernelChoice::hybrid;
     const auto run = [&](std::size_t threads) {
         Line line = make_line(reactor, xs, flux);
         const NodalUpdateRecord record = update_coupling_corrections(

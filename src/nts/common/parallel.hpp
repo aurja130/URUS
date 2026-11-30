@@ -14,12 +14,14 @@
 // order, and folds the partials in block order, so its value does not depend on the thread count
 // or on which thread ran which block. OpenMP is used only in parallel.cpp.
 //
-// Loop bodies must not throw (an exception leaving a parallel region terminates the program) and
-// must not start another parallel loop. They are called through a const reference, so a body
-// that changes its own captured state does not compile; shared output goes through captured
-// pointers or references to disjoint elements.
+// Loop bodies must not throw. Every block runs through a noexcept trampoline that calls
+// std::terminate on an exception leaving the body, at every thread count, serial included, never
+// only on the parallel path. Bodies must not start another parallel loop. They are called through a
+// const reference, so a body that changes its own captured state does not compile; shared output
+// goes through captured pointers or references to disjoint elements.
 
 #include <cstddef>
+#include <exception>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -78,26 +80,32 @@ namespace detail {
 // thread_count threads, and returns when all have finished. Serial, in block order, on the
 // calling thread when thread_count == 1 or block_count <= 1. Precondition: thread_count >= 1.
 void run_blocks(std::size_t thread_count, std::size_t block_count,
-                void (*call)(void* context, std::size_t block), void* context);
+                void (*call)(void* context, std::size_t block) noexcept, void* context);
 
 } // namespace detail
 
 // Calls body(block) once for each block in [0, block_count), concurrently on up to
 // parallelism.thread_count() threads. `body` is copied once and called through a const
-// reference from every thread.
+// reference from every thread. The body must not throw: an exception terminates the program at
+// every thread count.
 template <class Body>
 void for_each_block(const Parallelism& parallelism, std::size_t block_count, Body&& body) {
     using Callable = std::decay_t<Body>;
     Callable callable(std::forward<Body>(body));
     detail::run_blocks(
         parallelism.thread_count(), block_count,
-        [](void* context, std::size_t block) {
-            std::as_const (*static_cast<Callable*>(context))(block);
+        [](void* context, std::size_t block) noexcept {
+            try {
+                std::as_const (*static_cast<Callable*>(context))(block);
+            } catch (...) {
+                std::terminate();
+            }
         },
         &callable);
 }
 
-// Calls body(range) for each work block of `block_size` items covering [0, item_count).
+// Calls body(range) for each work block of `block_size` items covering [0, item_count). The body
+// must not throw (see for_each_block).
 template <class Body>
 void for_each_range(const Parallelism& parallelism, std::size_t item_count, std::size_t block_size,
                     Body&& body) {
@@ -112,11 +120,16 @@ void for_each_range(const Parallelism& parallelism, std::size_t item_count, std:
 // The deterministic reduction. partial[b] = block_value(range of block b) for every work block
 // of `block_size` items covering [0, item_count), computed concurrently; then, in block order,
 // result = combine(…combine(combine(identity, partial[0]), partial[1])…, partial[n−1]).
-// block_value must compute its partial in item order. With no items the result is `identity`.
+// block_value must compute its partial in item order and must not throw (see for_each_block).
+// With no items the result is `identity`. T must not be bool: a packed std::vector<bool> would
+// share words between neighbouring blocks.
 template <class T, class BlockValue, class Combine>
 [[nodiscard]] T reduce_blocks(const Parallelism& parallelism, std::size_t item_count,
                               std::size_t block_size, T identity, BlockValue&& block_value,
                               Combine&& combine) {
+    static_assert(!std::is_same_v<T, bool>,
+                  "reduce_blocks partials must not be bool: std::vector<bool> packs neighbouring "
+                  "blocks into shared words");
     const std::size_t blocks = block_count(item_count, block_size);
     std::vector<T> partials(blocks, identity);
     T* const partial_data = partials.data();

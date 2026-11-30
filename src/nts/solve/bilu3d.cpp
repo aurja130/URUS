@@ -201,7 +201,7 @@ void Bilu3d::factor_row(std::size_t begin, std::size_t end) {
 }
 
 void Bilu3d::solve_row(std::size_t begin, std::size_t end, Eigen::VectorXd& v) const {
-    // Forward: u′_i = Γ_i^{-1}(v_i − H_i u′_{i−1}) (Eq. 3.32).
+    // Forward (Eq. 3.32; v_i is s̃_i of Eq. 3.33): u′_i = Γ_i^{-1}(v_i − H_i u′_{i−1}).
     for (std::size_t n = begin; n < end; ++n) {
         Eigen::Vector2d rhs = load(v, n);
         if (n > begin) {
@@ -209,7 +209,8 @@ void Bilu3d::solve_row(std::size_t begin, std::size_t end, Eigen::VectorXd& v) c
         }
         store(v, n, nodes_[n].gamma_inv * rhs);
     }
-    // Backward: u_i = u′_i − Γ_i^{-1} F_i u_{i+1} (Eq. 3.33).
+    // Backward: u_i = u′_i − Γ_i^{-1} F_i u_{i+1}, the back substitution of the (I + Γ^{-1}F)
+    // factor of Eq. (3.20).
     for (std::size_t n = end; n-- > begin;) {
         if (n + 1 < end) {
             store(v, n, load(v, n) - (nodes_[n].gamma_inv * (nodes_[n].f * load(v, n + 1))));
@@ -219,7 +220,8 @@ void Bilu3d::solve_row(std::size_t begin, std::size_t end, Eigen::VectorXd& v) c
 
 void Bilu3d::solve_plane(std::size_t plane, Eigen::VectorXd& v, Eigen::VectorXd& scratch) const {
     const std::size_t rows = layout_.rows_per_plane;
-    // Forward (Eq. 3.30): Δ_j w′_j = t_j − L_j w′_{j−1}, L_j acting through the y-minus couplings.
+    // Forward (Eq. 3.30; t_j = ŝ_j of Eq. 3.31): Δ_j w′_j = t_j − L_j w′_{j−1}, L_j acting
+    // through the y-minus couplings.
     for (std::size_t j = 0; j < rows; ++j) {
         const std::size_t row = (plane * rows) + j;
         const std::size_t begin = layout_.row_begin[row];
@@ -236,7 +238,8 @@ void Bilu3d::solve_plane(std::size_t plane, Eigen::VectorXd& v, Eigen::VectorXd&
         }
         solve_row(begin, end, v);
     }
-    // Backward (Eq. 3.31): w_j = w′_j − Δ_j^{-1}(U_j w_{j+1}), U_j through the y-plus couplings.
+    // Backward: w_j = w′_j − Δ_j^{-1}(U_j w_{j+1}), the back substitution of the (I + Δ^{-1}U)
+    // factor of Eq. (3.26), U_j through the y-plus couplings.
     for (std::size_t j = rows - 1; j-- > 0;) {
         const std::size_t row = (plane * rows) + j;
         const std::size_t begin = layout_.row_begin[row];
