@@ -102,8 +102,9 @@ reactivity edits). A converged BEAVRS run on the present library.
 **Prerequisites.** §5.1.
 
 **State.** Done 2026-11-30 (milestone 1 plan; gate results in `CURRENT_PROJECT_STATE.md` §3).
-Reopened 2026-11-30 for sub-milestone 1.8, the safeguarded Wielandt shift (departure D6,
-TM §4.7), approved by the Captain; milestone 2 starts after it.
+Reopened 2026-11-30 for sub-milestone 1.8, the parallel local CI, and 1.9, the safeguarded
+Wielandt shift (departure D6, TM §4.7), both approved by the Captain; milestone 2 starts after
+them.
 
 ### Milestone 2 · Coupled steady state
 
@@ -419,3 +420,4 @@ each one is due.
 | 2026-11-23 | The Captain's decision: before the pilot (scope 3), DM1 runs the development library, all 15 compositions on the proposed 4 × 6 × 8 × 6 grid at 1e6 active histories (17,280 runs, the 4,800 of the coarse tier first), with the library tallies for the xenon and samarium chains (L7) and the detector response (L10), on a 192-core server without root rights; production statistics (1e7 proposed) stay open. |
 | 2026-11-26 | The Captain's proposal recorded as P9 (§6): BWR cores once the core components are built and PWRs are handled properly; `VISION.md` §8 gains the open question. No scope change until decided. |
 | 2026-11-30 | The Captain's decision on E1: the safeguarded Wielandt shift (relaxed Noda iteration) approved as departure D6 (TM §4.7, §20.2); milestone 1 reopened for sub-milestone 1.8 (milestone 1 plan §3), which comes before milestone 2. |
+| 2026-11-30 | The Captain's decision: the parallel local CI becomes sub-milestone 1.8 and the safeguarded Wielandt shift moves to 1.9, so that its gate runs on the faster CI. |

@@ -3,8 +3,8 @@
 **Status.** Approved by the Captain, 2026-11-17, as a working plan: problems found during
 implementation are corrected through §9. Each sub-milestone's contract freezes when its
 session starts (§4). Done 2026-11-30: every sub-milestone closed and the §6 gate passed on
-`67877c0`; merged into `main`. Reopened the same day for sub-milestone 1.8 (§3), the Captain's
-decision on E1; milestone 2 starts after it.
+`67877c0`; merged into `main`. Reopened the same day for sub-milestones 1.8 and 1.9 (§3), the
+Captain's decisions on the local CI and on E1; milestone 2 starts after them.
 
 **Outcome** (Project plan §3). The engine reads a problem input and a nodal library, solves
 the steady-state two-group eigenvalue problem with CMFD and the ANM/NEM hybrid, computes the
@@ -30,7 +30,8 @@ core of Project plan §2 item 3.
 | 1.6 Transverse leakage and the three-dimensional nodal solution | Solve two- and three-dimensional cores with the nodal method, checked on the IAEA 2D and 3D benchmarks | `TransverseLeakage`; `NodalKernels` and `CmfdSolve` change |
 | PostM1.6-x1 Parallel processing architecture | Run any solve on every core of the machine with `urus --threads`, the results bit-for-bit identical for every thread count, and the inner iteration on PARCS's BILU3D preconditioner | `Parallelism`, `ThreadCount`, `ThreadPool`, `WorkBlocks`, `DeterministicReduction`, `ThreadInvariance`, `CmfdAssembly`, `InnerIteration`, `Bilu3d`; `EigenvalueSolve`, `RunRecord`, `BuildPresets` and `LocalCi` change |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | Get the adjoint flux, and run BEAVRS end to end on the present library | Adjoint flux part of `AdjointEdits` |
-| 1.8 Safeguarded eigenvalue iteration | Trust that a converged eigenvalue is the fundamental one for any Wielandt shift and start: the shift stays above a proven upper bound on k, the run record reports the bracket around k, and a converged flux that changes sign is rejected | `EigenvalueSolve` (its rule diagram gains the bracket and the fundamental-mode check), `AdjointFlux`, `SolverOptions`, `RunRecord` change |
+| 1.8 Parallel local CI | Run the local CI with each preset's tests in parallel on every core, the results unchanged, and install the toolchain Python from the project's own dependency list | `LocalCi` changes; `ToolchainPin` if its check names `openmc` |
+| 1.9 Safeguarded eigenvalue iteration | Trust that a converged eigenvalue is the fundamental one for any Wielandt shift and start: the shift stays above a proven upper bound on k, the run record reports the bracket around k, and a converged flux that changes sign is rejected | `EigenvalueSolve` (its rule diagram gains the bracket and the fundamental-mode check), `AdjointFlux`, `SolverOptions`, `RunRecord` change |
 
 ## 1. Decisions and prerequisites
 
@@ -729,11 +730,64 @@ and for frozen nodal D̂, both groups, every boundary kind; the adjoint bit-for-
 
 **Gate.** §6.
 
-### 1.8 Safeguarded eigenvalue iteration
+### 1.8 Parallel local CI
+
+**State.** Proposed 2026-11-30; the Captain decided the same day that the local CI's tests
+run in parallel after milestone 1, on their own branch, and that this comes before 1.9 so
+that 1.9's gate runs on the faster CI. Not started. The contract freezes when its session
+starts, on `milestone-1.8` from `main`, into which it merges with `git merge --no-ff`.
+
+**Why.** The milestone 1 gate's local CI took about 40 minutes (presets `dev-gcc` 281.8 s,
+`dev-clang` 232.5 s, `asan-ubsan-clang` 801.0 s, `tsan-clang` 922.3 s, `release-gcc` 83.2 s,
+clang-tidy 109.7 s; `CURRENT_PROJECT_STATE.md` §3). Each preset's `ctest` runs one test at
+a time on a 20-thread machine. Every later gate runs the local CI at least once per review
+round.
+
+**Builds.**
+- **Parallel tests in every preset.** `ctest` runs each preset's tests in parallel, as many
+  jobs as the machine has hardware threads unless set otherwise.
+- **Unique temporary paths.** Every test that writes files does so under a path unique to
+  that test and run, and removes it afterwards, so two tests running at once never share a
+  file.
+- **No oversubscription.** Each test that starts worker threads declares how many it uses,
+  so `ctest` counts them against its job limit. The thread-invariance tests run up to 8
+  threads.
+- **The toolchain Python's dependency list (note N2).** `pyproject.toml` lists `openmc`,
+  which the BEAVRS input writer imports through the submodule's `beavrs` package.
+
+**Settled at freeze.**
+- The job count's default and how the local CI exposes it.
+- How `openmc` is listed: a required dependency, or an optional group for the input writers
+  with the toolchain check naming it.
+- Whether independent presets also build at the same time. Proposed: no; the builds already
+  use every core.
+
+**DBC.** `LocalCi` changes (its tests run in parallel); `ToolchainPin` changes only if the
+toolchain check comes to name `openmc`. No new node expected.
+
+**Acceptance.**
+- **Same results.** The local CI passes all its steps, with the same tests passing and
+  skipped in every preset as at the milestone 1 gate (1304 per debug preset; 1305 of 1306 in
+  release, one skipped).
+- **Not flaky.** Every preset's tests pass three times in a row in parallel, the sanitizer
+  presets included.
+- **Threads.** The thread-invariance tests stay bit-for-bit identical.
+- **Timing.** Every step's wall time is recorded beside the milestone 1 gate's.
+- **Python.** `python3 -m tools.toolchain.check_toolchain` passes.
+
+**Not in scope.**
+- Changes to any test's assertions or tolerances.
+- A CI service outside this machine.
+
+**Gate.** §6 for this sub-milestone: its acceptance, the local CI, and one reviewer (tooling)
+on one verified snapshot.
+
+### 1.9 Safeguarded eigenvalue iteration
 
 **State.** Proposed 2026-11-30; method approved by the Captain the same day (departure D6,
-TM §4.7). Not started. The contract freezes when its session starts, on `milestone-1.8` from
-`main`, into which it merges with `git merge --no-ff` (`milestone-1` is already merged).
+TM §4.7). Not started; follows 1.8. The contract freezes when its session starts, on
+`milestone-1.9` from `main` after 1.8 is merged, into which it merges with
+`git merge --no-ff`.
 
 **Why (E1).** With a small Wielandt shift and a distant start, the shifted inverse iteration of
 TM §4.4 can converge to a higher harmonic and report it as converged: the large grid with
@@ -938,4 +992,5 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | The Captain's decisions before the 1.7 freeze (no Project plan §5.1 item was due): format version 2 confirmed for the `inner_iteration_limit` default change (problem input contract §10); the gate is reviewed by the 1.7 reviewers plus one gate reviewer (§6); both BEAVRS runs also compute the adjoint flux, its eigenvalue difference reported (§3 1.7, §5). |
 | 2026-11-30 | 1.7 started on `milestone-1.7`; contract frozen in §3 1.7 with the details settled there: the adjoint on the transposed final system with w = Vφ* (no departure from TM §9.1 or PARCS §9.4), δ_L∞ over both group rows of the fissile nodes, the normalization to a fission-source-weighted mean fast importance of 1 [OURS], the adjoint only after a converged forward, exit status 3 for an adjoint that does not converge, five additive output members, the BEAVRS writer's data sources (P_th = 3411 MWth from the BEAVRS 2.0.2 specification Table 1) and its runs in every preset. |
 | 2026-11-30 | 1.7 review and milestone 1 gate. Round 1 on `fdd01fc` (local CI passed all 14 steps): Adjoint approved with two findings (A1: no end-to-end test of exit status 3 for an adjoint that stops at its outer iteration limit; the case `adjoint_not_converged` added, large grid, finite differences, production tolerances, limit 11, forward converged in 10 outer iterations, adjoint stopped at 11, the same in four builds; A2: the precondition in the adjoint header worded as its assertion); BEAVRS requested changes (B1: the adjoint flux not checked finite; N1: the run record's kernel, adjoint and tolerance options and `methods/kernel` not checked; both added to the BEAVRS test; N2: the BEAVRS writer imports `openmc` through the submodule, not listed in `pyproject.toml`, kept as a note); the gate reviewer approved with findings G1–G6 (G4 as B1; G3: the BEAVRS test prints every convergence member; G6: the terms "production tolerances" and "present library" defined; G1, G2 and G5 recorded at the close). Round 2 on `67877c0`: all three approved; local CI passed all 14 steps (`CURRENT_PROJECT_STATE.md` §3). Found during the work and logged for the Captain (E1, not a 1.7 rule): with a small Wielandt shift and a distant start the shifted inverse iteration can converge to a higher harmonic and report it converged; TM §2.1 and PARCS have no guard; the default shift is not affected in any case run. The Captain's decision, 2026-11-30: the local CI's tests run in parallel after milestone 1, on their own branch. Closed: nodes `AdjointFlux`, `FieldOutput`, `RunRecord` and `InputWriter` implemented, and with them `AdjointEdits`, `ProblemInput`, `Neutronics` and `Results` by the parent rule; `NodalLibrary` stays partial (DM1). Milestone 1 merged into `main`. |
-| 2026-11-30 | The Captain's decision on E1, after a literature review (MPACT Theory Manual §7.7.2; Noda 1971; Elsner 1976; Jia, Lin and Liu, arXiv:1309.3926; Oh and Kim 2022): the safeguarded Wielandt shift, a relaxed Noda iteration, approved as departure D6 (TM §4.7, §20.2). Milestone 1 reopened for sub-milestone 1.8 (§3), proposed and not yet frozen; milestone 2 starts after it. |
+| 2026-11-30 | The Captain's decision on E1, after a literature review (MPACT Theory Manual §7.7.2; Noda 1971; Elsner 1976; Jia, Lin and Liu, arXiv:1309.3926; Oh and Kim 2022): the safeguarded Wielandt shift, a relaxed Noda iteration, approved as departure D6 (TM §4.7, §20.2). Milestone 1 reopened for it as sub-milestone 1.8 (§3), proposed and not yet frozen; milestone 2 starts after it. |
+| 2026-11-30 | The Captain's decision: the parallel local CI and note N2 (`openmc` in `pyproject.toml`) become sub-milestone 1.8, and the safeguarded eigenvalue iteration moves to 1.9, so that 1.9's gate runs on the faster CI and its new tests use the parallel-safe test helpers from the start. |

@@ -387,7 +387,7 @@ $$
 PARCS recommends $\delta k=0.04$ for LWR problems: a smaller shift converges the outer
 iteration faster but makes the linear system (4.8) less diagonally dominant (PARCS §2.1). The
 shift is an input. $\delta k\to\infty$ recovers the unshifted power iteration. From milestone 1
-sub-milestone 1.8 the shifted eigenvalue follows §4.7 [DEPARTURE D6]; the rule above stays
+sub-milestone 1.9 the shifted eigenvalue follows §4.7 [DEPARTURE D6]; the rule above stays
 selectable.
 
 ### 4.5 Linear solver [PARCS]
@@ -439,7 +439,7 @@ positive only while $k_s^{(i)}$ exceeds the fundamental eigenvalue $k_0$. Starte
 $k_0$ with a small $\delta k$, the iteration can converge to a higher harmonic, a flux that
 changes sign, and report it as converged (E1: large grid, finite differences, $\delta k=0.01$,
 $k=1.1148782$ against $k_0=1.1815719$, 1116 non-positive flux entries; milestone 1 plan §3
-1.8). The MPACT Theory Manual (CASL-U-2019-1874-001, §7.7.2) states the failure; PARCS §2.1
+1.9). The MPACT Theory Manual (CASL-U-2019-1874-001, §7.7.2) states the failure; PARCS §2.1
 has no guard. The rule below places $k_s$ above a proven upper bound on $k_0$. It is the Noda
 iteration (T. Noda, *Numer. Math.* 17, 382–386, 1971) relaxed by the margin $\delta k$.
 
@@ -2758,7 +2758,7 @@ the Captain asks.
 | D3 | Exact integration of the xenon and samarium chains over a step (10.5)–(10.8) | PARCS Eqs. (9.27)–(9.30), explicit Euler | Xenon transients last days. Explicit Euler is first order and unstable for steps of several hours; the exact form costs the same. | (10.4), with a step limit. | Approved |
 | D4 | Decay-heat groups integrated with the power linear over the step (12.3) | PARCS Eq. (9.16), power frozen at the start of the step | Second order, consistent with the precursor treatment (11.4); same cost. | (12.2). | Approved |
 | D5 | Rod three-node problem solved with the kernels of §5 on material segments (§8.3) | PARCS §9.3, fine-mesh finite differences | The finite-difference current is 6 % off at PARCS's 10 meshes per node and steps as a tip crosses a node boundary; the kernel form is exact in 1D and continuous with the two-node result. | (8.4) with a demonstrated $N_\text{fine}$. | Approved on condition: (8.4) first, D5 adopted only after passing the two tests of §8.3 |
-| D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration after a matrix change unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per matrix change. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.8 |
+| D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration after a matrix change unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per matrix change. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.9 |
 
 ### 20.3 Choices where both references are silent
 
