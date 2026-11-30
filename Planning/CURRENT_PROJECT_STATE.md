@@ -8,7 +8,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
 | Milestone | Branch | State |
 |---|---|---|
-| 1 Core engine | `milestone-1` | In progress since 2026-11-17 ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17) |
+| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17) |
 | DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (17,280 runs at 1e6 active histories with the library tallies, coarse tier of 4,800 first) is set up for the 192-core server, manual in `dm1_sizing/README.md`; not yet started. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | — | Not started |
@@ -29,7 +29,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
 | 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
 | PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Done 2026-11-30; merged into `milestone-1` (problem input and output contracts format version 2: the inner iteration limit default changed to 5, one dataset added; `urus --threads`) |
-| 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
+| 1.7 Adjoint, BEAVRS on the present library, milestone gate | `milestone-1.7` | Done 2026-11-30; merged into `milestone-1` (output contract format version 2, additive: the adjoint flux, eigenvalue, convergence state and method added; the adjoint setting no longer rejected) |
 
 ## 2. Prerequisites
 
@@ -74,6 +74,81 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Milestone 1 gate (1.7 close), 2026-11-30, on snapshot `67877c0`: the three 1.7 reviewers
+(adjoint; BEAVRS runs; gate) approved after two rounds (ledger in plan §9); after their approval
+only `Planning/` documents changed. `python3 -m tools.ci.local_ci` passed all 14 steps in
+2447.1 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 268 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc` (281.8 s), `dev-clang` (232.5 s), `asan-ubsan-clang` (801.0 s), `tsan-clang` (922.3 s) | 1304 of 1304 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` (83.2 s) | 1305 of 1306 tests passed, 1 skipped (the worker floating-point trap test; traps are off in release) |
+| clang-tidy (109.7 s) | No finding on every engine source in the `dev-clang` database |
+
+Every "Closes on" item of the milestone 1 plan passes on this snapshot: the bare homogeneous,
+slab, two-region and interpolation cases and IAEA 2D in every preset, IAEA 3D in `release-gcc`,
+with the assertions recorded at their closes below; the forward and adjoint eigenvalues equal;
+BEAVRS converged on the present library. The present-library reproduction of 2026-11-18 stands:
+the library file has not changed since (submodule commit `61821b4`; submodule now at `12ed20b`).
+
+BEAVRS on the present library (BENCHMARKS), through `urus`, production tolerances (ε_k 5e-6,
+ε_L2 5e-5, ε_L∞ 5e-4, Wielandt shift 0.04, inner iteration limit 5): in all five presets the
+printed states are identical to the last digit; every solve converged, zero clamps, run record
+valid, exit status 0, every forward and adjoint flux in the domain finite and positive. No
+accuracy claim: the library has no reflectors and 2–6 % tally noise.
+
+| Run | k_eff | Outer / inner | Nodal updates | δ_k | δ_L2 | δ_L∞ | Residual |
+|---|---|---|---|---|---|---|---|
+| Hybrid, forward | 0.9921605704 | 45 / 89 | 10 | 8.008e-7 | 4.472e-5 | 1.750e-4 | 1.534e-6 |
+| Hybrid, adjoint | 0.9921605369 | 31 / 61 | — | 3.967e-10 | 4.723e-5 | 8.789e-5 | 1.830e-6 |
+| Finite differences, forward | 0.9975953268 | 50 / 99 | 0 | 8.758e-11 | 4.611e-5 | 8.124e-5 | 1.778e-6 |
+| Finite differences, adjoint | 0.9975953288 | 50 / 99 | — | 2.773e-10 | 4.767e-5 | 8.269e-5 | 1.838e-6 |
+
+Eigenvalue differences (adjoint − forward): hybrid −3.349e-8, finite differences 2.096e-9, both
+below ε_k. Hybrid forward: last coupling-correction change 3.407e-5, no skipped face update, 715
+dominance-loss faces; finite differences: 0, none, none. Run time: `release-gcc` 5.1 s (hybrid)
+and 3.9 s (finite differences), `dev-gcc` 24.5 s and 29.5 s.
+
+Adjoint verification (BENCHMARKS; `dev-clang`, verification tolerances ε_k 1e-12, ε_L2 1e-11,
+ε_L∞ 1e-10, every solve converged, forward and adjoint δ_k ≤ 3.5e-13):
+
+| Case | k_eff | Adjoint − forward | Oracle − forward | Largest relative adjoint error | Forward outer / inner / updates, residual | Adjoint outer / inner, δ_L∞, residual |
+|---|---|---|---|---|---|---|
+| Zero-flux exterior, FD | 0.416266027656019 | 4.3e-14 | 2.3e-14 | 4.2e-12 | 15 / 29 / 0, 4.0e-13 | 15 / 15, 1.9e-11, 6.7e-13 |
+| Vacuum exterior, FD | 0.248768806533503 | −8.9e-16 | −5.7e-15 | 2.1e-12 | 11 / 13 / 0, 1.1e-13 | 12 / 12, 1.6e-11, 5.3e-14 |
+| Albedo exterior, FD | 0.305242327722523 | −6.6e-15 | −2.0e-14 | 1.0e-11 | 13 / 13 / 0, 8.4e-13 | 13 / 13, 5.3e-11, 4.1e-13 |
+| Zero-flux exterior, hybrid | 0.387139787979798 | 2.6e-14 | −1.4e-14 | 3.3e-12 | 223 / 317 / 53, 2.2e-13 | 16 / 16, 1.9e-11, 3.8e-13 |
+| Vacuum exterior, hybrid | 0.284698582188844 | 2.3e-14 | 2.7e-15 | 2.2e-12 | 212 / 214 / 51, 4.7e-14 | 11 / 11, 2.6e-11, 1.3e-13 |
+| Albedo exterior, hybrid | 0.316116091031834 | 1.6e-14 | −1.1e-16 | 4.2e-12 | 207 / 207 / 51, 2.2e-14 | 12 / 12, 2.7e-11, 4.8e-13 |
+
+Volume weighting (FD, unequal node volumes): k 0.112880328677892, adjoint − forward 6.1e-15,
+largest relative deviation of φ*/φ from a constant 1.1e-12; forward 15 outer, δ_k 1.1e-13, δ_L∞
+6.4e-12, residual 3.2e-13; adjoint 16 outer, δ_k 1.4e-13, δ_L∞ 9.7e-12, residual 3.7e-13. An
+adjoint stopped by its outer iteration limit (large grid, FD, production tolerances, limit 11)
+gives exit status 3 and an invalid record with the reason "not converged: adjoint outer
+iteration limit 11 reached": forward converged in 10 outer iterations, the adjoint stopped at
+11 with δ_L2 6.98e-5 above ε_L2 (the same in `dev-clang`, `dev-gcc`, `release-gcc` and
+`asan-ubsan-clang`).
+
+Open after milestone 1:
+
+- E1, for the Captain's decision: with a small Wielandt shift (0.01) and a distant start, the
+  shifted inverse iteration can converge to a higher harmonic and report it as converged
+  (large grid, FD: k 1.1148782200 instead of 1.18157193, 1116 non-positive forward and adjoint
+  flux entries, exit status 0, record valid). The method follows TM §2.1 Eqs. (2.5)–(2.14) and
+  PARCS, which have no guard; present since 1.4; the default shift 0.04 is not affected in any
+  case run. Possible remedies: reject a converged finite-difference flux that changes sign,
+  power iterations before the shift, or a larger smallest shift.
+- Parallel local CI (the Captain, 2026-11-30, after milestone 1, on its own branch): run the
+  tests of each preset in parallel; needs unique temporary paths in the test helpers and the
+  threaded tests kept from oversubscribing the machine.
+- The BEAVRS input writer imports `openmc` through the submodule's `beavrs` package, which
+  `pyproject.toml` does not list; the toolchain Python (`openmc_venv`) provides it.
 
 PostM1.6-x1 close, 2026-11-30, on the final snapshot: the three reviewers (execution layer;
 BiCGSTAB and BILU3D; engine loops, API, `urus` and tooling) approved after two rounds (ledger in

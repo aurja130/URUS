@@ -101,6 +101,8 @@ reactivity edits). A converged BEAVRS run on the present library.
 
 **Prerequisites.** §5.1.
 
+**State.** Done 2026-11-30 (milestone 1 plan; gate results in `CURRENT_PROJECT_STATE.md` §3).
+
 ### Milestone 2 · Coupled steady state
 
 **Outcome.** BEAVRS at hot zero power and hot full power with fuel and coolant feedback,
