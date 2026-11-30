@@ -137,6 +137,14 @@ def test_adjoint_asks_for_the_adjoint_with_finite_difference(tmp_path: Path) -> 
     assert _settings(problem).adjoint is True
 
 
+def test_adjoint_large_grid_has_the_excluded_columns_and_the_adjoint(tmp_path: Path) -> None:
+    problem = _write(tmp_path, "adjoint_large_grid")
+    composition_map = problem.reactor.reactor.composition_map
+    assert composition_map.shape == (8, 12, 12)
+    assert int(np.count_nonzero(composition_map == -1)) == 16  # two corner columns of 8
+    assert _settings(problem).adjoint is True
+
+
 def test_invalid_has_non_positive_thermal_power(tmp_path: Path) -> None:
     problem = _write(tmp_path, "invalid")
     assert problem.initial_state.operating_state.thermal_power_w == 0.0
@@ -167,20 +175,20 @@ def test_clamped_allows_clamps_and_has_one_node_above_the_fuel_temperature(
     np.testing.assert_array_equal(doppler, expected)
 
 
-def test_linked_adjoint_links_only_the_settings_document(tmp_path: Path) -> None:
-    problem = _write(tmp_path, "linked_adjoint")
-    output = tmp_path / "linked_adjoint"
+def test_linked_wielandt_shift_links_only_the_settings_document(tmp_path: Path) -> None:
+    problem = _write(tmp_path, "linked_wielandt_shift")
+    output = tmp_path / "linked_wielandt_shift"
     assert _settings(problem).kernel == pi.KernelChoice.FINITE_DIFFERENCE
-    assert _settings(problem).adjoint is True
+    assert _settings(problem).wielandt_shift == cases.WIELANDT_SHIFT_TOO_SMALL
     with h5py.File(str(output / cases.PROBLEM_FILE), "r") as raw:
         group = cast(_LinkGroup, raw)
         link = cast(_Link, group.get("settings", getlink=True))
         assert link.filename == "settings.h5"
         assert "initial_state" in raw
     with h5py.File(str(output / "settings.h5"), "r") as document:
-        adjoint = document["adjoint"]
-        assert isinstance(adjoint, h5py.Dataset)
-        assert int(cast(np.integer, adjoint[()])) == 1
+        shift = document["wielandt_shift"]
+        assert isinstance(shift, h5py.Dataset)
+        assert float(cast(np.floating, shift[()])) == cases.WIELANDT_SHIFT_TOO_SMALL
 
 
 def test_wielandt_shift_is_below_the_floor_the_engine_rejects(tmp_path: Path) -> None:

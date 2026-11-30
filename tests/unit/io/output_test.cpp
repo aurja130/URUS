@@ -7,6 +7,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -91,14 +92,38 @@ nts::SteadyState test_state(const nts::ReactorDescription& reactor) {
     return state;
 }
 
+// An adjoint solve of the test state: k_eff 1.1, the convergence of converged_state() with 7 outer
+// iterations, and the flux of unknown u equal to 0.5 + u.
+nts::AdjointSolution test_adjoint(const nts::ReactorDescription& reactor) {
+    nts::AdjointSolution adjoint;
+    adjoint.k_eff = 1.1;
+    adjoint.convergence = converged_state();
+    adjoint.convergence.outer_iterations = 7;
+    adjoint.convergence.residual = 6.0e-9;
+    adjoint.flux.resize(nts::energy_group_count * reactor.node_count());
+    for (std::size_t index = 0; index < adjoint.flux.size(); ++index) {
+        adjoint.flux[index] = 0.5 + static_cast<double>(index);
+    }
+    return adjoint;
+}
+
+nts::SteadyState test_state_with_adjoint(const nts::ReactorDescription& reactor) {
+    nts::SteadyState state = test_state(reactor);
+    state.adjoint = test_adjoint(reactor);
+    return state;
+}
+
 nts::RunRecord test_record(const nts::SteadyState& state, const nts::ClampCounts& clamp_counts) {
     nts::RunRecord record;
     record.options = nts::test::verification_options();
     record.allow_table_clamps = false;
     record.convergence = state.convergence;
+    if (state.adjoint) {
+        record.adjoint_convergence = state.adjoint->convergence;
+    }
     record.clamp_counts = clamp_counts;
-    record.classification =
-        nts::classify_run(state.convergence, record.options.outer_iteration_limit, clamp_counts);
+    record.classification = nts::classify_run(state.convergence, record.adjoint_convergence,
+                                              record.options.outer_iteration_limit, clamp_counts);
     record.problem_input = {.file = "/cases/problem.yaml", .sha256 = std::string(64, 'b')};
     for (std::size_t document = 0; document < nts::input_document_count; ++document) {
         record.documents[document] = {.file =
@@ -276,40 +301,53 @@ void add_member(Members& table, std::string path, std::string kind, std::string 
                                           .units = std::move(units)});
 }
 
+// Output contract §6: the datasets of convergence/ (or adjoint_convergence/) under `group`.
+void add_convergence_members(Members& table, const std::string& group) {
+    add_member(table, group, "group", "");
+    add_member(table, group + "/converged", "dataset", "int64");
+    add_member(table, group + "/outer_iterations", "dataset", "int64");
+    add_member(table, group + "/inner_iterations", "dataset", "int64");
+    add_member(table, group + "/nodal_updates", "dataset", "int64");
+    add_member(table, group + "/skipped_face_updates", "dataset", "int64");
+    add_member(table, group + "/dominance_loss_faces", "dataset", "int64");
+    add_member(table, group + "/eigenvalue_change", "dataset", "float64", {}, "1");
+    add_member(table, group + "/fission_source_l2_change", "dataset", "float64", {}, "1");
+    add_member(table, group + "/fission_source_linf_change", "dataset", "float64", {}, "1");
+    add_member(table, group + "/residual", "dataset", "float64", {}, "1");
+    add_member(table, group + "/coupling_correction_change", "dataset", "float64", {}, "1");
+}
+
 // Output contract §3-§6, format version 2: every member, both ways. Written for the test
 // reactor (nz = 2, ny = 2, nx = 3).
-Members contract_members() {
+Members contract_members(bool with_adjoint) {
     Members table;
     add_member(table, "/@format_version", "attribute", "int64");
 
     add_member(table, "/eigenvalue", "group", "");
     add_member(table, "/eigenvalue/k_eff", "dataset", "float64", {}, "1");
+    if (with_adjoint) {
+        add_member(table, "/eigenvalue/adjoint_k_eff", "dataset", "float64", {}, "1");
+        add_member(table, "/eigenvalue/adjoint_eigenvalue_difference", "dataset", "float64", {},
+                   "1");
+    }
 
     add_member(table, "/fields", "group", "");
     add_member(table, "/fields/flux", "dataset", "float64", {2, 2, 2, 3}, "cm^-2 s^-1");
     add_member(table, "/fields/power", "dataset", "float64", {2, 2, 3}, "W");
     add_member(table, "/fields/power_density", "dataset", "float64", {2, 2, 3}, "W cm^-3");
+    if (with_adjoint) {
+        add_member(table, "/fields/adjoint_flux", "dataset", "float64", {2, 2, 2, 3}, "1");
+    }
 
     add_member(table, "/run_record", "group", "");
     add_member(table, "/run_record@valid", "attribute", "int64");
     add_member(table, "/run_record@exit_status", "attribute", "int64");
     add_member(table, "/run_record@reason", "attribute", "utf8");
 
-    add_member(table, "/run_record/convergence", "group", "");
-    add_member(table, "/run_record/convergence/converged", "dataset", "int64");
-    add_member(table, "/run_record/convergence/outer_iterations", "dataset", "int64");
-    add_member(table, "/run_record/convergence/inner_iterations", "dataset", "int64");
-    add_member(table, "/run_record/convergence/nodal_updates", "dataset", "int64");
-    add_member(table, "/run_record/convergence/skipped_face_updates", "dataset", "int64");
-    add_member(table, "/run_record/convergence/dominance_loss_faces", "dataset", "int64");
-    add_member(table, "/run_record/convergence/eigenvalue_change", "dataset", "float64", {}, "1");
-    add_member(table, "/run_record/convergence/fission_source_l2_change", "dataset", "float64", {},
-               "1");
-    add_member(table, "/run_record/convergence/fission_source_linf_change", "dataset", "float64",
-               {}, "1");
-    add_member(table, "/run_record/convergence/residual", "dataset", "float64", {}, "1");
-    add_member(table, "/run_record/convergence/coupling_correction_change", "dataset", "float64",
-               {}, "1");
+    add_convergence_members(table, "/run_record/convergence");
+    if (with_adjoint) {
+        add_convergence_members(table, "/run_record/adjoint_convergence");
+    }
 
     add_member(table, "/run_record/table_clamps", "group", "");
     add_member(table, "/run_record/table_clamps/counts", "dataset", "int64", {4, 2});
@@ -337,6 +375,9 @@ Members contract_members() {
     add_member(table, "/run_record/methods/eigenvalue_iteration", "dataset", "utf8");
     add_member(table, "/run_record/methods/linear_solver", "dataset", "utf8");
     add_member(table, "/run_record/methods/preconditioner", "dataset", "utf8");
+    if (with_adjoint) {
+        add_member(table, "/run_record/methods/adjoint_iteration", "dataset", "utf8");
+    }
 
     add_member(table, "/run_record/provenance", "group", "");
     add_member(table, "/run_record/provenance/problem_input", "dataset", "utf8");
@@ -352,6 +393,30 @@ Members contract_members() {
     add_member(table, "/run_record/provenance/wall_time", "dataset", "float64", {}, "s");
     add_member(table, "/run_record/provenance/threads", "dataset", "int64");
     return table;
+}
+
+// Compares the members of `file` with `expected`, both ways (output contract §3-§6).
+void expect_members(const std::filesystem::path& file, const Members& expected) {
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    Members actual;
+    walk_group(h5.openGroup("/"), "/", actual);
+    for (const auto& [path, want] : expected) {
+        const auto found = actual.find(path);
+        if (found == actual.end()) {
+            ADD_FAILURE() << "missing member " << path;
+            continue;
+        }
+        const Member& got = found->second;
+        EXPECT_EQ(got.kind, want.kind) << path;
+        EXPECT_EQ(got.type, want.type) << path;
+        EXPECT_EQ(got.dims, want.dims) << path;
+        EXPECT_EQ(got.units, want.units) << path;
+    }
+    for (const auto& [path, got] : actual) {
+        if (!expected.contains(path)) {
+            ADD_FAILURE() << "unexpected member " << path << " (" << got.kind << ")";
+        }
+    }
 }
 
 } // namespace
@@ -415,34 +480,77 @@ TEST(FieldOutput, WritesEigenvalueAndFormatVersion) {
     EXPECT_EQ(string_attribute(eigenvalue.openDataSet("k_eff"), "units"), "1");
 }
 
+TEST(FieldOutput, ScattersAdjointFluxWithNaNAtExcludedPositions) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    if (!state.adjoint.has_value()) {
+        FAIL() << "test_state_with_adjoint returned no adjoint";
+    }
+    const std::filesystem::path file = test_directory() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    const H5::DataSet dataset = fields.openDataSet("adjoint_flux");
+    const std::vector<hsize_t> expected_dims{2, 2, 2, 3};
+    EXPECT_EQ(dims_of(dataset), expected_dims);
+    EXPECT_EQ(string_attribute(dataset, "units"), "1");
+    const std::vector<double> adjoint =
+        double_array(fields, "adjoint_flux", nts::energy_group_count * position_count);
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        for (std::size_t group = 0; group < nts::energy_group_count; ++group) {
+            EXPECT_EQ(adjoint[(group * position_count) + position],
+                      state.adjoint->flux[nts::unknown_index(node, group)]);
+        }
+    }
+    EXPECT_TRUE(std::isnan(adjoint[excluded_position]));
+    EXPECT_TRUE(std::isnan(adjoint[position_count + excluded_position]));
+}
+
+TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    if (!state.adjoint.has_value()) {
+        FAIL() << "test_state_with_adjoint returned no adjoint";
+    }
+    const std::filesystem::path file = test_directory() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group eigenvalue = h5.openGroup("eigenvalue");
+    EXPECT_EQ(double_dataset(eigenvalue, "adjoint_k_eff"), state.adjoint->k_eff);
+    EXPECT_EQ(double_dataset(eigenvalue, "adjoint_eigenvalue_difference"),
+              state.adjoint->k_eff - state.k_eff);
+    EXPECT_EQ(string_attribute(eigenvalue.openDataSet("adjoint_eigenvalue_difference"), "units"),
+              "1");
+
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_EQ(int_attribute(run_record, "valid"), 1);
+    const H5::Group adjoint_convergence = run_record.openGroup("adjoint_convergence");
+    EXPECT_EQ(int_dataset(adjoint_convergence, "converged"), 1);
+    EXPECT_EQ(int_dataset(adjoint_convergence, "outer_iterations"), 7);
+    EXPECT_EQ(double_dataset(adjoint_convergence, "residual"), 6.0e-9);
+    EXPECT_EQ(string_attribute(adjoint_convergence.openDataSet("residual"), "units"), "1");
+    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "adjoint_iteration"),
+              "Wielandt-shifted inverse iteration on the transposed final CMFD system "
+              "(TM Eq. (9.1), PARCS §9.4)");
+}
+
 TEST(RunRecord, FileMembersMatchOutputContract) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
     const std::filesystem::path file = test_directory() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    expect_members(file, contract_members(false));
+}
 
-    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
-    Members actual;
-    walk_group(h5.openGroup("/"), "/", actual);
-    const Members expected = contract_members();
-
-    for (const auto& [path, want] : expected) {
-        const auto found = actual.find(path);
-        if (found == actual.end()) {
-            ADD_FAILURE() << "missing member " << path;
-            continue;
-        }
-        const Member& got = found->second;
-        EXPECT_EQ(got.kind, want.kind) << path;
-        EXPECT_EQ(got.type, want.type) << path;
-        EXPECT_EQ(got.dims, want.dims) << path;
-        EXPECT_EQ(got.units, want.units) << path;
-    }
-    for (const auto& [path, got] : actual) {
-        if (!expected.contains(path)) {
-            ADD_FAILURE() << "unexpected member " << path << " (" << got.kind << ")";
-        }
-    }
+TEST(RunRecord, FileMembersMatchOutputContractWithAdjoint) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    const std::filesystem::path file = test_directory() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    expect_members(file, contract_members(true));
 }
 
 TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
@@ -550,7 +658,8 @@ TEST(RunRecord, ClampedRunWritesStatusFourAndClampCounts) {
 
 TEST(RunRecord, ClassifiesConvergedCleanRunAsValid) {
     const nts::ConvergenceState convergence = converged_state();
-    const nts::RunClassification result = nts::classify_run(convergence, 10000, nts::ClampCounts{});
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 10000, nts::ClampCounts{});
     EXPECT_EQ(result.exit_status, nts::ExitStatus::valid);
     EXPECT_TRUE(result.valid);
     EXPECT_EQ(result.reason, "converged");
@@ -560,7 +669,8 @@ TEST(RunRecord, ClassifiesClampedRunAsStatusFour) {
     nts::ClampCounts clamps{};
     clamps[0][1] = 2;
     clamps[3][0] = 1;
-    const nts::RunClassification result = nts::classify_run(converged_state(), 10000, clamps);
+    const nts::RunClassification result =
+        nts::classify_run(converged_state(), std::nullopt, 10000, clamps);
     EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
     EXPECT_FALSE(result.valid);
     EXPECT_EQ(result.reason, "converged with table clamps: 3 node-axis clamps");
@@ -571,10 +681,45 @@ TEST(RunRecord, ClassifiesUnconvergedRunAsStatusThreeEvenWithClamps) {
     convergence.converged = false;
     nts::ClampCounts clamps{};
     clamps[2][1] = 5;
-    const nts::RunClassification result = nts::classify_run(convergence, 500, clamps);
+    const nts::RunClassification result = nts::classify_run(convergence, std::nullopt, 500, clamps);
     EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
     EXPECT_FALSE(result.valid);
     EXPECT_EQ(result.reason, "not converged: outer iteration limit 500 reached");
+}
+
+TEST(RunRecord, ClassifiesUnconvergedAdjointAsStatusThreeWithItsOwnReason) {
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->converged = false;
+    nts::ClampCounts clamps{};
+    clamps[2][1] = 5;
+    const nts::RunClassification result =
+        nts::classify_run(converged_state(), adjoint, 500, clamps);
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not converged: adjoint outer iteration limit 500 reached");
+}
+
+TEST(RunRecord, ForwardNotConvergedWinsOverAdjointNotConverged) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.converged = false;
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->converged = false;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_EQ(result.reason, "not converged: outer iteration limit 500 reached");
+}
+
+TEST(RunRecord, ConvergedAdjointWithClampsIsStatusFour) {
+    const std::optional<nts::ConvergenceState> adjoint = converged_state();
+    nts::ClampCounts clamps{};
+    clamps[0][1] = 2;
+    clamps[3][0] = 1;
+    const nts::RunClassification result =
+        nts::classify_run(converged_state(), adjoint, 10000, clamps);
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "converged with table clamps: 3 node-axis clamps");
 }
 
 TEST(RunRecord, MissingDirectoryIsAnErrorAndCreatesNothing) {

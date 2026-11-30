@@ -168,6 +168,11 @@ std::string scalar_string(const H5::Group& group, const std::string& name) {
     return strings(group, name).at(0);
 }
 
+// True when `group` holds a member of its own named `name`.
+bool has_member(const H5::Group& group, const std::string& name) {
+    return H5Lexists(group.getId(), name.c_str(), H5P_DEFAULT) > 0;
+}
+
 // The raw bytes of every dataset directly in `group`, by name: equal bytes are equal values.
 std::map<std::string, std::vector<std::byte>> raw_datasets(const H5::Group& group) {
     std::map<std::string, std::vector<std::byte>> datasets;
@@ -297,6 +302,54 @@ protected:
         }
     }
 
+    // The adjoint members of docs/contracts/output.md §4-§6 for a run whose adjoint was solved: the
+    // adjoint flux has the shape of the forward flux and is NaN exactly where that is NaN, positive
+    // elsewhere, and the difference is the adjoint k_eff minus the forward one.
+    static void expect_adjoint(const H5::Group& root) {
+        const H5::Group eigenvalue = root.openGroup("eigenvalue");
+        const double k_eff = scalar_double(eigenvalue, "k_eff");
+        const double adjoint_k_eff = scalar_double(eigenvalue, "adjoint_k_eff");
+        EXPECT_TRUE(std::isfinite(adjoint_k_eff));
+        EXPECT_GT(adjoint_k_eff, 0.0);
+        EXPECT_EQ(string_attribute(eigenvalue.openDataSet("adjoint_k_eff"), "units"), "1");
+        const double difference = scalar_double(eigenvalue, "adjoint_eigenvalue_difference");
+        EXPECT_EQ(difference, adjoint_k_eff - k_eff);
+        EXPECT_NEAR(difference, 0.0, 1e-6);
+        EXPECT_EQ(
+            string_attribute(eigenvalue.openDataSet("adjoint_eigenvalue_difference"), "units"),
+            "1");
+
+        const H5::Group fields = root.openGroup("fields");
+        const std::vector<double> flux = doubles(fields, "flux");
+        const std::vector<double> adjoint_flux = doubles(fields, "adjoint_flux");
+        ASSERT_EQ(adjoint_flux.size(), flux.size());
+        EXPECT_EQ(string_attribute(fields.openDataSet("adjoint_flux"), "units"), "1");
+        for (std::size_t i = 0; i < flux.size(); ++i) {
+            if (std::isnan(flux[i])) {
+                EXPECT_TRUE(std::isnan(adjoint_flux[i])) << "entry " << i;
+            } else {
+                EXPECT_TRUE(std::isfinite(adjoint_flux[i])) << "entry " << i;
+                EXPECT_GT(adjoint_flux[i], 0.0) << "entry " << i;
+            }
+        }
+
+        const H5::Group record = root.openGroup("run_record");
+        EXPECT_EQ(scalar_int(record.openGroup("options"), "adjoint"), 1);
+        EXPECT_EQ(scalar_string(record.openGroup("methods"), "adjoint_iteration"),
+                  "Wielandt-shifted inverse iteration on the transposed final CMFD system "
+                  "(TM Eq. (9.1), PARCS §9.4)");
+        const H5::Group convergence = record.openGroup("adjoint_convergence");
+        EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+        EXPECT_GT(scalar_int(convergence, "outer_iterations"), 0);
+        EXPECT_GT(scalar_int(convergence, "inner_iterations"), 0);
+        EXPECT_EQ(scalar_int(convergence, "nodal_updates"), 0);
+        for (const std::string name :
+             {"eigenvalue_change", "fission_source_l2_change", "fission_source_linf_change",
+              "residual", "coupling_correction_change"}) {
+            EXPECT_EQ(string_attribute(convergence.openDataSet(name), "units"), "1") << name;
+        }
+    }
+
     // Provenance of docs/contracts/output.md §6. `documents` holds the file expected for each
     // input document, empty for an absent one.
     void expect_provenance(const H5::Group& root, const fs::path& input,
@@ -421,6 +474,12 @@ TEST_F(UrusEndToEnd, ValidCaseWritesASolutionAndAValidRecord) {
               "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))");
     EXPECT_EQ(scalar_string(methods, "linear_solver"), "BiCGSTAB (PARCS §3.2.1)");
     EXPECT_EQ(scalar_string(methods, "preconditioner"), "BILU3D (PARCS §3.2.3-3.2.6)");
+    // Without an adjoint solve the output has none of the adjoint members (output contract §4-§6).
+    EXPECT_FALSE(has_member(root.openGroup("eigenvalue"), "adjoint_k_eff"));
+    EXPECT_FALSE(has_member(root.openGroup("eigenvalue"), "adjoint_eigenvalue_difference"));
+    EXPECT_FALSE(has_member(root.openGroup("fields"), "adjoint_flux"));
+    EXPECT_FALSE(has_member(record, "adjoint_convergence"));
+    EXPECT_FALSE(has_member(methods, "adjoint_iteration"));
 
     // All three documents are written in place: each is the problem input itself.
     expect_provenance(record, root_ / input,
@@ -489,14 +548,46 @@ TEST_F(UrusEndToEnd, NodalLineWithTheDefaultHybridKernelConvergesWithoutSkips) {
     EXPECT_EQ(scalar_int(convergence, "skipped_face_updates"), 0);
 }
 
-TEST_F(UrusEndToEnd, AdjointIsRejectedWithExitStatus2AndNoOutput) {
-    expect_rejected("adjoint",
-                    diagnostic_prefix(fs::path{"adjoint"} / problem_file, "/settings/adjoint"));
+TEST_F(UrusEndToEnd, AdjointSolvesTheTransposedSystemAndWritesItsMembers) {
+    const std::string input = write_case("adjoint");
+    const RunResult run = run_urus(std::format("{} -o adjoint.h5", shell_quote(input)), "adjoint");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    EXPECT_NE(run.out.find("adjoint k_eff = "), std::string::npos);
+    EXPECT_NE(run.out.find("eigenvalue difference = "), std::string::npos);
+    EXPECT_NE(run.out.find("adjoint converged = true"), std::string::npos) << run.out;
+    ASSERT_TRUE(fs::exists(root_ / "adjoint.h5"));
+
+    const H5::H5File file((root_ / "adjoint.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    expect_solution(root);
+    expect_adjoint(root);
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(int_attribute(record, "valid"), 1);
+    EXPECT_EQ(int_attribute(record, "exit_status"), status_ok);
+    EXPECT_EQ(string_attribute(record, "reason"), "converged");
 }
 
-TEST_F(UrusEndToEnd, LinkedAdjointIsRejectedNamingTheLinkedSettingsFile) {
-    expect_rejected("linked_adjoint",
-                    diagnostic_prefix(fs::path{"linked_adjoint"} / "settings.h5", "/adjoint"));
+TEST_F(UrusEndToEnd, AdjointFluxIsNaNExactlyAtTheExcludedPositions) {
+    const std::string input = write_case("adjoint_large_grid");
+    const RunResult run = run_urus(std::format("{} -o adjoint_large_grid.h5", shell_quote(input)),
+                                   "adjoint_large_grid");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "adjoint_large_grid.h5"));
+
+    const H5::H5File file((root_ / "adjoint_large_grid.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    expect_adjoint(root);
+    // Two corner columns of 8 positions each are excluded; each position holds NaN in both groups.
+    const std::vector<double> adjoint_flux = doubles(root.openGroup("fields"), "adjoint_flux");
+    const auto excluded = static_cast<std::size_t>(
+        std::ranges::count_if(adjoint_flux, [](double value) { return std::isnan(value); }));
+    EXPECT_EQ(excluded, std::size_t{2} * 8 * 2);
+}
+
+TEST_F(UrusEndToEnd, LinkedWielandtShiftIsRejectedNamingTheLinkedSettingsFile) {
+    expect_rejected(
+        "linked_wielandt_shift",
+        diagnostic_prefix(fs::path{"linked_wielandt_shift"} / "settings.h5", "/wielandt_shift"));
 }
 
 TEST_F(UrusEndToEnd, WielandtShiftThatCannotMoveKIsRejectedWithExitStatus2AndNoOutput) {

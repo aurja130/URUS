@@ -10,6 +10,7 @@ add_executable(nts_end_to_end_tests
     ${PROJECT_SOURCE_DIR}/tests/unit/main.cpp
     ${PROJECT_SOURCE_DIR}/tests/unit/io/library_fixture.cpp
     present_library_test.cpp
+    beavrs_test.cpp
     urus_test.cpp
 )
 target_include_directories(nts_end_to_end_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")

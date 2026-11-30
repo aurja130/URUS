@@ -8,6 +8,7 @@
 #include "nts/common/invariant.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,6 +44,9 @@ constexpr std::string_view eigenvalue_iteration_method =
     "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))";
 constexpr std::string_view linear_solver_method = "BiCGSTAB (PARCS §3.2.1)";
 constexpr std::string_view preconditioner_method = "BILU3D (PARCS §3.2.3-3.2.6)";
+constexpr std::string_view adjoint_iteration_method =
+    "Wielandt-shifted inverse iteration on the transposed final CMFD system "
+    "(TM Eq. (9.1), PARCS §9.4)";
 
 H5::StrType utf8_string_type() {
     H5::StrType const type(H5::PredType::C_S1, H5T_VARIABLE);
@@ -128,31 +133,50 @@ std::vector<hsize_t> position_dims(const ReactorDescription& reactor) {
             static_cast<hsize_t>(reactor.nx())};
 }
 
-// Output contract §4.
+// Output contract §4: the forward eigenvalue, and the adjoint one with its difference when an
+// adjoint was solved (TM Eq. (9.1)).
 void write_eigenvalue(const H5::H5File& file, const SteadyState& state) {
     const H5::Group group = file.createGroup("eigenvalue");
     write_scalar_double(group, "k_eff", state.k_eff, dimensionless_units);
+    if (state.adjoint) {
+        write_scalar_double(group, "adjoint_k_eff", state.adjoint->k_eff, dimensionless_units);
+        write_scalar_double(group, "adjoint_eigenvalue_difference",
+                            state.adjoint->k_eff - state.k_eff, dimensionless_units);
+    }
 }
 
-// Output contract §5: node values scattered to positions, excluded positions NaN.
+// Output contract §5: a node-averaged flux (unknown_index layout) scattered to the positions of the
+// reactor, excluded positions NaN.
+std::vector<double> scatter_flux(const ReactorDescription& reactor, std::span<const double> flux) {
+    constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+    const std::size_t positions = reactor.position_count();
+    const std::size_t nodes = reactor.node_count();
+    NTS_ASSERT(flux.size() == energy_group_count * nodes,
+               "scatter_flux: flux is not in unknown_index layout");
+    std::vector<double> scattered(energy_group_count * positions, not_a_number);
+    for (std::size_t node = 0; node < nodes; ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        for (std::size_t group = 0; group < energy_group_count; ++group) {
+            scattered[(group * positions) + position] = flux[unknown_index(node, group)];
+        }
+    }
+    return scattered;
+}
+
+// Output contract §5: node values scattered to positions, excluded positions NaN; the adjoint flux
+// when an adjoint was solved.
 void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
                   const SteadyState& state) {
     constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
     const std::size_t positions = reactor.position_count();
     const std::size_t nodes = reactor.node_count();
-    NTS_ASSERT(state.flux.size() == energy_group_count * nodes,
-               "write_fields: flux is not in unknown_index layout");
     NTS_ASSERT(state.power_w.size() == nodes && state.volume_cm3.size() == nodes,
                "write_fields: node arrays do not match the reactor");
 
-    std::vector<double> flux(energy_group_count * positions, not_a_number);
     std::vector<double> power(positions, not_a_number);
     std::vector<double> density(positions, not_a_number);
     for (std::size_t node = 0; node < nodes; ++node) {
         const std::size_t position = reactor.node_positions[node];
-        for (std::size_t group = 0; group < energy_group_count; ++group) {
-            flux[(group * positions) + position] = state.flux[unknown_index(node, group)];
-        }
         // TM Eq. (3.10) gives the node power; the density is P^m / V^m (output contract §5).
         power[position] = state.power_w[node];
         density[position] = state.power_w[node] / state.volume_cm3[node];
@@ -161,15 +185,20 @@ void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
     std::vector<hsize_t> flux_dims = position_dims(reactor);
     flux_dims.insert(flux_dims.begin(), static_cast<hsize_t>(energy_group_count));
     const H5::Group group = file.createGroup("fields");
-    write_double_array(group, "flux", flux, flux_dims, flux_units);
+    write_double_array(group, "flux", scatter_flux(reactor, state.flux), flux_dims, flux_units);
     write_double_array(group, "power", power, position_dims(reactor), power_units);
     write_double_array(group, "power_density", density, position_dims(reactor),
                        power_density_units);
+    if (state.adjoint) {
+        write_double_array(group, "adjoint_flux", scatter_flux(reactor, state.adjoint->flux),
+                           flux_dims, dimensionless_units);
+    }
 }
 
-// Output contract §6, convergence/.
-void write_convergence(const H5::Group& run_record, const ConvergenceState& convergence) {
-    const H5::Group group = run_record.createGroup("convergence");
+// Output contract §6, convergence/ and adjoint_convergence/: `name` is the name of the group.
+void write_convergence(const H5::Group& run_record, const std::string& name,
+                       const ConvergenceState& convergence) {
+    const H5::Group group = run_record.createGroup(name);
     write_scalar_int(group, "converged", convergence.converged ? 1 : 0);
     write_scalar_int(group, "outer_iterations", convergence.outer_iterations);
     write_scalar_int(group, "inner_iterations", convergence.inner_iterations);
@@ -223,8 +252,9 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_int(group, "allow_table_clamps", record.allow_table_clamps ? 1 : 0);
 }
 
-// Output contract §6, methods/.
-void write_methods(const H5::Group& run_record, const SolverOptions& options) {
+// Output contract §6, methods/; adjoint_iteration is present exactly when an adjoint was solved.
+void write_methods(const H5::Group& run_record, const RunRecord& record) {
+    const SolverOptions& options = record.options;
     const H5::Group group = run_record.createGroup("methods");
     write_scalar_string(group, "kernel", kernel_choice_name(options.kernel));
     write_scalar_string(group, "transverse_leakage",
@@ -232,6 +262,9 @@ void write_methods(const H5::Group& run_record, const SolverOptions& options) {
     write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method);
     write_scalar_string(group, "linear_solver", linear_solver_method);
     write_scalar_string(group, "preconditioner", preconditioner_method);
+    if (record.adjoint_convergence) {
+        write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method);
+    }
 }
 
 // Output contract §6, provenance/.
@@ -265,10 +298,13 @@ void write_run_record(const H5::H5File& file, const RunRecord& record) {
     write_int_attribute(group, "exit_status",
                         static_cast<std::int64_t>(classification.exit_status));
     write_string_attribute(group, "reason", classification.reason);
-    write_convergence(group, record.convergence);
+    write_convergence(group, "convergence", record.convergence);
+    if (record.adjoint_convergence) {
+        write_convergence(group, "adjoint_convergence", *record.adjoint_convergence);
+    }
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
-    write_methods(group, record.options);
+    write_methods(group, record);
     write_provenance(group, record);
 }
 
@@ -281,13 +317,20 @@ void remove_temporary(const std::filesystem::path& temporary) {
 } // namespace
 
 RunClassification classify_run(const ConvergenceState& convergence,
+                               const std::optional<ConvergenceState>& adjoint_convergence,
                                std::int64_t outer_iteration_limit,
                                const ClampCounts& clamp_counts) {
-    // Output contract §2, §6; TM Eq. (4.10) gives `converged`.
+    // Output contract §2, §6; TM Eq. (4.10) gives `converged` of the forward and the adjoint solve.
     if (!convergence.converged) {
         return {.exit_status = ExitStatus::not_converged,
                 .valid = false,
                 .reason = std::format("not converged: outer iteration limit {} reached",
+                                      outer_iteration_limit)};
+    }
+    if (adjoint_convergence && !adjoint_convergence->converged) {
+        return {.exit_status = ExitStatus::not_converged,
+                .valid = false,
+                .reason = std::format("not converged: adjoint outer iteration limit {} reached",
                                       outer_iteration_limit)};
     }
     std::size_t clamps = 0;
@@ -312,6 +355,8 @@ std::expected<void, std::string> write_output(const std::filesystem::path& file,
     NTS_ASSERT(state.power_w.size() == reactor.node_count() &&
                    state.volume_cm3.size() == reactor.node_count(),
                "write_output: node arrays do not match the reactor");
+    NTS_ASSERT(state.adjoint.has_value() == record.adjoint_convergence.has_value(),
+               "write_output: the adjoint solve and the record's adjoint convergence disagree");
     const ExitStatus status = record.classification.exit_status;
     NTS_ASSERT(status == ExitStatus::valid || status == ExitStatus::not_converged ||
                    status == ExitStatus::clamped,

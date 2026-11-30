@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -54,6 +55,9 @@ struct EigenvalueSolution {
     double k_eff = 0.0;       // the eigenvalue of the last outer iteration
     std::vector<double> flux; // unknown_index layout; arbitrary amplitude, Σ Fφ > 0
     ConvergenceState convergence;
+    // The system of the last nodal update (TM §6.1), the one the residual is taken on; empty when
+    // no nodal update ran, the input system then being the final one.
+    std::optional<CmfdSystem> final_system;
 };
 
 // TM Eqs. (4.8)-(4.10), starting from φ = 1 in every unknown and k = 1. Each outer iteration:
@@ -62,7 +66,8 @@ struct EigenvalueSolution {
 // options.inner_iteration_limit, system.layout); ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩;
 // 1/k' = 1/k_s + γ (1/k − 1/k_s); then the tests of Eq. (4.10) against
 // options.eigenvalue_tolerance, fission_source_l2_tolerance and fission_source_linf_tolerance
-// (δ_L∞ over nodes whose F row is non-zero). φ is not rescaled between iterations.
+// (δ_L∞ over nodes with a non-zero entry in F, both group rows; TM Eq. (4.10)). φ is not rescaled
+// between iterations.
 //
 // Without `nodal_update` (finite-difference kernel, TM §4.6): stops when all three tests hold
 // (converged) or after options.outer_iteration_limit iterations (not converged).
@@ -72,7 +77,7 @@ struct EigenvalueSolution {
 // otherwise, or if nodal_update_period outer iterations have passed since the start or the last
 // update, a nodal update is performed and the system is rebuilt from it. The outer iteration
 // limit counts all iterations; reaching it ends the solve not converged, also right after an
-// update. The residual uses the last system.
+// update. The residual uses the last system, returned as final_system.
 // Products with M and F run in row blocks and every inner product, norm and largest change is a
 // deterministic reduction (vector_block_size entries per block) on `parallelism`'s threads; the
 // solution and convergence state are bit-for-bit the same for every thread count.

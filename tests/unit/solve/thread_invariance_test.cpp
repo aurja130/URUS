@@ -7,6 +7,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -17,6 +18,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -38,6 +40,29 @@ void expect_same_bits(const std::vector<double>& got, const std::vector<double>&
     for (std::size_t i = 0; i < want.size(); ++i) {
         EXPECT_EQ(bits_of(got[i]), bits_of(want[i])) << "entry " << i << " threads " << threads;
     }
+}
+
+// The adjoint solve (TM Eq. (9.1)): k, flux and every convergence field, bit for bit.
+void expect_same_adjoint(const AdjointSolution& got, const AdjointSolution& want,
+                         std::size_t threads) {
+    EXPECT_EQ(bits_of(got.k_eff), bits_of(want.k_eff)) << "threads " << threads;
+    expect_same_bits(got.flux, want.flux, threads);
+    EXPECT_EQ(got.convergence.converged, want.convergence.converged) << "threads " << threads;
+    EXPECT_EQ(got.convergence.outer_iterations, want.convergence.outer_iterations)
+        << "threads " << threads;
+    EXPECT_EQ(got.convergence.inner_iterations, want.convergence.inner_iterations)
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.convergence.eigenvalue_change),
+              bits_of(want.convergence.eigenvalue_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.convergence.fission_source_l2_change),
+              bits_of(want.convergence.fission_source_l2_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.convergence.fission_source_linf_change),
+              bits_of(want.convergence.fission_source_linf_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.convergence.residual), bits_of(want.convergence.residual))
+        << "threads " << threads;
 }
 
 // A 10 × 10 × 11 core with the four corner columns excluded: 1056 nodes, 2112 unknowns, 17 node
@@ -92,6 +117,7 @@ struct Solution {
     std::vector<double> volume_cm3;
     std::vector<double> d_hat; // the coupling corrections of the final coupling
     ConvergenceState convergence;
+    std::optional<AdjointSolution> adjoint; // present when options.adjoint and converged
 };
 
 [[nodiscard]] Solution solve(const Core& core, const SolverOptions& options,
@@ -155,6 +181,11 @@ struct Solution {
                            result.flux[index] *= scale;
                        }
                    });
+    if (options.adjoint && result.convergence.converged) {
+        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : system;
+        result.adjoint =
+            solve_adjoint(final_system, result.flux, result.volume_cm3, options, parallelism);
+    }
     return result;
 }
 
@@ -176,6 +207,7 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
     ASSERT_EQ(core.reactor.node_count(), 1056U);
     SolverOptions options = verification_options();
     options.kernel = GetParam();
+    options.adjoint = true;
 
     const Solution reference = solve(core, options, Parallelism::serial());
     ASSERT_TRUE(reference.convergence.converged);
@@ -191,6 +223,9 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
     expect_same_bits(engine.volume_cm3, reference.volume_cm3, 1);
     EXPECT_EQ(engine.convergence.outer_iterations, reference.convergence.outer_iterations);
     EXPECT_EQ(engine.convergence.nodal_updates, reference.convergence.nodal_updates);
+    ASSERT_TRUE(engine.adjoint.has_value());
+    ASSERT_TRUE(reference.adjoint.has_value());
+    expect_same_adjoint(*engine.adjoint, *reference.adjoint, 1);
 
     for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
         const Solution state = solve(core, options, Parallelism(threads));
@@ -199,6 +234,8 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
         expect_same_bits(state.power_w, reference.power_w, threads);
         expect_same_bits(state.volume_cm3, reference.volume_cm3, threads);
         expect_same_bits(state.d_hat, reference.d_hat, threads);
+        ASSERT_TRUE(state.adjoint.has_value()) << "threads " << threads;
+        expect_same_adjoint(*state.adjoint, *reference.adjoint, threads);
 
         const ConvergenceState& got = state.convergence;
         const ConvergenceState& want = reference.convergence;

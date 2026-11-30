@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace nts {
@@ -33,19 +34,22 @@ enum class ExitStatus : std::uint8_t {
     clamped = 4
 };
 
-// Output contract §2, §6: not converged gives not_converged (also when clamped); otherwise any
-// clamp count > 0 gives clamped; otherwise valid.
+// Output contract §2, §6: a forward solve not converged gives not_converged; else an adjoint solve
+// not converged gives not_converged; otherwise any clamp count > 0 gives clamped; otherwise valid.
 struct RunClassification {
     ExitStatus exit_status = ExitStatus::valid;
     bool valid = false;
     // "converged"; "not converged: outer iteration limit <n> reached";
+    // "not converged: adjoint outer iteration limit <n> reached";
     // "converged with table clamps: <n> node-axis clamps" (n the sum of all counts).
     std::string reason;
 };
 
-[[nodiscard]] RunClassification classify_run(const ConvergenceState& convergence,
-                                             std::int64_t outer_iteration_limit,
-                                             const ClampCounts& clamp_counts);
+// adjoint_convergence is the state of the adjoint solve; absent when no adjoint was solved.
+[[nodiscard]] RunClassification
+classify_run(const ConvergenceState& convergence,
+             const std::optional<ConvergenceState>& adjoint_convergence,
+             std::int64_t outer_iteration_limit, const ClampCounts& clamp_counts);
 
 // One input file of the run: absolute path and SHA-256 (64 lower-case hex digits); both empty
 // for an absent optional document.
@@ -58,6 +62,7 @@ struct FileProvenance {
 struct RunRecord {
     RunClassification classification;
     ConvergenceState convergence;
+    std::optional<ConvergenceState> adjoint_convergence; // present when an adjoint was solved
     ClampCounts clamp_counts{};
     SolverOptions options;
     bool allow_table_clamps = false;
@@ -73,8 +78,9 @@ struct RunRecord {
 // in the same directory, renamed onto `file` when complete. Returns an error message naming
 // the file on failure, after removing the temporary file; `file` is then untouched.
 // Preconditions: state.flux.size() == 2 * reactor.node_count(), state.power_w.size() ==
-// state.volume_cm3.size() == reactor.node_count(); record.classification.exit_status is
-// valid, not_converged or clamped.
+// state.volume_cm3.size() == reactor.node_count(); state.adjoint.has_value() ==
+// record.adjoint_convergence.has_value(); record.classification.exit_status is valid,
+// not_converged or clamped.
 [[nodiscard]] std::expected<void, std::string> write_output(const std::filesystem::path& file,
                                                             const ReactorDescription& reactor,
                                                             const SteadyState& state,

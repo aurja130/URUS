@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+// End-to-end test of the BEAVRS full core with the adjoint flux (milestone 1 plan §3 1.7). The
+// problem input is written by tools/inputs/beavrs.py against the present nodal library, run
+// through the `urus` executable with each nodal kernel, and the output is read back. Exit status
+// and output members follow docs/contracts/output.md (sections 2, 4-6).
+
+#include <gtest/gtest.h>
+
+#include <H5Cpp.h>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unistd.h>
+#include <vector>
+
+namespace nts::test {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr int status_ok = 0;
+constexpr std::size_t nx = 15;
+constexpr std::size_t ny = 15;
+constexpr std::size_t nz = 17;
+constexpr std::size_t nodes = nx * ny * nz; // 3825 mesh nodes per group
+constexpr std::size_t fuel_nodes_per_plane = 193;
+constexpr std::size_t excluded_columns = 32;                  // (x, y) columns outside the core
+constexpr std::size_t fuel_nodes = fuel_nodes_per_plane * nz; // 3281
+constexpr std::size_t excluded_nodes = excluded_columns * nz; // 544
+constexpr std::string_view adjoint_method =
+    "Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), "
+    "PARCS §9.4)";
+
+std::string shell_quote(const std::string& text) {
+    std::string quoted{"'"};
+    for (const char c : text) {
+        if (c == '\'') {
+            quoted += R"('\'')";
+        } else {
+            quoted += c;
+        }
+    }
+    quoted += '\'';
+    return quoted;
+}
+
+std::string read_text(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Variable-length UTF-8, the string type of the output contract.
+H5::StrType utf8_string_type() {
+    const H5::StrType type(H5::PredType::C_S1, H5T_VARIABLE);
+    type.setCset(H5T_CSET_UTF8);
+    return type;
+}
+
+std::string string_attribute(const H5::H5Object& object, const std::string& name) {
+    const H5::Attribute attribute = object.openAttribute(name);
+    const H5::StrType type = utf8_string_type();
+    char* text = nullptr;
+    attribute.read(type, static_cast<void*>(&text));
+    std::string value = text == nullptr ? std::string{} : std::string(text);
+    H5free_memory(text);
+    return value;
+}
+
+std::int64_t int_attribute(const H5::H5Object& object, const std::string& name) {
+    const H5::Attribute attribute = object.openAttribute(name);
+    std::int64_t value = 0;
+    attribute.read(H5::PredType::NATIVE_INT64, &value);
+    return value;
+}
+
+std::size_t element_count(const H5::DataSet& dataset) {
+    return static_cast<std::size_t>(dataset.getSpace().getSimpleExtentNpoints());
+}
+
+std::vector<double> doubles(const H5::Group& group, const std::string& name) {
+    const H5::DataSet dataset = group.openDataSet(name);
+    std::vector<double> values(element_count(dataset));
+    dataset.read(values.data(), H5::PredType::NATIVE_DOUBLE);
+    return values;
+}
+
+std::vector<std::int64_t> integers(const H5::Group& group, const std::string& name) {
+    const H5::DataSet dataset = group.openDataSet(name);
+    std::vector<std::int64_t> values(element_count(dataset));
+    dataset.read(values.data(), H5::PredType::NATIVE_INT64);
+    return values;
+}
+
+double scalar_double(const H5::Group& group, const std::string& name) {
+    return doubles(group, name).at(0);
+}
+
+std::int64_t scalar_int(const H5::Group& group, const std::string& name) {
+    return integers(group, name).at(0);
+}
+
+std::string scalar_string(const H5::Group& group, const std::string& name) {
+    const H5::DataSet dataset = group.openDataSet(name);
+    std::vector<char*> raw(element_count(dataset), nullptr);
+    const H5::StrType type = utf8_string_type();
+    dataset.read(static_cast<void*>(raw.data()), type);
+    std::string value = raw.at(0) == nullptr ? std::string{} : std::string(raw.at(0));
+    H5free_memory(raw.at(0));
+    return value;
+}
+
+struct RunResult {
+    int status = -1;
+    std::string out;
+    std::string err;
+};
+
+class BeavrsEndToEnd : public testing::Test {
+protected:
+    void SetUp() override {
+        const std::string test_name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        root_ = fs::temp_directory_path() / std::format("nts_beavrs_{}_{}", getpid(), test_name);
+        std::error_code ignored;
+        static_cast<void>(fs::remove_all(root_, ignored));
+        static_cast<void>(fs::create_directories(root_, ignored));
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        static_cast<void>(fs::remove_all(root_, ignored));
+    }
+
+    // Runs a shell command with its stdout and stderr captured in root_/<tag>.{stdout,stderr}.
+    RunResult run_shell(const std::string& command, const std::string& tag) {
+        const fs::path out = root_ / (tag + ".stdout");
+        const fs::path err = root_ / (tag + ".stderr");
+        const std::string full = std::format("{} > {} 2> {}", command, shell_quote(out.string()),
+                                             shell_quote(err.string()));
+        // The test drives the command line as a user would; every path in `full` is shell-quoted
+        // and comes from the test itself.
+        // NOLINTNEXTLINE(bugprone-command-processor): see above.
+        const int wait_status = std::system(full.c_str());
+        RunResult result;
+        // NOLINTNEXTLINE(misc-include-cleaner): WIFEXITED and WEXITSTATUS are POSIX <stdlib.h>.
+        result.status = WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1;
+        result.out = read_text(out);
+        result.err = read_text(err);
+        return result;
+    }
+
+    // Writes the BEAVRS problem with `kernel`, runs urus on it and checks the solution.
+    void run_beavrs(const std::string& kernel) {
+        const std::string problem_dir = "problem_" + kernel;
+        const std::string write_command = std::format(
+            "cd {} && {} -m tools.inputs.beavrs --library {} --kernel {} "
+            "--output-dir {}",
+            shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE),
+            shell_quote(NTS_PRESENT_LIBRARY), kernel, shell_quote((root_ / problem_dir).string()));
+        const RunResult written = run_shell(write_command, "write_" + kernel);
+        ASSERT_EQ(written.status, status_ok) << written.err;
+
+        const std::string input = (root_ / problem_dir / "problem.h5").string();
+        const std::string output_name = kernel + ".h5";
+        const std::string run_command = std::format(
+            "cd {} && {} {} -o {}", shell_quote(root_.string()), shell_quote(NTS_URUS_EXECUTABLE),
+            shell_quote(input), shell_quote(output_name));
+        const RunResult run = run_shell(run_command, "run_" + kernel);
+        ASSERT_EQ(run.status, status_ok) << run.err;
+        EXPECT_NE(run.out.find("k_eff = "), std::string::npos);
+        EXPECT_NE(run.out.find("adjoint k_eff = "), std::string::npos);
+        EXPECT_NE(run.out.find("eigenvalue difference = "), std::string::npos);
+        EXPECT_NE(run.out.find("adjoint converged = true"), std::string::npos) << run.out;
+
+        const fs::path output = root_ / output_name;
+        ASSERT_TRUE(fs::exists(output));
+        const H5::H5File file(output.string(), H5F_ACC_RDONLY);
+        const H5::Group root = file.openGroup("/");
+        expect_adjoint_solution(root, kernel);
+    }
+
+    // Checks the adjoint members of docs/contracts/output.md §4-§6 on the BEAVRS core.
+    static void expect_adjoint_solution(const H5::Group& root, const std::string& kernel) {
+        EXPECT_EQ(int_attribute(root, "format_version"), 2);
+        const H5::Group eigenvalue = root.openGroup("eigenvalue");
+        const double k_eff = scalar_double(eigenvalue, "k_eff");
+        const double adjoint_k_eff = scalar_double(eigenvalue, "adjoint_k_eff");
+        const double difference = scalar_double(eigenvalue, "adjoint_eigenvalue_difference");
+        EXPECT_TRUE(std::isfinite(k_eff));
+        EXPECT_TRUE(std::isfinite(adjoint_k_eff));
+        EXPECT_GT(adjoint_k_eff, 0.0);
+        EXPECT_NEAR(difference, adjoint_k_eff - k_eff, 1e-12);
+        EXPECT_EQ(string_attribute(eigenvalue.openDataSet("adjoint_k_eff"), "units"), "1");
+        EXPECT_EQ(
+            string_attribute(eigenvalue.openDataSet("adjoint_eigenvalue_difference"), "units"),
+            "1");
+
+        const H5::Group fields = root.openGroup("fields");
+        const std::vector<double> flux = doubles(fields, "flux");
+        const std::vector<double> adjoint = doubles(fields, "adjoint_flux");
+        ASSERT_EQ(flux.size(), 2 * nodes);
+        ASSERT_EQ(adjoint.size(), 2 * nodes);
+        EXPECT_EQ(string_attribute(fields.openDataSet("adjoint_flux"), "units"), "1");
+
+        // The excluded columns are NaN in both fluxes, at the same positions; every other
+        // position is finite and positive.
+        std::size_t nan_count = 0;
+        std::size_t positive_count = 0;
+        for (std::size_t index = 0; index < adjoint.size(); ++index) {
+            EXPECT_EQ(std::isnan(flux[index]), std::isnan(adjoint[index])) << index;
+            if (std::isnan(adjoint[index])) {
+                ++nan_count;
+                continue;
+            }
+            EXPECT_TRUE(std::isfinite(flux[index])) << index;
+            EXPECT_GT(flux[index], 0.0) << index;
+            EXPECT_GT(adjoint[index], 0.0) << index;
+            ++positive_count;
+        }
+        EXPECT_EQ(nan_count, 2 * excluded_nodes);
+        EXPECT_EQ(positive_count, 2 * fuel_nodes);
+
+        const H5::Group record = root.openGroup("run_record");
+        EXPECT_EQ(int_attribute(record, "valid"), 1);
+        EXPECT_EQ(int_attribute(record, "exit_status"), status_ok);
+        EXPECT_EQ(string_attribute(record, "reason"), "converged");
+        const H5::Group convergence = record.openGroup("convergence");
+        const H5::Group adjoint_convergence = record.openGroup("adjoint_convergence");
+        EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+        EXPECT_EQ(scalar_int(adjoint_convergence, "converged"), 1);
+        EXPECT_GT(scalar_int(adjoint_convergence, "outer_iterations"), 0);
+        EXPECT_GT(scalar_int(adjoint_convergence, "inner_iterations"), 0);
+        EXPECT_TRUE(std::isfinite(scalar_double(adjoint_convergence, "eigenvalue_change")));
+        EXPECT_TRUE(std::isfinite(scalar_double(adjoint_convergence, "residual")));
+
+        const std::vector<std::int64_t> counts =
+            integers(record.openGroup("table_clamps"), "counts");
+        ASSERT_EQ(counts.size(), 8U);
+        for (const std::int64_t count : counts) {
+            EXPECT_EQ(count, 0);
+        }
+
+        const H5::Group methods = record.openGroup("methods");
+        EXPECT_EQ(scalar_string(methods, "adjoint_iteration"), std::string(adjoint_method));
+
+        std::cout << std::format(
+            "[beavrs {}] k_eff = {:.10f}, adjoint k_eff = {:.10f}, difference = {:.3e}\n"
+            "[beavrs {}] forward: outer = {}, inner = {}, nodal updates = {}, eigenvalue change = "
+            "{:.3e}, L2 = {:.3e}, Linf = {:.3e}, residual = {:.3e}\n"
+            "[beavrs {}] adjoint: outer = {}, inner = {}, eigenvalue change = {:.3e}, "
+            "residual = {:.3e}\n",
+            kernel, k_eff, adjoint_k_eff, difference, kernel,
+            scalar_int(convergence, "outer_iterations"),
+            scalar_int(convergence, "inner_iterations"), scalar_int(convergence, "nodal_updates"),
+            scalar_double(convergence, "eigenvalue_change"),
+            scalar_double(convergence, "fission_source_l2_change"),
+            scalar_double(convergence, "fission_source_linf_change"),
+            scalar_double(convergence, "residual"), kernel,
+            scalar_int(adjoint_convergence, "outer_iterations"),
+            scalar_int(adjoint_convergence, "inner_iterations"),
+            scalar_double(adjoint_convergence, "eigenvalue_change"),
+            scalar_double(adjoint_convergence, "residual"));
+        ::testing::Test::RecordProperty("adjoint_k_eff_" + kernel,
+                                        std::format("{:.10f}", adjoint_k_eff));
+        ::testing::Test::RecordProperty("eigenvalue_difference_" + kernel,
+                                        std::format("{:.3e}", difference));
+    }
+
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): TEST_F bodies are subclasses
+    fs::path root_;
+};
+
+TEST_F(BeavrsEndToEnd, HybridKernelSolvesTheCoreWithAnAdjoint) {
+    run_beavrs("hybrid");
+}
+
+TEST_F(BeavrsEndToEnd, FiniteDifferenceKernelSolvesTheCoreWithAnAdjoint) {
+    run_beavrs("finite_difference");
+}
+
+} // namespace
+} // namespace nts::test

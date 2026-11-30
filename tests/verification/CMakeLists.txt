@@ -14,6 +14,7 @@ add_executable(nts_verification_tests
     cmfd_properties_test.cpp
     nodal_slab_test.cpp
     iaea_test.cpp
+    adjoint_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")

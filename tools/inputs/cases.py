@@ -173,13 +173,12 @@ def _default_kernel(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(), None))
 
 
-def _large_grid(library: Path) -> Case:
-    """A 12 x 12 x 8 core with the default settings (the hybrid kernel).
+def _large_grid_reactor(library: Path) -> pi.ReactorDocument:
+    """A 12 x 12 x 8 core: two corner columns excluded (16 positions), leaving 1136 nodes and 2272
+    unknowns, so the node and vector loops of the engine run in several blocks.
 
-    Two corner columns are excluded (16 positions), leaving 1136 nodes and 2272 unknowns, so the
-    node and vector loops of the engine run in several blocks. Reflective on x_minus, y_minus and
-    z_minus, vacuum on the plus faces and as the exterior of the excluded columns. The reflector is
-    the top node of the column x 11, y 0.
+    Reflective on x_minus, y_minus and z_minus, vacuum on the plus faces and as the exterior of the
+    excluded columns. The reflector is the top node of the column x 11, y 0.
     """
     composition_map = np.zeros((8, 12, 12), dtype=np.int64)  # [z][y][x]
     composition_map[:, 0, 0] = -1
@@ -187,7 +186,7 @@ def _large_grid(library: Path) -> Case:
     composition_map[7, 0, 11] = 1
     reflective = pi.BoundaryCondition(pi.BoundaryKind.REFLECTIVE)
     vacuum = pi.BoundaryCondition(pi.BoundaryKind.VACUUM)
-    reactor = pi.ReactorDocument(
+    return pi.ReactorDocument(
         reactor=pi.ReactorDescription(
             width_x_cm=(10.0,) * 12,
             width_y_cm=(10.0,) * 12,
@@ -203,7 +202,17 @@ def _large_grid(library: Path) -> Case:
         ),
         library=_library_binding(library),
     )
-    return Case(_problem(reactor, _state(), None))
+
+
+def _large_grid(library: Path) -> Case:
+    """A 12 x 12 x 8 core with the default settings (the hybrid kernel)."""
+    return Case(_problem(_large_grid_reactor(library), _state(), None))
+
+
+def _adjoint_large_grid(library: Path) -> Case:
+    """The large grid with the adjoint on the default kernel: the output has excluded positions."""
+    settings = pi.SettingsDocument(solver_options=pi.SolverOptions(adjoint=True))
+    return Case(_problem(_large_grid_reactor(library), _state(), settings))
 
 
 def _adjoint(library: Path) -> Case:
@@ -236,8 +245,9 @@ def _clamped(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(doppler=doppler), settings))
 
 
-def _linked_adjoint(library: Path) -> Case:
-    options = replace(_FINITE_DIFFERENCE, adjoint=True)
+def _linked_wielandt_shift(library: Path) -> Case:
+    # Rejected by check_solvable: the diagnostic names the linked settings file.
+    options = replace(_FINITE_DIFFERENCE, wielandt_shift=WIELANDT_SHIFT_TOO_SMALL)
     settings = pi.SettingsDocument(solver_options=options)
     return Case(
         _problem(_reactor(library), _state(), settings),
@@ -256,11 +266,12 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "linked": _linked,
     "default_kernel": _default_kernel,
     "large_grid": _large_grid,
+    "adjoint_large_grid": _adjoint_large_grid,
     "nodal_slab": _nodal_slab,
     "adjoint": _adjoint,
     "invalid": _invalid,
     "not_converged": _not_converged,
-    "linked_adjoint": _linked_adjoint,
+    "linked_wielandt_shift": _linked_wielandt_shift,
     "wielandt_shift": _wielandt_shift,
     "clamped": _clamped,
 }
