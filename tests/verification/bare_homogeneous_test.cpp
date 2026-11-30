@@ -185,30 +185,44 @@ struct ReferenceCase {
     return make_reactor(widths[0], widths[1], widths[2], reference.faces);
 }
 
-[[nodiscard]] SteadyState solve(const ReferenceCase& reference, std::size_t mesh) {
+[[nodiscard]] SteadyState solve(const ReferenceCase& reference, std::size_t mesh,
+                                WielandtShiftRule rule) {
     const ReactorDescription reactor = build_reactor(reference, mesh);
     const std::vector<NodeCrossSections> xs(reactor.node_count(), reference.xs);
-    SteadyState state = solve_steady_state(reactor, xs, verification_options(), thermal_power_w,
-                                           Parallelism(NTS_TEST_THREADS));
-    EXPECT_TRUE(state.convergence.converged) << reference.name << " mesh " << mesh;
+    SolverOptions options = verification_options();
+    options.wielandt_shift_rule = rule;
+    SteadyState state =
+        solve_steady_state(reactor, xs, options, thermal_power_w, Parallelism(NTS_TEST_THREADS));
+    EXPECT_TRUE(state.convergence.converged)
+        << reference.name << ' ' << wielandt_shift_rule_name(rule) << " mesh " << mesh;
     return state;
 }
 
-TEST(BareHomogeneous, MeshRefinementConvergesToAnalyticKAtSecondOrder) {
+[[nodiscard]] std::string
+shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
+    return std::string(wielandt_shift_rule_name(info.param));
+}
+
+class BareHomogeneous : public testing::TestWithParam<WielandtShiftRule> {};
+
+TEST_P(BareHomogeneous, MeshRefinementConvergesToAnalyticKAtSecondOrder) {
+    const WielandtShiftRule rule = GetParam();
     for (const ReferenceCase& reference : load_reference_cases()) {
         SCOPED_TRACE(reference.name);
         const std::vector<std::size_t> meshes = mesh_counts(reference.geometry);
         std::vector<double> errors;
         errors.reserve(meshes.size());
         for (const std::size_t mesh : meshes) {
-            const SteadyState state = solve(reference, mesh);
+            const SteadyState state = solve(reference, mesh, rule);
             const ConvergenceState& c = state.convergence;
             errors.push_back(std::abs(state.k_eff - reference.k_ref));
-            std::println("{} mesh {}: k = {:.12f}, |k - k_ref| = {:.3e}; converged {}, outer {}, "
-                         "inner {}, dk {:.1e}, dL2 {:.1e}, dLinf {:.1e}, residual {:.1e}",
-                         reference.name, mesh, state.k_eff, errors.back(), c.converged,
-                         c.outer_iterations, c.inner_iterations, c.eigenvalue_change,
-                         c.fission_source_l2_change, c.fission_source_linf_change, c.residual);
+            std::println("{} {} mesh {}: k = {:.12f}, |k - k_ref| = {:.3e}; "
+                         "converged {}, outer {}, inner {}, dk {:.1e}, dL2 {:.1e}, dLinf {:.1e}, "
+                         "residual {:.1e}",
+                         reference.name, wielandt_shift_rule_name(rule), mesh, state.k_eff,
+                         errors.back(), c.converged, c.outer_iterations, c.inner_iterations,
+                         c.eigenvalue_change, c.fission_source_l2_change,
+                         c.fission_source_linf_change, c.residual);
         }
 
         // Orders from the three finest meshes, p = ln(e_coarse / e_fine) / ln(n_fine / n_coarse).
@@ -231,6 +245,10 @@ TEST(BareHomogeneous, MeshRefinementConvergesToAnalyticKAtSecondOrder) {
         EXPECT_NEAR(order_fine, order_target, order_tolerance);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(, BareHomogeneous,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
 
 } // namespace
 } // namespace nts::test

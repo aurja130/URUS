@@ -24,6 +24,7 @@
 #include <format>
 #include <print>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -188,7 +189,20 @@ void report(std::string_view label, const SteadyState& state) {
                  c.residual);
 }
 
-void expect_mirror_invariant(std::size_t axis) {
+[[nodiscard]] SolverOptions solver_options(WielandtShiftRule rule) {
+    SolverOptions options = verification_options();
+    options.wielandt_shift_rule = rule;
+    return options;
+}
+
+[[nodiscard]] std::string
+shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
+    return std::string(wielandt_shift_rule_name(info.param));
+}
+
+class CmfdProperties : public testing::TestWithParam<WielandtShiftRule> {};
+
+void expect_mirror_invariant(std::size_t axis, WielandtShiftRule rule) {
     const Layout layout = heterogeneous_layout();
     const Layout mirrored_layout = mirror(layout, axis);
     const ReactorDescription reactor = build_reactor(layout);
@@ -197,9 +211,9 @@ void expect_mirror_invariant(std::size_t axis) {
     const std::vector<NodeCrossSections> mirrored_xs = node_cross_sections(mirrored);
 
     const SteadyState original_state = solve_steady_state(
-        reactor, xs, verification_options(), thermal_power_w, Parallelism(NTS_TEST_THREADS));
+        reactor, xs, solver_options(rule), thermal_power_w, Parallelism(NTS_TEST_THREADS));
     const SteadyState mirror_state =
-        solve_steady_state(mirrored, mirrored_xs, verification_options(), thermal_power_w,
+        solve_steady_state(mirrored, mirrored_xs, solver_options(rule), thermal_power_w,
                            Parallelism(NTS_TEST_THREADS));
     report(std::format("mirror axis {} original", axis), original_state);
     report(std::format("mirror axis {} mirrored", axis), mirror_state);
@@ -223,7 +237,7 @@ void expect_mirror_invariant(std::size_t axis) {
     }
 }
 
-TEST(CmfdProperties, InfiniteMediumReproducesAnalyticEigenvalue) {
+TEST_P(CmfdProperties, InfiniteMediumReproducesAnalyticEigenvalue) {
     Layout layout;
     layout.width_x_cm = {3.0, 5.0, 4.0};
     layout.width_y_cm = {2.0, 6.0};
@@ -232,30 +246,30 @@ TEST(CmfdProperties, InfiniteMediumReproducesAnalyticEigenvalue) {
 
     const ReactorDescription reactor = build_reactor(layout);
     const std::vector<NodeCrossSections> xs = node_cross_sections(reactor);
-    const SteadyState state = solve_steady_state(reactor, xs, verification_options(),
+    const SteadyState state = solve_steady_state(reactor, xs, solver_options(GetParam()),
                                                  thermal_power_w, Parallelism(NTS_TEST_THREADS));
     report("infinite medium", state);
     EXPECT_TRUE(state.convergence.converged);
     EXPECT_LE(std::abs(state.k_eff - example_k_infinity), infinite_medium_tolerance);
 }
 
-TEST(CmfdProperties, MirrorAlongXLeavesSolutionInvariant) {
-    expect_mirror_invariant(0);
+TEST_P(CmfdProperties, MirrorAlongXLeavesSolutionInvariant) {
+    expect_mirror_invariant(0, GetParam());
 }
 
-TEST(CmfdProperties, MirrorAlongYLeavesSolutionInvariant) {
-    expect_mirror_invariant(1);
+TEST_P(CmfdProperties, MirrorAlongYLeavesSolutionInvariant) {
+    expect_mirror_invariant(1, GetParam());
 }
 
-TEST(CmfdProperties, MirrorAlongZLeavesSolutionInvariant) {
-    expect_mirror_invariant(2);
+TEST_P(CmfdProperties, MirrorAlongZLeavesSolutionInvariant) {
+    expect_mirror_invariant(2, GetParam());
 }
 
-TEST(CmfdProperties, NeutronBalanceAndNodeResidualHoldOnHeterogeneousCore) {
+TEST_P(CmfdProperties, NeutronBalanceAndNodeResidualHoldOnHeterogeneousCore) {
     const Layout layout = heterogeneous_layout();
     const ReactorDescription reactor = build_reactor(layout);
     const std::vector<NodeCrossSections> xs = node_cross_sections(reactor);
-    const SteadyState state = solve_steady_state(reactor, xs, verification_options(),
+    const SteadyState state = solve_steady_state(reactor, xs, solver_options(GetParam()),
                                                  thermal_power_w, Parallelism(NTS_TEST_THREADS));
     report("balance", state);
     ASSERT_TRUE(state.convergence.converged);
@@ -306,6 +320,10 @@ TEST(CmfdProperties, NeutronBalanceAndNodeResidualHoldOnHeterogeneousCore) {
               balance_tolerance * (core_removal2 + core_scatter));
     EXPECT_LE(std::sqrt(residual_sq), balance_tolerance * std::sqrt(source_sq));
 }
+
+INSTANTIATE_TEST_SUITE_P(, CmfdProperties,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
 
 } // namespace
 } // namespace nts::test

@@ -52,6 +52,8 @@ constexpr std::size_t nx = 3;
 constexpr std::size_t ny = 3;
 constexpr std::size_t nz = 2;
 constexpr std::size_t nodes = nx * ny * nz;
+// The large grid of tools/inputs/cases.py: 12 x 12 x 8 positions, excluded ones included.
+constexpr std::size_t large_grid_positions = std::size_t{12} * 12 * 8;
 constexpr std::array<double, nx> width_x_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, ny> width_y_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, nz> width_z_cm{15.0, 15.0};
@@ -336,13 +338,14 @@ protected:
         const H5::Group record = root.openGroup("run_record");
         EXPECT_EQ(scalar_int(record.openGroup("options"), "adjoint"), 1);
         EXPECT_EQ(scalar_string(record.openGroup("methods"), "adjoint_iteration"),
-                  "Wielandt-shifted inverse iteration on the transposed final CMFD system "
-                  "(TM Eq. (9.1), PARCS §9.4)");
+                  "Wielandt-shifted inverse iteration with the safeguarded shift on the "
+                  "transposed final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)");
         const H5::Group convergence = record.openGroup("adjoint_convergence");
         EXPECT_EQ(scalar_int(convergence, "converged"), 1);
         EXPECT_GT(scalar_int(convergence, "outer_iterations"), 0);
         EXPECT_GT(scalar_int(convergence, "inner_iterations"), 0);
         EXPECT_EQ(scalar_int(convergence, "nodal_updates"), 0);
+        EXPECT_EQ(scalar_int(convergence, "non_positive_flux_entries"), 0);
         for (const std::string name :
              {"eigenvalue_change", "fission_source_l2_change", "fission_source_linf_change",
               "residual", "coupling_correction_change"}) {
@@ -449,6 +452,7 @@ TEST_F(UrusEndToEnd, ValidCaseWritesASolutionAndAValidRecord) {
         EXPECT_GE(scalar_double(convergence, name), 0.0) << name;
     }
     EXPECT_EQ(scalar_double(convergence, "coupling_correction_change"), 0.0);
+    EXPECT_EQ(scalar_int(convergence, "non_positive_flux_entries"), 0);
 
     const std::vector<std::int64_t> counts = integers(record.openGroup("table_clamps"), "counts");
     ASSERT_EQ(counts.size(), clamp_axes * clamp_sides);
@@ -467,11 +471,13 @@ TEST_F(UrusEndToEnd, ValidCaseWritesASolutionAndAValidRecord) {
     EXPECT_DOUBLE_EQ(scalar_double(options, "fission_source_linf_tolerance"), 5e-4);
 
     EXPECT_EQ(scalar_string(options, "transverse_leakage"), "quadratic");
+    EXPECT_EQ(scalar_string(options, "wielandt_shift_rule"), "safeguarded");
     const H5::Group methods = record.openGroup("methods");
     EXPECT_EQ(scalar_string(methods, "kernel"), "finite_difference");
     EXPECT_EQ(scalar_string(methods, "transverse_leakage"), "quadratic");
     EXPECT_EQ(scalar_string(methods, "eigenvalue_iteration"),
-              "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))");
+              "Wielandt-shifted inverse iteration with the safeguarded shift "
+              "(TM Eqs. (4.8)-(4.12))");
     EXPECT_EQ(scalar_string(methods, "linear_solver"), "BiCGSTAB (PARCS §3.2.1)");
     EXPECT_EQ(scalar_string(methods, "preconditioner"), "BILU3D (PARCS §3.2.3-3.2.6)");
     // Without an adjoint solve the output has none of the adjoint members (output contract §4-§6).
@@ -622,8 +628,9 @@ TEST_F(UrusEndToEnd, NotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3
     EXPECT_GT(scalar_int(convergence, "inner_iterations"), 0);
 }
 
-// The forward solve converges in 10 outer iterations and the adjoint needs 12; with the limit at 11
-// only the adjoint stops short, and the run record names it (output contract §6).
+// With one inner iteration and shift 0.01 the forward solve converges in 13 outer iterations and
+// the adjoint does not converge within 15; with the limit at 15 only the adjoint stops short, and
+// the run record names it (output contract §6).
 TEST_F(UrusEndToEnd, AdjointNotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3) {
     const std::string input = write_case("adjoint_not_converged");
     const RunResult run = run_urus(std::format("{} -o adjoint_not_converged.h5 --threads {}",
@@ -639,21 +646,90 @@ TEST_F(UrusEndToEnd, AdjointNotConvergedWritesTheOutputWithAnInvalidRecordAndExi
     EXPECT_EQ(int_attribute(record, "valid"), 0);
     EXPECT_EQ(int_attribute(record, "exit_status"), status_not_converged);
     EXPECT_EQ(string_attribute(record, "reason"),
-              "not converged: adjoint outer iteration limit 11 reached");
-    EXPECT_EQ(scalar_int(record.openGroup("options"), "outer_iteration_limit"), 11);
+              "not converged: adjoint outer iteration limit 15 reached");
+    EXPECT_EQ(scalar_int(record.openGroup("options"), "outer_iteration_limit"), 15);
 
     const H5::Group convergence = record.openGroup("convergence");
     EXPECT_EQ(scalar_int(convergence, "converged"), 1);
-    EXPECT_EQ(scalar_int(convergence, "outer_iterations"), 10);
+    EXPECT_EQ(scalar_int(convergence, "outer_iterations"), 13);
     const H5::Group adjoint_convergence = record.openGroup("adjoint_convergence");
     EXPECT_EQ(scalar_int(adjoint_convergence, "converged"), 0);
-    EXPECT_EQ(scalar_int(adjoint_convergence, "outer_iterations"), 11);
+    EXPECT_EQ(scalar_int(adjoint_convergence, "outer_iterations"), 15);
     EXPECT_GT(scalar_int(adjoint_convergence, "inner_iterations"), 0);
 
     // The unconverged adjoint is still written, over the whole grid.
     const H5::Group fields = root.openGroup("fields");
     EXPECT_EQ(doubles(fields, "adjoint_flux").size(), doubles(fields, "flux").size());
     EXPECT_TRUE(std::isfinite(scalar_double(root.openGroup("eigenvalue"), "adjoint_k_eff")));
+}
+
+// The E1 case of tools/inputs/cases.py (12x12x8 grid): the PARCS shift converges to a higher
+// harmonic with negative flux entries, so the run is written as not the fundamental mode
+// (output contract §6), with the k_eff of that mode.
+TEST_F(UrusEndToEnd, HarmonicParcsRunIsRejectedAsNotTheFundamentalMode) {
+    const std::string input = write_case("harmonic_parcs");
+    const RunResult run = run_urus(
+        std::format("{} -o harmonic_parcs.h5 --threads {}", shell_quote(input), NTS_TEST_THREADS),
+        "harmonic_parcs");
+    ASSERT_EQ(run.status, status_not_converged) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "harmonic_parcs.h5"));
+
+    const H5::H5File file((root_ / "harmonic_parcs.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    EXPECT_EQ(doubles(root.openGroup("fields"), "flux").size(), 2 * large_grid_positions);
+    EXPECT_NEAR(scalar_double(root.openGroup("eigenvalue"), "k_eff"), 1.1148782200, 1e-5);
+
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(int_attribute(record, "valid"), 0);
+    EXPECT_EQ(int_attribute(record, "exit_status"), status_not_converged);
+    EXPECT_EQ(string_attribute(record, "reason"),
+              "not the fundamental mode: 1116 non-positive flux entries");
+    EXPECT_EQ(scalar_string(record.openGroup("options"), "wielandt_shift_rule"), "parcs");
+    EXPECT_EQ(scalar_int(record.openGroup("convergence"), "non_positive_flux_entries"), 1116);
+}
+
+// The same case with the default safeguarded shift reaches the fundamental mode: the flux and the
+// adjoint flux are positive, and the proven bracket contains each k_eff (output contract §6).
+TEST_F(UrusEndToEnd, SafeguardedShiftReachesTheFundamentalModeWithAProvenBracket) {
+    const std::string input = write_case("harmonic_safeguarded");
+    const RunResult run = run_urus(std::format("{} -o harmonic_safeguarded.h5 --threads {}",
+                                               shell_quote(input), NTS_TEST_THREADS),
+                                   "harmonic_safeguarded");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "harmonic_safeguarded.h5"));
+
+    const H5::H5File file((root_ / "harmonic_safeguarded.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group fields = root.openGroup("fields");
+    for (const char* name : {"flux", "adjoint_flux"}) {
+        const std::vector<double> values = doubles(fields, name);
+        ASSERT_EQ(values.size(), 2 * large_grid_positions) << name;
+        // Excluded positions carry NaN (output contract §3); every other entry is positive.
+        EXPECT_EQ(std::ranges::count_if(
+                      values, [](double value) { return !std::isnan(value) && !(value > 0.0); }),
+                  0)
+            << name;
+    }
+    EXPECT_NEAR(scalar_double(root.openGroup("eigenvalue"), "k_eff"), 1.18157193, 1e-5);
+
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(int_attribute(record, "valid"), 1);
+    EXPECT_EQ(string_attribute(record, "reason"), "converged");
+    EXPECT_EQ(scalar_string(record.openGroup("options"), "wielandt_shift_rule"), "safeguarded");
+
+    const double k_eff = scalar_double(root.openGroup("eigenvalue"), "k_eff");
+    const H5::Group convergence = record.openGroup("convergence");
+    EXPECT_EQ(scalar_int(convergence, "non_positive_flux_entries"), 0);
+    EXPECT_EQ(scalar_int(convergence, "eigenvalue_bracket_proven"), 1);
+    EXPECT_LE(scalar_double(convergence, "eigenvalue_lower_bound"), k_eff);
+    EXPECT_GE(scalar_double(convergence, "eigenvalue_upper_bound"), k_eff);
+
+    const double adjoint_k_eff = scalar_double(root.openGroup("eigenvalue"), "adjoint_k_eff");
+    const H5::Group adjoint_convergence = record.openGroup("adjoint_convergence");
+    EXPECT_EQ(scalar_int(adjoint_convergence, "non_positive_flux_entries"), 0);
+    EXPECT_EQ(scalar_int(adjoint_convergence, "eigenvalue_bracket_proven"), 1);
+    EXPECT_LE(scalar_double(adjoint_convergence, "eigenvalue_lower_bound"), adjoint_k_eff);
+    EXPECT_GE(scalar_double(adjoint_convergence, "eigenvalue_upper_bound"), adjoint_k_eff);
 }
 
 TEST_F(UrusEndToEnd, ClampedStateWritesTheOutputWithCountsAndExitsWith4) {

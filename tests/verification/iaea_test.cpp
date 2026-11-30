@@ -404,10 +404,12 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
 
 [[nodiscard]] SteadyState solve(const std::string& label, const Benchmark& model,
                                 KernelChoice kernel, TransverseLeakage leakage,
+                                WielandtShiftRule rule,
                                 std::optional<double> k_ref = std::nullopt) {
     SolverOptions options = verification_options();
     options.kernel = kernel;
     options.transverse_leakage = leakage;
+    options.wielandt_shift_rule = rule;
     const SteadyState state = solve_steady_state(model.reactor, model.xs, options, thermal_power_w,
                                                  Parallelism(NTS_TEST_THREADS));
     print_run(label, state, k_ref);
@@ -482,10 +484,18 @@ void expect_table_powers(const std::vector<double>& powers, const std::vector<Ta
     }
 }
 
+[[nodiscard]] std::string
+shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
+    return std::string(wielandt_shift_rule_name(info.param));
+}
+
+class IaeaTwoDimensional : public testing::TestWithParam<WielandtShiftRule> {};
+class IaeaThreeDimensional : public testing::TestWithParam<WielandtShiftRule> {};
+
 } // namespace
 
 // Two-dimensional midplane problem: the four kernels against the TM §19.1 script values.
-TEST(IaeaTwoDimensional, KernelsReproduceTheTheoryManualScript) {
+TEST_P(IaeaTwoDimensional, KernelsReproduceTheTheoryManualScript) {
     const Benchmark model = build_benchmark(load_region_map(), planar_mesh());
     struct Kernel {
         KernelChoice choice;
@@ -502,29 +512,29 @@ TEST(IaeaTwoDimensional, KernelsReproduceTheTheoryManualScript) {
     };
     for (const Kernel& kernel : kernels) {
         const SteadyState state = solve("2d " + kernel.name, model, kernel.choice,
-                                        TransverseLeakage::quadratic, kernel.k_script);
+                                        TransverseLeakage::quadratic, GetParam(), kernel.k_script);
         EXPECT_NEAR(pcm_error(state.k_eff, kernel.k_script), 0.0, script_pcm_tolerance)
             << kernel.name;
     }
 }
 
 // The hybrid kernel against the MEDIUM-2 nodal solution: k_eff and every assembly power.
-TEST(IaeaTwoDimensional, HybridMatchesMediumTwoNodalSolution) {
+TEST_P(IaeaTwoDimensional, HybridMatchesMediumTwoNodalSolution) {
     const std::vector<TableEntry> table = load_table("2D-MEDIUM2");
     const Benchmark model = build_benchmark(load_region_map(), planar_mesh());
     const SteadyState state = solve("2d hybrid medium2", model, KernelChoice::hybrid,
-                                    TransverseLeakage::quadratic, medium2_k);
+                                    TransverseLeakage::quadratic, GetParam(), medium2_k);
     EXPECT_LE(std::abs(pcm_error(state.k_eff, medium2_k)), medium2_pcm_tolerance);
     expect_table_powers(normalized_powers(location_density(model, state), table), table,
                         medium2_power_tolerance, "2d hybrid medium2");
 }
 
 // The midplane map is symmetric about the diagonal, so the assembly powers are too.
-TEST(IaeaTwoDimensional, AssemblyPowersAreSymmetricAboutTheDiagonal) {
+TEST_P(IaeaTwoDimensional, AssemblyPowersAreSymmetricAboutTheDiagonal) {
     const RegionMap region = load_region_map();
     const Benchmark model = build_benchmark(region, planar_mesh());
     const SteadyState state =
-        solve("2d symmetry", model, KernelChoice::hybrid, TransverseLeakage::quadratic);
+        solve("2d symmetry", model, KernelChoice::hybrid, TransverseLeakage::quadratic, GetParam());
     const std::array<double, location_slots> density = location_density(model, state);
     for (std::size_t row = 1; row <= location_side; ++row) {
         for (std::size_t column = row + 1; column <= location_side; ++column) {
@@ -541,12 +551,12 @@ TEST(IaeaTwoDimensional, AssemblyPowersAreSymmetricAboutTheDiagonal) {
 
 // Hybrid with the flat transverse leakage (rho1 = rho2 = 0) against the quadratic default. The
 // difference is reported; both runs must converge with no skipped face updates.
-TEST(IaeaTwoDimensional, FlatLeakageDifferenceFromQuadraticIsReported) {
+TEST_P(IaeaTwoDimensional, FlatLeakageDifferenceFromQuadraticIsReported) {
     const Benchmark model = build_benchmark(load_region_map(), planar_mesh());
-    const SteadyState quadratic =
-        solve("2d hybrid quadratic", model, KernelChoice::hybrid, TransverseLeakage::quadratic);
+    const SteadyState quadratic = solve("2d hybrid quadratic", model, KernelChoice::hybrid,
+                                        TransverseLeakage::quadratic, GetParam());
     const SteadyState flat =
-        solve("2d hybrid flat", model, KernelChoice::hybrid, TransverseLeakage::flat);
+        solve("2d hybrid flat", model, KernelChoice::hybrid, TransverseLeakage::flat, GetParam());
     std::cout << std::setprecision(17)
               << "run 2d hybrid flat minus quadratic: k_eff difference pcm "
               << pcm_error(flat.k_eff, quadratic.k_eff) << '\n';
@@ -555,11 +565,11 @@ TEST(IaeaTwoDimensional, FlatLeakageDifferenceFromQuadraticIsReported) {
 // Three-dimensional problem against the NESTLE nodal (NEM) solution on the 5 cm x 5 cm x 10 cm
 // mesh: Mosteller, LA-UR-97-871 Table I (k_eff) and Fig. 2 (assembly powers). The 10 cm mesh is
 // not asserted; see the file header. Runtime about 10 min single-threaded in release.
-TEST(IaeaThreeDimensional, HybridMatchesNestleNodalSolution) {
+TEST_P(IaeaThreeDimensional, HybridMatchesNestleNodalSolution) {
     const std::vector<TableEntry> table = load_table("3D-NESTLE-NEM-5CM");
     const Benchmark model = build_benchmark(load_region_map(), nestle_mesh());
     const SteadyState state = solve("3d hybrid nestle", model, KernelChoice::hybrid,
-                                    TransverseLeakage::quadratic, nestle_k);
+                                    TransverseLeakage::quadratic, GetParam(), nestle_k);
     EXPECT_LE(std::abs(pcm_error(state.k_eff, nestle_k)), nestle_pcm_tolerance);
     expect_table_powers(normalized_powers(location_density(model, state), table), table,
                         nestle_power_tolerance, "3d hybrid nestle");
@@ -567,11 +577,11 @@ TEST(IaeaThreeDimensional, HybridMatchesNestleNodalSolution) {
 
 // VENTURE extrapolated reference on the 10 cm mesh: the k_eff error and the largest assembly
 // power difference are reported. The run must converge with no skipped face updates.
-TEST(IaeaThreeDimensional, VentureExtrapolatedDifferenceIsReported) {
+TEST_P(IaeaThreeDimensional, VentureExtrapolatedDifferenceIsReported) {
     const std::vector<TableEntry> table = load_table("3D-VENTURE-EXTRAPOLATED");
     const Benchmark model = build_benchmark(load_region_map(), report_mesh());
     const SteadyState state = solve("3d hybrid venture", model, KernelChoice::hybrid,
-                                    TransverseLeakage::quadratic, venture_k);
+                                    TransverseLeakage::quadratic, GetParam(), venture_k);
     const std::vector<double> powers = normalized_powers(location_density(model, state), table);
     double largest = 0.0;
     std::size_t worst = 0;
@@ -586,5 +596,13 @@ TEST(IaeaThreeDimensional, VentureExtrapolatedDifferenceIsReported) {
               << pcm_error(state.k_eff, venture_k) << " largest power difference " << largest
               << " at assembly " << worst << '\n';
 }
+
+INSTANTIATE_TEST_SUITE_P(, IaeaTwoDimensional,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
+
+INSTANTIATE_TEST_SUITE_P(, IaeaThreeDimensional,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
 
 } // namespace nts::test

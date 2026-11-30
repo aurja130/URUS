@@ -182,10 +182,11 @@ struct Oracle {
 // (eigenvalues of transposed matrices; the iteration converges k to 1e-12); both agree with the
 // dense oracle within 1e-10; every adjoint unknown is positive and matches the oracle within 1e-9
 // relative (fission source converged to 1e-10 in L∞).
-void expect_adjoint_matches_oracle(const Grid& grid, KernelChoice kernel) {
+void expect_adjoint_matches_oracle(const Grid& grid, KernelChoice kernel, WielandtShiftRule rule) {
     SCOPED_TRACE(grid.name);
     SolverOptions options = verification_options();
     options.kernel = kernel;
+    options.wielandt_shift_rule = rule;
     const Forward forward = solve_forward(grid, options);
     ASSERT_TRUE(forward.eigen.convergence.converged);
     ASSERT_EQ(forward.eigen.final_system.has_value(), kernel != KernelChoice::finite_difference);
@@ -226,19 +227,26 @@ void expect_adjoint_matches_oracle(const Grid& grid, KernelChoice kernel) {
         a.eigenvalue_change, a.fission_source_l2_change, a.fission_source_linf_change, a.residual);
 }
 
+[[nodiscard]] std::string
+shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
+    return std::string(wielandt_shift_rule_name(info.param));
+}
+
+class AdjointVerification : public testing::TestWithParam<WielandtShiftRule> {};
+
 } // namespace
 
 // Finite differences (D̂ = 0).
-TEST(AdjointVerification, FiniteDifferenceMatchesForwardEigenvalueAndDenseOracle) {
+TEST_P(AdjointVerification, FiniteDifferenceMatchesForwardEigenvalueAndDenseOracle) {
     for (const Grid& grid : grids()) {
-        expect_adjoint_matches_oracle(grid, KernelChoice::finite_difference);
+        expect_adjoint_matches_oracle(grid, KernelChoice::finite_difference, GetParam());
     }
 }
 
 // The hybrid kernel, on the system of its last nodal update (D̂ frozen); M is not symmetric.
-TEST(AdjointVerification, HybridMatchesForwardEigenvalueAndDenseOracleOnTheFinalSystem) {
+TEST_P(AdjointVerification, HybridMatchesForwardEigenvalueAndDenseOracleOnTheFinalSystem) {
     for (const Grid& grid : grids()) {
-        expect_adjoint_matches_oracle(grid, KernelChoice::hybrid);
+        expect_adjoint_matches_oracle(grid, KernelChoice::hybrid, GetParam());
     }
 }
 
@@ -246,7 +254,7 @@ TEST(AdjointVerification, HybridMatchesForwardEigenvalueAndDenseOracleOnTheFinal
 // finite-difference operator VM is symmetric, so the fast adjoint is proportional to the fast
 // forward flux. The widths differ by up to a factor 4, so weighting the volume twice or not at all
 // makes φ*_1/φ_1 follow V^{±1}. Within 1e-9 relative per node.
-TEST(AdjointVerification, FastAdjointIsProportionalToFastForwardFluxOnANonUniformMesh) {
+TEST_P(AdjointVerification, FastAdjointIsProportionalToFastForwardFluxOnANonUniformMesh) {
     const NodeCrossSections fuel = make_cross_sections(1.4, 0.4, 0.010, 0.08, 0.0, 0.006, 0.0);
     Grid grid = make_grid(
         "self_adjoint",
@@ -258,7 +266,8 @@ TEST(AdjointVerification, FastAdjointIsProportionalToFastForwardFluxOnANonUnifor
     for (NodeCrossSections& xs : grid.xs) {
         xs = fuel;
     }
-    const SolverOptions options = verification_options();
+    SolverOptions options = verification_options();
+    options.wielandt_shift_rule = GetParam();
     const Forward forward = solve_forward(grid, options);
     ASSERT_TRUE(forward.eigen.convergence.converged);
     const AdjointSolution adjoint =
@@ -289,5 +298,9 @@ TEST(AdjointVerification, FastAdjointIsProportionalToFastForwardFluxOnANonUnifor
         f.outer_iterations, f.eigenvalue_change, f.fission_source_linf_change, f.residual,
         a.outer_iterations, a.eigenvalue_change, a.fission_source_linf_change, a.residual);
 }
+
+INSTANTIATE_TEST_SUITE_P(, AdjointVerification,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
 
 } // namespace nts::test

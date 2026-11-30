@@ -35,7 +35,8 @@ namespace {
 
 AdjointSolution solve_adjoint(const CmfdSystem& final_system, std::span<const double> forward_flux,
                               std::span<const double> volume_cm3, const SolverOptions& options,
-                              const Parallelism& parallelism) {
+                              const Parallelism& parallelism,
+                              const OuterIterationObserver& observer) {
     const auto rows = static_cast<std::size_t>(final_system.migration.rows());
     const std::size_t node_count = rows / energy_group_count;
     NTS_ASSERT(final_system.migration.rows() == final_system.migration.cols(),
@@ -55,7 +56,8 @@ AdjointSolution solve_adjoint(const CmfdSystem& final_system, std::span<const do
         .production = transposed(final_system.production),
         .layout = final_system.layout,
     };
-    EigenvalueSolution eigen = solve_eigenvalue(transposed_system, options, parallelism);
+    EigenvalueSolution eigen =
+        solve_eigenvalue(transposed_system, options, parallelism, {}, observer);
 
     AdjointSolution result;
     result.k_eff = eigen.k_eff;

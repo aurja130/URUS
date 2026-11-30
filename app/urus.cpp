@@ -33,6 +33,15 @@
 
 namespace {
 
+// TM Eq. (4.11) bracket of the last outer iteration, whether it is proven (safeguarded rule with
+// a bound vector, TM §4.7), and the fundamental-mode count of non-positive flux entries.
+void print_bracket(std::string_view label, const nts::ConvergenceState& convergence) {
+    std::println("{}eigenvalue bracket = [{:.10f}, {:.10f}], proven = {}", label,
+                 convergence.eigenvalue_lower_bound, convergence.eigenvalue_upper_bound,
+                 convergence.eigenvalue_bracket_proven);
+    std::println("{}non-positive flux entries = {}", label, convergence.non_positive_flux_entries);
+}
+
 constexpr int exit_usage = 1;
 constexpr int exit_rejected = 2;
 
@@ -194,6 +203,7 @@ int run_urus(int argc, char** argv) {
     std::println("converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",
                  state.convergence.converged, state.convergence.outer_iterations,
                  state.convergence.eigenvalue_change);
+    print_bracket("", state.convergence);
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
     if (state.adjoint) {
@@ -203,6 +213,7 @@ int run_urus(int argc, char** argv) {
         std::println("adjoint converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",
                      adjoint.convergence.converged, adjoint.convergence.outer_iterations,
                      adjoint.convergence.eigenvalue_change);
+        print_bracket("adjoint ", adjoint.convergence);
     }
     return static_cast<int>(record.classification.exit_status);
 }

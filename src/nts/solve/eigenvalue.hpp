@@ -16,8 +16,10 @@
 
 #include <Eigen/Core>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -38,6 +40,22 @@ struct ConvergenceState {
     double fission_source_linf_change = 0.0; // δ_L∞, over nodes with νΣ_f > 0
     double residual = 0.0; // ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ at the returned flux and eigenvalue, λ = 1/k
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
+    // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration (an iteration
+    // stopped by the positivity check keeps the one before); 0 and +inf when it gave none.
+    double eigenvalue_lower_bound = 0.0;
+    double eigenvalue_upper_bound = std::numeric_limits<double>::infinity();
+    // The shift rule is safeguarded, a bound vector w > 0 with M w ≥ 1 of the final matrix was
+    // found (so M is an M-matrix and the bracket is a bound), and the upper bound is finite.
+    bool eigenvalue_bracket_proven = false;
+    // The final matrix passed the M-matrix test; selects the reason of a failed
+    // fundamental-mode check.
+    bool m_matrix = false;
+    // TM §4.7, fundamental-mode check: entries of the returned flux (both groups, every node)
+    // that are not positive (≤ 0 or not finite).
+    std::int64_t non_positive_flux_entries = 0;
+    // The solve stopped because the fission source stayed non-positive at a fissile node after
+    // the positivity continuation (safeguarded rule); `outer_iterations` names the iteration.
+    bool fission_source_not_positive = false;
 };
 
 // The result of a nodal update (TM §6.1 step 4–5): the record and the CMFD system rebuilt with
@@ -51,6 +69,18 @@ struct NodalUpdate {
 // k_eff of the current outer iteration, and returns the rebuilt system.
 using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, double k_eff)>;
 
+// What one outer iteration reports to an observer (tests of TM Eq. (4.11)). `shifted_eigenvalue`
+// is +inf for an unshifted iteration. The bounds are the bracket of the iteration, 0 and +inf
+// when it gave none.
+struct OuterIterationReport {
+    std::int64_t iteration = 0;
+    double shifted_eigenvalue = 0.0;
+    double k_eff = 0.0;
+    double lower_bound = 0.0;
+    double upper_bound = 0.0;
+};
+using OuterIterationObserver = std::function<void(const OuterIterationReport&)>;
+
 struct EigenvalueSolution {
     double k_eff = 0.0;       // the eigenvalue of the last outer iteration
     std::vector<double> flux; // unknown_index layout; arbitrary amplitude, Σ Fφ > 0
@@ -60,14 +90,17 @@ struct EigenvalueSolution {
     std::optional<CmfdSystem> final_system;
 };
 
-// TM Eqs. (4.8)-(4.10), starting from φ = 1 in every unknown and k = 1. Each outer iteration:
-// k_s = k + options.wielandt_shift; A = M − F / k_s; ψ = F φ; solve
-// A φ' = (1/k − 1/k_s) ψ by solve_inner from φ (reduction options.inner_reduction, limit
-// options.inner_iteration_limit, system.layout); ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩;
-// 1/k' = 1/k_s + γ (1/k − 1/k_s); then the tests of Eq. (4.10) against
-// options.eigenvalue_tolerance, fission_source_l2_tolerance and fission_source_linf_tolerance
-// (δ_L∞ over nodes with a non-zero entry in F, both group rows; TM Eq. (4.10)). φ is not rescaled
-// between iterations.
+// TM Eqs. (4.8)-(4.12), starting from φ = 1 in every unknown and k = 1. Each outer iteration:
+// the shift is k_s = max(k_hi, k) + δk under the safeguarded rule (TM Eq. (4.12); k_hi is the
+// upper bound of the previous iteration's bracket, +inf after a matrix change or an iteration
+// without a bracket, which makes the iteration unshifted) or k_s = k + δk under the PARCS rule
+// (options.wielandt_shift_rule); 1/k_s = 0 when
+// k_s = +inf. A = M − F / k_s; ψ = F φ; solve A φ' = (1/k − 1/k_s) ψ by solve_inner from φ
+// (reduction options.inner_reduction, limit options.inner_iteration_limit, system.layout);
+// ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩; 1/k' = 1/k_s + γ (1/k − 1/k_s); then the tests of
+// Eq. (4.10) against options.eigenvalue_tolerance, fission_source_l2_tolerance and
+// fission_source_linf_tolerance (δ_L∞ over nodes with a non-zero entry in F, both group rows).
+// φ is not rescaled between iterations.
 //
 // Without `nodal_update` (finite-difference kernel, TM §4.6): stops when all three tests hold
 // (converged) or after options.outer_iteration_limit iterations (not converged).
@@ -81,11 +114,45 @@ struct EigenvalueSolution {
 // Products with M and F run in row blocks and every inner product, norm and largest change is a
 // deterministic reduction (vector_block_size entries per block) on `parallelism`'s threads; the
 // solution and convergence state are bit-for-bit the same for every thread count.
+// Safeguarded rule (TM §4.7): when ψ' of a shifted iteration is not positive at every fissile
+// node, or ⟨ψ', ψ⟩ ≤ 0, the iteration is redone unshifted (A = M); then, while that still holds,
+// the same linear solve (same A and right-hand side) continues from φ' at most 20 times. If the
+// fission source is still not positive, the solve stops after that outer iteration: not
+// converged, k kept, δ_k = +inf, fission_source_not_positive set, and no observer report or
+// nodal update for it. Under the
+// safeguarded rule with an M-matrix, a bound vector w > 0 with M w ≥ 1 is found at the start and
+// after each nodal update (up to 20 solves of M w = 1, counted as inner iterations), and the
+// bracket of each iteration is the residual-corrected Eq. (4.11) at φ'; otherwise it is the node
+// estimate 1/k^m = 1/k_s + (1/k − 1/k_s) ψ^m/ψ'^m over the fissile nodes. The observer, if given,
+// is called after each completed outer iteration with the shifted eigenvalue (+inf when
+// unshifted) and the iteration's bracket.
+// convergence.m_matrix is the sign test of the final matrix (no positive off-diagonal entry);
+// eigenvalue_bracket_proven holds for the safeguarded rule with a bound vector of the final
+// matrix and a finite upper bound.
 // Preconditions: M and F square of the same size, F has a non-zero entry, system.layout made for
 // the same reactor.
 [[nodiscard]] EigenvalueSolution solve_eigenvalue(const CmfdSystem& system,
                                                   const SolverOptions& options,
                                                   const Parallelism& parallelism,
-                                                  const NodalUpdateHook& nodal_update = {});
+                                                  const NodalUpdateHook& nodal_update = {},
+                                                  const OuterIterationObserver& observer = {});
+
+namespace detail {
+
+// TM §4.7 positivity continuation, used by solve_eigenvalue and declared here for its regression
+// test. While the fission source psi_new = F phi_new is not positive at every node of `fissile`
+// (node indices) or overlap = ⟨psi_new, psi⟩ ≤ 0, continues the solve A phi_new = rhs of the
+// outer iteration from the current phi_new, at most 20 times. Returns whether the fission source
+// is positive at the end; psi_new and overlap follow phi_new, and the inner iterations are added
+// to inner_iterations. Preconditions: as for solve_inner; psi_new = F phi_new and overlap match
+// phi_new on entry.
+[[nodiscard]] bool
+continue_until_positive(const CmfdSystem& system, const SparseMatrix& a, const Eigen::VectorXd& rhs,
+                        const std::vector<std::size_t>& fissile, const SolverOptions& options,
+                        const Parallelism& parallelism, const Eigen::VectorXd& psi,
+                        Eigen::VectorXd& phi_new, Eigen::VectorXd& psi_new, double& overlap,
+                        std::int64_t& inner_iterations);
+
+} // namespace detail
 
 } // namespace nts

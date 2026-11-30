@@ -76,6 +76,13 @@ class TransverseLeakage(StrEnum):
     FLAT = "flat"
 
 
+class WielandtShiftRule(StrEnum):
+    """Eigenvalue shift rule of the solver options (TM §4.7): safeguarded (Eq. (4.12)) or parcs."""
+
+    SAFEGUARDED = "safeguarded"
+    PARCS = "parcs"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -145,6 +152,7 @@ class SolverOptions:
     kernel: KernelChoice | None = None
     kernel_switch_threshold: float | None = None
     transverse_leakage: TransverseLeakage | None = None
+    wielandt_shift_rule: WielandtShiftRule | None = None
     wielandt_shift: float | None = None
     eigenvalue_tolerance: float | None = None
     fission_source_l2_tolerance: float | None = None
@@ -466,6 +474,13 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
         _put(
             root, "transverse_leakage", options.transverse_leakage.value, dtype=h5py.string_dtype()
         )
+    if options.wielandt_shift_rule is not None:
+        _put(
+            root,
+            "wielandt_shift_rule",
+            options.wielandt_shift_rule.value,
+            dtype=h5py.string_dtype(),
+        )
     for name, threshold in (
         ("kernel_switch_threshold", options.kernel_switch_threshold),
         ("wielandt_shift", options.wielandt_shift),
@@ -687,6 +702,7 @@ def _read_solver_options(group: _Group) -> SolverOptions:
         kernel=_optional_enum(group, "kernel", KernelChoice),
         kernel_switch_threshold=_optional_float(group, "kernel_switch_threshold"),
         transverse_leakage=_optional_enum(group, "transverse_leakage", TransverseLeakage),
+        wielandt_shift_rule=_optional_enum(group, "wielandt_shift_rule", WielandtShiftRule),
         wielandt_shift=_optional_float(group, "wielandt_shift"),
         eigenvalue_tolerance=_optional_float(group, "eigenvalue_tolerance"),
         fission_source_l2_tolerance=_optional_float(group, "fission_source_l2_tolerance"),

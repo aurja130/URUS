@@ -46,9 +46,11 @@ VERIFICATION_EIGENVALUE_TOLERANCE: Final = 1e-12
 VERIFICATION_L2_TOLERANCE: Final = 1e-11
 VERIFICATION_LINF_TOLERANCE: Final = 1e-10
 
-# Between the outer iterations of the forward solve (10) and the adjoint solve (12) of
-# adjoint_not_converged at the production tolerances.
-ADJOINT_OUTER_ITERATION_LIMIT: Final = 11
+# Above the outer iterations of the forward solve (13) and below those of the adjoint solve of
+# adjoint_not_converged at the production tolerances, with one inner iteration and shift 0.01.
+ADJOINT_OUTER_ITERATION_LIMIT: Final = 15
+ADJOINT_NOT_CONVERGED_WIELANDT_SHIFT: Final = 0.01
+ADJOINT_NOT_CONVERGED_INNER_ITERATION_LIMIT: Final = 1
 
 
 @dataclass(frozen=True)
@@ -242,10 +244,14 @@ def _not_converged(library: Path) -> Case:
 
 
 def _adjoint_not_converged(library: Path) -> Case:
-    """The large grid on finite difference with the adjoint, at the production tolerances: only the
-    adjoint reaches the outer iteration limit."""
+    """The large grid on finite difference with the adjoint, at the production tolerances, one inner
+    iteration and shift 0.01: only the adjoint reaches the outer iteration limit."""
     options = replace(
-        _FINITE_DIFFERENCE, adjoint=True, outer_iteration_limit=ADJOINT_OUTER_ITERATION_LIMIT
+        _FINITE_DIFFERENCE,
+        adjoint=True,
+        outer_iteration_limit=ADJOINT_OUTER_ITERATION_LIMIT,
+        wielandt_shift=ADJOINT_NOT_CONVERGED_WIELANDT_SHIFT,
+        inner_iteration_limit=ADJOINT_NOT_CONVERGED_INNER_ITERATION_LIMIT,
     )
     settings = pi.SettingsDocument(solver_options=options)
     return Case(_problem(_large_grid_reactor(library), _state(), settings))
@@ -275,6 +281,40 @@ def _wielandt_shift(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(), settings))
 
 
+# The production tolerances (PARCS defaults, problem input contract §7) and the shift of the
+# harmonic cases: the PARCS rule with this shift converges to a higher harmonic on the large grid.
+HARMONIC_WIELANDT_SHIFT: Final = 0.01
+PRODUCTION_EIGENVALUE_TOLERANCE: Final = 5e-6
+PRODUCTION_L2_TOLERANCE: Final = 5e-5
+PRODUCTION_LINF_TOLERANCE: Final = 5e-4
+PRODUCTION_INNER_REDUCTION: Final = 0.01
+PRODUCTION_INNER_ITERATION_LIMIT: Final = 5
+_HARMONIC_OPTIONS: Final = replace(
+    _FINITE_DIFFERENCE,
+    wielandt_shift=HARMONIC_WIELANDT_SHIFT,
+    eigenvalue_tolerance=PRODUCTION_EIGENVALUE_TOLERANCE,
+    fission_source_l2_tolerance=PRODUCTION_L2_TOLERANCE,
+    fission_source_linf_tolerance=PRODUCTION_LINF_TOLERANCE,
+    inner_reduction=PRODUCTION_INNER_REDUCTION,
+    inner_iteration_limit=PRODUCTION_INNER_ITERATION_LIMIT,
+)
+
+
+def _harmonic_parcs(library: Path) -> Case:
+    """The large grid on finite difference with the PARCS shift rule and no adjoint: the forward
+    solve converges to a higher harmonic (k 1.1148782200), not the fundamental mode."""
+    options = replace(_HARMONIC_OPTIONS, wielandt_shift_rule=pi.WielandtShiftRule.PARCS)
+    settings = pi.SettingsDocument(solver_options=options)
+    return Case(_problem(_large_grid_reactor(library), _state(), settings))
+
+
+def _harmonic_safeguarded(library: Path) -> Case:
+    """The large grid on finite difference with the default (safeguarded) shift rule and the
+    adjoint: the fundamental mode, with a proven bracket."""
+    settings = pi.SettingsDocument(solver_options=replace(_HARMONIC_OPTIONS, adjoint=True))
+    return Case(_problem(_large_grid_reactor(library), _state(), settings))
+
+
 CASES: Final[dict[str, CaseBuilder]] = {
     "valid": _valid,
     "linked": _linked,
@@ -288,6 +328,8 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "adjoint_not_converged": _adjoint_not_converged,
     "linked_wielandt_shift": _linked_wielandt_shift,
     "wielandt_shift": _wielandt_shift,
+    "harmonic_parcs": _harmonic_parcs,
+    "harmonic_safeguarded": _harmonic_safeguarded,
     "clamped": _clamped,
 }
 

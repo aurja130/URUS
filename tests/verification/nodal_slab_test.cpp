@@ -235,9 +235,11 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
 }
 
 [[nodiscard]] SteadyState solve(const std::string& label, const SlabCase& slab, KernelChoice kernel,
+                                WielandtShiftRule rule,
                                 std::optional<double> k_ref = std::nullopt) {
     SolverOptions options = verification_options();
     options.kernel = kernel;
+    options.wielandt_shift_rule = rule;
     const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w,
                                                  Parallelism(NTS_TEST_THREADS));
     print_run(label, state, k_ref);
@@ -289,18 +291,26 @@ void expect_reference_fluxes(const std::vector<std::array<double, energy_group_c
     return {7.0, 13.0};
 }
 
+[[nodiscard]] std::string
+shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
+    return std::string(wielandt_shift_rule_name(info.param));
+}
+
+class NodalSlab : public testing::TestWithParam<WielandtShiftRule> {};
+
 } // namespace
 
 // ANM reproduces the analytic eigenvalue and node fluxes on both meshes, with and without
 // discontinuity factors.
-TEST(NodalSlab, AnmReproducesTheAnalyticSlab) {
+TEST_P(NodalSlab, AnmReproducesTheAnalyticSlab) {
     for (const bool factored : {false, true}) {
         for (const double width : {30.0, 15.0}) {
             const std::string case_name = factored ? "factors" : "no_factors";
             const std::string label = case_name + " " + std::to_string(width) + " cm";
             const ReferenceMesh reference = reference_mesh(case_name, width);
             const SlabCase slab = build_slab(width, factored, 0, false);
-            const SteadyState state = solve(label, slab, KernelChoice::anm, reference.k_eff);
+            const SteadyState state =
+                solve(label, slab, KernelChoice::anm, GetParam(), reference.k_eff);
 
             ASSERT_TRUE(state.convergence.converged) << label;
             EXPECT_GE(state.convergence.nodal_updates, 1) << label;
@@ -316,14 +326,15 @@ TEST(NodalSlab, AnmReproducesTheAnalyticSlab) {
 // reflective transverse faces. The flux does not depend on y or z, so the transverse leakage of the
 // x problem vanishes; along y and z the shape vanishes too, since the mirror images of equal
 // leakage give ρ1 = ρ2 = 0. ANM then reproduces the one-dimensional reference node by node.
-TEST(NodalSlab, ThinThreeDimensionalSlabReproducesTheAnalyticSlab) {
+TEST_P(NodalSlab, ThinThreeDimensionalSlabReproducesTheAnalyticSlab) {
     for (const bool factored : {false, true}) {
         for (const double width : {30.0, 15.0}) {
             const std::string case_name = factored ? "factors" : "no_factors";
             const std::string label = "thin 3d " + case_name + " " + std::to_string(width) + " cm";
             const ReferenceMesh reference = reference_mesh(case_name, width);
             const SlabCase slab = build_slab(width, factored, 0, false, thin_transverse_cm());
-            const SteadyState state = solve(label, slab, KernelChoice::anm, reference.k_eff);
+            const SteadyState state =
+                solve(label, slab, KernelChoice::anm, GetParam(), reference.k_eff);
 
             ASSERT_TRUE(state.convergence.converged) << label;
             EXPECT_GE(state.convergence.nodal_updates, 1) << label;
@@ -338,7 +349,7 @@ TEST(NodalSlab, ThinThreeDimensionalSlabReproducesTheAnalyticSlab) {
 // NEM errors of the TM §19.1 script on the undecorated slab: −8.9 pcm (30 cm), −1.0 (15 cm). The
 // thin three-dimensional slab: the transverse leakage of its x problem vanishes and, along y and
 // z, its shape vanishes, so it carries the same errors.
-TEST(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
+TEST_P(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
     struct Expected {
         double width;
         double pcm;
@@ -354,7 +365,7 @@ TEST(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
                                       std::to_string(width) + " cm";
             const ReferenceMesh reference = reference_mesh("no_factors", width);
             const SteadyState state = solve(label, build_slab(width, false, 0, false, transverse),
-                                            KernelChoice::nem, reference.k_eff);
+                                            KernelChoice::nem, GetParam(), reference.k_eff);
             ASSERT_TRUE(state.convergence.converged) << label;
             EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance)
                 << label;
@@ -364,7 +375,7 @@ TEST(NodalSlab, NemErrorMatchesTheTheoryManualScript) {
 
 // The zero-correction kernel (finite difference, D̂ = 0): +32.9 pcm (30 cm), −17.6 pcm (15 cm). As
 // for NEM, the thin three-dimensional slab carries the same errors.
-TEST(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
+TEST_P(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
     struct Expected {
         double width;
         double pcm;
@@ -379,8 +390,9 @@ TEST(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
                                       (transverse.size() == 1 ? "1d " : "thin 3d ") +
                                       std::to_string(width) + " cm";
             const ReferenceMesh reference = reference_mesh("no_factors", width);
-            const SteadyState state = solve(label, build_slab(width, false, 0, false, transverse),
-                                            KernelChoice::finite_difference, reference.k_eff);
+            const SteadyState state =
+                solve(label, build_slab(width, false, 0, false, transverse),
+                      KernelChoice::finite_difference, GetParam(), reference.k_eff);
             ASSERT_TRUE(state.convergence.converged) << label;
             EXPECT_EQ(state.convergence.nodal_updates, 0) << label;
             EXPECT_NEAR(pcm_error(state.k_eff, reference.k_eff), pcm, quoted_pcm_tolerance)
@@ -390,15 +402,15 @@ TEST(NodalSlab, FiniteDifferenceErrorMatchesTheTheoryManualScript) {
 }
 
 // The 1D problem along y or z is the same problem as along x.
-TEST(NodalSlab, SlabAlongYAndZGivesTheSameSolutionAsAlongX) {
+TEST_P(NodalSlab, SlabAlongYAndZGivesTheSameSolutionAsAlongX) {
     const SlabCase along_x = build_slab(30.0, true, 0, false);
-    const SteadyState reference = solve("along x 30 cm", along_x, KernelChoice::anm);
+    const SteadyState reference = solve("along x 30 cm", along_x, KernelChoice::anm, GetParam());
     ASSERT_TRUE(reference.convergence.converged);
     const auto flux_x = normalized_flux(along_x, reference);
     for (const std::size_t axis : {std::size_t{1}, std::size_t{2}}) {
         const SlabCase along = build_slab(30.0, true, axis, false);
-        const SteadyState state =
-            solve("axis " + std::to_string(axis), along, KernelChoice::anm, reference.k_eff);
+        const SteadyState state = solve("axis " + std::to_string(axis), along, KernelChoice::anm,
+                                        GetParam(), reference.k_eff);
         ASSERT_TRUE(state.convergence.converged) << axis;
         EXPECT_LE(std::abs((state.k_eff / reference.k_eff) - 1.0), symmetry_k_tolerance) << axis;
         const auto flux = normalized_flux(along, state);
@@ -415,11 +427,12 @@ TEST(NodalSlab, SlabAlongYAndZGivesTheSameSolutionAsAlongX) {
 
 // Reversing the slab (vacuum at the origin, reflective at 150 cm) gives the same k_eff and the
 // reversed node fluxes.
-TEST(NodalSlab, MirroredSlabGivesTheSameEigenvalueAndReversedFluxes) {
+TEST_P(NodalSlab, MirroredSlabGivesTheSameEigenvalueAndReversedFluxes) {
     const SlabCase original = build_slab(30.0, true, 0, false);
     const SlabCase mirrored = build_slab(30.0, true, 0, true);
-    const SteadyState a = solve("mirror original", original, KernelChoice::anm);
-    const SteadyState b = solve("mirror reversed", mirrored, KernelChoice::anm, a.k_eff);
+    const SteadyState a = solve("mirror original", original, KernelChoice::anm, GetParam());
+    const SteadyState b =
+        solve("mirror reversed", mirrored, KernelChoice::anm, GetParam(), a.k_eff);
     ASSERT_TRUE(a.convergence.converged);
     ASSERT_TRUE(b.convergence.converged);
     EXPECT_LE(std::abs((b.k_eff / a.k_eff) - 1.0), symmetry_k_tolerance);
@@ -436,5 +449,9 @@ TEST(NodalSlab, MirroredSlabGivesTheSameEigenvalueAndReversedFluxes) {
         }
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(, NodalSlab,
+                         testing::Values(WielandtShiftRule::safeguarded, WielandtShiftRule::parcs),
+                         shift_rule_test_name);
 
 } // namespace nts::test

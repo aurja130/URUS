@@ -42,7 +42,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 0 | Valid result: converged, no table clamp | yes |
 | 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
-| 3 | Not converged: the outer iteration limit was reached, in the forward or the adjoint solve | yes |
+| 3 | Not converged: the outer iteration limit was reached, or the fission source stayed non-positive (TM §4.7), in the forward or the adjoint solve; or the fundamental-mode check failed (§6) | yes |
 | 4 | Converged with table clamps | yes |
 
 When both 3 and 4 apply, the status is 3. The output is written to a temporary file in the
@@ -101,7 +101,7 @@ fast-group mean weighted by the forward fission source is 1:
 |---|---|---|
 | `valid` | integer | 1 for exit status 0, else 0 |
 | `exit_status` | integer | the exit status of §2: 0, 3 or 4 |
-| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: adjoint outer iteration limit <n> reached`; or `converged with table clamps: <n> node-axis clamps` |
+| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: fission source not positive at outer iteration <i>`; `not converged: adjoint outer iteration limit <n> reached`; `not converged: adjoint fission source not positive at outer iteration <i>`; `not the fundamental mode: <n> non-positive flux entries` or `non-positive flux under coupling corrections: <n> non-positive flux entries` (the first when `m_matrix` holds, else the second); `not the fundamental mode: <n> non-positive adjoint flux entries` or `non-positive nodal adjoint: <n> non-positive adjoint flux entries` (the same, for the adjoint); or `converged with table clamps: <n> node-axis clamps` |
 
 and the groups below.
 
@@ -120,6 +120,10 @@ and the groups below.
 | `coupling_correction_change` | float64 | `1` | the largest change of a coupling correction D̂ (dimensionless, TM Eq. (4.1)) in the last nodal update; 0 when no nodal update was done |
 | `skipped_face_updates` | integer | — | face-group updates of D̂ skipped by the safeguards (milestone 1 plan §3 1.5: a non-positive flux in TM Eq. (4.3) or (5.26), or a singular kernel or interface system), summed over all nodal updates, an interior face counted once; 0 for the finite-difference kernel |
 | `dominance_loss_faces` | integer | — | face-group pairs with \|D̂_g\| > D̃_g after the last nodal update (TM §6.2), an interior face counted once; 0 when no nodal update was done |
+| `eigenvalue_lower_bound` | float64 | `1` | the lower end of the eigenvalue bracket of the last completed outer iteration (TM Eq. (4.11)); when the solve stopped because the fission source stayed not positive (reason `… fission source not positive at outer iteration <i>`), the bracket of iteration i − 1; 0 when it gave none, and at least 0 |
+| `eigenvalue_upper_bound` | float64 | `1` | the upper end of the same bracket; +∞ when it gave none |
+| `eigenvalue_bracket_proven` | integer | — | 1 when the shift rule is `safeguarded`, the final matrix has no positive off-diagonal entry and a bound vector w > 0 with Mw ≥ 1 (TM §4.7, so it is an M-matrix and Eq. (4.11) a bound), and the bracket is finite; else 0 |
+| `non_positive_flux_entries` | integer | — | entries of the returned flux (both groups, every node) that are ≤ 0 or not finite, after the sign normalisation (TM §4.7); 0 for a fundamental mode |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
@@ -134,9 +138,9 @@ fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss
 | `counts` | integer `[4][2]` | nodes clamped per state axis (rows in the library contract's vocabulary order: `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`) and side (column 0 below the first point, 1 above the last) |
 
 **`options/`**: every solver option as used, one scalar dataset per setting of problem input
-contract §7 under the same name and type (`kernel` and `transverse_leakage` strings, `adjoint` and
-`allow_table_clamps` integers 0 or 1), whether it was given or defaulted. Settings carry no
-`units`.
+contract §7 under the same name and type (`kernel`, `transverse_leakage` and `wielandt_shift_rule`
+strings, `adjoint` and `allow_table_clamps` integers 0 or 1), whether it was given or defaulted.
+Settings carry no `units`.
 
 **`methods/`**: scalar strings naming the methods used.
 
@@ -144,10 +148,10 @@ contract §7 under the same name and type (`kernel` and `transverse_leakage` str
 |---|---|
 | `kernel` | the `kernel` setting as used: `finite_difference`, `nem`, `anm` or `hybrid` |
 | `transverse_leakage` | the `transverse_leakage` setting as used: `quadratic` or `flat`; the finite-difference kernel does not use it |
-| `eigenvalue_iteration` | `Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))` |
+| `eigenvalue_iteration` | `Wielandt-shifted inverse iteration with the safeguarded shift (TM Eqs. (4.8)-(4.12))` under the `safeguarded` rule; `Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))` under `parcs` |
 | `linear_solver` | `BiCGSTAB (PARCS §3.2.1)` |
 | `preconditioner` | `BILU3D (PARCS §3.2.3-3.2.6)` |
-| `adjoint_iteration` | `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)`; present exactly when an adjoint was solved (§4) |
+| `adjoint_iteration` | `Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)` under the `safeguarded` rule; `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)` under `parcs`; present exactly when an adjoint was solved (§4) |
 
 **`provenance/`**:
 
@@ -192,3 +196,4 @@ removed member) needs a new format version.
 | 2026-11-28 | Format version 2 kept (additive): `options/transverse_leakage` and `methods/transverse_leakage`; the nodal kernels are provided on any reactor, with the quadratic transverse leakage of TM §5.2 (flat when set) in place of the one-dimensional restriction (§6). |
 | 2026-11-29 | Format version 2 kept (additive): the `--threads` option of §2 and `provenance/threads`; `methods/linear_solver` and `methods/preconditioner` take the values of the engine's own BiCGSTAB and BILU3D preconditioner (milestone 1 plan §3 PostM1.6-x1), which replace Eigen's BiCGSTAB and incomplete LU. The converged solution does not depend on the linear solver or the preconditioner (TM §4.5); round-off changes once. |
 | 2026-11-30 | Format version 2 kept (additive): `eigenvalue/adjoint_k_eff`, `eigenvalue/adjoint_eigenvalue_difference`, `fields/adjoint_flux`, `run_record/adjoint_convergence/` and `methods/adjoint_iteration`, present when the setting `adjoint` is 1 and the forward solve converged; the reason `not converged: adjoint outer iteration limit <n> reached` with exit status 3; `adjoint` = 1 no longer rejected (milestone 1 plan §3 1.7). |
+| 2026-11-30 | Format version 2 kept (additive): `convergence/eigenvalue_lower_bound`, `eigenvalue_upper_bound`, `eigenvalue_bracket_proven`, `non_positive_flux_entries` and `options/wielandt_shift_rule`, in `convergence/` and `adjoint_convergence/` alike; `methods/eigenvalue_iteration` and `methods/adjoint_iteration` name the shift rule used (milestone 1 plan §3 1.9); the reasons `not converged: fission source not positive at outer iteration <i>`, `not converged: adjoint fission source not positive at outer iteration <i>`, `not the fundamental mode: <n> non-positive flux entries`, `non-positive flux under coupling corrections: <n> non-positive flux entries`, `not the fundamental mode: <n> non-positive adjoint flux entries` and `non-positive nodal adjoint: <n> non-positive adjoint flux entries`, with exit status 3. |

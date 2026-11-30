@@ -27,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace nts {
@@ -40,13 +41,32 @@ constexpr std::string_view dimensionless_units = "1";
 constexpr std::string_view time_units = "s";
 
 // Output contract §6, methods/.
-constexpr std::string_view eigenvalue_iteration_method =
-    "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))";
+// TM Eqs. (4.8)-(4.12) with the safeguarded rule; (4.8)-(4.9) with the parcs rule.
+std::string_view eigenvalue_iteration_method(WielandtShiftRule rule) {
+    switch (rule) {
+    case WielandtShiftRule::safeguarded:
+        return "Wielandt-shifted inverse iteration with the safeguarded shift "
+               "(TM Eqs. (4.8)-(4.12))";
+    case WielandtShiftRule::parcs:
+        return "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))";
+    }
+    std::unreachable();
+}
 constexpr std::string_view linear_solver_method = "BiCGSTAB (PARCS §3.2.1)";
 constexpr std::string_view preconditioner_method = "BILU3D (PARCS §3.2.3-3.2.6)";
-constexpr std::string_view adjoint_iteration_method =
-    "Wielandt-shifted inverse iteration on the transposed final CMFD system "
-    "(TM Eq. (9.1), PARCS §9.4)";
+// TM Eq. (9.1) and §4.7 (D6): the transposed system is solved with the forward rule's shift; the
+// parcs rule keeps the present string.
+std::string_view adjoint_iteration_method(WielandtShiftRule rule) {
+    switch (rule) {
+    case WielandtShiftRule::safeguarded:
+        return "Wielandt-shifted inverse iteration with the safeguarded shift on the transposed "
+               "final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)";
+    case WielandtShiftRule::parcs:
+        return "Wielandt-shifted inverse iteration on the transposed final CMFD system "
+               "(TM Eq. (9.1), PARCS §9.4)";
+    }
+    std::unreachable();
+}
 
 H5::StrType utf8_string_type() {
     H5::StrType const type(H5::PredType::C_S1, H5T_VARIABLE);
@@ -214,6 +234,13 @@ void write_convergence(const H5::Group& run_record, const std::string& name,
     write_scalar_double(group, "residual", convergence.residual, dimensionless_units);
     write_scalar_double(group, "coupling_correction_change", convergence.coupling_correction_change,
                         dimensionless_units);
+    write_scalar_double(group, "eigenvalue_lower_bound", convergence.eigenvalue_lower_bound,
+                        dimensionless_units);
+    write_scalar_double(group, "eigenvalue_upper_bound", convergence.eigenvalue_upper_bound,
+                        dimensionless_units);
+    write_scalar_int(group, "eigenvalue_bracket_proven",
+                     convergence.eigenvalue_bracket_proven ? 1 : 0);
+    write_scalar_int(group, "non_positive_flux_entries", convergence.non_positive_flux_entries);
 }
 
 // Output contract §6, table_clamps/: rows in the state axis order of the library contract.
@@ -238,6 +265,8 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_double(group, "kernel_switch_threshold", options.kernel_switch_threshold);
     write_scalar_string(group, "transverse_leakage",
                         transverse_leakage_name(options.transverse_leakage));
+    write_scalar_string(group, "wielandt_shift_rule",
+                        wielandt_shift_rule_name(options.wielandt_shift_rule));
     write_scalar_double(group, "wielandt_shift", options.wielandt_shift);
     write_scalar_double(group, "eigenvalue_tolerance", options.eigenvalue_tolerance);
     write_scalar_double(group, "fission_source_l2_tolerance", options.fission_source_l2_tolerance);
@@ -255,15 +284,16 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
 // Output contract §6, methods/; adjoint_iteration is present exactly when an adjoint was solved.
 void write_methods(const H5::Group& run_record, const RunRecord& record) {
     const SolverOptions& options = record.options;
+    const WielandtShiftRule rule = options.wielandt_shift_rule;
     const H5::Group group = run_record.createGroup("methods");
     write_scalar_string(group, "kernel", kernel_choice_name(options.kernel));
     write_scalar_string(group, "transverse_leakage",
                         transverse_leakage_name(options.transverse_leakage));
-    write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method);
+    write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method(rule));
     write_scalar_string(group, "linear_solver", linear_solver_method);
     write_scalar_string(group, "preconditioner", preconditioner_method);
     if (record.adjoint_convergence) {
-        write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method);
+        write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method(rule));
     }
 }
 
@@ -320,18 +350,58 @@ RunClassification classify_run(const ConvergenceState& convergence,
                                const std::optional<ConvergenceState>& adjoint_convergence,
                                std::int64_t outer_iteration_limit,
                                const ClampCounts& clamp_counts) {
-    // Output contract §2, §6; TM Eq. (4.10) gives `converged` of the forward and the adjoint solve.
-    if (!convergence.converged) {
+    // Output contract §2, §6, first match wins. A positivity stop is not an outer-limit stop.
+    if (!convergence.converged && !convergence.fission_source_not_positive) {
         return {.exit_status = ExitStatus::not_converged,
                 .valid = false,
                 .reason = std::format("not converged: outer iteration limit {} reached",
                                       outer_iteration_limit)};
     }
-    if (adjoint_convergence && !adjoint_convergence->converged) {
+    if (convergence.fission_source_not_positive) {
         return {.exit_status = ExitStatus::not_converged,
                 .valid = false,
-                .reason = std::format("not converged: adjoint outer iteration limit {} reached",
-                                      outer_iteration_limit)};
+                .reason = std::format("not converged: fission source not positive at outer "
+                                      "iteration {}",
+                                      convergence.outer_iterations)};
+    }
+    if (convergence.non_positive_flux_entries > 0) {
+        return {.exit_status = ExitStatus::not_converged,
+                .valid = false,
+                .reason = convergence.m_matrix
+                              ? std::format("not the fundamental mode: {} non-positive flux "
+                                            "entries",
+                                            convergence.non_positive_flux_entries)
+                              : std::format("non-positive flux under coupling corrections: {} "
+                                            "non-positive flux entries",
+                                            convergence.non_positive_flux_entries)};
+    }
+    if (adjoint_convergence) {
+        const ConvergenceState& adjoint = *adjoint_convergence;
+        if (!adjoint.converged && !adjoint.fission_source_not_positive) {
+            return {.exit_status = ExitStatus::not_converged,
+                    .valid = false,
+                    .reason = std::format("not converged: adjoint outer iteration limit {} "
+                                          "reached",
+                                          outer_iteration_limit)};
+        }
+        if (adjoint.fission_source_not_positive) {
+            return {.exit_status = ExitStatus::not_converged,
+                    .valid = false,
+                    .reason = std::format("not converged: adjoint fission source not positive at "
+                                          "outer iteration {}",
+                                          adjoint.outer_iterations)};
+        }
+        if (adjoint.non_positive_flux_entries > 0) {
+            return {.exit_status = ExitStatus::not_converged,
+                    .valid = false,
+                    .reason = adjoint.m_matrix
+                                  ? std::format("not the fundamental mode: {} non-positive "
+                                                "adjoint flux entries",
+                                                adjoint.non_positive_flux_entries)
+                                  : std::format("non-positive nodal adjoint: {} non-positive "
+                                                "adjoint flux entries",
+                                                adjoint.non_positive_flux_entries)};
+        }
     }
     std::size_t clamps = 0;
     for (const auto& axis : clamp_counts) {

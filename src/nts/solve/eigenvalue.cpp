@@ -21,11 +21,17 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace nts {
 namespace {
+
+// Extra inner solves per outer iteration before a non-positive fission source stops the solve
+// (TM §4.7, positivity continuation), and inner solves allowed for the bound vector w.
+constexpr std::int64_t positivity_continuation_limit = 20;
+constexpr std::int64_t bound_vector_solve_limit = 20;
 
 // num / den for the convergence measures: 0 when the numerator is 0, +inf when the
 // denominator is not positive (no division by zero, so the FP traps stay quiet).
@@ -88,11 +94,326 @@ namespace {
         [](double a, double b) { return std::max(a, b); });
 }
 
+// TM §4.7, M-matrix test: M has no positive off-diagonal entry.
+[[nodiscard]] bool has_no_positive_off_diagonal(const SparseMatrix& migration) {
+    for (Eigen::Index outer = 0; outer < migration.outerSize(); ++outer) {
+        for (SparseMatrix::InnerIterator it(migration, outer); it; ++it) {
+            if (it.row() != it.col() && it.value() > 0.0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// ψ_m of TM Eq. (4.11): the sum over both group rows of fissile node `node`.
+[[nodiscard]] double node_sum(const Eigen::VectorXd& psi, std::size_t node) {
+    double sum = 0.0;
+    for (std::size_t group = 0; group < energy_group_count; ++group) {
+        sum += psi[static_cast<Eigen::Index>(unknown_index(node, group))];
+    }
+    return sum;
+}
+
+// TM §4.7: the fission source is positive when ψ'_m > 0 at every fissile node and ⟨ψ', ψ⟩ > 0,
+// so that γ > 0 and 1/k' > 0.
+[[nodiscard]] bool fission_source_positive(const Eigen::VectorXd& psi_new, double overlap,
+                                           const std::vector<std::size_t>& fissile,
+                                           const Parallelism& parallelism) {
+    if (!(overlap > 0.0)) {
+        return false;
+    }
+    const std::int64_t non_positive = reduce_blocks(
+        parallelism, fissile.size(), node_block_size, std::int64_t{0},
+        [&psi_new, &fissile](BlockRange range) {
+            std::int64_t count = 0;
+            for (std::size_t i = range.begin; i < range.end; ++i) {
+                if (!(node_sum(psi_new, fissile[i]) > 0.0)) {
+                    ++count;
+                }
+            }
+            return count;
+        },
+        [](std::int64_t a, std::int64_t b) { return a + b; });
+    return non_positive == 0;
+}
+
+} // namespace
+
+namespace detail {
+
+bool continue_until_positive(const CmfdSystem& system, const SparseMatrix& a,
+                             const Eigen::VectorXd& rhs, const std::vector<std::size_t>& fissile,
+                             const SolverOptions& options, const Parallelism& parallelism,
+                             const Eigen::VectorXd& psi, Eigen::VectorXd& phi_new,
+                             Eigen::VectorXd& psi_new, double& overlap,
+                             std::int64_t& inner_iterations) {
+    std::int64_t continuations = 0;
+    while (!fission_source_positive(psi_new, overlap, fissile, parallelism)) {
+        if (continuations == positivity_continuation_limit) {
+            return false;
+        }
+        ++continuations;
+        const InnerSolveResult inner =
+            solve_inner(system.layout, a, rhs, phi_new, options.inner_reduction,
+                        options.inner_iteration_limit, parallelism);
+        inner_iterations += inner.iterations;
+        parallel_multiply(system.production, phi_new, psi_new, parallelism);
+        overlap = parallel_dot(psi_new, psi, parallelism);
+    }
+    return true;
+}
+
+} // namespace detail
+
+namespace {
+
+// One outer iteration's eigenvalue bracket: the lowest and highest row or node estimate, and the
+// number of rows or nodes at which the estimate is not defined. Such an iteration has no bracket.
+struct NodeBounds {
+    double lowest = std::numeric_limits<double>::infinity();
+    double highest = -std::numeric_limits<double>::infinity();
+    std::int64_t undefined = 0;
+};
+
+[[nodiscard]] NodeBounds node_bounds(const Eigen::VectorXd& psi, const Eigen::VectorXd& psi_new,
+                                     const std::vector<std::size_t>& fissile, double inv_k,
+                                     double inv_k_s, const Parallelism& parallelism) {
+    return reduce_blocks(
+        parallelism, fissile.size(), node_block_size, NodeBounds{},
+        [&psi, &psi_new, &fissile, inv_k, inv_k_s](BlockRange range) {
+            NodeBounds bounds;
+            for (std::size_t i = range.begin; i < range.end; ++i) {
+                const double psi_m = node_sum(psi, fissile[i]);
+                const double psi_new_m = node_sum(psi_new, fissile[i]);
+                if (!(psi_m > 0.0) || !(psi_new_m > 0.0)) {
+                    ++bounds.undefined;
+                    continue;
+                }
+                const double inv_k_m = inv_k_s + ((inv_k - inv_k_s) * (psi_m / psi_new_m));
+                if (!(inv_k_m > 0.0)) {
+                    ++bounds.undefined;
+                    continue;
+                }
+                const double k_m = 1.0 / inv_k_m;
+                bounds.lowest = std::min(bounds.lowest, k_m);
+                bounds.highest = std::max(bounds.highest, k_m);
+            }
+            return bounds;
+        },
+        [](NodeBounds a, const NodeBounds& b) {
+            return NodeBounds{.lowest = std::min(a.lowest, b.lowest),
+                              .highest = std::max(a.highest, b.highest),
+                              .undefined = a.undefined + b.undefined};
+        });
+}
+
+// Rows of F with a non-zero entry: the rows on which G = F M⁻¹ can be non-zero (TM §4.7).
+[[nodiscard]] std::vector<bool> fission_row_mask(const SparseMatrix& production) {
+    std::vector<bool> mask(static_cast<std::size_t>(production.rows()), false);
+    for (Eigen::Index outer = 0; outer < production.outerSize(); ++outer) {
+        for (SparseMatrix::InnerIterator it(production, outer); it; ++it) {
+            if (it.value() != 0.0) {
+                mask[static_cast<std::size_t>(it.row())] = true;
+            }
+        }
+    }
+    return mask;
+}
+
+// TM §4.7, bound vector: w > 0 with M w ≥ 1. With no positive off-diagonal entry in M this proves
+// M a nonsingular M-matrix, and M⁻¹ v ≤ ‖v‖∞ w for v ≥ 0. Solves M w = 1 from the given w (the
+// previous matrix's, or ones) until w > 0 and M w > 0, then scales w to min(M w) = 1. Returns F w,
+// or nothing when bound_vector_solve_limit solves do not reach that; the inner iterations are
+// added to inner_iterations.
+[[nodiscard]] std::optional<Eigen::VectorXd>
+bound_vector(const CmfdSystem& system, const SolverOptions& options, const Parallelism& parallelism,
+             Eigen::VectorXd& w, std::int64_t& inner_iterations) {
+    const Eigen::VectorXd ones = Eigen::VectorXd::Ones(w.size());
+    Eigen::VectorXd m_w;
+    for (std::int64_t solves = 0;; ++solves) {
+        parallel_multiply(system.migration, w, m_w, parallelism);
+        const double lowest = m_w.minCoeff();
+        if (w.allFinite() && w.minCoeff() > 0.0 && lowest > 0.0 && std::isfinite(lowest)) {
+            w /= lowest;
+            Eigen::VectorXd f_w;
+            parallel_multiply(system.production, w, f_w, parallelism);
+            return f_w;
+        }
+        if (solves == bound_vector_solve_limit) {
+            return std::nullopt;
+        }
+        const InnerSolveResult inner =
+            solve_inner(system.layout, system.migration, ones, w, options.inner_reduction,
+                        options.inner_iteration_limit, parallelism);
+        inner_iterations += inner.iterations;
+    }
+}
+
+// TM Eq. (4.11): the residual-corrected Collatz–Wielandt bracket of the flux phi_new, with
+// z = Mφ', over the fission rows i (those of `fission_rows`):
+//   min_i (ψ'_i − ‖z_n⁺‖∞ (Fw)_i)/z_i ≤ k_0 ≤ max_i (ψ'_i + ‖z_n⁻‖∞ (Fw)_i)/z_i,
+// where z_n⁺ and z_n⁻ are the positive and negative parts of z on the other rows. A fission row
+// with z_i ≤ 0 is undefined. The lower bound is at least 0.
+[[nodiscard]] NodeBounds
+corrected_bounds(const SparseMatrix& migration, const Eigen::VectorXd& phi_new,
+                 const Eigen::VectorXd& psi_new, const std::vector<bool>& fission_rows,
+                 const Eigen::VectorXd& f_w, const Parallelism& parallelism) {
+    Eigen::VectorXd z;
+    parallel_multiply(migration, phi_new, z, parallelism);
+    double positive_part = 0.0;
+    double negative_part = 0.0;
+    for (Eigen::Index i = 0; i < z.size(); ++i) {
+        if (!fission_rows[static_cast<std::size_t>(i)]) {
+            positive_part = std::max(positive_part, z[i]);
+            negative_part = std::max(negative_part, -z[i]);
+        }
+    }
+    NodeBounds bounds;
+    for (Eigen::Index i = 0; i < z.size(); ++i) {
+        if (!fission_rows[static_cast<std::size_t>(i)]) {
+            continue;
+        }
+        if (!(z[i] > 0.0) || !std::isfinite(z[i])) {
+            ++bounds.undefined;
+            continue;
+        }
+        bounds.lowest = std::min(bounds.lowest, (psi_new[i] - (positive_part * f_w[i])) / z[i]);
+        bounds.highest = std::max(bounds.highest, (psi_new[i] + (negative_part * f_w[i])) / z[i]);
+    }
+    if (!std::isfinite(positive_part) || !std::isfinite(negative_part) ||
+        !std::isfinite(bounds.highest)) {
+        ++bounds.undefined;
+    }
+    bounds.lowest = std::max(bounds.lowest, 0.0);
+    return bounds;
+}
+
+// The Wielandt shift of one outer iteration: k_s and 1/k_s (0 for the unshifted iteration).
+struct WielandtShift {
+    double k_s = 0.0;
+    double inv_k_s = 0.0;
+};
+
+[[nodiscard]] WielandtShift wielandt_shift(WielandtShiftRule rule, double k, double k_hi,
+                                           double delta_k) {
+    if (rule == WielandtShiftRule::parcs) {
+        // TM Eq. (4.8) with the PARCS shift k_s = k + δk (§4.4).
+        const double k_s = k + delta_k;
+        NTS_ASSERT(k_s > 0.0, "the shifted eigenvalue must be positive");
+        return {.k_s = k_s, .inv_k_s = 1.0 / k_s};
+    }
+    // TM Eq. (4.12): k_s = max(k_hi, k) + δk. k_hi is +inf until the bracket has a bound since the
+    // last matrix change, so the shift is then +inf: the unshifted power iteration, 1/k_s = 0.
+    const double k_s = std::max(k_hi, k) + delta_k;
+    return {.k_s = k_s, .inv_k_s = std::isinf(k_s) ? 0.0 : 1.0 / k_s};
+}
+
+// TM Eq. (4.10): records the three changes of the outer iteration in conv and returns whether
+// the tests hold. A stopped iteration (fission_source_lost) has an infinite eigenvalue change.
+[[nodiscard]] bool measure_changes(bool fission_source_lost, double k_new, double k,
+                                   const Eigen::VectorXd& psi_new, const Eigen::VectorXd& psi,
+                                   double overlap, const std::vector<std::size_t>& fissile,
+                                   const SolverOptions& options, const Parallelism& parallelism,
+                                   ConvergenceState& conv) {
+    conv.eigenvalue_change =
+        fission_source_lost ? std::numeric_limits<double>::infinity() : std::abs(k_new - k);
+    const double l2_norm_overlap = overlap > 0.0 ? std::sqrt(overlap) : 0.0;
+    const Eigen::VectorXd psi_change = psi_new - psi;
+    conv.fission_source_l2_change =
+        safe_ratio(std::sqrt(parallel_dot(psi_change, psi_change, parallelism)), l2_norm_overlap);
+    conv.fission_source_linf_change = fissile_linf_change(psi_new, psi, fissile, parallelism);
+    return conv.eigenvalue_change < options.eigenvalue_tolerance &&
+           conv.fission_source_l2_change < options.fission_source_l2_tolerance &&
+           conv.fission_source_linf_change < options.fission_source_linf_tolerance;
+}
+
+// TM §6.1 step 4: the nodal update at the sign-normalised flux of the outer iteration.
+[[nodiscard]] NodalUpdate perform_nodal_update(const NodalUpdateHook& nodal_update,
+                                               const Eigen::VectorXd& phi,
+                                               const Eigen::VectorXd& psi_new, double k,
+                                               const Parallelism& parallelism) {
+    // The hook takes the sign-normalised flux: D̂ is invariant under a sign change of φ.
+    Eigen::VectorXd flux_for_update = phi;
+    if (sum_of(psi_new, parallelism) < 0.0) {
+        flux_for_update = -flux_for_update;
+    }
+    return nodal_update(std::span<const double>(flux_for_update.data(),
+                                                static_cast<std::size_t>(flux_for_update.size())),
+                        k);
+}
+
+// TM §4.7, fundamental-mode check: entries of phi that are not positive (≤ 0 or not finite).
+[[nodiscard]] std::int64_t non_positive_flux_entries(const Eigen::VectorXd& phi,
+                                                     const Parallelism& parallelism) {
+    return reduce_blocks(
+        parallelism, static_cast<std::size_t>(phi.size()), vector_block_size, std::int64_t{0},
+        [&phi](BlockRange range) {
+            std::int64_t count = 0;
+            for (std::size_t i = range.begin; i < range.end; ++i) {
+                const double value = phi[static_cast<Eigen::Index>(i)];
+                if (!std::isfinite(value) || value <= 0.0) {
+                    ++count;
+                }
+            }
+            return count;
+        },
+        [](std::int64_t a, std::int64_t b) { return a + b; });
+}
+
+// TM §4.7, safeguarded rule: a shifted step (A = M − F/k_s) whose new fission source is not
+// positive is redone unshifted (A = M, from φ); then continue_until_positive continues the step's
+// final solve A φ' = (1/k − 1/k_s) ψ. Returns whether the fission source is positive at the end;
+// shift and a hold the step's final shift and matrix, psi_new and overlap follow phi_new, and the
+// inner iterations are added to inner_iterations.
+[[nodiscard]] bool restore_positivity(const CmfdSystem& system, const Eigen::VectorXd& phi,
+                                      const Eigen::VectorXd& psi, double inv_k,
+                                      const std::vector<std::size_t>& fissile,
+                                      const SolverOptions& options, const Parallelism& parallelism,
+                                      WielandtShift& shift, SparseMatrix& a,
+                                      Eigen::VectorXd& phi_new, Eigen::VectorXd& psi_new,
+                                      double& overlap, std::int64_t& inner_iterations) {
+    if (fission_source_positive(psi_new, overlap, fissile, parallelism)) {
+        return true;
+    }
+    if (shift.inv_k_s != 0.0) {
+        shift = WielandtShift{.k_s = std::numeric_limits<double>::infinity(), .inv_k_s = 0.0};
+        a = system.migration;
+        phi_new = phi;
+        const InnerSolveResult retry =
+            solve_inner(system.layout, a, inv_k * psi, phi_new, options.inner_reduction,
+                        options.inner_iteration_limit, parallelism);
+        inner_iterations += retry.iterations;
+        parallel_multiply(system.production, phi_new, psi_new, parallelism);
+        overlap = parallel_dot(psi_new, psi, parallelism);
+    }
+    return detail::continue_until_positive(system, a, (inv_k - shift.inv_k_s) * psi, fissile,
+                                           options, parallelism, psi, phi_new, psi_new, overlap,
+                                           inner_iterations);
+}
+
+// TM Eq. (4.11): the bracket of one outer iteration, a bound when f_w (F w of the bound vector)
+// is given, else the estimate from the node ratios; [0, +inf] when it gives none.
+[[nodiscard]] std::pair<double, double>
+iteration_bracket(const SparseMatrix& m, const Eigen::VectorXd& psi, const Eigen::VectorXd& phi_new,
+                  const Eigen::VectorXd& psi_new, const std::vector<std::size_t>& fissile,
+                  const std::vector<bool>& fission_rows, const std::optional<Eigen::VectorXd>& f_w,
+                  double inv_k, double inv_k_s, const Parallelism& parallelism) {
+    const NodeBounds bounds =
+        f_w ? corrected_bounds(m, phi_new, psi_new, fission_rows, *f_w, parallelism)
+            : node_bounds(psi, psi_new, fissile, inv_k, inv_k_s, parallelism);
+    if (bounds.undefined != 0) {
+        return {0.0, std::numeric_limits<double>::infinity()};
+    }
+    return {bounds.lowest, bounds.highest};
+}
+
 } // namespace
 
 EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOptions& options,
                                     const Parallelism& parallelism,
-                                    const NodalUpdateHook& nodal_update) {
+                                    const NodalUpdateHook& nodal_update,
+                                    const OuterIterationObserver& observer) {
     NTS_ASSERT(system.migration.rows() == system.migration.cols(), "M must be square");
     NTS_ASSERT(system.production.rows() == system.migration.rows() &&
                    system.production.cols() == system.migration.cols(),
@@ -106,6 +427,7 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
 
     // The system in use: `system` until the first nodal update, then the rebuilt one (TM §6.1).
     // F does not depend on D̂, so `fissile` holds for every system.
+    const bool safeguarded = options.wielandt_shift_rule == WielandtShiftRule::safeguarded;
     const std::vector<std::size_t> fissile = fissile_nodes(system.production);
     const auto n = static_cast<Eigen::Index>(system.migration.rows());
     const CmfdSystem* active = &system;
@@ -116,54 +438,79 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     // iteration was a nodal update.
     std::int64_t since_update = 0;
     bool after_update = false;
+    // TM §4.7: this outer iteration's bracket (Eq. (4.11)), the M-matrix test of the active
+    // matrix and, for the safeguarded rule, F w of its bound vector. All restart at the start and
+    // at each nodal update (matrix change).
+    double bracket_lo = 0.0;
+    double bracket_hi = std::numeric_limits<double>::infinity();
+    bool m_matrix = has_no_positive_off_diagonal(system.migration);
+    const std::vector<bool> fission_rows = fission_row_mask(system.production);
+    Eigen::VectorXd w = Eigen::VectorXd::Ones(n);
+    std::optional<Eigen::VectorXd> f_w;
 
     EigenvalueSolution solution;
     ConvergenceState& conv = solution.convergence;
+    if (safeguarded && m_matrix) {
+        f_w = bound_vector(system, options, parallelism, w, conv.inner_iterations);
+    }
     while (!conv.converged && conv.outer_iterations < options.outer_iteration_limit) {
         ++conv.outer_iterations;
         const SparseMatrix& m = active->migration;
         const SparseMatrix& f = active->production;
-        // TM Eq. (4.8): Wielandt shift k_s = k + δk; A = M − F/k_s.
+        // TM Eq. (4.8): A = M − F/k_s.
         const double inv_k = 1.0 / k;
-        const double k_s = k + options.wielandt_shift;
-        NTS_ASSERT(k_s > 0.0, "the shifted eigenvalue must be positive");
-        const double inv_k_s = 1.0 / k_s;
-        const SparseMatrix a = m - (inv_k_s * f);
+        WielandtShift shift =
+            wielandt_shift(options.wielandt_shift_rule, k, bracket_hi, options.wielandt_shift);
         Eigen::VectorXd psi;
         parallel_multiply(f, phi, psi, parallelism);
-        const Eigen::VectorXd rhs = (inv_k - inv_k_s) * psi;
-
+        SparseMatrix a = m - (shift.inv_k_s * f);
         Eigen::VectorXd phi_new = phi;
         const InnerSolveResult inner =
-            solve_inner(active->layout, a, rhs, phi_new, options.inner_reduction,
-                        options.inner_iteration_limit, parallelism);
+            solve_inner(active->layout, a, (inv_k - shift.inv_k_s) * psi, phi_new,
+                        options.inner_reduction, options.inner_iteration_limit, parallelism);
         conv.inner_iterations += inner.iterations;
 
-        // TM Eq. (4.8): γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩ and 1/k' = 1/k_s + γ (1/k − 1/k_s).
         Eigen::VectorXd psi_new;
         parallel_multiply(f, phi_new, psi_new, parallelism);
-        const double overlap = parallel_dot(psi_new, psi, parallelism);
-        const double self = parallel_dot(psi_new, psi_new, parallelism);
-        NTS_ASSERT(self > 0.0, "the fission source of the new flux must not vanish");
-        const double gamma = overlap / self;
-        const double inv_k_new = inv_k_s + (gamma * (inv_k - inv_k_s));
-        NTS_ASSERT(inv_k_new > 0.0, "the Wielandt eigenvalue must be positive");
-        const double k_new = 1.0 / inv_k_new;
+        double overlap = parallel_dot(psi_new, psi, parallelism);
+        const bool fission_source_lost =
+            safeguarded &&
+            !restore_positivity(*active, phi, psi, inv_k, fissile, options, parallelism, shift, a,
+                                phi_new, psi_new, overlap, conv.inner_iterations);
+        const double inv_k_s = shift.inv_k_s;
 
-        // TM Eq. (4.10).
-        conv.eigenvalue_change = std::abs(k_new - k);
-        const double l2_norm_overlap = overlap > 0.0 ? std::sqrt(overlap) : 0.0;
-        const Eigen::VectorXd psi_change = psi_new - psi;
-        conv.fission_source_l2_change = safe_ratio(
-            std::sqrt(parallel_dot(psi_change, psi_change, parallelism)), l2_norm_overlap);
-        conv.fission_source_linf_change = fissile_linf_change(psi_new, psi, fissile, parallelism);
-        const bool tests_hold =
-            conv.eigenvalue_change < options.eigenvalue_tolerance &&
-            conv.fission_source_l2_change < options.fission_source_l2_tolerance &&
-            conv.fission_source_linf_change < options.fission_source_linf_tolerance;
+        // TM Eq. (4.8): γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩ and 1/k' = 1/k_s + γ (1/k − 1/k_s). A stopped
+        // iteration keeps k.
+        double k_new = k;
+        if (!fission_source_lost) {
+            const double self = parallel_dot(psi_new, psi_new, parallelism);
+            NTS_ASSERT(self > 0.0, "the fission source of the new flux must not vanish");
+            const double gamma = overlap / self;
+            const double inv_k_new = inv_k_s + (gamma * (inv_k - inv_k_s));
+            NTS_ASSERT(inv_k_new > 0.0, "the Wielandt eigenvalue must be positive");
+            k_new = 1.0 / inv_k_new;
+        }
 
+        const bool tests_hold = measure_changes(fission_source_lost, k_new, k, psi_new, psi,
+                                                overlap, fissile, options, parallelism, conv);
         phi = phi_new;
         k = k_new;
+        if (fission_source_lost) {
+            conv.fission_source_not_positive = true;
+            break;
+        }
+
+        // TM Eq. (4.11): this iteration's bracket.
+        std::tie(bracket_lo, bracket_hi) = iteration_bracket(
+            m, psi, phi_new, psi_new, fissile, fission_rows, f_w, inv_k, inv_k_s, parallelism);
+        if (observer) {
+            observer(OuterIterationReport{.iteration = conv.outer_iterations,
+                                          .shifted_eigenvalue = shift.k_s,
+                                          .k_eff = k,
+                                          .lower_bound = bracket_lo,
+                                          .upper_bound = bracket_hi});
+        }
+
         ++since_update;
         conv.converged = false;
         bool updated = false;
@@ -172,15 +519,7 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         } else if (tests_hold && after_update) {
             conv.converged = true;
         } else if (tests_hold || since_update >= options.nodal_update_period) {
-            // The hook takes the sign-normalised flux: D̂ is invariant under a sign change of φ.
-            Eigen::VectorXd flux_for_update = phi;
-            if (sum_of(psi_new, parallelism) < 0.0) {
-                flux_for_update = -flux_for_update;
-            }
-            NodalUpdate update = nodal_update(
-                std::span<const double>(flux_for_update.data(),
-                                        static_cast<std::size_t>(flux_for_update.size())),
-                k);
+            NodalUpdate update = perform_nodal_update(nodal_update, phi, psi_new, k, parallelism);
             ++conv.nodal_updates;
             conv.skipped_face_updates += update.record.skipped_face_updates;
             conv.dominance_loss_faces = update.record.dominance_loss_faces;
@@ -189,6 +528,14 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
             active = &*rebuilt;
             since_update = 0;
             updated = true;
+            // A new matrix restarts the bracket, the M-matrix test and the bound vector (TM §4.7).
+            bracket_lo = 0.0;
+            bracket_hi = std::numeric_limits<double>::infinity();
+            m_matrix = has_no_positive_off_diagonal(active->migration);
+            f_w.reset();
+            if (safeguarded && m_matrix) {
+                f_w = bound_vector(*active, options, parallelism, w, conv.inner_iterations);
+            }
         }
         after_update = updated;
     }
@@ -211,6 +558,11 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     if (sum_of(f_phi, parallelism) < 0.0) {
         phi = -phi;
     }
+    conv.eigenvalue_lower_bound = bracket_lo;
+    conv.eigenvalue_upper_bound = bracket_hi;
+    conv.m_matrix = m_matrix;
+    conv.eigenvalue_bracket_proven = safeguarded && f_w.has_value() && std::isfinite(bracket_hi);
+    conv.non_positive_flux_entries = non_positive_flux_entries(phi, parallelism);
     solution.final_system = std::move(rebuilt);
     solution.flux.assign(phi.data(), phi.data() + phi.size());
     return solution;

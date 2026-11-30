@@ -163,6 +163,7 @@ TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
         float64_array(node_array(500.0, {{1, 0.0}, {11, 1000.0}}), {2, 2, 3}, "ppm");
     set_option("kernel", nts::test::string_scalar("anm"));
     set_option("transverse_leakage", nts::test::string_scalar("flat"));
+    set_option("wielandt_shift_rule", nts::test::string_scalar("parcs"));
     set_option("wielandt_shift", float64_scalar(0.1, "1"));
     set_option("outer_iteration_limit", nts::test::integer_scalar(77));
     set_option("adjoint", nts::test::integer_scalar(1));
@@ -234,6 +235,8 @@ TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
     EXPECT_EQ(oa.kernel, ob.kernel);
     EXPECT_EQ(oa.transverse_leakage, nts::TransverseLeakage::flat);
     EXPECT_EQ(oa.transverse_leakage, ob.transverse_leakage);
+    EXPECT_EQ(oa.wielandt_shift_rule, nts::WielandtShiftRule::parcs);
+    EXPECT_EQ(oa.wielandt_shift_rule, ob.wielandt_shift_rule);
     EXPECT_EQ(oa.kernel_switch_threshold, ob.kernel_switch_threshold);
     EXPECT_EQ(oa.wielandt_shift, 0.1);
     EXPECT_EQ(oa.wielandt_shift, ob.wielandt_shift);
@@ -700,6 +703,7 @@ TEST_F(DocumentTest, DiagnosticsOfLinkedStateAndSettingsAreInTheirFiles) {
     link("initial_state", "initial_state.h5");
     set_option("kernel", string_scalar("bogus"));
     set_option("transverse_leakage", nts::test::string_scalar("magic"));
+    set_option("wielandt_shift_rule", nts::test::string_scalar("magic"));
     link("settings", "settings.h5");
     const auto diagnostics = rejected();
     EXPECT_TRUE(has_in_file(diagnostics, directory() / "initial_state.h5", "/doppler_temperature",
@@ -710,6 +714,9 @@ TEST_F(DocumentTest, DiagnosticsOfLinkedStateAndSettingsAreInTheirFiles) {
         << all_text(diagnostics);
     EXPECT_TRUE(has_in_file(diagnostics, directory() / "settings.h5", "/transverse_leakage",
                             "unknown transverse_leakage 'magic'"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_in_file(diagnostics, directory() / "settings.h5", "/wielandt_shift_rule",
+                            "unknown wielandt_shift_rule 'magic'"))
         << all_text(diagnostics);
     EXPECT_TRUE(std::ranges::none_of(diagnostics, [&](const auto& diagnostic) {
         return diagnostic.file == problem_file().string();

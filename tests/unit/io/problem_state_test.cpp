@@ -29,6 +29,7 @@ using nts::OperatingState;
 using nts::Problem;
 using nts::SolverOptions;
 using nts::TransverseLeakage;
+using nts::WielandtShiftRule;
 using nts::test::all_text;
 using nts::test::expect_one;
 using nts::test::FixtureDataset;
@@ -183,6 +184,7 @@ void expect_array_states(const OperatingState& state, const NodeField& field) {
 void expect_defaults(const SolverOptions& options) {
     EXPECT_EQ(options.kernel, KernelChoice::hybrid);
     EXPECT_EQ(options.transverse_leakage, TransverseLeakage::quadratic);
+    EXPECT_EQ(options.wielandt_shift_rule, WielandtShiftRule::safeguarded);
     EXPECT_DOUBLE_EQ(options.kernel_switch_threshold, 0.01);
     EXPECT_DOUBLE_EQ(options.wielandt_shift, 0.04);
     EXPECT_DOUBLE_EQ(options.eigenvalue_tolerance, 5e-6);
@@ -446,6 +448,7 @@ TEST_F(SolverOptionsTest, AcceptsAnEmptySettingsDocumentWithTheDefaults) {
 TEST_F(SolverOptionsTest, ReadsEveryOptionSetToAValidValue) {
     set_option("kernel", string_scalar("nem"));
     set_option("transverse_leakage", string_scalar("flat"));
+    set_option("wielandt_shift_rule", string_scalar("parcs"));
     set_option("kernel_switch_threshold", number(0.0));
     set_option("wielandt_shift", number(0.1));
     set_option("eigenvalue_tolerance", number(1e-7));
@@ -462,6 +465,7 @@ TEST_F(SolverOptionsTest, ReadsEveryOptionSetToAValidValue) {
     const SolverOptions& options = loaded.input.solver_options;
     EXPECT_EQ(options.kernel, KernelChoice::nem);
     EXPECT_EQ(options.transverse_leakage, TransverseLeakage::flat);
+    EXPECT_EQ(options.wielandt_shift_rule, WielandtShiftRule::parcs);
     EXPECT_DOUBLE_EQ(options.kernel_switch_threshold, 0.0);
     EXPECT_DOUBLE_EQ(options.wielandt_shift, 0.1);
     EXPECT_DOUBLE_EQ(options.eigenvalue_tolerance, 1e-7);
@@ -491,6 +495,13 @@ TEST_F(SolverOptionsTest, ReadsEachTransverseLeakageName) {
     EXPECT_EQ(accepted().input.solver_options.transverse_leakage, TransverseLeakage::flat);
 }
 
+TEST_F(SolverOptionsTest, ReadsEachWielandtShiftRuleName) {
+    set_option("wielandt_shift_rule", string_scalar("safeguarded"));
+    EXPECT_EQ(accepted().input.solver_options.wielandt_shift_rule, WielandtShiftRule::safeguarded);
+    set_option("wielandt_shift_rule", string_scalar("parcs"));
+    EXPECT_EQ(accepted().input.solver_options.wielandt_shift_rule, WielandtShiftRule::parcs);
+}
+
 // Solver options carry no units (§1), so a float option without a `units` attribute is accepted.
 TEST_F(SolverOptionsTest, AcceptsAFloatOptionWithoutAUnitsAttribute) {
     set_option("wielandt_shift", number(0.1));
@@ -517,6 +528,16 @@ TEST_F(SolverOptionsTest, RejectsAnUnknownTransverseLeakage) {
 TEST_F(SolverOptionsTest, RejectsANonStringTransverseLeakage) {
     set_option("transverse_leakage", number(1.0));
     expect_one(rejected(), "/settings/transverse_leakage", "not a string dataset");
+}
+
+TEST_F(SolverOptionsTest, RejectsAnUnknownWielandtShiftRule) {
+    set_option("wielandt_shift_rule", string_scalar("magic"));
+    expect_one(rejected(), "/settings/wielandt_shift_rule", "unknown wielandt_shift_rule");
+}
+
+TEST_F(SolverOptionsTest, RejectsANonStringWielandtShiftRule) {
+    set_option("wielandt_shift_rule", number(1.0));
+    expect_one(rejected(), "/settings/wielandt_shift_rule", "not a string dataset");
 }
 
 TEST_F(SolverOptionsTest, RejectsANegativeKernelSwitchThreshold) {

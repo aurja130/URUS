@@ -202,7 +202,9 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 EsStart["Start from a flat flux, k = 1 and zero coupling corrections"] --> EsShift["Shift the eigenvalue estimate"]
 EsShift --> EsInner["Solve the shifted system"]
 EsInner --> EsUpdate["Update the eigenvalue and the fission source"]
-EsUpdate --> EsConverged{"All changes below tolerance?"}
+EsUpdate --> EsBracket["Narrow the eigenvalue bracket"]
+EsBracket --> EsConverged{"All changes below tolerance?"}
+EsInner -->|"source still not positive"| EsFinish
 EsConverged -->|"yes, finite differences or just after a nodal update"| EsFinish["Scale to the core power and record the convergence state"]
 EsConverged -->|"yes, otherwise"| EsNodalUpdate["Update the coupling corrections"]
 EsConverged -->|no| EsNodalDue{"Nodal update due?"}
@@ -211,20 +213,23 @@ EsNodalDue -->|no| EsLimit{"Outer iteration limit reached?"}
 EsNodalUpdate --> EsLimit
 EsLimit -->|no| EsShift
 EsLimit -->|yes| EsFinish
-class EsStart,EsShift,EsConverged,EsNodalDue,EsLimit,EsInner,EsUpdate,EsNodalUpdate,EsFinish implemented
+EsFinish --> EsModeCheck["Check the flux is the fundamental mode"]
+class EsStart,EsShift,EsConverged,EsNodalDue,EsLimit,EsInner,EsUpdate,EsBracket,EsNodalUpdate,EsModeCheck,EsFinish implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `EsStart` | Every node starts with flux 1 in both groups and the eigenvalue estimate 1; every coupling correction starts at zero. Changed 2026-11-27; was "Every node starts with flux 1 in both groups and the eigenvalue estimate 1." | eigenvalue, coupling correction | implemented |
-| `EsShift` | The shifted eigenvalue is the current estimate plus the Wielandt shift; the coarse-mesh matrix is shifted by the fission term divided by it. | Wielandt shift, CMFD | implemented |
-| `EsInner` | The shifted system, with the fission source scaled by the difference of the inverse eigenvalues on the right, is solved by inner iterations from the last flux. | inner iteration, fission source | implemented |
+| `EsShift` | The shifted eigenvalue by the Wielandt shift rule. Safeguarded: none (the plain power iteration) on the first outer iteration after the matrix changed, otherwise the upper end of the eigenvalue bracket, or the current estimate if higher, plus the shift input. PARCS's rule: the current estimate plus the shift input. The coarse-mesh matrix is shifted by the fission term divided by it. Changed 2026-11-30; was "The shifted eigenvalue is the current estimate plus the Wielandt shift; the coarse-mesh matrix is shifted by the fission term divided by it." | Wielandt shift, safeguarded Wielandt shift, Wielandt shift rule, CMFD | implemented |
+| `EsInner` | The shifted system, with the fission source scaled by the difference of the inverse eigenvalues on the right, is solved by inner iterations from the last flux; under the safeguarded rule a new fission source not positive at every fissile node gets the positivity continuation, first an unshifted redo of the outer iteration, and one still not positive ends the solve as not converged. Changed 2026-11-30; was without the positivity continuation, then without the unshifted redo. | inner iteration, fission source, positivity continuation | implemented |
 | `EsUpdate` | The new fission source gives the new eigenvalue through the Rayleigh-quotient form of the shifted iteration; the flux is not rescaled. | outer iteration, eigenvalue, fission source | implemented |
+| `EsBracket` | After each outer iteration, the eigenvalue bracket at the new flux: the fission rate over the migration-matrix product at each fissile row, corrected with the bound vector for what the inner solve left unsolved; it restarts at the start and after each nodal update, where the bound vector is found anew. Proven when the safeguarded rule is chosen and the coarse-mesh matrix has a bound vector; otherwise the node estimates, an estimate only. Changed 2026-11-30; was "The eigenvalue estimate at each fissile node from the old and new fission sources; the smallest and largest narrow the running eigenvalue bracket, which restarts at the start and after each nodal update. Proven when the safeguarded rule is chosen and the coarse-mesh matrix passed the M-matrix test." | eigenvalue bracket, bound vector, M-matrix | implemented |
 | `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. With a nodal kernel the answer ends the solve only on the outer iteration just after a nodal update; otherwise it triggers one. Changed 2026-11-27; was the question alone, which ended every solve. | tolerance, convergence state, nodal update | implemented |
 | `EsNodalDue` | Asks whether a nodal kernel is chosen and the nodal update period of outer iterations has passed since the start or the last nodal update. | nodal update, outer iteration | implemented |
 | `EsNodalUpdate` | New coupling corrections from the nodal kernels at the current fluxes and eigenvalue, under-relaxed, with the skipped face updates and the faces that lose diagonal dominance counted; the coarse-mesh matrix is reassembled. | nodal update, coupling correction, skipped face update, dominance-loss face | implemented |
 | `EsLimit` | Asks whether the outer iteration limit of the solver options is reached; a result at the limit is reported as not converged. Reached also after a nodal update. | outer iteration, exit status | implemented |
 | `EsFinish` | The flux is scaled so that the node powers sum to the core power, the residual is evaluated, and the iteration counts, final changes and residual are recorded. | node power, residual, convergence state | implemented |
+| `EsModeCheck` | Counts the flux entries in the domain that are not positive; any makes the result invalid, as not the fundamental mode on an M-matrix, otherwise with a reason naming the coupling corrections. | fundamental-mode check, higher harmonic, M-matrix | implemented |
 
 #### L3 · Control rods (`ControlRods`)
 ```mermaid
