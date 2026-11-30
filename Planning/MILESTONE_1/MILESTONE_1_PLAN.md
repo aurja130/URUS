@@ -3,7 +3,8 @@
 **Status.** Approved by the Captain, 2026-11-17, as a working plan: problems found during
 implementation are corrected through §9. Each sub-milestone's contract freezes when its
 session starts (§4). Done 2026-11-30: every sub-milestone closed and the §6 gate passed on
-`67877c0`; merged into `main`.
+`67877c0`; merged into `main`. Reopened the same day for sub-milestone 1.8 (§3), the Captain's
+decision on E1; milestone 2 starts after it.
 
 **Outcome** (Project plan §3). The engine reads a problem input and a nodal library, solves
 the steady-state two-group eigenvalue problem with CMFD and the ANM/NEM hybrid, computes the
@@ -29,6 +30,7 @@ core of Project plan §2 item 3.
 | 1.6 Transverse leakage and the three-dimensional nodal solution | Solve two- and three-dimensional cores with the nodal method, checked on the IAEA 2D and 3D benchmarks | `TransverseLeakage`; `NodalKernels` and `CmfdSolve` change |
 | PostM1.6-x1 Parallel processing architecture | Run any solve on every core of the machine with `urus --threads`, the results bit-for-bit identical for every thread count, and the inner iteration on PARCS's BILU3D preconditioner | `Parallelism`, `ThreadCount`, `ThreadPool`, `WorkBlocks`, `DeterministicReduction`, `ThreadInvariance`, `CmfdAssembly`, `InnerIteration`, `Bilu3d`; `EigenvalueSolve`, `RunRecord`, `BuildPresets` and `LocalCi` change |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | Get the adjoint flux, and run BEAVRS end to end on the present library | Adjoint flux part of `AdjointEdits` |
+| 1.8 Safeguarded eigenvalue iteration | Trust that a converged eigenvalue is the fundamental one for any Wielandt shift and start: the shift stays above a proven upper bound on k, the run record reports the bracket around k, and a converged flux that changes sign is rejected | `EigenvalueSolve` (its rule diagram gains the bracket and the fundamental-mode check), `AdjointFlux`, `SolverOptions`, `RunRecord` change |
 
 ## 1. Decisions and prerequisites
 
@@ -727,6 +729,105 @@ and for frozen nodal D̂, both groups, every boundary kind; the adjoint bit-for-
 
 **Gate.** §6.
 
+### 1.8 Safeguarded eigenvalue iteration
+
+**State.** Proposed 2026-11-30; method approved by the Captain the same day (departure D6,
+TM §4.7). Not started. The contract freezes when its session starts, on `milestone-1.8` from
+`main`, into which it merges with `git merge --no-ff` (`milestone-1` is already merged).
+
+**Why (E1).** With a small Wielandt shift and a distant start, the shifted inverse iteration of
+TM §4.4 can converge to a higher harmonic and report it as converged: the large grid with
+finite differences, production tolerances and shift 0.01 gave k 1.1148782200 instead of
+1.18157193, with 1116 non-positive forward and 1116 non-positive adjoint flux entries, exit
+status 0 and a valid record. PARCS sets k_s = k_eff + δk (PARCS §2.1), which falls below the
+fundamental eigenvalue when the estimate starts far below it; neither PARCS nor its theory
+manual has a guard. Present since 1.4; the default shift 0.04 was not affected in any case
+run.
+
+**Builds** (TM §4.7, Eqs. (4.11)–(4.12)).
+
+- **Eigenvalue bracket.** After each outer iteration, the node estimates of Eq. (4.11) at every
+  fissile node; their minimum and maximum bound the fundamental eigenvalue when the
+  coarse-mesh matrix is an M-matrix. The running bracket (largest lower and smallest upper
+  bound) restarts when the matrix changes: at the start and after each nodal update.
+- **Safeguarded Wielandt shift** (Eq. (4.12)). The first outer iteration after a matrix change
+  is unshifted; every later one uses k_s = k_hi + δk, with δk the setting `wielandt_shift`
+  (default 0.04, floor 1e-6 unchanged).
+- **Positivity of every iterate.** After each inner solve the fission source must be positive
+  at every fissile node. If it is not, the inner solve continues; how far is settled at freeze.
+- **Fundamental-mode check** at the end of each forward and adjoint solve: every flux in the
+  domain positive. For finite differences, and wherever the bracket is proven, a failure makes
+  the record invalid with the reason "not the fundamental mode", naming the count of
+  non-positive entries. A non-positive nodal adjoint gets its own reason (TM §4.7).
+- **Adjoint.** The same rule on the transposed system, with the fast-group adjoint at the
+  fissile nodes as the iterate.
+- **The PARCS rule kept** as a value of a new setting that selects the shift rule, for
+  code-to-code comparison. The safeguarded rule is the default. The problem input contract
+  stays at format version 2 under its §10 rule, with the rule recorded under `methods/`.
+- **Run record.** The convergence state gains, forward and adjoint, the final bracket, whether
+  it is proven (an M-matrix test passed on every matrix it was taken on) and the
+  fundamental-mode check's count. Additive to output contract format version 2.
+
+**Settled at freeze.**
+- The names of the setting and the output members.
+- The M-matrix test. Proposed: no positive off-diagonal entry. Coupling corrections leave the
+  column sums of the volume-integrated matrix unchanged, because the current leaving one node
+  enters its neighbour. So the test is: no dominance-loss face and non-negative boundary
+  coefficients. Finite differences always pass it.
+- The inner-solve rule when an iterate is not positive. Proposed: further BiCGSTAB iterations
+  up to a cap, then the run stops as not converged with its own reason.
+- The exit status of a failed fundamental-mode check. Proposed: 3 with the record's reason;
+  the alternative is a new status.
+
+**DBC.** In the rule diagram of `EigenvalueSolve`:
+- `EsShift` changes meaning;
+- `EsUpdate` gains the bracket;
+- new nodes for the eigenvalue bracket and the fundamental-mode check.
+
+`AdjointFlux`, `SolverOptions` and `RunRecord` change. Terms defined 2026-11-30:
+safeguarded Wielandt shift, eigenvalue bracket, fundamental-mode check, M-matrix.
+
+**Acceptance.**
+
+- **The E1 case** (large grid, finite differences), safeguarded rule, shifts 1e-6, 0.001, 0.01,
+  0.04 and 0.1, forward and adjoint, at the verification tolerances:
+  - k equals the fundamental eigenvalue of an independent reference script (dominant
+    eigenpair, identified by its positive eigenvector) within 1e-10;
+  - every flux is positive;
+  - at every outer iteration the bracket contains the reference within 1e-10.
+- **The same case with the PARCS rule and shift 0.01** (production tolerances, as found)
+  reproduces E1's k 1.1148782200 and is now rejected by the fundamental-mode check, naming
+  1116 non-positive forward entries.
+- **The bracket at every outer iteration** contains the converged k within ε_k, with
+  finite differences, on:
+  - every boundary kind;
+  - excluded positions;
+  - non-uniform widths;
+  - k far below and above 1 (the volume-weighting case, k 0.113; the vacuum-exterior adjoint
+    case, k 0.249; the large grid, k 1.18);
+  - inner iteration limits 1 and 5.
+- **Every §5 case passes** with its reference and tolerance unchanged, with the safeguarded
+  rule and with the PARCS rule. Iteration counts are reported, since the first unshifted
+  iterations change them.
+- **BEAVRS on the present library**, hybrid and finite differences, forward and adjoint,
+  converges as in 1.7. The bracket is reported, and whether it is proven: the hybrid run has
+  715 dominance-loss faces.
+- **Thread invariance.** Results are bit-for-bit identical at 1, 2, 3 and 8 threads, with both
+  kernels.
+- **The `adjoint_not_converged` case** (outer iteration limit 11) is re-tuned to the new
+  iteration counts, with a wider forward margin than its present 8 % (1.7 review note R1).
+
+**Not in scope.**
+- Space-dependent Wielandt shifts (Yee, Kochunas, Larsen and Xu, *Nucl. Sci. Eng.* 188, 2017).
+  Their aggressive variant takes the smaller of two shifts, which voids the bound.
+- Partial-current CMFD.
+- A coupling-correction form that keeps the M-matrix sign pattern under nodal corrections.
+  It would change the nodal adjoint (Oh and Kim 2022) and is kept in reserve.
+- Krylov and Newton eigensolvers. None guarantees the fundamental mode.
+
+**Gate.** §6 for this sub-milestone: its acceptance, the local CI, and reviewers on one
+verified snapshot (numerics and output).
+
 ## 4. Contract freeze and status flips
 
 When a sub-milestone's session starts, its contract (the "Builds" and "Contract" parts
@@ -837,3 +938,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | The Captain's decisions before the 1.7 freeze (no Project plan §5.1 item was due): format version 2 confirmed for the `inner_iteration_limit` default change (problem input contract §10); the gate is reviewed by the 1.7 reviewers plus one gate reviewer (§6); both BEAVRS runs also compute the adjoint flux, its eigenvalue difference reported (§3 1.7, §5). |
 | 2026-11-30 | 1.7 started on `milestone-1.7`; contract frozen in §3 1.7 with the details settled there: the adjoint on the transposed final system with w = Vφ* (no departure from TM §9.1 or PARCS §9.4), δ_L∞ over both group rows of the fissile nodes, the normalization to a fission-source-weighted mean fast importance of 1 [OURS], the adjoint only after a converged forward, exit status 3 for an adjoint that does not converge, five additive output members, the BEAVRS writer's data sources (P_th = 3411 MWth from the BEAVRS 2.0.2 specification Table 1) and its runs in every preset. |
 | 2026-11-30 | 1.7 review and milestone 1 gate. Round 1 on `fdd01fc` (local CI passed all 14 steps): Adjoint approved with two findings (A1: no end-to-end test of exit status 3 for an adjoint that stops at its outer iteration limit; the case `adjoint_not_converged` added, large grid, finite differences, production tolerances, limit 11, forward converged in 10 outer iterations, adjoint stopped at 11, the same in four builds; A2: the precondition in the adjoint header worded as its assertion); BEAVRS requested changes (B1: the adjoint flux not checked finite; N1: the run record's kernel, adjoint and tolerance options and `methods/kernel` not checked; both added to the BEAVRS test; N2: the BEAVRS writer imports `openmc` through the submodule, not listed in `pyproject.toml`, kept as a note); the gate reviewer approved with findings G1–G6 (G4 as B1; G3: the BEAVRS test prints every convergence member; G6: the terms "production tolerances" and "present library" defined; G1, G2 and G5 recorded at the close). Round 2 on `67877c0`: all three approved; local CI passed all 14 steps (`CURRENT_PROJECT_STATE.md` §3). Found during the work and logged for the Captain (E1, not a 1.7 rule): with a small Wielandt shift and a distant start the shifted inverse iteration can converge to a higher harmonic and report it converged; TM §2.1 and PARCS have no guard; the default shift is not affected in any case run. The Captain's decision, 2026-11-30: the local CI's tests run in parallel after milestone 1, on their own branch. Closed: nodes `AdjointFlux`, `FieldOutput`, `RunRecord` and `InputWriter` implemented, and with them `AdjointEdits`, `ProblemInput`, `Neutronics` and `Results` by the parent rule; `NodalLibrary` stays partial (DM1). Milestone 1 merged into `main`. |
+| 2026-11-30 | The Captain's decision on E1, after a literature review (MPACT Theory Manual §7.7.2; Noda 1971; Elsner 1976; Jia, Lin and Liu, arXiv:1309.3926; Oh and Kim 2022): the safeguarded Wielandt shift, a relaxed Noda iteration, approved as departure D6 (TM §4.7, §20.2). Milestone 1 reopened for sub-milestone 1.8 (§3), proposed and not yet frozen; milestone 2 starts after it. |

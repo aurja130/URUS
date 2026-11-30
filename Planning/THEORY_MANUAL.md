@@ -386,7 +386,9 @@ $$
 
 PARCS recommends $\delta k=0.04$ for LWR problems: a smaller shift converges the outer
 iteration faster but makes the linear system (4.8) less diagonally dominant (PARCS §2.1). The
-shift is an input. $\delta k\to\infty$ recovers the unshifted power iteration.
+shift is an input. $\delta k\to\infty$ recovers the unshifted power iteration. From milestone 1
+sub-milestone 1.8 the shifted eigenvalue follows §4.7 [DEPARTURE D6]; the rule above stays
+selectable.
 
 ### 4.5 Linear solver [PARCS]
 
@@ -429,6 +431,80 @@ tests on the coolant state and on the loop.
 These are differences between successive iterates, not errors. Every reported result also
 states the final residual $\lVert\mathbf M\boldsymbol\phi-\lambda\mathbf F\boldsymbol\phi\rVert_2/\lVert\lambda\mathbf F\boldsymbol\phi\rVert_2$ and the largest change of
 $\hat D$ in the last nodal update.
+
+### 4.7 Safeguarded Wielandt shift [DEPARTURE D6]
+
+**Why.** With $k_s^{(i)}=k_\text{eff}^{(i)}+\delta k$ the shifted operator of (4.8) stays
+positive only while $k_s^{(i)}$ exceeds the fundamental eigenvalue $k_0$. Started far below
+$k_0$ with a small $\delta k$, the iteration can converge to a higher harmonic, a flux that
+changes sign, and report it as converged (E1: large grid, finite differences, $\delta k=0.01$,
+$k=1.1148782$ against $k_0=1.1815719$, 1116 non-positive flux entries; milestone 1 plan §3
+1.8). The MPACT Theory Manual (CASL-U-2019-1874-001, §7.7.2) states the failure; PARCS §2.1
+has no guard. The rule below places $k_s$ above a proven upper bound on $k_0$. It is the Noda
+iteration (T. Noda, *Numer. Math.* 17, 382–386, 1971) relaxed by the margin $\delta k$.
+
+**Bound.** Let $\mathbf G=\mathbf F\mathbf M^{-1}$ act on fission sources at fissile nodes;
+$\mathbf G\boldsymbol\psi=k\boldsymbol\psi$ for every eigenpair of
+$\mathbf M\boldsymbol\phi=\lambda\mathbf F\boldsymbol\phi$. If $\mathbf M$ is a nonsingular
+M-matrix (non-positive off-diagonal entries and $\mathbf M^{-1}\ge0$) and the mesh is
+connected, $\mathbf G$ is entrywise positive, and $k_0$ is its dominant eigenvalue with a
+positive eigenvector (Perron; Birkhoff and Varga, *J. SIAM* 6, 1958). For $k_s>k_0$ the step
+(4.8) maps $\boldsymbol\psi^{(i)}$ to
+$\boldsymbol\psi^{(i+1)}=c\,\mathbf B_s\boldsymbol\psi^{(i)}$ with
+$c=1/k_\text{eff}^{(i)}-1/k_s^{(i)}>0$ and
+$\mathbf B_s=\mathbf G(\mathbf I-\mathbf G/k_s)^{-1}$, entrywise positive, whose dominant
+eigenvalue $\mu_0$ satisfies $1/k_0=1/k_s+1/\mu_0$. The Collatz–Wielandt inequalities
+$\min_m(\mathbf B_s\boldsymbol\psi)_m/\psi_m\le\mu_0\le\max_m(\mathbf B_s\boldsymbol\psi)_m/\psi_m$
+for $\boldsymbol\psi>0$ (Collatz, *Math. Z.* 48, 1942; Wielandt, *Math. Z.* 52, 1950) become,
+over the fissile nodes $m$:
+
+$$
+\frac{1}{k^{m,(i+1)}}=\frac{1}{k_s^{(i)}}+\left(\frac{1}{k_\text{eff}^{(i)}}-\frac{1}{k_s^{(i)}}\right)\frac{\psi^{m,(i)}}{\psi^{m,(i+1)}},\qquad
+\min_m k^{m,(i+1)}\le k_0\le\max_m k^{m,(i+1)} .
+\tag{4.11}
+$$
+
+$\gamma$ of (4.9) is a mean of the same node ratios with positive weights, so
+$k_\text{eff}^{(i+1)}$ lies inside the bracket. The running bracket
+$k_\text{lo}^{(i)}=\max_j\min_m k^{m,(j)}$, $k_\text{hi}^{(i)}=\min_j\max_m k^{m,(j)}$ is taken
+over the outer iterations $j\le i$ since the matrix last changed (the start or a nodal update).
+
+**Shift.**
+
+$$
+k_s^{(i)}=\begin{cases}\infty, & \text{first outer iteration after the matrix changed},\\
+k_\text{hi}^{(i)}+\delta k, & \text{otherwise.}\end{cases}
+\tag{4.12}
+$$
+
+$k_s=\infty$ is (4.8) with $1/k_s=0$, the power iteration, whose bound needs no condition on
+$k_s$. $\delta k$ is the input of §4.4 with its floor. Since $k_\text{hi}$ and
+$k_\text{eff}$ both tend to $k_0$, the asymptotic convergence rate is PARCS's for the same
+$\delta k$. $\delta k=0$ would be the Noda iteration itself, quadratically convergent (L.
+Elsner, *Linear Algebra Appl.* 15, 235–242, 1976), but it leaves (4.8) near singular, which
+inner iterations stopped early do not survive (MPACT Theory Manual §7.7.2.3).
+
+**Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so the
+bound holds with exact inner solves. Inner solves stopped by §4.5 leave an error; the inexact
+Noda iteration keeps the guarantee only for a residual small node by node relative to the
+iterate (Jia, Lin and Liu, arXiv:1309.3926), which a norm-based stop does not ensure. The
+margin $\delta k$ absorbs that error, and every $\boldsymbol\psi^{(i+1)}$ is checked positive
+at every fissile node before it is used. Coupling corrections leave the column sums of the
+volume-integrated matrix unchanged, since the current leaving one node enters its neighbour;
+they break the M-matrix only by making an off-diagonal entry positive, at a dominance-loss face
+(§6.2) or a boundary face with a negative coefficient. With such a face the bracket is reported
+as an estimate, not a bound.
+
+**Adjoint.** On the transposed system of §9.1 the reduced operator is $\mathbf G^\mathsf T$, so
+(4.11)–(4.12) apply with the fast-group adjoint at the fissile nodes in place of
+$\boldsymbol\psi$.
+
+**Fundamental-mode check.** After convergence every forward and adjoint flux in the domain
+must be positive, since only the fundamental eigenvector is (Perron). For finite differences a
+failure means a harmonic was found, and the result is invalid. For nodal kernels the converged
+adjoint itself can be negative where coupling corrections break the sign pattern of the
+matrix, which conventional CMFD cannot prevent (T. Oh and Y. Kim, *Front. Energy Res.* 10,
+873731, 2022), so that failure carries its own reason.
 
 ## 5. Two-node kernels
 
@@ -2682,6 +2758,7 @@ the Captain asks.
 | D3 | Exact integration of the xenon and samarium chains over a step (10.5)–(10.8) | PARCS Eqs. (9.27)–(9.30), explicit Euler | Xenon transients last days. Explicit Euler is first order and unstable for steps of several hours; the exact form costs the same. | (10.4), with a step limit. | Approved |
 | D4 | Decay-heat groups integrated with the power linear over the step (12.3) | PARCS Eq. (9.16), power frozen at the start of the step | Second order, consistent with the precursor treatment (11.4); same cost. | (12.2). | Approved |
 | D5 | Rod three-node problem solved with the kernels of §5 on material segments (§8.3) | PARCS §9.3, fine-mesh finite differences | The finite-difference current is 6 % off at PARCS's 10 meshes per node and steps as a tip crosses a node boundary; the kernel form is exact in 1D and continuous with the two-node result. | (8.4) with a demonstrated $N_\text{fine}$. | Approved on condition: (8.4) first, D5 adopted only after passing the two tests of §8.3 |
+| D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration after a matrix change unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per matrix change. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.8 |
 
 ### 20.3 Choices where both references are silent
 
