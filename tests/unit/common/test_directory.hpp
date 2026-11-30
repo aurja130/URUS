@@ -7,7 +7,7 @@
 // A temporary directory owned by the running test. Its name holds the test's suite, its name
 // and the process id, so tests running at the same time (a parallel ctest runs each test in its
 // own process) never share a file; it is removed with its contents when the object goes out of
-// scope.
+// scope. One per test: a second one in the same test has the same path and would empty the first.
 
 #include <gtest/gtest.h>
 

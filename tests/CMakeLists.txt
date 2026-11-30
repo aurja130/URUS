@@ -15,9 +15,9 @@ set(NTS_TEST_THREADS 4)
 # nts_discover_tests(<target> [THREADS <count> <filter> [<count> <filter>]...]
 #                    [PROPERTIES <name> <value>...])
 # Discovers the GoogleTest tests of <target> (gtest_discover_tests, PRE_TEST) with the given
-# PROPERTIES. A test matching a THREADS <filter> (GoogleTest wildcard patterns separated by ':')
-# runs with PROCESSORS <count>; a test matching several filters belongs to the first. The other
-# tests use one thread.
+# PROPERTIES. A test matching a THREADS <filter> (positive GoogleTest wildcard patterns separated
+# by ':', no '-') runs with PROCESSORS <count>; a test matching several filters belongs to the
+# first. The other tests use one thread.
 function(nts_discover_tests target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "THREADS;PROPERTIES")
     if(arg_UNPARSED_ARGUMENTS)
@@ -33,6 +33,9 @@ function(nts_discover_tests target)
     set(claimed "")
     while(arg_THREADS)
         list(POP_FRONT arg_THREADS count filter)
+        if(filter MATCHES "-")
+            message(FATAL_ERROR "nts_discover_tests: THREADS filters take positive patterns only")
+        endif()
         if(claimed)
             set(group_filter "${filter}-${claimed}")
             string(APPEND claimed ":${filter}")

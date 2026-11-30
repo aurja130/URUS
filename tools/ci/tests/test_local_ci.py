@@ -113,7 +113,7 @@ def test_jobs_is_passed_to_each_preset_ctest_only(
     assert calls == expected
 
 
-@pytest.mark.parametrize("jobs", ["0", "-2", "many", ""])
+@pytest.mark.parametrize("jobs", ["0", "-2", "+3", " 3", "1_6", "\u0663", "many", ""])
 def test_jobs_below_one_or_not_a_number_is_a_usage_error(
     jobs: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

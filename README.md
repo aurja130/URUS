@@ -16,10 +16,13 @@ come later; see `Planning/PROJECT_PLAN.md`.
 
 ## Requirements
 
-- GCC or Clang with C++23 support and OpenMP, CMake ≥ 3.28 and Ninja (the `asan-ubsan-clang`
-  and `tsan-clang` presets use LLVM's OpenMP runtime, `tsan-clang` with its Archer tool)
+- GCC or Clang with C++23 support and OpenMP, CMake ≥ 3.28 (the presets need CMake ≥ 4.3) and
+  Ninja (the `asan-ubsan-clang` and `tsan-clang` presets use LLVM's OpenMP runtime,
+  `tsan-clang` with its Archer tool)
 - HDF5 ≥ 1.14 with its C++ API, Eigen ≥ 5.0 and GoogleTest
-- Python 3.13 with `h5py` and `numpy`, for writing problem inputs
+- Python 3.13 with the packages `pyproject.toml` lists (`h5py`, `numpy`, `scipy`, and
+  `openmc`, which is not on PyPI and is installed with OpenMC's own instructions), for writing
+  problem inputs
 
 `python3 -m tools.toolchain.check_toolchain` checks the pinned tool versions in
 `manifests/toolchain.txt`.

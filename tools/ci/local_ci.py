@@ -223,10 +223,8 @@ def select_steps(names: list[str] | None, steps: Sequence[Step] | None = None) -
 
 
 def _job_count(text: str) -> int:
-    try:
-        jobs = int(text)
-    except ValueError:
-        jobs = 0
+    """A job count: ASCII digits only (no sign, spaces or underscores), at least 1."""
+    jobs = int(text) if text.isascii() and text.isdigit() else 0
     if jobs < 1:
         msg = f"invalid job count {text!r}: expected a whole number of at least 1"
         raise argparse.ArgumentTypeError(msg)
