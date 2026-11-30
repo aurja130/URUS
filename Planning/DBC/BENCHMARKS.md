@@ -158,7 +158,7 @@ Run in sub-milestone 1.6, with quadratic transverse leakage; the 3D cases only i
 **Tolerance:** Every raw quantity bit-identical, with NaN at the same entries: the same extraction code reads the same statepoints.
 
 ## BEAVRS on the present library
-**Concepts:** `ProblemInput`, `CrossSectionModel`, `EigenvalueSolve`, `RunRecord`
-**Comments:** 2026-11-17, orchestrator: a code-path exercise, not a validation; the present library has no reflectors and 2–6 % tally noise (TM §19.3). Not run.
+**Concepts:** `ProblemInput`, `CrossSectionModel`, `EigenvalueSolve`, `RunRecord`, `AdjointEdits`
+**Comments:** 2026-11-17, orchestrator: a code-path exercise, not a validation; the present library has no reflectors and 2–6 % tally noise (TM §19.3). Not run. 2026-11-30, orchestrator: both runs also compute the adjoint flux (the Captain's decision, milestone 1 plan §9).
 **Reference:** None; no accuracy claim is made.
-**Tolerance:** Converged at the production tolerances with the hybrid kernel and with finite differences; no clamps; a valid run record; every flux finite and positive in the domain; residual reported.
+**Tolerance:** Converged at the production tolerances with the hybrid kernel and with finite differences, forward and adjoint; no clamps; a valid run record; every flux finite and positive in the domain; residual and the forward–adjoint eigenvalue difference reported.

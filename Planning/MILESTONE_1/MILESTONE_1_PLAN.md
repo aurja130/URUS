@@ -660,7 +660,8 @@ eigenvalue in the output. `tools/inputs/` gains the BEAVRS writer for the presen
 columns excluded using the core map in the submodule's `beavrs` package; vacuum (Marshak) on
 every exterior face; unrodded compositions; T_D = 750 K and ρ_m = 740 kg m⁻³ (both between
 grid values, so interpolation is exercised without clamps); 975 ppm (the only boron value);
-thermal power from the BEAVRS specification, cited.
+thermal power from the BEAVRS specification, cited. Both BEAVRS runs (hybrid kernel and finite
+difference) also compute the adjoint flux (the Captain, 2026-11-30).
 
 **DBC.** `AdjointEdits` splits into an L3 diagram (adjoint flux, dynamic reactivity,
 point-kinetics parameters); the adjoint flux becomes `implemented`, the rest stays
@@ -695,13 +696,16 @@ otherwise, and every reported result carries its convergence state.
 | Forward and adjoint eigenvalues | The forward eigenvalue | 1e-10 absolute, for finite difference and for frozen nodal D̂, both groups, every boundary kind | The two are eigenvalues of transposed matrices, equal in exact arithmetic; each is converged to ε_k = 1e-12 |
 | Adjoint volume weighting | The forward flux of a problem with Σ₁₂ = 0 and νΣ_f2 = 0 on a non-uniform mesh, whose fast-group operator is self-adjoint | Fast adjoint ∝ fast forward within 1e-9 relative per node | Catches the double volume weighting TM §9.1 warns of |
 | Present-library reproduction | The present library file | Bit-identical means, identical NaN positions | Same extraction code on the same statepoints |
-| BEAVRS on the present library, code-path exercise | None: no accuracy claim | Converged at production tolerances with the hybrid kernel and with finite difference; zero clamps; run record valid; every flux finite and positive in the domain; residual reported | The present library lacks reflectors and carries 2–6 % tally noise (TM §19.3); a comparison would measure the data, not the code |
+| BEAVRS on the present library, code-path exercise | None: no accuracy claim | Converged at production tolerances with the hybrid kernel and with finite difference, forward and adjoint; zero clamps; run record valid; every flux finite and positive in the domain; residual and the forward–adjoint eigenvalue difference reported | The present library lacks reflectors and carries 2–6 % tally noise (TM §19.3); a comparison would measure the data, not the code |
 
 ## 6. Gate
 
 On one verified snapshot: every preset builds and its tests pass; the local CI passes; every
 §5 case passes or, for the published IAEA comparison, has its reference and tolerance
-recorded before the run; reviewers approve the snapshot (AGENTS.md Review); DBC statuses
+recorded before the run; reviewers approve the snapshot (AGENTS.md Review): the 1.7 reviewers,
+and one gate reviewer who checks that every "Closes on" item and every §5 case has passing
+evidence on the final snapshot and that this plan, `CURRENT_PROJECT_STATE.md` and the DBC agree
+(the Captain, 2026-11-30); DBC statuses
 flipped, `CODE.md`, `TESTS.md`, `BENCHMARKS.md` and `DEFINITIONS.md` current and the checker
 passing; `CURRENT_PROJECT_STATE.md` and Project plan §3 marked; throwaway scripts removed. A
 skipped case is reported as skipped, never as passed.
@@ -772,3 +776,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-29 | The Captain's decision on the parallelism proposal (§1.2): sub-milestone PostM1.6-x1, Parallel processing architecture, between 1.6 and 1.7, on `milestone-1.6-x1` from `milestone-1`. Contract frozen in §3: OpenMP behind one execution layer; work blocks of fixed size and deterministic reductions, so every result is bit-for-bit identical for every thread count; the engine's own BiCGSTAB (PARCS §3.2.1) with BILU3D (PARCS §3.2.3–3.2.6, no departure) replacing Eigen's BiCGSTAB and incomplete LU; the parallel nodal update, assembly and vector operations; `urus --threads` and `provenance/threads` (output contract format version 2 kept, additive); `tsan-gcc` replaced by `tsan-clang` (Clang, libomp, Archer) and `asan-ubsan-clang` on libgomp (§2, §8). Results change once by round-off; references and tolerances unchanged. DBC: new L1 node `Parallelism` and its L2, the L3 of `CmfdSolve`; the nodes the sub-milestone builds or changes set to partial. |
 | 2026-11-29 | PostM1.6-x1 details settled during the work (§3): the default inner iteration limit 5 (the Captain's decision; with BILU3D and a limit of 1 the outer iteration diverged on IAEA 3D, PARCS §10.1.7 allows 3 or 5), recorded in the problem input contract §10 with format version 2 kept pending the Captain's confirmation; the axial-slab iteration counts accepted; the inner-solve exits; `asan-ubsan-clang` on LLVM's OpenMP runtime, because `-fopenmp=libgomp` under Clang had silently disabled OpenMP. Timings: IAEA 3D NESTLE in release 7.4 s on one thread and 5.7 s on four, against about 9 min 20 s for the 1.6 engine. |
 | 2026-11-30 | PostM1.6-x1 review and close. Round 1 on `3c23500`: execution layer approved with findings (the floating-point trap test could pass with the trap off in worker threads: the calling thread now never divides, and the test was shown to fail with the trap disabled in the workers; a throwing loop body ended the program at several threads but not at one: every block now runs through a `noexcept` wrapper that calls `std::terminate`, tested at 1 and 4 threads; `bool` partials rejected at compile time); BiCGSTAB and BILU3D approve after one blocker (no dense check of Eq. (3.27) in three dimensions with excluded positions: two tests against an independent dense factor, split and empty rows included) and two minor findings (a const rvalue layout accepted: deleted; equation citations of the backward sweeps corrected); one finding rejected (report a breakdown beyond the inner result: the frozen contract keeps it there); engine and API approved with findings (the invariance tests ran on a uniform core with one kernel: now a 10×10×11 core with excluded columns, mixed faces and widths, both kernel choices and every coupling correction compared; an end-to-end `urus --threads` test at 1, 2, 3 and 8 threads on a 1136-node case; the contract and README entries). Round 2 on `45c92c5`: all three approved, no new finding; two comment nits fixed after. Local CI passed all 14 steps in 918.9 s. |
+| 2026-11-30 | The Captain's decisions before the 1.7 freeze (no Project plan §5.1 item was due): format version 2 confirmed for the `inner_iteration_limit` default change (problem input contract §10); the gate is reviewed by the 1.7 reviewers plus one gate reviewer (§6); both BEAVRS runs also compute the adjoint flux, its eigenvalue difference reported (§3 1.7, §5). |
