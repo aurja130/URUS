@@ -9,10 +9,13 @@ Code links to [CONCEPTS](CONCEPTS.md), [DEFINITIONS](DEFINITIONS.md), [TESTS](TE
 | `BuildPresets` | `CMakeLists.txt` `OpenMP` | OpenMP found for the engine library, with the compiler's own runtime. |
 | `BuildPresets` | `CMakeLists.txt` `nts_warnings` `NTS_SANITIZERS` `CMAKE_CXX_SCAN_FOR_MODULES` | C++23 without extensions, no module scanning; warnings as errors on our targets only; the sanitizer switch the presets set. |
 | `BuildPresets` | `src/CMakeLists.txt` `nts_core` | The engine library. |
-| `BuildPresets` | `tests/unit/CMakeLists.txt` `nts_unit_tests` `gtest_discover_tests` | The unit-test executable; CTest discovers each test. |
+| `BuildPresets` | `tests/unit/CMakeLists.txt` `nts_unit_tests` `nts_discover_tests` | The unit-test executable; CTest discovers each test. |
 | `BuildPresets` | `tests/end_to_end/CMakeLists.txt` `nts_end_to_end_tests` `NTS_PRESENT_LIBRARY` | The end-to-end test executable; reads the library committed in the submodule. |
 | `BuildPresets` | `tests/verification/CMakeLists.txt` `nts_verification_tests` | The verification-test executable; shares the unit tests' main and fixtures. |
-| `LocalCi` | `tools/ci/local_ci.py` `STEPS` `PRESETS` `Step` `select_steps` `run_steps` `clang_tidy_check` `clang_format_check` `main` | Run as `python3 -m tools.ci.local_ci`; cheapest step first, clang-tidy last; stops at the first failed step; an `--only` run that leaves a step out prints `SKIP` for it and never reports a full pass. |
+| `LocalCi` | `tools/ci/local_ci.py` `build_steps` `STEPS` `PRESETS` `preset_commands` `Step` `select_steps` `run_steps` `clang_tidy_check` `clang_format_check` `main` | Run as `python3 -m tools.ci.local_ci`; cheapest step first, clang-tidy last; stops at the first failed step; an `--only` run that leaves a step out prints `SKIP` for it and never reports a full pass; `--jobs N` passes a test job count to each preset's ctest. |
+| `LocalCi` | `CMakePresets.json` `base-test` | Every test preset runs its tests in parallel, as many test jobs as the machine has hardware threads (`"jobs": ""`, preset schema version 11). |
+| `LocalCi` | `tests/CMakeLists.txt` `nts_discover_tests` `NTS_TEST_THREADS` `NTS_THREAD_SWEEP_THREADS` | Discovers each test of a test executable and gives the threaded ones their declared threads (CTest `PROCESSORS`) by name filter: 8 for thread-count sweeps, `NTS_TEST_THREADS` (4) for other threaded solves, which use that count. |
+| `LocalCi` | `tests/unit/common/test_directory.hpp` `nts::test::TestDirectory` | A scratch directory unique to one test and process, removed when the test ends. |
 | `LocalCi` | `tools/ci/license_headers.py` `header_problem` `candidate_files` `check_files` | The license-header step. |
 | `LocalCi` | `tools/ci/__init__.py` `repository_files` | The files of ours: tracked plus untracked, not ignored. |
 | `LocalCi` | `.clang-format` | Formatting rules the clang-format step enforces. |

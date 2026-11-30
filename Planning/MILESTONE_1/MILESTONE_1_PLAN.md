@@ -70,7 +70,8 @@ only). This plan does not commit them.
 Fixed in `CODING_STANDARDS.md` in 1.1. Listed here so that the Captain approves them with
 the plan.
 
-- **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets; Ninja.
+- **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets (the presets need
+  CMake ≥ 4.3 from 1.8); Ninja.
   Dependencies, all GPL-3.0-compatible: HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1
   (MPL-2.0, sparse matrices; its BiCGSTAB and incomplete LU until PostM1.6-x1), GoogleTest 1.17
   (BSD-3-Clause), OpenMP from PostM1.6-x1 (the GCC presets use GCC's libgomp, GPL with the
@@ -732,10 +733,12 @@ and for frozen nodal D̂, both groups, every boundary kind; the adjoint bit-for-
 
 ### 1.8 Parallel local CI
 
-**State.** Proposed 2026-11-30; the Captain decided the same day that the local CI's tests
-run in parallel after milestone 1, on their own branch, and that this comes before 1.9 so
-that 1.9's gate runs on the faster CI. Not started. The contract freezes when its session
-starts, on `milestone-1.8` from `main`, into which it merges with `git merge --no-ff`.
+**State.** Done 2026-11-30 on `milestone-1.8`, merged into `main` (gate results in
+`CURRENT_PROJECT_STATE.md` §3). Proposed 2026-11-30; the Captain decided the same day that
+the local CI's tests run in parallel after milestone 1, on their own branch, and that this
+comes before 1.9 so that 1.9's gate runs on the faster CI. Started 2026-11-30 on
+`milestone-1.8` from `main`; contract frozen with the details settled below. The local CI
+took 751.3 s (2447.1 s at the milestone 1 gate).
 
 **Why.** The milestone 1 gate's local CI took about 40 minutes (presets `dev-gcc` 281.8 s,
 `dev-clang` 232.5 s, `asan-ubsan-clang` 801.0 s, `tsan-clang` 922.3 s, `release-gcc` 83.2 s,
@@ -756,14 +759,32 @@ round.
   which the BEAVRS input writer imports through the submodule's `beavrs` package.
 
 **Settled at freeze.**
-- The job count's default and how the local CI exposes it.
-- How `openmc` is listed: a required dependency, or an optional group for the input writers
-  with the toolchain check naming it.
-- Whether independent presets also build at the same time. Proposed: no; the builds already
-  use every core.
+- **Job count.** Every test preset runs `ctest` in parallel (`execution.jobs` empty, preset
+  schema version 11): as many jobs as the machine has hardware threads, at least 2
+  (ctest(1), `--parallel`). `ctest --preset P -j N` sets another count by hand; the local CI
+  takes `--jobs N` and passes it on. Preset schema 11 needs CMake ≥ 4.3, so the toolchain
+  check's CMake minimum rises from 4.0 to 4.3 (the pinned 4.3.0 already meets it); the
+  project files keep `cmake_minimum_required(VERSION 3.28)`.
+- **Thread declarations.** CTest's `PROCESSORS` property, set per group of tests by one
+  helper in `tests/CMakeLists.txt` from GoogleTest filters. Two fixed counts, never the
+  machine's: 8 for the thread-count sweeps (tests whose name contains `ThreadCount`, and the
+  execution layer's own `ParallelTest` suite), and 4 (`NTS_TEST_THREADS`, compiled into the
+  test executables) for every other test that solves on several threads. The verification
+  tests that solved on every hardware thread solve on 4; the end-to-end runs of a problem
+  with more than two work blocks pass `--threads 4`. One run keeps urus's default on purpose
+  (`UrusEndToEnd.RecordsTheThreadCountOfTheRun`, a two-plane case: at most 2 threads).
+- **Temporary paths.** The existing pattern stays: a directory under the system temporary
+  directory named for the test and the process id, removed when the test ends. The two tests
+  that broke it (the output tests' shared directory, never removed; the SHA-256 tests'
+  shared directory without a process id) follow it.
+- **`openmc`.** A required dependency, `openmc>=0.15` (the installed minor, as for the other
+  dependencies): every preset's end-to-end tests run the BEAVRS writer, so no gate passes
+  without it. OpenMC is not on PyPI; it is installed with OpenMC's own instructions, and the
+  toolchain check already requires the `openmc` executable (≥ 0.15).
+- **Presets build one after another**, as before; the builds already use every core.
 
-**DBC.** `LocalCi` changes (its tests run in parallel); `ToolchainPin` changes only if the
-toolchain check comes to name `openmc`. No new node expected.
+**DBC.** `LocalCi` changes (its tests run in parallel, each declaring its threads);
+`ToolchainPin` changes (CMake ≥ 4.3 for the presets). No new node.
 
 **Acceptance.**
 - **Same results.** The local CI passes all its steps, with the same tests passing and
@@ -994,3 +1015,5 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | 1.7 review and milestone 1 gate. Round 1 on `fdd01fc` (local CI passed all 14 steps): Adjoint approved with two findings (A1: no end-to-end test of exit status 3 for an adjoint that stops at its outer iteration limit; the case `adjoint_not_converged` added, large grid, finite differences, production tolerances, limit 11, forward converged in 10 outer iterations, adjoint stopped at 11, the same in four builds; A2: the precondition in the adjoint header worded as its assertion); BEAVRS requested changes (B1: the adjoint flux not checked finite; N1: the run record's kernel, adjoint and tolerance options and `methods/kernel` not checked; both added to the BEAVRS test; N2: the BEAVRS writer imports `openmc` through the submodule, not listed in `pyproject.toml`, kept as a note); the gate reviewer approved with findings G1–G6 (G4 as B1; G3: the BEAVRS test prints every convergence member; G6: the terms "production tolerances" and "present library" defined; G1, G2 and G5 recorded at the close). Round 2 on `67877c0`: all three approved; local CI passed all 14 steps (`CURRENT_PROJECT_STATE.md` §3). Found during the work and logged for the Captain (E1, not a 1.7 rule): with a small Wielandt shift and a distant start the shifted inverse iteration can converge to a higher harmonic and report it converged; TM §2.1 and PARCS have no guard; the default shift is not affected in any case run. The Captain's decision, 2026-11-30: the local CI's tests run in parallel after milestone 1, on their own branch. Closed: nodes `AdjointFlux`, `FieldOutput`, `RunRecord` and `InputWriter` implemented, and with them `AdjointEdits`, `ProblemInput`, `Neutronics` and `Results` by the parent rule; `NodalLibrary` stays partial (DM1). Milestone 1 merged into `main`. |
 | 2026-11-30 | The Captain's decision on E1, after a literature review (MPACT Theory Manual §7.7.2; Noda 1971; Elsner 1976; Jia, Lin and Liu, arXiv:1309.3926; Oh and Kim 2022): the safeguarded Wielandt shift, a relaxed Noda iteration, approved as departure D6 (TM §4.7, §20.2). Milestone 1 reopened for it as sub-milestone 1.8 (§3), proposed and not yet frozen; milestone 2 starts after it. |
 | 2026-11-30 | The Captain's decision: the parallel local CI and note N2 (`openmc` in `pyproject.toml`) become sub-milestone 1.8, and the safeguarded eigenvalue iteration moves to 1.9, so that 1.9's gate runs on the faster CI and its new tests use the parallel-safe test helpers from the start. |
+| 2026-11-30 | 1.8 started on `milestone-1.8` from `main`; contract frozen in §3 1.8 with the details settled there: every test preset runs in parallel at the machine's hardware-thread count (preset schema 11, so the toolchain check's CMake minimum rises to 4.3), the local CI's `--jobs` sets another count; each test that starts worker threads declares a fixed count to CTest (8 for thread-count sweeps, 4 for other threaded solves); the two tests with shared temporary directories get unique ones; `openmc>=0.15` a required dependency; presets still build one after another. |
+| 2026-11-30 | 1.8 review and close. One tooling reviewer approved `dae9c3f` with no blocker and six non-blocking findings, all taken: N1 the README still gave CMake ≥ 3.28 for the presets (now ≥ 4.3, and the Python packages of `pyproject.toml` with `openmc`); N2 the open item about `openmc` closed in `CURRENT_PROJECT_STATE.md`; N3 a THREADS filter with `-` would have split into a wrong exclusion silently (now a configure error); N4 `--jobs` accepted `+3`, ` 3` and `1_6` (now plain ASCII digits only, tested); N5 the standards did not name the `ParallelTest` suite as a sweep nor the job count's minimum of 2; N6 `TestDirectory` documented as one per test. Re-review approved `0893d4c`. Acceptance on `0893d4c`: local CI 14 steps in 751.3 s; 1304 tests per debug preset, 1305 of 1306 in release with 1 skipped; each preset's tests passed three times in a row in parallel (on `dae9c3f`, whose test code differs from `0893d4c` in one comment); thread-invariance tests bit-identical; toolchain check passed. `LocalCi`, `ToolchainPin` and `Tooling` implemented. |

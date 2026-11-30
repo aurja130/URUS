@@ -409,7 +409,7 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
     options.kernel = kernel;
     options.transverse_leakage = leakage;
     const SteadyState state = solve_steady_state(model.reactor, model.xs, options, thermal_power_w,
-                                                 Parallelism(hardware_thread_count()));
+                                                 Parallelism(NTS_TEST_THREADS));
     print_run(label, state, k_ref);
     EXPECT_TRUE(state.convergence.converged) << label;
     EXPECT_EQ(state.convergence.skipped_face_updates, 0) << label;

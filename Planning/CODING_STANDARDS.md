@@ -9,7 +9,8 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 - C++23, compiler extensions off (`CMAKE_CXX_EXTENSIONS OFF`). Pinned compilers: GCC 16 and
   Clang 22 (`manifests/toolchain.txt`); a student build needs GCC ≥ 14 or Clang ≥ 18.
-- CMake ≥ 3.28 with presets, Ninja generator. Binary directories `build/<preset>`.
+- CMake ≥ 3.28 for the project files; the presets (schema version 11) need CMake ≥ 4.3.
+  Ninja generator. Binary directories `build/<preset>`.
 - Dependencies, all GPL-3.0-compatible and found through CMake imported targets, so that
   their headers are system headers and warnings-as-errors applies to our code only:
   HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1 (MPL-2.0), GoogleTest 1.17 (BSD-3-Clause),
@@ -30,11 +31,12 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 | `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1` |
 | `release-gcc` | GCC | Release (`-O3`) | libgomp | off | none; invariant checks stay on |
 
-`cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. One preset does not
-certify another. The IAEA 3D verification tests (`IaeaThreeDimensional.*`, about ten
-minutes single-threaded in release) run only in `release-gcc`; the four Debug test presets
-exclude them by name (the Captain's decision, 2026-11-28). Every other test runs in every
-preset.
+`cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
+tests in parallel, as many jobs at once as the machine has hardware threads (at least 2);
+`ctest --preset P -j N` sets another count. One preset does not certify another. The IAEA 3D
+verification tests (`IaeaThreeDimensional.*`, about ten minutes single-threaded in release)
+run only in `release-gcc`; the four Debug test presets exclude them by name (the Captain's
+decision, 2026-11-28). Every other test runs in every preset.
 
 ## 2. Names and layout
 
@@ -115,6 +117,15 @@ preset.
   reference scripts that share no code with the engine.
 - A test checks a consumer-visible behaviour; tolerances are justified in the milestone plan
   and never loosened to pass.
+- Tests run in parallel, each in its own process. A test that writes files writes them under a
+  directory of its own, named for the test and the process id, and removes it when it ends
+  (`nts::test::TestDirectory`, or a fixture's directory named the same way).
+- A test that starts worker threads uses a fixed count, never the machine's: a thread-count
+  sweep up to 8 threads (its name contains `ThreadCount`, or it is in the execution layer's
+  `ParallelTest` suite), otherwise `NTS_TEST_THREADS` (4), also as `urus --threads` for a
+  problem of more than two work blocks. `tests/CMakeLists.txt` declares the count to CTest
+  (`PROCESSORS`) through the THREADS filters of `nts_discover_tests`; a new threaded test
+  outside those filters is added to them.
 
 ## 8. Local CI
 
@@ -125,7 +136,8 @@ build, test), and last clang-tidy on the `dev-clang` database (which the `dev-cl
 writes). clang-tidy fails when the database lacks any engine source of ours; a check given no
 file fails. `--list` names the steps; `--only STEP` runs a subset; when it leaves a step out it
 prints `SKIP` for it and does not end with "local CI passed". A skipped step is never reported
-as passed.
+as passed. Each preset's tests run in parallel at the test presets' job count; `--jobs N`
+passes another count to ctest.
 
 ## 9. License
 

@@ -239,7 +239,7 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
     SolverOptions options = verification_options();
     options.kernel = kernel;
     const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w,
-                                                 Parallelism(hardware_thread_count()));
+                                                 Parallelism(NTS_TEST_THREADS));
     print_run(label, state, k_ref);
     EXPECT_EQ(state.convergence.skipped_face_updates, 0) << label;
     return state;

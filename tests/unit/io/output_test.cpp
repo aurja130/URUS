@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "core_fixture.hpp"
+#include "test_directory.hpp"
 
 namespace {
 
@@ -38,16 +39,7 @@ namespace {
 constexpr std::size_t excluded_position = 11;
 constexpr std::size_t position_count = 12;
 
-// A fresh directory named after the running test, empty on return.
-std::filesystem::path test_directory() {
-    const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    const std::filesystem::path directory =
-        std::filesystem::temp_directory_path() / "urus_output_test" /
-        std::format("{}.{}", info->test_suite_name(), info->name());
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
-}
+using nts::test::TestDirectory;
 
 nts::ReactorDescription test_reactor() {
     std::array<nts::BoundaryCondition, nts::face_count> faces{};
@@ -424,7 +416,8 @@ void expect_members(const std::filesystem::path& file, const Members& expected) 
 TEST(FieldOutput, ScattersNodeValuesToPositionsAndLeavesExcludedNaN) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -453,7 +446,8 @@ TEST(FieldOutput, ScattersNodeValuesToPositionsAndLeavesExcludedNaN) {
 TEST(FieldOutput, WritesFieldDimensionsAndUnits) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -470,7 +464,8 @@ TEST(FieldOutput, WritesFieldDimensionsAndUnits) {
 TEST(FieldOutput, WritesEigenvalueAndFormatVersion) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -486,7 +481,8 @@ TEST(FieldOutput, ScattersAdjointFluxWithNaNAtExcludedPositions) {
     if (!state.adjoint.has_value()) {
         FAIL() << "test_state_with_adjoint returned no adjoint";
     }
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -514,7 +510,8 @@ TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
     if (!state.adjoint.has_value()) {
         FAIL() << "test_state_with_adjoint returned no adjoint";
     }
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -540,7 +537,8 @@ TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
 TEST(RunRecord, FileMembersMatchOutputContract) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
     expect_members(file, contract_members(false));
 }
@@ -548,7 +546,8 @@ TEST(RunRecord, FileMembersMatchOutputContract) {
 TEST(RunRecord, FileMembersMatchOutputContractWithAdjoint) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state_with_adjoint(reactor);
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
     expect_members(file, contract_members(true));
 }
@@ -557,7 +556,8 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
     const nts::RunRecord record = test_record(state, {});
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -622,7 +622,8 @@ TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
     const nts::SteadyState state = test_state(reactor);
     nts::RunRecord record = test_record(state, {});
     record.options.transverse_leakage = nts::TransverseLeakage::flat;
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -638,7 +639,8 @@ TEST(RunRecord, ClampedRunWritesStatusFourAndClampCounts) {
     clamps[1][0] = 3;
     nts::RunRecord record = test_record(state, clamps);
     record.allow_table_clamps = true;
-    const std::filesystem::path file = test_directory() / "output.h5";
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -725,7 +727,8 @@ TEST(RunRecord, ConvergedAdjointWithClampsIsStatusFour) {
 TEST(RunRecord, MissingDirectoryIsAnErrorAndCreatesNothing) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path directory = test_directory() / "absent";
+    const TestDirectory scratch;
+    const std::filesystem::path directory = scratch.path() / "absent";
     const std::expected<void, std::string> result =
         nts::write_output(directory / "output.h5", reactor, state, test_record(state, {}));
     ASSERT_FALSE(result.has_value());
@@ -736,7 +739,8 @@ TEST(RunRecord, MissingDirectoryIsAnErrorAndCreatesNothing) {
 TEST(RunRecord, FailedRenameLeavesTheExistingDirectoryAndNoTemporary) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path directory = test_directory();
+    const TestDirectory scratch;
+    const std::filesystem::path& directory = scratch.path();
     // The target is a non-empty directory: the rename of the complete temporary onto it fails.
     const std::filesystem::path target = directory / "output.h5";
     std::filesystem::create_directories(target);
@@ -766,7 +770,8 @@ TEST(RunRecord, FailedRenameLeavesTheExistingDirectoryAndNoTemporary) {
 TEST(RunRecord, OverwriteReplacesTheFileAndLeavesNoTemporary) {
     const nts::ReactorDescription reactor = test_reactor();
     nts::SteadyState state = test_state(reactor);
-    const std::filesystem::path directory = test_directory();
+    const TestDirectory scratch;
+    const std::filesystem::path& directory = scratch.path();
     const std::filesystem::path file = directory / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
 

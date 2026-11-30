@@ -90,7 +90,7 @@ def test_version_output_parsed(name: str) -> None:
 def test_too_old_version_fails_with_hint() -> None:
     result = ct.evaluate_version_output(_spec("cmake"), "/usr/bin/cmake", "cmake version 3.31.6\n")
     assert result.status is ct.Status.FAIL
-    assert "3.31.6 is older than the required >= 4.0" in result.detail
+    assert "3.31.6 is older than the required >= 4.3" in result.detail
     assert "install CMake" in result.detail
 
 

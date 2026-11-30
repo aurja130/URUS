@@ -189,7 +189,7 @@ struct ReferenceCase {
     const ReactorDescription reactor = build_reactor(reference, mesh);
     const std::vector<NodeCrossSections> xs(reactor.node_count(), reference.xs);
     SteadyState state = solve_steady_state(reactor, xs, verification_options(), thermal_power_w,
-                                           Parallelism(hardware_thread_count()));
+                                           Parallelism(NTS_TEST_THREADS));
     EXPECT_TRUE(state.convergence.converged) << reference.name << " mesh " << mesh;
     return state;
 }

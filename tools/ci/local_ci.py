@@ -9,9 +9,12 @@ Usage (from the repository root)::
     python3 -m tools.ci.local_ci --list         print the step names and run nothing
     python3 -m tools.ci.local_ci --only pytest  run one step (repeatable)
     python3 -m tools.ci.local_ci --only presets run the five preset steps
+    python3 -m tools.ci.local_ci --jobs 8       run at most 8 test jobs at once in each preset
 
 clang-tidy runs last because it needs the dev-clang compile database that the preset steps
-create.
+create. Each preset's ctest runs its tests in parallel, as many jobs at once as the machine has
+hardware threads (the test presets' job count); ``--jobs N`` passes another count to ctest. A
+test that starts worker threads counts them against the jobs (its CTest PROCESSORS).
 
 Each step prints one verdict line, ``PASS <name>  (<seconds>s)`` or ``FAIL <name>  (<seconds>s)``.
 A failed step is followed by the last 60 lines of its output, indented by four spaces, and the
@@ -99,11 +102,15 @@ def in_order(*commands: Command) -> Callable[[], Outcome]:
     return partial(run_in_order, commands)
 
 
-def preset_commands(preset: str) -> tuple[Command, Command, Command]:
+def preset_commands(preset: str, jobs: int | None = None) -> tuple[Command, Command, Command]:
+    """Configure, build and test ``preset``; ``jobs`` overrides the test preset's job count."""
+    test: Command = ("ctest", "--preset", preset)
+    if jobs is not None:
+        test = (*test, "--parallel", str(jobs))
     return (
         ("cmake", "--preset", preset),
         ("cmake", "--build", "--preset", preset),
-        ("ctest", "--preset", preset),
+        test,
     )
 
 
@@ -170,18 +177,26 @@ def clang_tidy_check() -> Outcome:
     return not failures, "".join(failures)
 
 
-STEPS: list[Step] = [
-    Step("toolchain", in_order(("python3", "-m", "tools.toolchain.check_toolchain"))),
-    Step("license-headers", in_order(("python3", "-m", "tools.ci.license_headers"))),
-    Step("clang-format", clang_format_check),
-    Step("ruff check", in_order(("ruff", "check"))),
-    Step("ruff format", in_order(("ruff", "format", "--check"))),
-    Step("basedpyright", in_order(("basedpyright",))),
-    Step("pytest", in_order(("python3", "-m", "pytest"))),
-    Step("dbc", in_order(("python3", "Planning/DBC/check_dbc.py"))),
-    *(Step(preset_step_name(preset), in_order(*preset_commands(preset))) for preset in PRESETS),
-    Step("clang-tidy", clang_tidy_check),
-]
+def build_steps(jobs: int | None = None) -> list[Step]:
+    """Every step in run order; ``jobs`` is passed to each preset's ctest (see preset_commands)."""
+    return [
+        Step("toolchain", in_order(("python3", "-m", "tools.toolchain.check_toolchain"))),
+        Step("license-headers", in_order(("python3", "-m", "tools.ci.license_headers"))),
+        Step("clang-format", clang_format_check),
+        Step("ruff check", in_order(("ruff", "check"))),
+        Step("ruff format", in_order(("ruff", "format", "--check"))),
+        Step("basedpyright", in_order(("basedpyright",))),
+        Step("pytest", in_order(("python3", "-m", "pytest"))),
+        Step("dbc", in_order(("python3", "Planning/DBC/check_dbc.py"))),
+        *(
+            Step(preset_step_name(preset), in_order(*preset_commands(preset, jobs)))
+            for preset in PRESETS
+        ),
+        Step("clang-tidy", clang_tidy_check),
+    ]
+
+
+STEPS: list[Step] = build_steps()
 
 
 def run_step(step: Step) -> StepResult:
@@ -193,16 +208,27 @@ def run_step(step: Step) -> StepResult:
     return StepResult(step.name, passed, time.perf_counter() - started, output)
 
 
-def select_steps(names: list[str] | None) -> list[Step]:
+def select_steps(names: list[str] | None, steps: Sequence[Step] | None = None) -> list[Step]:
+    """The steps of ``steps`` (default STEPS) that ``names`` selects, in run order."""
+    available = list(STEPS if steps is None else steps)
     if names is None:
-        return list(STEPS)
+        return available
     wanted: set[str] = set()
     for name in names:
         if name == PRESETS_SHORTHAND:
             wanted.update(preset_step_name(preset) for preset in PRESETS)
         else:
             wanted.add(name)
-    return [step for step in STEPS if step.name in wanted]
+    return [step for step in available if step.name in wanted]
+
+
+def _job_count(text: str) -> int:
+    """A job count: ASCII digits only (no sign, spaces or underscores), at least 1."""
+    jobs = int(text) if text.isascii() and text.isdigit() else 0
+    if jobs < 1:
+        msg = f"invalid job count {text!r}: expected a whole number of at least 1"
+        raise argparse.ArgumentTypeError(msg)
+    return jobs
 
 
 def run_steps(selected: Sequence[Step], skipped: Sequence[Step]) -> int:
@@ -241,15 +267,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="STEP",
         help="run only this step (repeatable); 'presets' selects the five preset steps",
     )
+    parser.add_argument(
+        "--jobs",
+        type=_job_count,
+        metavar="N",
+        help="test jobs each preset's ctest runs at once (default: the machine's hardware threads)",
+    )
     args = parser.parse_args(argv)
     names: list[str] | None = args.only
-    selected = select_steps(names)
+    jobs: int | None = args.jobs
+    steps = STEPS if jobs is None else build_steps(jobs)
+    selected = select_steps(names, steps)
     if args.list:
         for step in selected:
             print(step.name)
         return EXIT_OK
     chosen = {step.name for step in selected}
-    skipped = [step for step in STEPS if step.name not in chosen]
+    skipped = [step for step in steps if step.name not in chosen]
     return run_steps(selected, skipped)
 
 

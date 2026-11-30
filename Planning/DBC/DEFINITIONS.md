@@ -225,6 +225,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | build preset | A named build configuration of the engine. | AGENTS.md |
 | sanitizer | A compiler instrumentation that detects memory errors, undefined behaviour or data races at run time. | `.omp/LOCAL_ENVIRONMENT.md` |
 | local CI | The one local script that runs every gate. | AGENTS.md |
+| test job | One test that CTest runs as its own process. A test preset starts test jobs while the declared threads of the running ones add up to no more than the machine's hardware threads (at least 2). | Milestone 1 plan §1.8, 2026-11-30 |
+| declared threads | The number of threads a test tells CTest it uses (`PROCESSORS`), so that parallel test jobs never use more threads than the machine has. Set by test name, never by the machine: 8 for a thread-count sweep, 4 for any other threaded test, 1 for a test outside those name filters (a serial test inside a declared suite keeps the suite's count). | Milestone 1 plan §1.8, 2026-11-30 |
 | urus | The engine's executable, Uppsala universitets reaktorsimulator; it reads a problem input and writes the results. | Captain, 2026-11-17 |
 | test framework | The library the engine's C++ tests are written with: GoogleTest. | Project plan §5.1, 2026-11-17 |
 | license header | The three-line GPL-3.0-or-later notice every code file of ours starts with. | AGENTS.md, License |

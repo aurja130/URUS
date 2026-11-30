@@ -19,10 +19,14 @@ target_compile_definitions(nts_end_to_end_tests PRIVATE
     NTS_URUS_EXECUTABLE="$<TARGET_FILE:urus>"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
-    NTS_SHA256SUM="${NTS_SHA256SUM}")
+    NTS_SHA256SUM="${NTS_SHA256SUM}"
+    NTS_TEST_THREADS=${NTS_TEST_THREADS})
 target_link_libraries(nts_end_to_end_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
 add_dependencies(nts_end_to_end_tests urus)
 
-include(GoogleTest)
-gtest_discover_tests(nts_end_to_end_tests DISCOVERY_MODE PRE_TEST)
+# The thread-count sweeps; every other urus run uses NTS_TEST_THREADS threads, or urus's
+# default on a problem of at most two work blocks.
+nts_discover_tests(nts_end_to_end_tests
+    THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
+            ${NTS_TEST_THREADS} "UrusEndToEnd.*:BeavrsEndToEnd.*")
