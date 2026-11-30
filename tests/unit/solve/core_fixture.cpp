@@ -109,7 +109,7 @@ SolverOptions verification_options() {
     options.fission_source_l2_tolerance = 1.0e-11;
     options.fission_source_linf_tolerance = 1.0e-10;
     options.inner_reduction = 0.01;
-    options.inner_iteration_limit = 1;
+    options.inner_iteration_limit = 5;
     options.outer_iteration_limit = 10000;
     return options;
 }

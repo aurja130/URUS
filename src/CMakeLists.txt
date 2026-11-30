@@ -8,6 +8,7 @@ add_library(nts_core STATIC
     nts/common/diagnostic.cpp
     nts/common/floating_point.cpp
     nts/common/invariant.cpp
+    nts/common/parallel.cpp
     nts/common/sha256.cpp
     nts/io/hdf5_reading.cpp
     nts/io/nodal_library.cpp
@@ -16,12 +17,16 @@ add_library(nts_core STATIC
     nts/nodal/interface_solve.cpp
     nts/nodal/nodal_update.cpp
     nts/nodal/node_response.cpp
+    nts/solve/bilu3d.cpp
     nts/solve/eigenvalue.cpp
+    nts/solve/inner_solve.cpp
     nts/solve/steady_state.cpp
     nts/xs/cross_section_model.cpp
 )
 target_include_directories(nts_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(nts_core PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(nts_core PUBLIC Eigen3::Eigen)
-target_link_libraries(nts_core PRIVATE nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
+target_link_libraries(nts_core PRIVATE nts_warnings hdf5::hdf5_cpp hdf5::hdf5 OpenMP::OpenMP_CXX)
+# Eigen never starts threads of its own; all parallel work goes through the execution layer.
+target_compile_definitions(nts_core PUBLIC EIGEN_DONT_PARALLELIZE)
 add_dependencies(nts_core nts_build_info)

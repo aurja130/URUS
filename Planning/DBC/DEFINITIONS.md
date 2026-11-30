@@ -20,7 +20,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Wielandt shift | A shift of the eigenvalue problem that speeds up the power iteration. | TM §4.4 |
 | CMFD | Coarse-mesh finite difference: the global problem in node-average fluxes, with face currents from finite differences plus a correction. | TM §4 |
 | outer iteration | One update of the fission source and the eigenvalue in the shifted power iteration. | TM §4.4 |
-| inner iteration | The iterative linear solve inside an outer iteration: BiCGSTAB with a preconditioner (incomplete LU first; PARCS's BILU3D is a later performance item), stopped when its residual has fallen by a set factor. | TM §4.5 |
+| inner iteration | The iterative linear solve inside an outer iteration: BiCGSTAB with the BILU3D preconditioner, stopped when its residual has fallen by a set factor or after a set number of iterations. Changed 2026-11-29; was "BiCGSTAB with a preconditioner (incomplete LU first; PARCS's BILU3D is a later performance item), stopped when its residual has fallen by a set factor." | TM §4.5; PARCS §3.2.1 |
+| BiCGSTAB | The biconjugate gradient stabilized method: a Krylov iteration for non-symmetric linear systems, each step needing two matrix-vector products, two preconditioner solves and four inner products. | PARCS §3.2.1 |
+| BILU3D preconditioner | PARCS's preconditioner for the inner iteration: an incomplete LU factorization of each axial plane on its own, whose 2×2 blocks couple the two groups exactly, joined by block Gauss–Seidel sweeps between the planes. The factorization of each plane is independent of the others; applying it sweeps the planes in order. | TM §4.5; PARCS §3.2.3–3.2.6 |
+| incomplete LU with dual threshold (ILUT) | The general-purpose sparse preconditioner of the linear algebra library (Eigen `IncompleteLUT`) the inner iteration used from its first version until the BILU3D preconditioner replaced it: it keeps the largest fill entries of each row, factorizes the whole matrix at once and has no parallel form. Changed 2026-11-29; was "… the inner iteration has used since its first version …". | TM §4.5 |
 | boundary condition | The relation at an outer face of the domain between outward current and surface flux, given as an albedo: reflective (0), vacuum, also called Marshak or zero incoming current (1/2), zero flux (10³⁰), or an input value per group. | TM §4.2 |
 | effective down-scatter | The fast-to-thermal transfer cross section with the small thermal-to-fast transfer folded in at the generating flux, so that the data carry no up-scatter. | TM §3.1, Eq. (3.5) |
 | coupling correction | The term added to the finite-difference face current so that it equals the accurate current from a two-node problem (PARCS's D-hat). Never clipped. | TM §4.1, §6.2 |
@@ -233,3 +236,14 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | observed order | The rate at which an error falls under mesh or step refinement, measured from successive refinements. | Milestone 1 plan §5 |
 | code-path exercise | A run that shows the code works end to end on real data and makes no accuracy claim. | Project plan §3 |
 | pcm | Per cent mille, 10⁻⁵ in reactivity or relative eigenvalue. | TM §0.5 |
+| thread | One stream of instructions of a running program; the threads of a program share its memory and run at the same time on different processor cores. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread count | The number of threads a run computes with; 1 is a serial run. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread pool | Threads started once by a run and reused for every parallel loop, so a loop does not pay for starting threads. | Milestone 1 plan §1.2, 2026-11-29 |
+| work block | A fixed piece of a parallel loop, for example a range of nodes or one axial plane, that one thread computes whole. Its size is set by the problem, never by the thread count. | Milestone 1 plan §1.2, 2026-11-29 |
+| deterministic reduction | A sum, maximum or count over a parallel loop formed from one partial result per work block, combined in the fixed order of the blocks, so its value does not depend on which threads computed which blocks. | Milestone 1 plan §1.2, 2026-11-29 |
+| bit-for-bit identical | Equal in every bit of every floating-point number, not merely within a tolerance. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread-count invariance | The property that a run gives bit-for-bit identical results for every thread count. | Milestone 1 plan §1.2, 2026-11-29 |
+| data race | Two threads touching the same memory at the same time, at least one of them writing, without an order between them; its result is undefined. | Milestone 1 plan §1.2, 2026-11-29 |
+| OpenMP | A standard set of compiler directives and a runtime library (GCC's libgomp, LLVM's libomp) that run marked loops on several threads. | Milestone 1 plan §1.2, 2026-11-29 |
+| execution layer | The part of the engine that runs work blocks on the thread pool and forms deterministic reductions; the only place that uses OpenMP. | Milestone 1 plan §3 PostM1.6-x1, 2026-11-29 |
+| Archer | LLVM's OpenMP tool for the thread sanitizer: it tells the sanitizer how OpenMP orders the threads' memory accesses, so that only real data races are reported. | Milestone 1 plan §3 PostM1.6-x1, 2026-11-29 |

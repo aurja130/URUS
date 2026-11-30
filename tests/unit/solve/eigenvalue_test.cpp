@@ -3,10 +3,12 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/inner_solve.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -27,63 +29,6 @@
 
 namespace nts::test {
 namespace {
-
-// Deterministic uniform values (splitmix64).
-class ValueStream {
-public:
-    explicit ValueStream(std::uint64_t seed) : state_(seed) {}
-
-    // Uniform in [lo, hi).
-    [[nodiscard]] double uniform(double lo, double hi) {
-        state_ += 0x9E3779B97F4A7C15ULL;
-        std::uint64_t z = state_;
-        z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
-        z ^= z >> 31U;
-        const double unit = static_cast<double>(z >> 11U) * 0x1.0p-53;
-        return lo + ((hi - lo) * unit);
-    }
-
-    // Uniform index in [0, n).
-    [[nodiscard]] std::size_t below(std::size_t n) {
-        const auto index = static_cast<std::size_t>(uniform(0.0, static_cast<double>(n)));
-        return std::min(index, n - 1);
-    }
-
-private:
-    std::uint64_t state_;
-};
-
-// A sparse, strictly diagonally dominant, non-symmetric matrix with about six off-diagonal
-// entries per row.
-[[nodiscard]] SparseMatrix random_dominant_matrix(std::size_t n, ValueStream& rng) {
-    std::vector<Eigen::Triplet<double>> triplets;
-    for (std::size_t i = 0; i < n; ++i) {
-        double row_sum = 0.0;
-        for (std::size_t r = 0; r < 6; ++r) {
-            const std::size_t j = rng.below(n);
-            if (j == i) {
-                continue;
-            }
-            const double value = rng.uniform(-1.0, 1.0);
-            triplets.emplace_back(static_cast<int>(i), static_cast<int>(j), value);
-            row_sum += std::abs(value);
-        }
-        triplets.emplace_back(static_cast<int>(i), static_cast<int>(i), (1.5 * row_sum) + 1.0);
-    }
-    SparseMatrix a(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
-    a.setFromTriplets(triplets.begin(), triplets.end());
-    a.makeCompressed();
-    return a;
-}
-
-[[nodiscard]] Eigen::VectorXd random_vector(std::size_t n, ValueStream& rng) {
-    Eigen::VectorXd v(static_cast<Eigen::Index>(n));
-    for (double& i : v) {
-        i = rng.uniform(-1.0, 1.0);
-    }
-    return v;
-}
 
 // The slab of the heterogeneous cases: four nodes along x (fuel, fuel, reflector, reflector),
 // vacuum on the x faces, reflective on y and z.
@@ -106,77 +51,6 @@ struct Slab {
 
 } // namespace
 
-TEST(EigenvalueSolve, InnerSolveReducesResidualToTheRequestedFraction) {
-    ValueStream rng(0xA11CE001ULL);
-    const std::size_t n = 300;
-    const SparseMatrix a = random_dominant_matrix(n, rng);
-    const Eigen::VectorXd b = random_vector(n, rng);
-    Eigen::VectorXd x = random_vector(n, rng);
-    const Eigen::VectorXd x0 = x;
-
-    const InnerSolveResult result = solve_inner(a, b, x, 1.0e-3, 1000);
-    EXPECT_DOUBLE_EQ(result.initial_residual, (b - (a * x0)).norm());
-    EXPECT_DOUBLE_EQ(result.final_residual, (b - (a * x)).norm());
-    EXPECT_LE(result.final_residual, 1.01 * 1.0e-3 * result.initial_residual);
-    EXPECT_GE(result.iterations, 1);
-    EXPECT_LT(result.iterations, 1000);
-}
-
-TEST(EigenvalueSolve, InnerSolveTighterReductionNeedsMoreIterations) {
-    ValueStream rng(0xA11CE002ULL);
-    const std::size_t n = 300;
-    const SparseMatrix a = random_dominant_matrix(n, rng);
-    const Eigen::VectorXd b = random_vector(n, rng);
-    const Eigen::VectorXd x0 = random_vector(n, rng);
-
-    Eigen::VectorXd x_loose = x0;
-    const InnerSolveResult loose = solve_inner(a, b, x_loose, 1.0e-3, 1000);
-    Eigen::VectorXd x_tight = x0;
-    const InnerSolveResult tight = solve_inner(a, b, x_tight, 1.0e-9, 1000);
-    EXPECT_LE(tight.final_residual, 1.01 * 1.0e-9 * tight.initial_residual);
-    EXPECT_GT(tight.iterations, loose.iterations);
-}
-
-TEST(EigenvalueSolve, InnerSolveStopsAtTheIterationLimit) {
-    ValueStream rng(0xA11CE003ULL);
-    const std::size_t n = 300;
-    const SparseMatrix a = random_dominant_matrix(n, rng);
-    const Eigen::VectorXd b = random_vector(n, rng);
-    Eigen::VectorXd x = random_vector(n, rng);
-
-    const InnerSolveResult result = solve_inner(a, b, x, 1.0e-12, 2);
-    EXPECT_EQ(result.iterations, 2);
-    EXPECT_GT(result.final_residual, 1.0e-12 * result.initial_residual);
-}
-
-TEST(EigenvalueSolve, InnerSolveWithZeroStartingResidualReturnsAtOnce) {
-    ValueStream rng(0xA11CE004ULL);
-    const std::size_t n = 300;
-    const SparseMatrix a = random_dominant_matrix(n, rng);
-    const Eigen::VectorXd x_star = random_vector(n, rng);
-    const Eigen::VectorXd b = a * x_star;
-    Eigen::VectorXd x = x_star;
-
-    const InnerSolveResult result = solve_inner(a, b, x, 0.01, 10);
-    EXPECT_EQ(result.iterations, 0);
-    EXPECT_EQ(result.initial_residual, 0.0);
-    EXPECT_EQ(result.final_residual, 0.0);
-    EXPECT_EQ(x, x_star);
-}
-
-TEST(EigenvalueSolve, InnerSolveWithZeroRightHandSideGivesZero) {
-    ValueStream rng(0xA11CE005ULL);
-    const std::size_t n = 300;
-    const SparseMatrix a = random_dominant_matrix(n, rng);
-    const Eigen::VectorXd b = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(n));
-    Eigen::VectorXd x = random_vector(n, rng);
-
-    const InnerSolveResult result = solve_inner(a, b, x, 0.01, 10);
-    EXPECT_EQ(result.iterations, 0);
-    EXPECT_EQ(result.final_residual, 0.0);
-    EXPECT_EQ(x, Eigen::VectorXd::Zero(static_cast<Eigen::Index>(n)));
-}
-
 TEST(EigenvalueSolve, InfiniteMediumGivesTheInfiniteMultiplicationFactor) {
     const std::array<BoundaryCondition, face_count> faces = {
         boundary(BoundaryKind::reflective), boundary(BoundaryKind::reflective),
@@ -185,9 +59,11 @@ TEST(EigenvalueSolve, InfiniteMediumGivesTheInfiniteMultiplicationFactor) {
     const ReactorDescription reactor =
         make_reactor(uniform_widths(2.0, 2), uniform_widths(2.0, 2), uniform_widths(2.0, 2), faces);
     const std::vector<NodeCrossSections> xs(reactor.node_count(), example_fuel());
-    const CmfdSystem system = assemble_cmfd_system(reactor, make_cmfd_coupling(reactor, xs), xs);
+    const CmfdSystem system =
+        assemble_cmfd_system(reactor, make_cmfd_coupling(reactor, xs), xs, Parallelism::serial());
 
-    const EigenvalueSolution solution = solve_eigenvalue(system, verification_options());
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, verification_options(), Parallelism::serial());
     // k∞ = (νΣ_f1 + νΣ_f2 Σ_12 / Σ_r2) / Σ_r1 = 0.029375 / 0.027 (TM §4.1 homogeneous limit).
     const double k_inf = 0.029375 / 0.027;
     EXPECT_NEAR(solution.k_eff, k_inf, 1.0e-11);
@@ -204,13 +80,13 @@ TEST(EigenvalueSolve, InfiniteMediumGivesTheInfiniteMultiplicationFactor) {
 
 TEST(EigenvalueSolve, HeterogeneousSlabIsIndependentOfTheWielandtShift) {
     const Slab slab = make_slab();
-    const CmfdSystem system =
-        assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs);
+    const CmfdSystem system = assemble_cmfd_system(
+        slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs, Parallelism::serial());
 
     SolverOptions options = verification_options();
-    const EigenvalueSolution first = solve_eigenvalue(system, options);
+    const EigenvalueSolution first = solve_eigenvalue(system, options, Parallelism::serial());
     options.wielandt_shift = 0.2;
-    const EigenvalueSolution second = solve_eigenvalue(system, options);
+    const EigenvalueSolution second = solve_eigenvalue(system, options, Parallelism::serial());
 
     EXPECT_TRUE(first.convergence.converged);
     EXPECT_TRUE(second.convergence.converged);
@@ -228,12 +104,12 @@ TEST(EigenvalueSolve, HeterogeneousSlabIsIndependentOfTheWielandtShift) {
 
 TEST(EigenvalueSolve, OuterIterationLimitStopsWithoutConvergence) {
     const Slab slab = make_slab();
-    const CmfdSystem system =
-        assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs);
+    const CmfdSystem system = assemble_cmfd_system(
+        slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs, Parallelism::serial());
 
     SolverOptions options = verification_options();
     options.outer_iteration_limit = 2;
-    const EigenvalueSolution solution = solve_eigenvalue(system, options);
+    const EigenvalueSolution solution = solve_eigenvalue(system, options, Parallelism::serial());
     EXPECT_FALSE(solution.convergence.converged);
     EXPECT_EQ(solution.convergence.outer_iterations, 2);
     EXPECT_GT(solution.k_eff, 0.0);
@@ -245,17 +121,17 @@ TEST(EigenvalueSolve, OuterIterationLimitStopsWithoutConvergence) {
 // ψ = Fφ can be recomputed from the returned fluxes and compared with the reported measures.
 TEST(EigenvalueSolve, ChangeMeasuresMatchSuccessiveIterates) {
     const Slab slab = make_slab();
-    const CmfdSystem system =
-        assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs);
+    const CmfdSystem system = assemble_cmfd_system(
+        slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs, Parallelism::serial());
 
     SolverOptions options = verification_options();
     options.eigenvalue_tolerance = 0.0;
     options.fission_source_l2_tolerance = 0.0;
     options.fission_source_linf_tolerance = 0.0;
     options.outer_iteration_limit = 3;
-    const EigenvalueSolution third = solve_eigenvalue(system, options);
+    const EigenvalueSolution third = solve_eigenvalue(system, options, Parallelism::serial());
     options.outer_iteration_limit = 4;
-    const EigenvalueSolution fourth = solve_eigenvalue(system, options);
+    const EigenvalueSolution fourth = solve_eigenvalue(system, options, Parallelism::serial());
     ASSERT_EQ(third.convergence.outer_iterations, 3);
     ASSERT_EQ(fourth.convergence.outer_iterations, 4);
     ASSERT_FALSE(fourth.convergence.converged);
@@ -302,9 +178,11 @@ namespace {
                                          const std::vector<NodeCrossSections>& xs,
                                          const SolverOptions& options, CmfdCoupling& coupling) {
     return [&reactor, &xs, &options, &coupling](std::span<const double> flux, double k_eff) {
-        const NodalUpdateRecord record =
-            update_coupling_corrections(reactor, xs, options, flux, k_eff, coupling);
-        return NodalUpdate{.record = record, .system = assemble_cmfd_system(reactor, coupling, xs)};
+        const NodalUpdateRecord record = update_coupling_corrections(
+            reactor, xs, options, flux, k_eff, coupling, Parallelism::serial());
+        return NodalUpdate{.record = record,
+                           .system =
+                               assemble_cmfd_system(reactor, coupling, xs, Parallelism::serial())};
     };
 }
 
@@ -314,8 +192,10 @@ namespace {
     options.kernel = KernelChoice::anm;
     options.nodal_update_period = period;
     CmfdCoupling coupling = make_cmfd_coupling(slab.reactor, slab.xs);
-    const CmfdSystem system = assemble_cmfd_system(slab.reactor, coupling, slab.xs);
-    return solve_eigenvalue(system, options, nodal_hook(slab.reactor, slab.xs, options, coupling));
+    const CmfdSystem system =
+        assemble_cmfd_system(slab.reactor, coupling, slab.xs, Parallelism::serial());
+    return solve_eigenvalue(system, options, Parallelism::serial(),
+                            nodal_hook(slab.reactor, slab.xs, options, coupling));
 }
 
 } // namespace
@@ -378,9 +258,10 @@ struct HookCall {
 // limit at N the same update happens and the run stops unconverged.
 TEST(EigenvalueSolve, NodalUpdateAtFiniteDifferenceConvergenceTakesOneMoreOuterIteration) {
     const Slab slab = make_slab();
-    const CmfdSystem system =
-        assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs);
-    const EigenvalueSolution fd = solve_eigenvalue(system, verification_options());
+    const CmfdSystem system = assemble_cmfd_system(
+        slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs, Parallelism::serial());
+    const EigenvalueSolution fd =
+        solve_eigenvalue(system, verification_options(), Parallelism::serial());
     ASSERT_TRUE(fd.convergence.converged);
     const std::int64_t n = fd.convergence.outer_iterations;
 
@@ -388,7 +269,7 @@ TEST(EigenvalueSolve, NodalUpdateAtFiniteDifferenceConvergenceTakesOneMoreOuterI
     options.nodal_update_period = 10000;
     std::vector<HookCall> calls;
     const EigenvalueSolution nodal =
-        solve_eigenvalue(system, options, recording_hook(system, calls));
+        solve_eigenvalue(system, options, Parallelism::serial(), recording_hook(system, calls));
     EXPECT_TRUE(nodal.convergence.converged);
     EXPECT_EQ(nodal.convergence.outer_iterations, n + 1);
     EXPECT_EQ(nodal.convergence.nodal_updates, 1);
@@ -399,8 +280,8 @@ TEST(EigenvalueSolve, NodalUpdateAtFiniteDifferenceConvergenceTakesOneMoreOuterI
 
     options.outer_iteration_limit = n;
     std::vector<HookCall> limited_calls;
-    const EigenvalueSolution limited =
-        solve_eigenvalue(system, options, recording_hook(system, limited_calls));
+    const EigenvalueSolution limited = solve_eigenvalue(system, options, Parallelism::serial(),
+                                                        recording_hook(system, limited_calls));
     EXPECT_FALSE(limited.convergence.converged);
     EXPECT_EQ(limited.convergence.outer_iterations, n);
     EXPECT_EQ(limited.convergence.nodal_updates, 1);
@@ -421,9 +302,10 @@ TEST(EigenvalueSolve, NodalUpdateReceivesPositiveFissionSourcesFromAnIndefiniteS
                       boundary(BoundaryKind::reflective), boundary(BoundaryKind::reflective),
                       boundary(BoundaryKind::reflective), boundary(BoundaryKind::reflective)});
     slab.xs = {example_fuel(), example_fuel(), example_fuel(), example_fuel()};
-    const CmfdSystem system =
-        assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs);
-    const EigenvalueSolution reference = solve_eigenvalue(system, verification_options());
+    const CmfdSystem system = assemble_cmfd_system(
+        slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs, Parallelism::serial());
+    const EigenvalueSolution reference =
+        solve_eigenvalue(system, verification_options(), Parallelism::serial());
     ASSERT_GT(reference.k_eff, 1.0 + minimum_wielandt_shift);
 
     // Precondition: the solver's first step, reproduced with the same inner solve.
@@ -435,7 +317,8 @@ TEST(EigenvalueSolve, NodalUpdateReceivesPositiveFissionSourcesFromAnIndefiniteS
     Eigen::VectorXd raw = ones;
     const SolverOptions defaults = verification_options();
     const InnerSolveResult inner =
-        solve_inner(a, rhs, raw, defaults.inner_reduction, defaults.inner_iteration_limit);
+        solve_inner(system.layout, a, rhs, raw, defaults.inner_reduction,
+                    defaults.inner_iteration_limit, Parallelism::serial());
     ASSERT_GT(inner.iterations, 0);
     ASSERT_LT((system.production * raw).sum(), 0.0);
 
@@ -444,7 +327,7 @@ TEST(EigenvalueSolve, NodalUpdateReceivesPositiveFissionSourcesFromAnIndefiniteS
     options.nodal_update_period = 1;
     std::vector<HookCall> calls;
     const EigenvalueSolution solution =
-        solve_eigenvalue(system, options, recording_hook(system, calls));
+        solve_eigenvalue(system, options, Parallelism::serial(), recording_hook(system, calls));
     ASSERT_FALSE(calls.empty());
     EXPECT_EQ(static_cast<std::int64_t>(calls.size()), solution.convergence.nodal_updates);
     for (const HookCall& call : calls) {

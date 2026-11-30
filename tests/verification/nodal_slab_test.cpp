@@ -9,6 +9,7 @@
 // stated pcm).
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -237,7 +238,8 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
                                 std::optional<double> k_ref = std::nullopt) {
     SolverOptions options = verification_options();
     options.kernel = kernel;
-    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w);
+    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w,
+                                                 Parallelism(hardware_thread_count()));
     print_run(label, state, k_ref);
     EXPECT_EQ(state.convergence.skipped_face_updates, 0) << label;
     return state;

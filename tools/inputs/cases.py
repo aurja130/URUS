@@ -173,6 +173,39 @@ def _default_kernel(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(), None))
 
 
+def _large_grid(library: Path) -> Case:
+    """A 12 x 12 x 8 core with the default settings (the hybrid kernel).
+
+    Two corner columns are excluded (16 positions), leaving 1136 nodes and 2272 unknowns, so the
+    node and vector loops of the engine run in several blocks. Reflective on x_minus, y_minus and
+    z_minus, vacuum on the plus faces and as the exterior of the excluded columns. The reflector is
+    the top node of the column x 11, y 0.
+    """
+    composition_map = np.zeros((8, 12, 12), dtype=np.int64)  # [z][y][x]
+    composition_map[:, 0, 0] = -1
+    composition_map[:, 11, 11] = -1
+    composition_map[7, 0, 11] = 1
+    reflective = pi.BoundaryCondition(pi.BoundaryKind.REFLECTIVE)
+    vacuum = pi.BoundaryCondition(pi.BoundaryKind.VACUUM)
+    reactor = pi.ReactorDocument(
+        reactor=pi.ReactorDescription(
+            width_x_cm=(10.0,) * 12,
+            width_y_cm=(10.0,) * 12,
+            width_z_cm=(15.0,) * 8,
+            composition_map=composition_map,
+            x_minus=reflective,
+            x_plus=vacuum,
+            y_minus=reflective,
+            y_plus=vacuum,
+            z_minus=reflective,
+            z_plus=vacuum,
+            exterior=vacuum,
+        ),
+        library=_library_binding(library),
+    )
+    return Case(_problem(reactor, _state(), None))
+
+
 def _adjoint(library: Path) -> Case:
     options = replace(_FINITE_DIFFERENCE, adjoint=True)
     settings = pi.SettingsDocument(solver_options=options)
@@ -222,6 +255,7 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "valid": _valid,
     "linked": _linked,
     "default_kernel": _default_kernel,
+    "large_grid": _large_grid,
     "nodal_slab": _nodal_slab,
     "adjoint": _adjoint,
     "invalid": _invalid,

@@ -7,6 +7,7 @@
 // the node-wise residual of TM Eq. (4.7) built from face currents (TM Eqs. (3.9), (4.1), (4.5)).
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -195,10 +196,11 @@ void expect_mirror_invariant(std::size_t axis) {
     const std::vector<NodeCrossSections> xs = node_cross_sections(reactor);
     const std::vector<NodeCrossSections> mirrored_xs = node_cross_sections(mirrored);
 
-    const SteadyState original_state =
-        solve_steady_state(reactor, xs, verification_options(), thermal_power_w);
+    const SteadyState original_state = solve_steady_state(
+        reactor, xs, verification_options(), thermal_power_w, Parallelism(hardware_thread_count()));
     const SteadyState mirror_state =
-        solve_steady_state(mirrored, mirrored_xs, verification_options(), thermal_power_w);
+        solve_steady_state(mirrored, mirrored_xs, verification_options(), thermal_power_w,
+                           Parallelism(hardware_thread_count()));
     report(std::format("mirror axis {} original", axis), original_state);
     report(std::format("mirror axis {} mirrored", axis), mirror_state);
     EXPECT_TRUE(original_state.convergence.converged);
@@ -230,8 +232,8 @@ TEST(CmfdProperties, InfiniteMediumReproducesAnalyticEigenvalue) {
 
     const ReactorDescription reactor = build_reactor(layout);
     const std::vector<NodeCrossSections> xs = node_cross_sections(reactor);
-    const SteadyState state =
-        solve_steady_state(reactor, xs, verification_options(), thermal_power_w);
+    const SteadyState state = solve_steady_state(
+        reactor, xs, verification_options(), thermal_power_w, Parallelism(hardware_thread_count()));
     report("infinite medium", state);
     EXPECT_TRUE(state.convergence.converged);
     EXPECT_LE(std::abs(state.k_eff - example_k_infinity), infinite_medium_tolerance);
@@ -253,8 +255,8 @@ TEST(CmfdProperties, NeutronBalanceAndNodeResidualHoldOnHeterogeneousCore) {
     const Layout layout = heterogeneous_layout();
     const ReactorDescription reactor = build_reactor(layout);
     const std::vector<NodeCrossSections> xs = node_cross_sections(reactor);
-    const SteadyState state =
-        solve_steady_state(reactor, xs, verification_options(), thermal_power_w);
+    const SteadyState state = solve_steady_state(
+        reactor, xs, verification_options(), thermal_power_w, Parallelism(hardware_thread_count()));
     report("balance", state);
     ASSERT_TRUE(state.convergence.converged);
     const CmfdCoupling coupling = make_cmfd_coupling(reactor, xs);

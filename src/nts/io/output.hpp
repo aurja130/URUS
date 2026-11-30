@@ -14,6 +14,7 @@
 #include "nts/xs/cross_section_model.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -65,6 +66,7 @@ struct RunRecord {
     FileProvenance library;
     BuildInfo build;
     double wall_time_s = 0.0;
+    std::size_t threads = 1; // Parallelism::thread_count() of the run, `provenance/threads`
 };
 
 // Writes output contract §3-§6 for `reactor` and `state` to `file`: first to a temporary file

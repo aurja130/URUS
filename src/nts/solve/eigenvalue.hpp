@@ -9,8 +9,10 @@
 // nodal kernels (TM §6.1).
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/solve/inner_solve.hpp"
 
 #include <Eigen/Core>
 
@@ -37,23 +39,6 @@ struct ConvergenceState {
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
 };
 
-// The result of one linear solve (TM §4.5). Residual norms are ‖b − A x‖₂.
-struct InnerSolveResult {
-    std::int64_t iterations = 0;
-    double initial_residual = 0.0;
-    double final_residual = 0.0;
-};
-
-// Solves A x = b by BiCGSTAB with an incomplete-LU (Eigen IncompleteLUT) preconditioner,
-// starting from the given x. Stops when the residual has fallen to `reduction` times its value
-// at the starting x, or after `iteration_limit` iterations, whichever comes first (TM §4.5;
-// the tolerance passed to Eigen is the absolute residual reduction ‖b − A x0‖, the criterion
-// Eigen 5 applies). A zero starting residual returns at once.
-// Preconditions: A square and non-singular, sizes agree, 0 < reduction < 1, iteration_limit >= 1.
-[[nodiscard]] InnerSolveResult solve_inner(const SparseMatrix& a, const Eigen::VectorXd& b,
-                                           Eigen::VectorXd& x, double reduction,
-                                           std::int64_t iteration_limit);
-
 // The result of a nodal update (TM §6.1 step 4–5): the record and the CMFD system rebuilt with
 // the new D̂.
 struct NodalUpdate {
@@ -74,7 +59,7 @@ struct EigenvalueSolution {
 // TM Eqs. (4.8)-(4.10), starting from φ = 1 in every unknown and k = 1. Each outer iteration:
 // k_s = k + options.wielandt_shift; A = M − F / k_s; ψ = F φ; solve
 // A φ' = (1/k − 1/k_s) ψ by solve_inner from φ (reduction options.inner_reduction, limit
-// options.inner_iteration_limit); ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩;
+// options.inner_iteration_limit, system.layout); ψ' = F φ'; γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩;
 // 1/k' = 1/k_s + γ (1/k − 1/k_s); then the tests of Eq. (4.10) against
 // options.eigenvalue_tolerance, fission_source_l2_tolerance and fission_source_linf_tolerance
 // (δ_L∞ over nodes whose F row is non-zero). φ is not rescaled between iterations.
@@ -88,9 +73,14 @@ struct EigenvalueSolution {
 // update, a nodal update is performed and the system is rebuilt from it. The outer iteration
 // limit counts all iterations; reaching it ends the solve not converged, also right after an
 // update. The residual uses the last system.
-// Preconditions: M and F square of the same size, F has a non-zero entry.
+// Products with M and F run in row blocks and every inner product, norm and largest change is a
+// deterministic reduction (vector_block_size entries per block) on `parallelism`'s threads; the
+// solution and convergence state are bit-for-bit the same for every thread count.
+// Preconditions: M and F square of the same size, F has a non-zero entry, system.layout made for
+// the same reactor.
 [[nodiscard]] EigenvalueSolution solve_eigenvalue(const CmfdSystem& system,
                                                   const SolverOptions& options,
+                                                  const Parallelism& parallelism,
                                                   const NodalUpdateHook& nodal_update = {});
 
 } // namespace nts

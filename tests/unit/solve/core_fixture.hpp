@@ -49,7 +49,7 @@ make_cross_sections(double d1_cm, double d2_cm, double absorption1_per_cm,
 [[nodiscard]] NodeCrossSections example_reflector();
 
 // The milestone 1 plan §2.1 verification tolerances: finite_difference kernel, ε_k = 1e-12,
-// ε_L2 = 1e-11, ε_L∞ = 1e-10, ε_erf = 0.01, N_in = 1, outer limit 10000; other options at
+// ε_L2 = 1e-11, ε_L∞ = 1e-10, ε_erf = 0.01, N_in = 5, outer limit 10000; other options at
 // their defaults.
 [[nodiscard]] SolverOptions verification_options();
 

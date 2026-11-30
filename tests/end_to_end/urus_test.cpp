@@ -7,12 +7,15 @@
 // output is read back. Exit statuses and output members follow docs/contracts/output.md
 // (sections 2 and 6).
 
+#include "nts/common/parallel.hpp"
+
 #include <gtest/gtest.h>
 
 #include <H5Cpp.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,11 +25,13 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <map>
 #include <numeric>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include "../unit/io/library_fixture.hpp"
@@ -161,6 +166,23 @@ std::int64_t scalar_int(const H5::Group& group, const std::string& name) {
 
 std::string scalar_string(const H5::Group& group, const std::string& name) {
     return strings(group, name).at(0);
+}
+
+// The raw bytes of every dataset directly in `group`, by name: equal bytes are equal values.
+std::map<std::string, std::vector<std::byte>> raw_datasets(const H5::Group& group) {
+    std::map<std::string, std::vector<std::byte>> datasets;
+    for (hsize_t index = 0; index < group.getNumObjs(); ++index) {
+        if (group.getObjTypeByIdx(index) != H5G_DATASET) {
+            continue;
+        }
+        const std::string name = group.getObjnameByIdx(index);
+        const H5::DataSet dataset = group.openDataSet(name);
+        const H5::DataType type = dataset.getDataType();
+        std::vector<std::byte> bytes(element_count(dataset) * type.getSize());
+        dataset.read(bytes.data(), type);
+        datasets.emplace(name, std::move(bytes));
+    }
+    return datasets;
 }
 
 struct RunResult {
@@ -397,9 +419,8 @@ TEST_F(UrusEndToEnd, ValidCaseWritesASolutionAndAValidRecord) {
     EXPECT_EQ(scalar_string(methods, "transverse_leakage"), "quadratic");
     EXPECT_EQ(scalar_string(methods, "eigenvalue_iteration"),
               "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))");
-    EXPECT_EQ(scalar_string(methods, "linear_solver"), "BiCGSTAB (Eigen)");
-    EXPECT_EQ(scalar_string(methods, "preconditioner"),
-              "incomplete LU with dual threshold (Eigen IncompleteLUT)");
+    EXPECT_EQ(scalar_string(methods, "linear_solver"), "BiCGSTAB (PARCS §3.2.1)");
+    EXPECT_EQ(scalar_string(methods, "preconditioner"), "BILU3D (PARCS §3.2.3-3.2.6)");
 
     // All three documents are written in place: each is the problem input itself.
     expect_provenance(record, root_ / input,
@@ -565,6 +586,97 @@ TEST_F(UrusEndToEnd, MalformedCommandLinesAreUsageErrorsWithExitStatus1AndNoOutp
         SCOPED_TRACE(command_lines[n]);
         const RunResult run = run_urus(command_lines[n], std::format("usage_{}", n));
         EXPECT_EQ(run.status, status_usage_or_write) << run.err;
+        EXPECT_FALSE(fs::exists(root_ / "out.h5"));
+    }
+}
+
+TEST_F(UrusEndToEnd, ThreadCountDoesNotChangeTheResults) {
+    // large_grid: 1136 nodes and 2272 unknowns span 18 node blocks and 3 vector blocks, so the
+    // parallel loops run in several blocks; the solution must be bit-identical for 1, 2, 3 and 8.
+    // The output flux covers the whole 12 × 12 × 8 grid, excluded positions included.
+    constexpr std::size_t grid_positions = std::size_t{12} * 12 * 8;
+    const auto bits = [](double value) { return std::bit_cast<std::uint64_t>(value); };
+    const std::string input = write_case("large_grid");
+    const RunResult serial =
+        run_urus(std::format("{} -o serial.h5 --threads 1", shell_quote(input)), "serial");
+    ASSERT_EQ(serial.status, status_ok) << serial.err;
+
+    const H5::H5File one((root_ / "serial.h5").string(), H5F_ACC_RDONLY);
+    const double k_one = scalar_double(one.openGroup("eigenvalue"), "k_eff");
+    const std::vector<double> flux_one = doubles(one.openGroup("fields"), "flux");
+    ASSERT_EQ(flux_one.size(), 2 * grid_positions);
+    EXPECT_EQ(scalar_int(one.openGroup("run_record/provenance"), "threads"), 1);
+
+    for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
+        const std::string tag = std::format("threaded_{}", threads);
+        const RunResult threaded = run_urus(
+            std::format("{} -o {}.h5 --threads {}", shell_quote(input), tag, threads), tag);
+        ASSERT_EQ(threaded.status, status_ok) << threaded.err;
+
+        const H5::H5File file((root_ / (tag + ".h5")).string(), H5F_ACC_RDONLY);
+        EXPECT_EQ(bits(scalar_double(file.openGroup("eigenvalue"), "k_eff")), bits(k_one))
+            << "threads " << threads;
+        const std::vector<double> flux = doubles(file.openGroup("fields"), "flux");
+        ASSERT_EQ(flux.size(), flux_one.size());
+        for (std::size_t i = 0; i < flux.size(); ++i) {
+            EXPECT_EQ(bits(flux[i]), bits(flux_one[i])) << "entry " << i << " threads " << threads;
+        }
+        // The solution and the convergence state hold the same bytes for every thread count.
+        for (const std::string path :
+             {"eigenvalue", "fields", "run_record/convergence", "run_record/table_clamps"}) {
+            const std::map<std::string, std::vector<std::byte>> expected =
+                raw_datasets(one.openGroup(path));
+            const std::map<std::string, std::vector<std::byte>> actual =
+                raw_datasets(file.openGroup(path));
+            EXPECT_FALSE(expected.empty()) << path;
+            EXPECT_EQ(actual.size(), expected.size()) << path;
+            for (const auto& [name, data] : expected) {
+                const auto found = actual.find(name);
+                ASSERT_NE(found, actual.end()) << path << "/" << name;
+                EXPECT_TRUE(data == found->second) << path << "/" << name;
+            }
+        }
+        EXPECT_EQ(scalar_int(file.openGroup("run_record/provenance"), "threads"),
+                  static_cast<std::int64_t>(threads));
+    }
+}
+
+TEST_F(UrusEndToEnd, RecordsTheThreadCountOfTheRun) {
+    const std::string input = write_case("valid");
+    const RunResult given =
+        run_urus(std::format("{} -o given.h5 --threads 3", shell_quote(input)), "given");
+    ASSERT_EQ(given.status, status_ok) << given.err;
+    const RunResult defaulted =
+        run_urus(std::format("{} -o defaulted.h5", shell_quote(input)), "defaulted");
+    ASSERT_EQ(defaulted.status, status_ok) << defaulted.err;
+
+    const H5::H5File given_file((root_ / "given.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_EQ(scalar_int(given_file.openGroup("run_record/provenance"), "threads"), 3);
+    const H5::H5File defaulted_file((root_ / "defaulted.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_EQ(scalar_int(defaulted_file.openGroup("run_record/provenance"), "threads"),
+              static_cast<std::int64_t>(nts::hardware_thread_count()));
+}
+
+TEST_F(UrusEndToEnd, MalformedThreadsOptionIsAUsageErrorWithExitStatus1AndNoOutput) {
+    const std::string quoted_input = shell_quote(write_case("valid"));
+    const std::array<std::string, 9> option_lines{
+        "-o out.h5 --threads",               // no value
+        "-o out.h5 --threads 0",             // below 1
+        "-o out.h5 --threads 4097",          // above 4096
+        "-o out.h5 --threads +3",            // sign
+        "-o out.h5 --threads 3x",            // trailing text
+        "-o out.h5 --threads ''",            // empty
+        "-o out.h5 --threads -1",            // negative
+        "-o out.h5 --threads 2 --threads 2", // repeated
+        "-o out.h5 --verbose",               // unknown extra argument
+    };
+    for (std::size_t n = 0; n < option_lines.size(); ++n) {
+        SCOPED_TRACE(option_lines[n]);
+        const RunResult run =
+            run_urus(quoted_input + " " + option_lines[n], std::format("threads_{}", n));
+        EXPECT_EQ(run.status, status_usage_or_write) << run.err;
+        EXPECT_FALSE(run.err.empty());
+        EXPECT_TRUE(run.out.empty());
         EXPECT_FALSE(fs::exists(root_ / "out.h5"));
     }
 }

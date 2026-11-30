@@ -5,6 +5,7 @@
 #include "nts/cmfd/cmfd_system.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -76,6 +77,13 @@ using Triplet = Eigen::Triplet<double>;
         --cell[axis];
     }
     return position_of(reactor, cell);
+}
+
+// The node at the position `adjacent`, or -1 when there is no such position (box boundary) or
+// the position is excluded.
+[[nodiscard]] std::int64_t node_across(const ReactorDescription& reactor,
+                                       const std::optional<std::size_t>& adjacent) {
+    return adjacent ? reactor.position_nodes[*adjacent] : std::int64_t{-1};
 }
 
 // TM Eq. (4.2): D̃ at an interior face; `left` is the node on the −u side of the face.
@@ -187,6 +195,79 @@ SparseMatrix matrix_from_triplets(Eigen::Index size, const std::vector<Triplet>&
     return matrix;
 }
 
+// Appends the triplets of TM Eqs. (4.6)–(4.7) of `node` to `migration` and `production`, in the
+// order the serial assembly emits them.
+void append_node_triplets(const ReactorDescription& reactor, const CmfdCoupling& coupling,
+                          std::span<const NodeCrossSections> cross_sections, std::size_t node,
+                          std::vector<Triplet>& migration, std::vector<Triplet>& production) {
+    const NodeCrossSections& xs = cross_sections[node];
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const double h_cm = node_width_cm(reactor, node, axis);
+        const auto minus = static_cast<Face>(2 * axis);
+        const auto plus = static_cast<Face>((2 * axis) + 1);
+        check_shared_face(coupling, node, minus);
+        check_shared_face(coupling, node, plus);
+        const NodeFace& nf_minus = coupling.faces[node][static_cast<std::size_t>(minus)];
+        const NodeFace& nf_plus = coupling.faces[node][static_cast<std::size_t>(plus)];
+
+        for (std::size_t group = 0; group < energy_group_count; ++group) {
+            const std::size_t row = unknown_index(node, group);
+            const double tilde_plus = coupling.d_tilde[face_slot(node, plus, group)];
+            const double hat_plus = coupling.d_hat[face_slot(node, plus, group)];
+            const double tilde_minus = coupling.d_tilde[face_slot(node, minus, group)];
+            const double hat_minus = coupling.d_hat[face_slot(node, minus, group)];
+
+            // TM Eq. (4.6) divided by h_u (TM Eq. (3.9)): the node's own flux.
+            const double diagonal = (tilde_plus - hat_plus + tilde_minus + hat_minus) / h_cm;
+            migration.emplace_back(storage_index(row), storage_index(row), diagonal);
+            // TM Eq. (4.6): the upper neighbour's flux, −(D̃⁺ + D̂⁺)/h.
+            if (nf_plus.neighbour >= 0) {
+                const auto upper = static_cast<std::size_t>(nf_plus.neighbour);
+                migration.emplace_back(storage_index(row),
+                                       storage_index(unknown_index(upper, group)),
+                                       -(tilde_plus + hat_plus) / h_cm);
+            }
+            // TM Eq. (4.6): the lower neighbour's flux, −(D̃⁻ − D̂⁻)/h.
+            if (nf_minus.neighbour >= 0) {
+                const auto lower = static_cast<std::size_t>(nf_minus.neighbour);
+                migration.emplace_back(storage_index(row),
+                                       storage_index(unknown_index(lower, group)),
+                                       -(tilde_minus - hat_minus) / h_cm);
+            }
+        }
+    }
+
+    // TM Eq. (4.7): removal in both rows, −Σ_12 in the group-2 row.
+    const std::size_t row1 = unknown_index(node, 0);
+    const std::size_t row2 = unknown_index(node, 1);
+    migration.emplace_back(storage_index(row1), storage_index(row1), xs.removal_per_cm[0]);
+    migration.emplace_back(storage_index(row2), storage_index(row2), xs.removal_per_cm[1]);
+    migration.emplace_back(storage_index(row2), storage_index(row1), -xs.down_scatter_per_cm);
+
+    // TM Eq. (4.7): fission production in the group-1 row only. Zero entries are left out,
+    // so a row of F is non-zero exactly at a node with νΣ_f > 0.
+    if (xs.nu_fission_per_cm[0] != 0.0) {
+        production.emplace_back(storage_index(row1), storage_index(row1), xs.nu_fission_per_cm[0]);
+    }
+    if (xs.nu_fission_per_cm[1] != 0.0) {
+        production.emplace_back(storage_index(row1), storage_index(row2), xs.nu_fission_per_cm[1]);
+    }
+}
+
+// The triplets of `blocks` in block order: the sequence one serial pass over the nodes emits.
+[[nodiscard]] std::vector<Triplet> concatenate(const std::vector<std::vector<Triplet>>& blocks) {
+    std::size_t total = 0;
+    for (const std::vector<Triplet>& block : blocks) {
+        total += block.size();
+    }
+    std::vector<Triplet> all;
+    all.reserve(total);
+    for (const std::vector<Triplet>& block : blocks) {
+        all.insert(all.end(), block.begin(), block.end());
+    }
+    return all;
+}
+
 } // namespace
 
 CmfdCoupling make_cmfd_coupling(const ReactorDescription& reactor,
@@ -205,8 +286,7 @@ CmfdCoupling make_cmfd_coupling(const ReactorDescription& reactor,
         for (std::size_t face_index = 0; face_index < face_count; ++face_index) {
             const Face face = static_cast<Face>(face_index);
             const std::optional<std::size_t> adjacent = adjacent_position(reactor, position, face);
-            const std::int64_t across =
-                adjacent ? reactor.position_nodes[*adjacent] : std::int64_t{-1};
+            const std::int64_t across = node_across(reactor, adjacent);
             if (across >= 0) {
                 coupling.faces[node][face_index].neighbour = across;
                 set_interior_faces(coupling, reactor, cross_sections, node, face,
@@ -220,6 +300,32 @@ CmfdCoupling make_cmfd_coupling(const ReactorDescription& reactor,
         }
     }
     return coupling;
+}
+
+CmfdLayout make_cmfd_layout(const ReactorDescription& reactor) {
+    CmfdLayout layout;
+    layout.planes = reactor.nz();
+    layout.rows_per_plane = reactor.ny();
+    const std::size_t row_count = layout.planes * layout.rows_per_plane;
+    const std::size_t node_count = reactor.node_count();
+    layout.row_begin.assign(row_count + 1, 0);
+    layout.neighbours.resize(node_count);
+    for (std::size_t node = 0; node < node_count; ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        NTS_ASSERT(node == 0 || reactor.node_positions[node - 1] < position,
+                   "nodes must be numbered in position order");
+        const std::array<std::size_t, 3> cell = cell_of(reactor, position);
+        // Position order puts the nodes of one row next to each other: count them per row.
+        ++layout.row_begin[(cell[2] * layout.rows_per_plane) + cell[1] + 1];
+        for (std::size_t face_index = 0; face_index < face_count; ++face_index) {
+            layout.neighbours[node][face_index] = node_across(
+                reactor, adjacent_position(reactor, position, static_cast<Face>(face_index)));
+        }
+    }
+    for (std::size_t row = 0; row < row_count; ++row) {
+        layout.row_begin[row + 1] += layout.row_begin[row];
+    }
+    return layout;
 }
 
 double face_current(const CmfdCoupling& coupling, std::span<const double> flux, std::size_t node,
@@ -247,83 +353,45 @@ double face_current(const CmfdCoupling& coupling, std::span<const double> flux, 
 }
 
 CmfdSystem assemble_cmfd_system(const ReactorDescription& reactor, const CmfdCoupling& coupling,
-                                std::span<const NodeCrossSections> cross_sections) {
+                                std::span<const NodeCrossSections> cross_sections,
+                                const Parallelism& parallelism) {
     NTS_ASSERT(coupling.node_count == reactor.node_count(),
                "the coupling was made for another reactor");
     NTS_ASSERT(cross_sections.size() == reactor.node_count(),
                "one cross-section set is needed per node");
-    const std::size_t unknown_count = coupling.node_count * energy_group_count;
-    std::vector<Triplet> migration_triplets;
-    std::vector<Triplet> production_triplets;
-    // Entries per node: per group, 3 axes × (diagonal + up to 2 neighbours) = 9, so 18 for the
-    // two groups; plus removal (2) and scatter (1). Production: at most 2 per node.
-    migration_triplets.reserve(coupling.node_count * ((2 * 9) + 3));
-    production_triplets.reserve(coupling.node_count * 2);
-
+    CmfdLayout layout = make_cmfd_layout(reactor);
     for (std::size_t node = 0; node < coupling.node_count; ++node) {
-        const NodeCrossSections& xs = cross_sections[node];
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-            const double h_cm = node_width_cm(reactor, node, axis);
-            const auto minus = static_cast<Face>(2 * axis);
-            const auto plus = static_cast<Face>((2 * axis) + 1);
-            check_shared_face(coupling, node, minus);
-            check_shared_face(coupling, node, plus);
-            const NodeFace& nf_minus = coupling.faces[node][static_cast<std::size_t>(minus)];
-            const NodeFace& nf_plus = coupling.faces[node][static_cast<std::size_t>(plus)];
-
-            for (std::size_t group = 0; group < energy_group_count; ++group) {
-                const std::size_t row = unknown_index(node, group);
-                const double tilde_plus = coupling.d_tilde[face_slot(node, plus, group)];
-                const double hat_plus = coupling.d_hat[face_slot(node, plus, group)];
-                const double tilde_minus = coupling.d_tilde[face_slot(node, minus, group)];
-                const double hat_minus = coupling.d_hat[face_slot(node, minus, group)];
-
-                // TM Eq. (4.6) divided by h_u (TM Eq. (3.9)): the node's own flux.
-                const double diagonal = (tilde_plus - hat_plus + tilde_minus + hat_minus) / h_cm;
-                migration_triplets.emplace_back(storage_index(row), storage_index(row), diagonal);
-                // TM Eq. (4.6): the upper neighbour's flux, −(D̃⁺ + D̂⁺)/h.
-                if (nf_plus.neighbour >= 0) {
-                    const auto upper = static_cast<std::size_t>(nf_plus.neighbour);
-                    migration_triplets.emplace_back(storage_index(row),
-                                                    storage_index(unknown_index(upper, group)),
-                                                    -(tilde_plus + hat_plus) / h_cm);
-                }
-                // TM Eq. (4.6): the lower neighbour's flux, −(D̃⁻ − D̂⁻)/h.
-                if (nf_minus.neighbour >= 0) {
-                    const auto lower = static_cast<std::size_t>(nf_minus.neighbour);
-                    migration_triplets.emplace_back(storage_index(row),
-                                                    storage_index(unknown_index(lower, group)),
-                                                    -(tilde_minus - hat_minus) / h_cm);
-                }
-            }
-        }
-
-        // TM Eq. (4.7): removal in both rows, −Σ_12 in the group-2 row.
-        const std::size_t row1 = unknown_index(node, 0);
-        const std::size_t row2 = unknown_index(node, 1);
-        migration_triplets.emplace_back(storage_index(row1), storage_index(row1),
-                                        xs.removal_per_cm[0]);
-        migration_triplets.emplace_back(storage_index(row2), storage_index(row2),
-                                        xs.removal_per_cm[1]);
-        migration_triplets.emplace_back(storage_index(row2), storage_index(row1),
-                                        -xs.down_scatter_per_cm);
-
-        // TM Eq. (4.7): fission production in the group-1 row only. Zero entries are left out,
-        // so a row of F is non-zero exactly at a node with νΣ_f > 0.
-        if (xs.nu_fission_per_cm[0] != 0.0) {
-            production_triplets.emplace_back(storage_index(row1), storage_index(row1),
-                                             xs.nu_fission_per_cm[0]);
-        }
-        if (xs.nu_fission_per_cm[1] != 0.0) {
-            production_triplets.emplace_back(storage_index(row1), storage_index(row2),
-                                             xs.nu_fission_per_cm[1]);
+        for (std::size_t face_index = 0; face_index < face_count; ++face_index) {
+            NTS_ASSERT(coupling.faces[node][face_index].neighbour ==
+                           layout.neighbours[node][face_index],
+                       "the coupling's neighbours differ from the reactor's layout");
         }
     }
 
-    const auto size = static_cast<Eigen::Index>(unknown_count);
-    CmfdSystem system{.migration = matrix_from_triplets(size, migration_triplets),
-                      .production = matrix_from_triplets(size, production_triplets)};
-    return system;
+    // Work blocks of node_block_size nodes. Each block fills its own triplet lists, so the blocks
+    // write disjoint memory; the lists are then joined in block order.
+    const std::size_t node_count = coupling.node_count;
+    const std::size_t blocks = block_count(node_count, node_block_size);
+    std::vector<std::vector<Triplet>> migration_by_block(blocks);
+    std::vector<std::vector<Triplet>> production_by_block(blocks);
+    for_each_block(parallelism, blocks, [&](std::size_t block) {
+        const BlockRange range = block_range(block, node_count, node_block_size);
+        std::vector<Triplet>& migration = migration_by_block[block];
+        std::vector<Triplet>& production = production_by_block[block];
+        // Entries per node: per group, 3 axes × (diagonal + up to 2 neighbours) = 9, so 18 for
+        // the two groups; plus removal (2) and scatter (1). Production: at most 2 per node.
+        const std::size_t nodes = range.end - range.begin;
+        migration.reserve(nodes * ((2 * 9) + 3));
+        production.reserve(nodes * 2);
+        for (std::size_t node = range.begin; node < range.end; ++node) {
+            append_node_triplets(reactor, coupling, cross_sections, node, migration, production);
+        }
+    });
+
+    const auto size = static_cast<Eigen::Index>(coupling.node_count * energy_group_count);
+    return CmfdSystem{.migration = matrix_from_triplets(size, concatenate(migration_by_block)),
+                      .production = matrix_from_triplets(size, concatenate(production_by_block)),
+                      .layout = std::move(layout)};
 }
 
 } // namespace nts

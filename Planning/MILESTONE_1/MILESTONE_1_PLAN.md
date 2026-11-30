@@ -26,6 +26,7 @@ core of Project plan §2 item 3.
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | Run `urus` on a problem and get k_eff, node fluxes and powers and a run record from the finite-difference (CMFD) solution | `CmfdSolve`, `EigenvalueSolve`, `FieldOutput`, `RunRecord` |
 | 1.5 Nodal kernels and the interface solve | Solve one-dimensional problems with the nodal expansion method (NEM), the analytic nodal method (ANM) or the hybrid of both, with discontinuity factors | `NodalKernels`, `NemKernel`, `AnmKernel`, `KernelSwitch`, `DiscontinuityFactors`, `InterfaceSolve` |
 | 1.6 Transverse leakage and the three-dimensional nodal solution | Solve two- and three-dimensional cores with the nodal method, checked on the IAEA 2D and 3D benchmarks | `TransverseLeakage`; `NodalKernels` and `CmfdSolve` change |
+| PostM1.6-x1 Parallel processing architecture | Run any solve on every core of the machine with `urus --threads`, the results bit-for-bit identical for every thread count, and the inner iteration on PARCS's BILU3D preconditioner | `Parallelism`, `ThreadCount`, `ThreadPool`, `WorkBlocks`, `DeterministicReduction`, `ThreadInvariance`, `CmfdAssembly`, `InnerIteration`, `Bilu3d`; `EigenvalueSolve`, `RunRecord`, `BuildPresets` and `LocalCi` change |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | Get the adjoint flux, and run BEAVRS end to end on the present library | Adjoint flux part of `AdjointEdits` |
 
 ## 1. Decisions and prerequisites
@@ -47,7 +48,7 @@ core of Project plan §2 item 3.
 | Obtain | Install GoogleTest: `sudo dnf install gtest-devel` (1.17.0, BSD-3-Clause) | Start of 1.1 | Done 2026-11-17 (`gtest-devel-1.17.0-2.fc44`) |
 | Obtain | IAEA 2D and 3D PWR specifications, reference eigenvalues and assembly powers (ANL-7416 Suppl. 2, TM Appendix D) | Start of 1.5 (scope item 5) | Done 2026-11-27: ANL-7416 Supplement 2 (1977), open access from IAEA INIS, in `Resources/benchmarks/` (gitignored); references and tolerances in §5 |
 | Obtain | Statepoint archive published on Zenodo | Before 1.2 starts | Waived 2026-11-18 by the Captain: risk accepted for milestone 1; the upload moved to DM1's close (Project plan §5.2) |
-| Decide | Scope proposal: shared-memory parallelism in the engine, asked for by the Captain on 2026-11-28 so that it is built in before the code grows. The orchestrator brings a proposal with the options, their costs and an order of work; the Captain decides whether it is added to milestone 1 and where. Measured starting point: the IAEA 3D case at verification tolerances takes 8 min 54 s in `dev-gcc` (Debug) and 22 s in `release-gcc`, on one thread. Candidates: the nodal update, whose node responses are independent and can keep results bit-for-bit identical; the CMFD solve, where a parallel sum changes round-off with the thread count; independent runs side by side. The thread sanitizer preset of 1.1 is already in place | Close of 1.6, before 1.7 is frozen | — |
+| Decide | Scope proposal: shared-memory parallelism in the engine, asked for by the Captain on 2026-11-28 so that it is built in before the code grows. The orchestrator brings a proposal with the options, their costs and an order of work; the Captain decides whether it is added to milestone 1 and where. Measured starting point: the IAEA 3D case at verification tolerances takes 8 min 54 s in `dev-gcc` (Debug) and 22 s in `release-gcc`, on one thread. Candidates: the nodal update, whose node responses are independent and can keep results bit-for-bit identical; the CMFD solve, where a parallel sum changes round-off with the thread count; independent runs side by side. The thread sanitizer preset of 1.1 is already in place | Close of 1.6, before 1.7 is frozen | Presented and decided 2026-11-29: sub-milestone PostM1.6-x1 between 1.6 and 1.7 (§3), with the execution layer, the engine's own BiCGSTAB and BILU3D in place of Eigen's incomplete LU (the profile showed 79 of 79 samples in its factorization), the parallel nodal update and assembly; OpenMP with Clang, libomp and Archer for the thread sanitizer; results bit-for-bit identical for every thread count; `urus --threads`, default every hardware thread; the IAEA 3D debug-preset check and timings at 1, 2, 4, 8 and 14 threads |
 
 The statepoints in `~/Programming/OpenMC_inputs/BEAVRS_minimal/beavrs_parameter_sweep/`
 (610 MB) are in no repository. If they are lost, the present library can only be rebuilt
@@ -67,7 +68,10 @@ the plan.
 
 - **Language and build.** C++23, extensions off; CMake ≥ 3.28 with presets; Ninja.
   Dependencies, all GPL-3.0-compatible: HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1
-  (MPL-2.0, sparse matrices and BiCGSTAB), GoogleTest 1.17 (BSD-3-Clause). Third-party
+  (MPL-2.0, sparse matrices; its BiCGSTAB and incomplete LU until PostM1.6-x1), GoogleTest 1.17
+  (BSD-3-Clause), OpenMP from PostM1.6-x1 (the GCC presets use GCC's libgomp, GPL with the
+  runtime exception; the Clang presets use LLVM's libomp, with Archer in `tsan-clang`,
+  Apache-2.0 with the LLVM exception). Third-party
   headers are included as system headers so that warnings-as-errors applies to our code only.
 - **Names** (approved 2026-11-17). Library target `nts_core` and namespace `nts` ("nodal
   thermal-hydraulic simulator"); executable `urus` (Uppsala universitets reaktorsimulator).
@@ -135,7 +139,7 @@ script `tools/ci/local_ci.py`. The toolchain manifest extended with GoogleTest a
 | `dev-gcc` | GCC | Debug | Default development; warnings as errors |
 | `dev-clang` | Clang | Debug | Writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
 | `asan-ubsan-clang` | Clang | Debug | Address and undefined-behaviour sanitizers, no recovery |
-| `tsan-gcc` | GCC | Debug | Thread sanitizer (separate build, LOCAL_ENVIRONMENT) |
+| `tsan-clang` | Clang, libomp and Archer | Debug | Thread sanitizer (separate build, LOCAL_ENVIRONMENT); `tsan-gcc` until PostM1.6-x1 |
 | `release-gcc` | GCC | Release, `-O3` | Invariant checks stay on |
 
 **Local CI**, cheapest step first; a failed step is a failed run: toolchain check, license
@@ -491,6 +495,162 @@ thin 3D problems with reflective transverse faces.
 - Thin 3D slab cases: the 1.5 slabs with two positions along each transverse axis and
   reflective transverse faces give the 1.5 results within the 1.5 tolerances.
 
+### PostM1.6-x1 Parallel processing architecture
+
+**State.** Contract frozen 2026-11-29 on `milestone-1.6-x1` (the Captain's decision of §1.2);
+closed 2026-11-30 and merged into `milestone-1`.
+
+**Builds.** The engine's execution layer for shared-memory parallelism, with results
+bit-for-bit identical for every thread count; the engine's own BiCGSTAB (PARCS §3.2.1) with the
+BILU3D preconditioner (PARCS §3.2.3–3.2.6, TM §4.5), replacing Eigen's BiCGSTAB and incomplete
+LU; the nodal update, the CMFD assembly and the vector operations of the eigenvalue iteration on
+that layer; `urus --threads`.
+
+**DBC.** New L1 node `Parallelism` with its L2 diagram (`ThreadCount`, `ThreadPool`,
+`WorkBlocks`, `DeterministicReduction`, `ThreadInvariance`); `CmfdSolve` gains an L3 diagram
+(`CmfdCouplings`, `CmfdAssembly`, `InnerIteration`, `Bilu3d`); `EsInner`, `EsUpdate`,
+`EsNodalUpdate`, `EsFinish`, `RunRecord`, `BuildPresets` and `LocalCi` change.
+
+**Why.** Profile of the IAEA 3D case on the NESTLE mesh (34 × 34 × 38 nodes, `hybrid`,
+release build with debug information, 593 s, gdb samples every 2 s): 79 of 79 samples in the
+factorization of Eigen's incomplete LU, refactored every outer iteration; the nodal kernels,
+the assembly and BiCGSTAB itself each below about 4 %. A parallel nodal update alone would
+leave that time in place, so BILU3D comes with the execution layer.
+
+**Acceptance.**
+
+- Every result is bit-for-bit identical at 1, 2, 3 and 8 threads: k_eff, every flux and node
+  power, every D̂ and the whole convergence state, checked by exact equality on a
+  three-dimensional core with excluded positions, non-uniform widths and mixed boundary
+  conditions, with finite differences and with the `hybrid` kernel, and end to end through
+  `urus --threads`.
+- Every verification case of §5 passes with its reference and tolerance unchanged. Results
+  change once by round-off (preconditioner and order of summation); iteration counts may change.
+- BILU3D is the exact LU factorization for a problem of one x-row (PARCS Eq. (3.15)), and in
+  small three-dimensional problems with excluded positions it equals the factor of Eq. (3.27)
+  built from dense matrices in the test.
+- `tsan-clang` runs the unit, verification and end-to-end tests without a report; a NaN made
+  in a worker thread stops the program in the debug and sanitizer presets.
+- The inner-solve tests of 1.4 hold on CMFD-patterned matrices with their assertions unchanged.
+
+**Settled at freeze (2026-11-29).**
+
+- **Threading model** (the Captain's choice): OpenMP. GCC presets link GCC's runtime
+  (libgomp), `dev-clang` LLVM's (libomp). The thread sanitizer preset becomes `tsan-clang`:
+  Clang, libomp and its Archer tool, which tells the sanitizer about OpenMP's synchronization,
+  with `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1` (accesses inside
+  uninstrumented libraries such as HDF5 and the OpenMP runtime are not checked; our code is).
+  Measured 2026-11-29: plain OpenMP gives false race reports under the thread sanitizer with
+  both runtimes; Clang with Archer reports none on a correct loop and one on a real race.
+  `asan-ubsan-clang` links libgomp (`-fopenmp=libgomp`), because libomp leaves a 176-byte
+  allocation at exit that the leak checker reports and that would otherwise need a
+  suppression. The runtime is a cache variable, `NTS_OPENMP_RUNTIME` (`default` or
+  `libgomp`). Nothing needs installing; both runtimes are GPL-3.0-compatible (libgomp GPL with
+  the runtime exception, libomp Apache-2.0 with the LLVM exception).
+- **Isolation.** OpenMP directives appear in one engine source file, the execution layer; the
+  rest of the engine calls its loop and reduction functions. OpenMP is linked privately to the
+  engine library. `EIGEN_DONT_PARALLELIZE` is defined so that Eigen never starts threads.
+- **Thread count.** An explicit value passed down the solver API from `urus`, never a global
+  and never `omp_set_num_threads`; each parallel loop asks for that many threads. `urus
+  <input> -o <output> [--threads N]`, default every hardware thread
+  (`std::thread::hardware_concurrency()`, 1 when it reports 0), N from 1 to 4096 [OURS]; any
+  other value is a usage error (exit status 1). Recorded as `provenance/threads`. It is not a
+  solver option and is not in the settings document. Output contract format version 2 kept
+  (additive, contract §7).
+- **Determinism** (the Captain's choice: invariant). Work is cut into work blocks whose size
+  is a fixed number of items (nodes, matrix rows or vector entries), never derived from the
+  thread count. A loop whose blocks write disjoint data needs nothing more. Every sum, maximum
+  or count over blocks is a deterministic reduction: one partial per block, each computed in
+  item order, combined in block order. OpenMP `reduction` clauses and floating-point atomics
+  are not used. Blocks are handed out dynamically (`schedule(dynamic, 1)`), which cannot change
+  a result.
+- **Floating-point traps.** Worker threads inherit the floating-point environment of the
+  thread that creates them (pthread_create(3)); every main configures it first, so a NaN made
+  in a worker thread traps. A death test checks it.
+- **BiCGSTAB** as listed in PARCS §3.2.1, with the stopping rule of TM §4.5 unchanged: stop
+  when the recurrence residual r_i has fallen to ε_erf times ‖b − A x₀‖, or after N_in
+  iterations; the reported final residual is ‖b − A x‖ recomputed. Zero denominators: s = 0
+  (so (t, t) = 0) means x_{i−1} + αy is the solution, and the solve ends converged; ρ_i = 0 or
+  (r₀, v_i) = 0 with r ≠ 0 is a breakdown, and the solve ends at the current iterate, flagged;
+  the outer iteration continues and its own tests decide. Inner products and norms are
+  deterministic reductions; matrix-vector products are parallel over rows.
+- **BILU3D**, no departure from PARCS. Planes are z, rows y and columns x, matching the node
+  order (x fastest, then y, then z). Each node's diagonal block is a full 2 × 2 (the two groups
+  coupled exactly); couplings between nodes are diagonal (same group only, PARCS §3.2.4). An
+  excluded position holds no unknown: a row may be empty or split into segments, and the
+  coupling across a face toward it is zero. Each plane's blockwise incomplete LU
+  (Eqs. (3.19)–(3.26)) keeps the three main diagonal blocks of Δ_{j−1}⁻¹ by the recursions of
+  Eqs. (3.24)–(3.25). The planes are factorized in parallel, one work block per plane; the
+  substitutions of Eqs. (3.28)–(3.33) sweep the planes in order, as in PARCS. The factorization
+  is rebuilt for every inner solve, since A = M − F/k_s changes each outer iteration (as
+  before). The inner solve asserts that the matrix has no entry outside this pattern.
+- **API.** The CMFD system carries its layout (planes, rows, the nodes of each row and every
+  node's neighbour across each face), built from the reactor. The inner solve takes the layout,
+  the matrix and the thread count; the steady state, the eigenvalue solve, the nodal update and
+  the assembly take the thread count. The inner solve moves to its own source file.
+- **Parallel loops.** The nodal update: the leakages and transverse shapes of step 4.1 and the
+  responses of step 4.2 per node, the candidates of steps 4.3–4.4 per node (an interior face
+  from its plus side), the relaxed application of step 5 and the dominance count per block
+  (TM §6.1). The assembly of M and F per row. In the eigenvalue iteration: Fφ, the inner
+  products of TM Eq. (4.9), the changes of Eq. (4.10) and the residual of TM §4.6. In the
+  steady state: the power sum of TM Eq. (3.10) and the scaling. The cross-section model stays
+  serial.
+- **IAEA 3D in the debug presets** (the Captain's request): the IAEA 3D tests return to the
+  debug test presets if the two of them run in 2 min or less in `dev-gcc`; otherwise they stay
+  release-only and the time is reported.
+- **Timings** (the Captain's request): IAEA 3D, NESTLE mesh, `release-gcc`, at 1, 2, 4, 8 and
+  14 threads, each with its convergence state. No speed target; P8 stays open. The machine has
+  6 performance and 8 efficiency cores (20 hardware threads), so the times are indicative.
+
+**Settled during the work (2026-11-29).**
+
+- **N_in** (the Captain's decision): the default inner iteration limit, in the engine, the
+  problem input contract §7 and the verification options, is 5 instead of 1. With BILU3D and
+  N_in = 1 the outer iteration diverged: the inner residual grew from one outer iteration to the
+  next until the Wielandt eigenvalue turned negative. Cases: IAEA 3D on the NESTLE mesh (k
+  1.02913 by outer iteration 19, then divergent, aborted at 572), the bare homogeneous cuboids,
+  and the 2×2×2 infinite medium with k∞ > k_s. The incomplete LU had hidden it by solving these
+  systems almost exactly in one step. PARCS §10.1.7 sets N_in = 1 for most practical
+  calculations and recommends 3 or 5 for irregular convergence, so this is no departure.
+  Release, all tests: N_in = 3 and 5 both pass; IAEA 3D NESTLE takes 111 and 112 outer
+  iterations, and the hardest axial slab (160 nodes) 827 and 404, against 3211 with N_in = 1.
+  BILU3D was checked first: it agrees with an independent dense build of Eq. (3.27) to 4e-16,
+  with symmetric and non-symmetric couplings and with excluded positions.
+- **Axial slabs.** A pure z-line on a fine axial mesh converges slowly (160 nodes: 8 outer
+  iterations before, 377–505 now). Between planes BILU3D is block symmetric Gauss–Seidel
+  (Eq. (3.16)), which PARCS §3.2.5 justifies only for axial coupling weaker than radial. The
+  references and tolerances are met; no change is made.
+- **Inner-solve exits** beyond the freeze text: ω_{i−1} = 0 and (t, t) = 0 with s ≠ 0 are also
+  breakdowns; a right-hand side b with every entry 0 and a non-zero residual gives x = 0 (the
+  solution), with 0 iterations. The test is entry by entry, because b · b underflows to 0 for a
+  tiny non-zero b.
+- **Address sanitizer runtime.** The freeze's `-fopenmp=libgomp` for `asan-ubsan-clang` does not
+  work: Clang then ignores every OpenMP directive (`_OPENMP` undefined), so that preset ran
+  serially. It uses libomp like `dev-clang`; its tests set `KMP_AFFINITY=disabled`, which turns
+  off libomp's affinity detection, the source of the 176-byte allocation, so no leak
+  suppression is needed. `NTS_OPENMP_RUNTIME` is removed, and the execution layer refuses to
+  compile without OpenMP.
+- **Exceptions in loop bodies** (review, 2026-11-30): a work block that throws ends the program
+  through `std::terminate` at every thread count, the serial path included, so a failure ends a
+  run the same way whatever the thread count. The engine's invariant checks abort and never
+  throw. A BiCGSTAB breakdown stays flagged in the inner-solve result only, and the outer
+  iteration goes on, as frozen.
+
+**Tests.** The execution layer: block ranges; every block run once; reductions at 1, 2, 3 and
+8 threads equal to the serial fold bit for bit; the trap in a worker thread; a thread count of 0
+rejected. BILU3D: exact on one x-row; equal to the dense factor of Eq. (3.27) on small
+three-dimensional problems with excluded positions, non-symmetric couplings and both groups; a
+matrix outside the pattern rejected. The inner solve: the 1.4 inner tests rewritten on
+CMFD-patterned matrices with their assertions; equal results at 1, 2, 3 and 8 threads.
+Invariance of the nodal update, the steady state and `urus --threads`; `--threads` usage errors;
+`provenance/threads` and the new method strings in the output.
+
+**Work order.** (1) Freeze; the build integration and preset rename by the orchestrator. (2)
+One batch of workers, one owner per file: the execution layer; BiCGSTAB and BILU3D; the
+parallel engine loops and the API change with every caller; `urus`, the output and the
+end-to-end tests. (3) Every preset and the local CI; the timings. (4) Review, blocker ledger,
+close.
+
 ### 1.7 Adjoint, BEAVRS on the present library, milestone gate
 
 **Builds.** The adjoint of the final CMFD operator with D̂ frozen (TM §9.1, Eq. (9.1)), with
@@ -548,8 +708,8 @@ skipped case is reported as skipped, never as passed.
 
 ## 7. Workflow per sub-milestone
 
-1. Create the sub-milestone branch `milestone-1.<k>` from `milestone-1`; freeze the contract;
-   flip nodes to `partial`; run the usage guard.
+1. Create the sub-milestone branch `milestone-1.<k>` from `milestone-1` (`milestone-1.6-x1`
+   for PostM1.6-x1); freeze the contract; flip nodes to `partial`; run the usage guard.
 2. Workers (`task`; `sonic` for mechanical edits) get their target files, the cited and
    restated equations, the standards, interfaces with units, non-goals, the tests that must
    pass and their node IDs. One owner per file. Workers do not build or test.
@@ -567,9 +727,10 @@ skipped case is reported as skipped, never as passed.
 | Statepoints outside any repository | Library not rebuildable without 72 runs | SHA-256 recorded; risk accepted by the Captain until DM1's Zenodo record (§1.2) |
 | Library about 130 MB with standard deviations | Submodule history grows | gzip with shuffle filter in HDF5; the written file is 85 MB |
 | ANM overflow or cancellation | NaN or lost digits at large or small node buckling | Scaled hyperbolics and the series of TM §5.5; floating-point traps; unit tests at both ends |
-| Eigen's stopping criterion differs from PARCS's | Inner iterations stop at the wrong residual | Eigen 5's tolerance is absolute: each call passes ε_erf times its starting residual, behind a check of the Eigen version; a test checks the reduction |
-| Eigen's incomplete LU is refactored every outer iteration and its cost grows faster than the node count | Large cores run slowly (release build: 12³ nodes 1.2 s, 24³ nodes 92 s) | Verification meshes kept small (1.4); PARCS's BILU3D is a later performance item |
-| Thread sanitizer with uninstrumented HDF5 | False reports | No threads in this milestone; reports are triaged, never suppressed silently |
+| Eigen's stopping criterion differs from PARCS's | Inner iterations stop at the wrong residual | Until PostM1.6-x1, Eigen 5's absolute tolerance was passed as ε_erf times each call's starting residual, behind a check of the Eigen version; from PostM1.6-x1 the engine's own BiCGSTAB tests the reduction itself; a test checks the reduction |
+| Eigen's incomplete LU is refactored every outer iteration and its cost grows faster than the node count | Large cores run slowly (release build: 12³ nodes 1.2 s, 24³ nodes 92 s) | Verification meshes kept small (1.4); replaced by PARCS's BILU3D in PostM1.6-x1, factorized plane by plane in parallel |
+| Thread sanitizer with uninstrumented HDF5 and OpenMP runtimes | False reports | `tsan-clang` with Archer, which models OpenMP's ordering; `TSAN_OPTIONS=ignore_noninstrumented_modules=1` is set explicitly in the preset and recorded here, so accesses inside uninstrumented libraries (HDF5, the OpenMP runtime) go unchecked while all our code is checked; any other report is triaged, never suppressed silently |
+| A data race or an order-dependent sum in a parallel loop | Results change with the thread count or by run | Work blocks of fixed size, partials folded in block order, no reduction clauses or floating-point atomics; exact-equality tests at 1, 2, 3 and 8 threads; `tsan-clang` in every gate |
 | Verification tolerances too tight for 3D runs | Long runs | Only on small problems; IAEA 3D at verification tolerances runs once per gate |
 | HDF5 resolves external links against the working directory by default | A run reads another document file than the one beside its problem input | The engine resolves each document link's file name against the problem input's directory and opens that file itself; a test runs from another working directory (1.3a) |
 
@@ -608,3 +769,6 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-28 | 1.6, the Captain's decision on the IAEA 3D reference (§5): the hybrid result on the 10 cm mesh, converged (k change 1.6e-14, fission source 4.4e-12), was +6.7 pcm and 0.0073 in power from VENTURE extrapolated; the engine's finite difference reproduced VENTURE's own meshes within 0.5 pcm and NESTLE's NEM at 5 cm lies +4 pcm and up to 0.006 from VENTURE extrapolated, so the checked 3D reference became NESTLE NEM on its 5 cm × 5 cm × 10 cm mesh with the tolerances unchanged, and the VENTURE difference is reported. Both 3D tests run only in `release-gcc` (test preset filter; `CODING_STANDARDS.md` §1.1). |
 | 2026-11-29 | 1.6 review and close. Round 1 on the verified snapshot: Engine leakage approved (Eqs. (5.4)–(5.6) derived independently) with one minor finding (R1: the quadratic shape inside the update was checked only on a line; a 3×3×1 plane test with non-uniform widths, an excluded corner and mixed per-group albedos added, against responses built by hand, and shown to fail when the width ratio is inverted) and comment notes. Settings, input and output requested changes: M1, the problem input contract §10 rule says a new setting is additive only when its default reproduces version-2 behaviour, but the default `quadratic` changes k for a one-dimensional nodal line with non-reflective transverse faces that 1.5 accepted; the §10 log row now states this change openly and keeps format version 2, on the ground that the input keeps its meaning and the method is engine-versioned (output contract, `methods/`), **for the Captain to confirm or overrule with a version bump**; notes N1–N3 (stale docstring, convergence asserted in the end-to-end 3D case, an array `transverse_leakage` rejected, the full unknown-kernel message). IAEA benchmarks approved with citation fixes (map source ID.11-A1 Fig. 1, MEDIUM-2 k on p. 456, region constants p. 437, the reported 10 cm mesh not called VENTURE's) and an explicit 3600 s ctest timeout on the verification tests (the NESTLE case took 1258 s under load against the 1500 s default); BENCHMARKS updated. Round 2: all approved. clang-tidy findings in the new tests (complexity, optional access, parentheses) and one parenthesisation in `transverse_shape` fixed; rounds 3 and 4: approved. Local CI passed all 14 steps on the final snapshot (1253 tests in the debug presets, 1255 in release-gcc, 253 pytest). Nodes `TransverseLeakage`, `NodalKernels`, `CmfdSolve`, `SolverOptions`, `InputWriter`, `RunRecord` and the parents `ProblemInput`, `Neutronics` and `Results` implemented. |
 | 2026-11-29 | The Captain's decision on the 1.6 review question: format version 2 is kept and the problem input contract §10 rule is reworded, so a new setting is additive when its default selects a changed engine method recorded under `methods/` and a value of the setting reproduces the earlier method. |
+| 2026-11-29 | The Captain's decision on the parallelism proposal (§1.2): sub-milestone PostM1.6-x1, Parallel processing architecture, between 1.6 and 1.7, on `milestone-1.6-x1` from `milestone-1`. Contract frozen in §3: OpenMP behind one execution layer; work blocks of fixed size and deterministic reductions, so every result is bit-for-bit identical for every thread count; the engine's own BiCGSTAB (PARCS §3.2.1) with BILU3D (PARCS §3.2.3–3.2.6, no departure) replacing Eigen's BiCGSTAB and incomplete LU; the parallel nodal update, assembly and vector operations; `urus --threads` and `provenance/threads` (output contract format version 2 kept, additive); `tsan-gcc` replaced by `tsan-clang` (Clang, libomp, Archer) and `asan-ubsan-clang` on libgomp (§2, §8). Results change once by round-off; references and tolerances unchanged. DBC: new L1 node `Parallelism` and its L2, the L3 of `CmfdSolve`; the nodes the sub-milestone builds or changes set to partial. |
+| 2026-11-29 | PostM1.6-x1 details settled during the work (§3): the default inner iteration limit 5 (the Captain's decision; with BILU3D and a limit of 1 the outer iteration diverged on IAEA 3D, PARCS §10.1.7 allows 3 or 5), recorded in the problem input contract §10 with format version 2 kept pending the Captain's confirmation; the axial-slab iteration counts accepted; the inner-solve exits; `asan-ubsan-clang` on LLVM's OpenMP runtime, because `-fopenmp=libgomp` under Clang had silently disabled OpenMP. Timings: IAEA 3D NESTLE in release 7.4 s on one thread and 5.7 s on four, against about 9 min 20 s for the 1.6 engine. |
+| 2026-11-30 | PostM1.6-x1 review and close. Round 1 on `3c23500`: execution layer approved with findings (the floating-point trap test could pass with the trap off in worker threads: the calling thread now never divides, and the test was shown to fail with the trap disabled in the workers; a throwing loop body ended the program at several threads but not at one: every block now runs through a `noexcept` wrapper that calls `std::terminate`, tested at 1 and 4 threads; `bool` partials rejected at compile time); BiCGSTAB and BILU3D approve after one blocker (no dense check of Eq. (3.27) in three dimensions with excluded positions: two tests against an independent dense factor, split and empty rows included) and two minor findings (a const rvalue layout accepted: deleted; equation citations of the backward sweeps corrected); one finding rejected (report a breakdown beyond the inner result: the frozen contract keeps it there); engine and API approved with findings (the invariance tests ran on a uniform core with one kernel: now a 10×10×11 core with excluded columns, mixed faces and widths, both kernel choices and every coupling correction compared; an end-to-end `urus --threads` test at 1, 2, 3 and 8 threads on a 1136-node case; the contract and README entries). Round 2 on `45c92c5`: all three approved, no new finding; two comment nits fixed after. Local CI passed all 14 steps in 918.9 s. |

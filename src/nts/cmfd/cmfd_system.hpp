@@ -8,6 +8,7 @@
 // (TM §4.1-§4.3): face couplings, the migration matrix M and the production matrix F of
 // TM Eq. (4.7).
 
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -70,19 +71,44 @@ struct CmfdCoupling {
 [[nodiscard]] double face_current(const CmfdCoupling& coupling, std::span<const double> flux,
                                   std::size_t node, Face face, std::size_t group);
 
+// The mesh structure of the CMFD unknowns, as the BILU3D preconditioner sweeps it (PARCS
+// §3.2.3–3.2.6): planes are the z layers, rows the y lines of a plane, columns the x positions.
+// Nodes are numbered x fastest, then y, then z over the positions that are not excluded
+// (ReactorDescription::node_positions), so row j of plane k holds a contiguous range of nodes in
+// increasing x. A row may be empty, and an excluded position inside a row leaves a gap: the two
+// nodes beside it are consecutive numbers but not neighbours.
+struct CmfdLayout {
+    std::size_t planes = 0;         // nz
+    std::size_t rows_per_plane = 0; // ny
+    // Row r = k·rows_per_plane + j holds nodes [row_begin[r], row_begin[r + 1]).
+    // planes·rows_per_plane + 1 entries; row_begin.front() == 0, row_begin.back() == node count.
+    std::vector<std::size_t> row_begin;
+    // Per node, per Face: the node across the face, or -1 at a bounding face or an excluded
+    // position; equal to CmfdCoupling::faces[node][face].neighbour.
+    std::vector<std::array<std::int64_t, face_count>> neighbours;
+};
+
+// The layout of `reactor`'s nodes. Preconditions: as for make_cmfd_coupling.
+[[nodiscard]] CmfdLayout make_cmfd_layout(const ReactorDescription& reactor);
+
 // M and F of TM Eq. (4.7), one row per unknown, per unit volume, in cm^-1:
 //   row (n, 0): L_1 + Σ_r1 φ_1            = λ (νΣ_f1 φ_1 + νΣ_f2 φ_2)
 //   row (n, 1): L_2 + Σ_r2 φ_2 - Σ_12 φ_1 = 0
 // where L_g sums over the three axes L_u = (h_u L_u from TM Eq. (4.6)) / h_u (TM Eq. (3.9)).
-// F has entries only in group-1 rows.
+// F has entries only in group-1 rows. Row (n, g) of M has entries only in columns (n, 0),
+// (n, 1) and (m, g) for every neighbour m of n; the layout gives the neighbours.
 struct CmfdSystem {
     SparseMatrix migration;  // M
     SparseMatrix production; // F
+    CmfdLayout layout;
 };
 
+// The rows are assembled in work blocks of node_block_size nodes on `parallelism`'s threads; the
+// matrices are bit-for-bit the same for every thread count.
 // Preconditions: as for make_cmfd_coupling, and `coupling` made for the same reactor.
 [[nodiscard]] CmfdSystem assemble_cmfd_system(const ReactorDescription& reactor,
                                               const CmfdCoupling& coupling,
-                                              std::span<const NodeCrossSections> cross_sections);
+                                              std::span<const NodeCrossSections> cross_sections,
+                                              const Parallelism& parallelism);
 
 } // namespace nts

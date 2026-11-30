@@ -3,6 +3,7 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -13,6 +14,7 @@
 #include <Eigen/SparseCore>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -364,7 +366,7 @@ TEST(CmfdSolve, RandomReactorMatchesFaceCurrentsAndSystemMatrices) {
     CmfdCoupling coupling = make_cmfd_coupling(reactor, xs);
     randomize_d_hat(coupling, rng);
 
-    const CmfdSystem system = assemble_cmfd_system(reactor, coupling, xs);
+    const CmfdSystem system = assemble_cmfd_system(reactor, coupling, xs, Parallelism::serial());
     std::vector<double> phi(2 * node_count);
     for (double& value : phi) {
         value = rng.uniform(0.5, 2.0);
@@ -419,7 +421,85 @@ TEST(CmfdSolve, AssemblyRejectsAsymmetricCouplingOnSharedFace) {
     CmfdCoupling coupling = make_cmfd_coupling(reactor, xs);
     // D̂ set on one side of the interface only: the two nodes disagree on the face.
     coupling.d_hat[face_slot(0, Face::x_plus, 0)] = 0.1;
-    EXPECT_DEATH(static_cast<void>(assemble_cmfd_system(reactor, coupling, xs)), "");
+    EXPECT_DEATH(
+        static_cast<void>(assemble_cmfd_system(reactor, coupling, xs, Parallelism::serial())), "");
+}
+
+namespace {
+
+// Bit pattern of a double: equal patterns are equal values, including the sign of zero.
+[[nodiscard]] std::uint64_t bits_of(double value) {
+    return std::bit_cast<std::uint64_t>(value);
+}
+
+// The stored entries of `got` and `want` agree in position and bit pattern, row by row.
+void expect_same_matrix(const SparseMatrix& got, const SparseMatrix& want) {
+    ASSERT_EQ(got.rows(), want.rows());
+    ASSERT_EQ(got.cols(), want.cols());
+    ASSERT_EQ(got.nonZeros(), want.nonZeros());
+    for (Eigen::Index row = 0; row < want.outerSize(); ++row) {
+        SparseMatrix::InnerIterator got_it(got, row);
+        for (SparseMatrix::InnerIterator want_it(want, row); want_it; ++want_it, ++got_it) {
+            ASSERT_TRUE(static_cast<bool>(got_it));
+            EXPECT_EQ(got_it.index(), want_it.index());
+            EXPECT_EQ(bits_of(got_it.value()), bits_of(want_it.value()));
+        }
+        EXPECT_FALSE(static_cast<bool>(got_it));
+    }
+}
+
+} // namespace
+
+// Layout of 26 nodes in a 3 × 3 × 3 lattice with the centre position excluded: each row holds the
+// nodes of its y line in increasing x, and the excluded centre leaves a gap that is not a
+// neighbour.
+TEST(CmfdSolve, LayoutNumbersNodesRowByRowAndKeepsGapsApart) {
+    const ReactorDescription reactor =
+        make_reactor(uniform_widths(9.0, 3), uniform_widths(9.0, 3), uniform_widths(9.0, 3),
+                     all_faces(BoundaryKind::reflective), boundary(BoundaryKind::vacuum), {13});
+    ASSERT_EQ(reactor.node_count(), 26U);
+    const CmfdLayout layout = make_cmfd_layout(reactor);
+    EXPECT_EQ(layout.planes, 3U);
+    EXPECT_EQ(layout.rows_per_plane, 3U);
+    ASSERT_EQ(layout.row_begin.size(), (3U * 3U) + 1U);
+    EXPECT_EQ(layout.row_begin.front(), 0U);
+    EXPECT_EQ(layout.row_begin.back(), 26U);
+    // Row 4 is (k = 1, j = 1): x = 0 and x = 2 remain, the excluded x = 1 leaves a gap.
+    EXPECT_EQ(layout.row_begin[5] - layout.row_begin[4], 2U);
+    ASSERT_EQ(layout.neighbours.size(), reactor.node_count());
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        for (std::size_t f = 0; f < face_count; ++f) {
+            EXPECT_EQ(layout.neighbours[node][f],
+                      neighbour_of(reactor, node, static_cast<Face>(f)));
+        }
+    }
+    EXPECT_EQ(layout.neighbours[layout.row_begin[4]][static_cast<std::size_t>(Face::x_plus)], -1);
+}
+
+// The matrices and the layout are bit-for-bit the same for every thread count. 6 × 6 × 4 = 144
+// nodes span three node blocks, and the couplings are randomised so that the rows are non-trivial.
+TEST(CmfdSolve, AssemblyIsBitIdenticalForEveryThreadCount) {
+    const ReactorDescription reactor =
+        make_reactor(uniform_widths(5.0, 6), uniform_widths(5.0, 6), uniform_widths(5.0, 4),
+                     all_faces(BoundaryKind::reflective));
+    ValueStream rng(0xC0FFEE01ULL);
+    std::vector<NodeCrossSections> xs;
+    xs.reserve(reactor.node_count());
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        xs.push_back(make_cross_sections(rng.uniform(0.3, 1.5), rng.uniform(0.2, 0.9), 0.01, 0.08,
+                                         0.017, rng.uniform(0.001, 0.02), rng.uniform(0.05, 0.2)));
+    }
+    CmfdCoupling coupling = make_cmfd_coupling(reactor, xs);
+    randomize_d_hat(coupling, rng);
+
+    const CmfdSystem reference = assemble_cmfd_system(reactor, coupling, xs, Parallelism::serial());
+    for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
+        const CmfdSystem system = assemble_cmfd_system(reactor, coupling, xs, Parallelism(threads));
+        expect_same_matrix(system.migration, reference.migration);
+        expect_same_matrix(system.production, reference.production);
+        EXPECT_EQ(system.layout.row_begin, reference.layout.row_begin);
+        EXPECT_EQ(system.layout.neighbours, reference.layout.neighbours);
+    }
 }
 
 } // namespace nts::test

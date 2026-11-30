@@ -189,7 +189,7 @@ void expect_defaults(const SolverOptions& options) {
     EXPECT_DOUBLE_EQ(options.fission_source_l2_tolerance, 5e-5);
     EXPECT_DOUBLE_EQ(options.fission_source_linf_tolerance, 5e-4);
     EXPECT_DOUBLE_EQ(options.inner_reduction, 0.01);
-    EXPECT_EQ(options.inner_iteration_limit, 1);
+    EXPECT_EQ(options.inner_iteration_limit, 5);
     EXPECT_EQ(options.outer_iteration_limit, 1000);
     EXPECT_EQ(options.nodal_update_period, 5);
     EXPECT_DOUBLE_EQ(options.coupling_relaxation, 1.0);

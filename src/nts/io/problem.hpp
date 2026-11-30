@@ -104,7 +104,7 @@ struct SolverOptions {
     double fission_source_l2_tolerance = 5.0e-5;   // TM Eq. (4.10)
     double fission_source_linf_tolerance = 5.0e-4; // TM Eq. (4.10)
     double inner_reduction = 0.01;                 // TM §4.5
-    std::int64_t inner_iteration_limit = 1;
+    std::int64_t inner_iteration_limit = 5;        // PARCS §10.1.7 (3 or 5 for irregular cases)
     std::int64_t outer_iteration_limit = 1000;
     std::int64_t nodal_update_period = 5; // TM §6.1
     double coupling_relaxation = 1.0;     // TM §6.2

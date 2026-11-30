@@ -31,6 +31,11 @@ include(CTest)
 find_package(HDF5 1.14 REQUIRED COMPONENTS C CXX)
 find_package(Eigen3 5.0 REQUIRED CONFIG)
 
+# OpenMP runs the work blocks of the execution layer (nts/common/parallel.cpp), with the
+# compiler's own runtime: GCC's libgomp, Clang's libomp (Clang's -fopenmp=libgomp would ignore
+# every OpenMP directive).
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
 set(NTS_BUILD_PRESET "none" CACHE STRING "Name of the CMake preset that configured this build")
 set(NTS_BUILD_INFO_HEADER "${CMAKE_BINARY_DIR}/generated/nts/common/build_info_values.hpp")
 add_custom_target(nts_build_info
