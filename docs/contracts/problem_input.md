@@ -172,6 +172,7 @@ default. Every member is a scalar dataset.
 | `kernel` | — | string | `finite_difference` (D̂ = 0), `nem`, `anm` or `hybrid` | `hybrid` | TM §5.8 |
 | `kernel_switch_threshold` | ε_k of TM Eq. (5.27) | float64 | finite, ≥ 0 | 0.01 | O8 |
 | `transverse_leakage` | — | string | `quadratic` (TM Eqs. (5.4)–(5.6)) or `flat` (ρ1 = ρ2 = 0) | `quadratic` | TM §5.2 |
+| `wielandt_shift_rule` | — | string | `safeguarded` (k_s = max(k_hi, k) + δk after the first iteration after a matrix change, TM Eq. (4.12)) or `parcs` (k_s = k + δk every iteration) | `safeguarded` | TM §4.7 |
 | `wielandt_shift` | δk of TM Eq. (4.8) | float64 | finite, > 0 | 0.04 | TM §4.4 |
 | `eigenvalue_tolerance` | ε_k of TM Eq. (4.10) | float64 | finite, > 0 | 5e-6 | TM §4.6 |
 | `fission_source_l2_tolerance` | ε_L2 | float64 | finite, > 0 | 5e-5 | TM §4.6 |
@@ -184,7 +185,7 @@ default. Every member is a scalar dataset.
 | `adjoint` | — | integer | 0 (off) or 1 (on) | 0 | — |
 | `allow_table_clamps` | — | integer | 0 (a node state outside its tables is an input error) or 1 (clamped and counted) | 0 | [OURS] (§6) |
 
-The first thirteen are the **solver options**. The two ε_k are different quantities: the
+The first fourteen are the **solver options**. The two ε_k are different quantities: the
 kernel switch threshold compares k∞ with k_eff in a node; the eigenvalue tolerance bounds the
 change of k_eff between outer iterations. The tolerance defaults are PARCS's production
 values (milestone 1 plan §2.1); verification runs set the tighter ones explicitly. PARCS
@@ -265,3 +266,4 @@ changes and of the problem input.
 | 2026-11-29 | Rule wording above, the Captain's decision: a new setting is additive when its default selects a changed engine method recorded under `methods/` and a value of the setting reproduces the earlier method; it was "a new setting with a default that reproduces the version-2 behaviour". No input changes meaning. |
 | 2026-11-29 | Default of `inner_iteration_limit` (§7) changed from 1 to 5, the Captain's decision (milestone 1 plan §3 PostM1.6-x1): with the BILU3D preconditioner, N_in = 1 diverged on the three-dimensional IAEA benchmark (PARCS §10.1.7 allows 3 or 5). Format version 2 kept, by the orchestrator's reading pending the Captain's confirmation, because the setting limits iteration effort only: the converged solution is the same within the input's tolerances (TM §4.5), only round-off and iteration counts change, the value used is recorded in the output's `run_record/options/inner_iteration_limit`, and an input that sets 1 reproduces the earlier inner iteration. |
 | 2026-11-30 | The Captain confirmed format version 2 for the `inner_iteration_limit` default change of 2026-11-29. |
+| 2026-11-30 | Additive, format version 2 kept: the setting `wielandt_shift_rule` (§7), `safeguarded` (default) or `parcs`. The default changes the engine's eigenvalue method (TM §4.7, departure D6): the outer iteration takes the safeguarded shift of TM Eq. (4.12) and a positivity continuation, where the engine before sub-milestone 1.9 took k + δk every iteration; `parcs` reproduces that earlier method bit for bit. The method used is recorded in the output's `methods/eigenvalue_iteration` and `options/wielandt_shift_rule`. |

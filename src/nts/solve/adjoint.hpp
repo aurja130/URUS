@@ -31,10 +31,11 @@ struct AdjointSolution {
 // Preconditions: final_system square with M and F of the same shape; forward_flux.size() ==
 // rows; volume_cm3.size() == node count; all volumes > 0; Σ V S > 0, and the adjoint's fission
 // weight Σ V φ*₁ S > 0 before scaling (both asserted).
-[[nodiscard]] AdjointSolution solve_adjoint(const CmfdSystem& final_system,
-                                            std::span<const double> forward_flux,
-                                            std::span<const double> volume_cm3,
-                                            const SolverOptions& options,
-                                            const Parallelism& parallelism);
+// The observer, if given, receives each outer iteration of the adjoint eigenvalue solve (see
+// solve_eigenvalue).
+[[nodiscard]] AdjointSolution
+solve_adjoint(const CmfdSystem& final_system, std::span<const double> forward_flux,
+              std::span<const double> volume_cm3, const SolverOptions& options,
+              const Parallelism& parallelism, const OuterIterationObserver& observer = {});
 
 } // namespace nts

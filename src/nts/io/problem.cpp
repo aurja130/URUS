@@ -87,6 +87,16 @@ std::string_view transverse_leakage_name(TransverseLeakage shape) {
     std::unreachable();
 }
 
+std::string_view wielandt_shift_rule_name(WielandtShiftRule rule) {
+    switch (rule) {
+    case WielandtShiftRule::safeguarded:
+        return "safeguarded";
+    case WielandtShiftRule::parcs:
+        return "parcs";
+    }
+    std::unreachable();
+}
+
 namespace {
 
 using detail::check_units;
@@ -128,9 +138,10 @@ constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
 constexpr std::array<std::string_view, 2> composition_members{"library_set", "library_composition"};
 constexpr std::array<std::string_view, 5> initial_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature", "boron"};
-constexpr std::array<std::string_view, 14> settings_members{"kernel",
+constexpr std::array<std::string_view, 15> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
+                                                            "wielandt_shift_rule",
                                                             "wielandt_shift",
                                                             "eigenvalue_tolerance",
                                                             "fission_source_l2_tolerance",
@@ -1396,6 +1407,10 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
     read_named_choice(reporter, group, settings.root_path, "transverse_leakage",
                       std::array{TransverseLeakage::quadratic, TransverseLeakage::flat},
                       transverse_leakage_name, "quadratic or flat", options.transverse_leakage);
+    read_named_choice(reporter, group, settings.root_path, "wielandt_shift_rule",
+                      std::array{WielandtShiftRule::safeguarded, WielandtShiftRule::parcs},
+                      wielandt_shift_rule_name, "safeguarded or parcs",
+                      options.wielandt_shift_rule);
     read_float_options(reporter, group, settings.root_path, options);
     read_integer_options(reporter, group, settings.root_path, options);
     read_flag(reporter, group, settings.root_path, "adjoint", options.adjoint);

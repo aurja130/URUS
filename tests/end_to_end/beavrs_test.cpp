@@ -41,8 +41,8 @@ constexpr std::size_t excluded_columns = 32;                  // (x, y) columns 
 constexpr std::size_t fuel_nodes = fuel_nodes_per_plane * nz; // 3281
 constexpr std::size_t excluded_nodes = excluded_columns * nz; // 544
 constexpr std::string_view adjoint_method =
-    "Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), "
-    "PARCS §9.4)";
+    "Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final CMFD "
+    "system (TM Eqs. (4.12), (9.1), PARCS §9.4)";
 
 std::string shell_quote(const std::string& text) {
     std::string quoted{"'"};
@@ -262,10 +262,22 @@ protected:
         EXPECT_EQ(scalar_double(options, "eigenvalue_tolerance"), 5e-6);
         EXPECT_EQ(scalar_double(options, "fission_source_l2_tolerance"), 5e-5);
         EXPECT_EQ(scalar_double(options, "fission_source_linf_tolerance"), 5e-4);
+        EXPECT_EQ(scalar_string(options, "wielandt_shift_rule"), "safeguarded");
 
         const H5::Group methods = record.openGroup("methods");
         EXPECT_EQ(scalar_string(methods, "kernel"), kernel);
         EXPECT_EQ(scalar_string(methods, "adjoint_iteration"), std::string(adjoint_method));
+        EXPECT_EQ(scalar_int(convergence, "non_positive_flux_entries"), 0);
+        EXPECT_EQ(scalar_int(adjoint_convergence, "non_positive_flux_entries"), 0);
+        if (kernel == "finite_difference") {
+            // The finite-difference brackets are proven and each contains its k_eff.
+            EXPECT_EQ(scalar_int(convergence, "eigenvalue_bracket_proven"), 1);
+            EXPECT_LE(scalar_double(convergence, "eigenvalue_lower_bound"), k_eff);
+            EXPECT_GE(scalar_double(convergence, "eigenvalue_upper_bound"), k_eff);
+            EXPECT_EQ(scalar_int(adjoint_convergence, "eigenvalue_bracket_proven"), 1);
+            EXPECT_LE(scalar_double(adjoint_convergence, "eigenvalue_lower_bound"), adjoint_k_eff);
+            EXPECT_GE(scalar_double(adjoint_convergence, "eigenvalue_upper_bound"), adjoint_k_eff);
+        }
 
         std::cout << std::format(
             "[beavrs {}] k_eff = {:.10f}, adjoint k_eff = {:.10f}, difference = {:.3e}\n"
@@ -290,6 +302,17 @@ protected:
             scalar_double(adjoint_convergence, "fission_source_l2_change"),
             scalar_double(adjoint_convergence, "fission_source_linf_change"),
             scalar_double(adjoint_convergence, "residual"));
+        std::cout << std::format(
+            "[beavrs {}] forward bracket = [{:.10f}, {:.10f}], proven = {}, non-positive = {}; "
+            "adjoint bracket = [{:.10f}, {:.10f}], proven = {}, non-positive = {}\n",
+            kernel, scalar_double(convergence, "eigenvalue_lower_bound"),
+            scalar_double(convergence, "eigenvalue_upper_bound"),
+            scalar_int(convergence, "eigenvalue_bracket_proven"),
+            scalar_int(convergence, "non_positive_flux_entries"),
+            scalar_double(adjoint_convergence, "eigenvalue_lower_bound"),
+            scalar_double(adjoint_convergence, "eigenvalue_upper_bound"),
+            scalar_int(adjoint_convergence, "eigenvalue_bracket_proven"),
+            scalar_int(adjoint_convergence, "non_positive_flux_entries"));
         ::testing::Test::RecordProperty("adjoint_k_eff_" + kernel,
                                         std::format("{:.10f}", adjoint_k_eff));
         ::testing::Test::RecordProperty("eigenvalue_difference_" + kernel,

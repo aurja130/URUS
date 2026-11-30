@@ -34,6 +34,7 @@ SETTINGS_KEYS = {
     "kernel",
     "kernel_switch_threshold",
     "transverse_leakage",
+    "wielandt_shift_rule",
     "wielandt_shift",
     "eigenvalue_tolerance",
     "fission_source_l2_tolerance",
@@ -61,6 +62,8 @@ SOLVER_OPTION_CASES: list[tuple[str, object]] = [
     ("kernel_switch_threshold", 0.05),
     ("transverse_leakage", pi.TransverseLeakage.FLAT),
     ("transverse_leakage", pi.TransverseLeakage.QUADRATIC),
+    ("wielandt_shift_rule", pi.WielandtShiftRule.SAFEGUARDED),
+    ("wielandt_shift_rule", pi.WielandtShiftRule.PARCS),
     ("wielandt_shift", 0.1),
     ("eigenvalue_tolerance", 1.0e-7),
     ("fission_source_l2_tolerance", 1.0e-6),
@@ -184,6 +187,7 @@ def _full_problem() -> pi.ProblemInput:
                 kernel=pi.KernelChoice.NEM,
                 kernel_switch_threshold=0.02,
                 transverse_leakage=pi.TransverseLeakage.FLAT,
+                wielandt_shift_rule=pi.WielandtShiftRule.PARCS,
                 wielandt_shift=0.05,
                 eigenvalue_tolerance=1.0e-6,
                 fission_source_l2_tolerance=1.0e-5,
@@ -362,6 +366,14 @@ def test_transverse_leakage_is_written_only_when_given(tmp_path: Path) -> None:
         assert "transverse_leakage" not in _group(file, "settings")
 
 
+def test_wielandt_shift_rule_is_written_only_when_given(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    settings = pi.SettingsDocument(solver_options=pi.SolverOptions(kernel=pi.KernelChoice.NEM))
+    pi.write_problem_input(_with_settings(_minimal_problem(), settings), path)
+    with h5py.File(str(path), "r") as file:
+        assert "wielandt_shift_rule" not in _group(file, "settings")
+
+
 def test_minimal_problem_round_trips_with_absent_optional_documents(tmp_path: Path) -> None:
     expected = _minimal_problem()
     actual = _round_trip(tmp_path, expected)
@@ -491,6 +503,7 @@ def test_raw_layout_matches_format_version_2(tmp_path: Path) -> None:
         assert set(settings.keys()) == {*SETTINGS_KEYS, "allow_table_clamps"}
         assert _text(_dataset(settings, "kernel")[()]) == "nem"
         assert _text(_dataset(settings, "transverse_leakage")[()]) == "flat"
+        assert _text(_dataset(settings, "wielandt_shift_rule")[()]) == "parcs"
         assert _dataset(settings, "adjoint").dtype.kind == "i"
         assert _dataset(settings, "adjoint")[()] == 1
         assert _dataset(settings, "outer_iteration_limit").dtype.kind == "i"

@@ -65,6 +65,38 @@ void expect_same_adjoint(const AdjointSolution& got, const AdjointSolution& want
         << "threads " << threads;
 }
 
+// Every convergence field of a solve, bit for bit: the TM §4.7 bracket, proof flags and checks
+// included.
+void expect_same_convergence(const ConvergenceState& got, const ConvergenceState& want,
+                             std::size_t threads) {
+    EXPECT_EQ(got.converged, want.converged) << "threads " << threads;
+    EXPECT_EQ(got.outer_iterations, want.outer_iterations) << "threads " << threads;
+    EXPECT_EQ(got.inner_iterations, want.inner_iterations) << "threads " << threads;
+    EXPECT_EQ(got.nodal_updates, want.nodal_updates) << "threads " << threads;
+    EXPECT_EQ(got.skipped_face_updates, want.skipped_face_updates) << "threads " << threads;
+    EXPECT_EQ(got.dominance_loss_faces, want.dominance_loss_faces) << "threads " << threads;
+    EXPECT_EQ(bits_of(got.eigenvalue_change), bits_of(want.eigenvalue_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.fission_source_l2_change), bits_of(want.fission_source_l2_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.fission_source_linf_change), bits_of(want.fission_source_linf_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.residual), bits_of(want.residual)) << "threads " << threads;
+    EXPECT_EQ(bits_of(got.coupling_correction_change), bits_of(want.coupling_correction_change))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.eigenvalue_lower_bound), bits_of(want.eigenvalue_lower_bound))
+        << "threads " << threads;
+    EXPECT_EQ(bits_of(got.eigenvalue_upper_bound), bits_of(want.eigenvalue_upper_bound))
+        << "threads " << threads;
+    EXPECT_EQ(got.eigenvalue_bracket_proven, want.eigenvalue_bracket_proven)
+        << "threads " << threads;
+    EXPECT_EQ(got.m_matrix, want.m_matrix) << "threads " << threads;
+    EXPECT_EQ(got.non_positive_flux_entries, want.non_positive_flux_entries)
+        << "threads " << threads;
+    EXPECT_EQ(got.fission_source_not_positive, want.fission_source_not_positive)
+        << "threads " << threads;
+}
+
 // A 10 × 10 × 11 core with the four corner columns excluded: 1056 nodes, 2112 unknowns, 17 node
 // blocks. Widths of 8, 10 and 12 cm alternate along each axis. Faces: x- reflective, y- albedo
 // {0.3, 0.6}, z- reflective, the rest vacuum; the exterior of the excluded columns is albedo
@@ -189,10 +221,19 @@ struct Solution {
     return result;
 }
 
-class ThreadInvariance : public testing::TestWithParam<KernelChoice> {};
+// One case of the invariance test: the kernel and the Wielandt shift rule (TM §4.7).
+struct ThreadCase {
+    KernelChoice kernel;
+    WielandtShiftRule rule;
+};
 
-[[nodiscard]] std::string kernel_name(const testing::TestParamInfo<KernelChoice>& info) {
-    return info.param == KernelChoice::hybrid ? "Hybrid" : "FiniteDifference";
+class ThreadInvariance : public testing::TestWithParam<ThreadCase> {};
+
+[[nodiscard]] std::string case_name(const testing::TestParamInfo<ThreadCase>& info) {
+    const std::string kernel =
+        info.param.kernel == KernelChoice::hybrid ? "Hybrid" : "FiniteDifference";
+    const std::string rule = info.param.rule == WielandtShiftRule::parcs ? "Parcs" : "Safeguarded";
+    return kernel + rule;
 }
 
 } // namespace
@@ -206,7 +247,8 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
     const Core core = make_core();
     ASSERT_EQ(core.reactor.node_count(), 1056U);
     SolverOptions options = verification_options();
-    options.kernel = GetParam();
+    options.kernel = GetParam().kernel;
+    options.wielandt_shift_rule = GetParam().rule;
     options.adjoint = true;
 
     const Solution reference = solve(core, options, Parallelism::serial());
@@ -223,8 +265,9 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
     expect_same_bits(engine.volume_cm3, reference.volume_cm3, 1);
     EXPECT_EQ(engine.convergence.outer_iterations, reference.convergence.outer_iterations);
     EXPECT_EQ(engine.convergence.nodal_updates, reference.convergence.nodal_updates);
-    ASSERT_TRUE(engine.adjoint.has_value());
-    ASSERT_TRUE(reference.adjoint.has_value());
+    if (!engine.adjoint || !reference.adjoint) {
+        FAIL() << "no adjoint solution";
+    }
     expect_same_adjoint(*engine.adjoint, *reference.adjoint, 1);
 
     for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
@@ -234,31 +277,21 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
         expect_same_bits(state.power_w, reference.power_w, threads);
         expect_same_bits(state.volume_cm3, reference.volume_cm3, threads);
         expect_same_bits(state.d_hat, reference.d_hat, threads);
-        ASSERT_TRUE(state.adjoint.has_value()) << "threads " << threads;
+        if (!state.adjoint) {
+            FAIL() << "no adjoint solution at threads " << threads;
+        }
         expect_same_adjoint(*state.adjoint, *reference.adjoint, threads);
 
-        const ConvergenceState& got = state.convergence;
-        const ConvergenceState& want = reference.convergence;
-        EXPECT_EQ(got.converged, want.converged) << "threads " << threads;
-        EXPECT_EQ(got.outer_iterations, want.outer_iterations) << "threads " << threads;
-        EXPECT_EQ(got.inner_iterations, want.inner_iterations) << "threads " << threads;
-        EXPECT_EQ(got.nodal_updates, want.nodal_updates) << "threads " << threads;
-        EXPECT_EQ(got.skipped_face_updates, want.skipped_face_updates) << "threads " << threads;
-        EXPECT_EQ(got.dominance_loss_faces, want.dominance_loss_faces) << "threads " << threads;
-        EXPECT_EQ(bits_of(got.eigenvalue_change), bits_of(want.eigenvalue_change))
-            << "threads " << threads;
-        EXPECT_EQ(bits_of(got.fission_source_l2_change), bits_of(want.fission_source_l2_change))
-            << "threads " << threads;
-        EXPECT_EQ(bits_of(got.fission_source_linf_change), bits_of(want.fission_source_linf_change))
-            << "threads " << threads;
-        EXPECT_EQ(bits_of(got.residual), bits_of(want.residual)) << "threads " << threads;
-        EXPECT_EQ(bits_of(got.coupling_correction_change), bits_of(want.coupling_correction_change))
-            << "threads " << threads;
+        expect_same_convergence(state.convergence, reference.convergence, threads);
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(Kernels, ThreadInvariance,
-                         testing::Values(KernelChoice::finite_difference, KernelChoice::hybrid),
-                         kernel_name);
+INSTANTIATE_TEST_SUITE_P(
+    Kernels, ThreadInvariance,
+    testing::Values(ThreadCase{KernelChoice::finite_difference, WielandtShiftRule::safeguarded},
+                    ThreadCase{KernelChoice::finite_difference, WielandtShiftRule::parcs},
+                    ThreadCase{KernelChoice::hybrid, WielandtShiftRule::safeguarded},
+                    ThreadCase{KernelChoice::hybrid, WielandtShiftRule::parcs}),
+    case_name);
 
 } // namespace nts::test

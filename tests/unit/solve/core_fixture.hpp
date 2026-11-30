@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <ostream>
 #include <vector>
 
 namespace nts::test {
@@ -54,3 +55,13 @@ make_cross_sections(double d1_cm, double d2_cm, double absorption1_per_cm,
 [[nodiscard]] SolverOptions verification_options();
 
 } // namespace nts::test
+
+namespace nts {
+
+// GoogleTest prints a Wielandt shift rule by its settings name, so the CTest names of the tests
+// parametrized by the rule end in `safeguarded` or `parcs`.
+inline std::ostream& operator<<(std::ostream& stream, WielandtShiftRule rule) {
+    return stream << wielandt_shift_rule_name(rule);
+}
+
+} // namespace nts

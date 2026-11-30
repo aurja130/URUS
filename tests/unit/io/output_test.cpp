@@ -307,6 +307,10 @@ void add_convergence_members(Members& table, const std::string& group) {
     add_member(table, group + "/fission_source_linf_change", "dataset", "float64", {}, "1");
     add_member(table, group + "/residual", "dataset", "float64", {}, "1");
     add_member(table, group + "/coupling_correction_change", "dataset", "float64", {}, "1");
+    add_member(table, group + "/eigenvalue_lower_bound", "dataset", "float64", {}, "1");
+    add_member(table, group + "/eigenvalue_upper_bound", "dataset", "float64", {}, "1");
+    add_member(table, group + "/eigenvalue_bracket_proven", "dataset", "int64");
+    add_member(table, group + "/non_positive_flux_entries", "dataset", "int64");
 }
 
 // Output contract §3-§6, format version 2: every member, both ways. Written for the test
@@ -349,6 +353,7 @@ Members contract_members(bool with_adjoint) {
     add_member(table, "/run_record/options/kernel", "dataset", "utf8");
     add_member(table, "/run_record/options/kernel_switch_threshold", "dataset", "float64");
     add_member(table, "/run_record/options/transverse_leakage", "dataset", "utf8");
+    add_member(table, "/run_record/options/wielandt_shift_rule", "dataset", "utf8");
     add_member(table, "/run_record/options/wielandt_shift", "dataset", "float64");
     add_member(table, "/run_record/options/eigenvalue_tolerance", "dataset", "float64");
     add_member(table, "/run_record/options/fission_source_l2_tolerance", "dataset", "float64");
@@ -529,9 +534,10 @@ TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
     EXPECT_EQ(int_dataset(adjoint_convergence, "outer_iterations"), 7);
     EXPECT_EQ(double_dataset(adjoint_convergence, "residual"), 6.0e-9);
     EXPECT_EQ(string_attribute(adjoint_convergence.openDataSet("residual"), "units"), "1");
-    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "adjoint_iteration"),
-              "Wielandt-shifted inverse iteration on the transposed final CMFD system "
-              "(TM Eq. (9.1), PARCS §9.4)");
+    EXPECT_EQ(
+        string_dataset(run_record.openGroup("methods"), "adjoint_iteration"),
+        "Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final "
+        "CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)");
 }
 
 TEST(RunRecord, FileMembersMatchOutputContract) {
@@ -586,6 +592,8 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     EXPECT_EQ(string_dataset(options, "kernel"), kernel);
     const std::string transverse(nts::transverse_leakage_name(record.options.transverse_leakage));
     EXPECT_EQ(string_dataset(options, "transverse_leakage"), transverse);
+    const std::string shift_rule(nts::wielandt_shift_rule_name(record.options.wielandt_shift_rule));
+    EXPECT_EQ(string_dataset(options, "wielandt_shift_rule"), shift_rule);
     EXPECT_EQ(double_dataset(options, "eigenvalue_tolerance"), record.options.eigenvalue_tolerance);
     EXPECT_EQ(int_dataset(options, "outer_iteration_limit"), record.options.outer_iteration_limit);
     EXPECT_EQ(int_dataset(options, "allow_table_clamps"), 0);
@@ -593,6 +601,9 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     const H5::Group methods = run_record.openGroup("methods");
     EXPECT_EQ(string_dataset(methods, "kernel"), kernel);
     EXPECT_EQ(string_dataset(methods, "transverse_leakage"), transverse);
+    EXPECT_EQ(
+        string_dataset(methods, "eigenvalue_iteration"),
+        "Wielandt-shifted inverse iteration with the safeguarded shift (TM Eqs. (4.8)-(4.12))");
     EXPECT_EQ(string_dataset(methods, "linear_solver"), "BiCGSTAB (PARCS §3.2.1)");
     EXPECT_EQ(string_dataset(methods, "preconditioner"), "BILU3D (PARCS §3.2.3-3.2.6)");
 
@@ -630,6 +641,47 @@ TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
     const H5::Group run_record = h5.openGroup("run_record");
     EXPECT_EQ(string_dataset(run_record.openGroup("options"), "transverse_leakage"), "flat");
     EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "transverse_leakage"), "flat");
+}
+
+TEST(RunRecord, WritesParcsShiftRuleToOptionsAndMethods) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.options.wielandt_shift_rule = nts::WielandtShiftRule::parcs;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_EQ(string_dataset(run_record.openGroup("options"), "wielandt_shift_rule"), "parcs");
+    const H5::Group methods = run_record.openGroup("methods");
+    EXPECT_EQ(string_dataset(methods, "eigenvalue_iteration"),
+              "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))");
+    EXPECT_EQ(string_dataset(methods, "adjoint_iteration"),
+              "Wielandt-shifted inverse iteration on the transposed final CMFD system "
+              "(TM Eq. (9.1), PARCS §9.4)");
+}
+
+TEST(RunRecord, WritesBracketProofAndNonPositiveCounts) {
+    const nts::ReactorDescription reactor = test_reactor();
+    nts::SteadyState state = test_state(reactor);
+    state.convergence.eigenvalue_lower_bound = 1.1;
+    state.convergence.eigenvalue_upper_bound = 1.2;
+    state.convergence.eigenvalue_bracket_proven = true;
+    state.convergence.non_positive_flux_entries = 0;
+    const nts::RunRecord record = test_record(state, {});
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group convergence = h5.openGroup("run_record").openGroup("convergence");
+    EXPECT_EQ(double_dataset(convergence, "eigenvalue_lower_bound"), 1.1);
+    EXPECT_EQ(double_dataset(convergence, "eigenvalue_upper_bound"), 1.2);
+    EXPECT_EQ(string_attribute(convergence.openDataSet("eigenvalue_upper_bound"), "units"), "1");
+    EXPECT_EQ(int_dataset(convergence, "eigenvalue_bracket_proven"), 1);
+    EXPECT_EQ(int_dataset(convergence, "non_positive_flux_entries"), 0);
 }
 
 TEST(RunRecord, ClampedRunWritesStatusFourAndClampCounts) {
@@ -722,6 +774,80 @@ TEST(RunRecord, ConvergedAdjointWithClampsIsStatusFour) {
     EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
     EXPECT_FALSE(result.valid);
     EXPECT_EQ(result.reason, "converged with table clamps: 3 node-axis clamps");
+}
+
+TEST(RunRecord, ForwardPositivityStopIsNotAnOuterLimitStop) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.converged = false;
+    convergence.fission_source_not_positive = true;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not converged: fission source not positive at outer iteration 12");
+}
+
+TEST(RunRecord, NonPositiveForwardFluxIsNotTheFundamentalModeWithMMatrix) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.m_matrix = true;
+    convergence.non_positive_flux_entries = 1116;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not the fundamental mode: 1116 non-positive flux entries");
+}
+
+TEST(RunRecord, NonPositiveForwardFluxUnderCouplingWithoutMMatrix) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.m_matrix = false;
+    convergence.non_positive_flux_entries = 4;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason,
+              "non-positive flux under coupling corrections: 4 non-positive flux entries");
+}
+
+TEST(RunRecord, AdjointPositivityStopIsNamedWithItsIteration) {
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->converged = false;
+    adjoint->fission_source_not_positive = true;
+    adjoint->outer_iterations = 7;
+    const nts::RunClassification result =
+        nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason,
+              "not converged: adjoint fission source not positive at outer iteration 7");
+}
+
+TEST(RunRecord, NonPositiveAdjointFluxReasonFollowsTheMMatrixTest) {
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->m_matrix = true;
+    adjoint->non_positive_flux_entries = 3;
+    nts::RunClassification result =
+        nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_EQ(result.reason, "not the fundamental mode: 3 non-positive adjoint flux entries");
+
+    adjoint->m_matrix = false;
+    result = nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_EQ(result.reason, "non-positive nodal adjoint: 3 non-positive adjoint flux entries");
+}
+
+TEST(RunRecord, ForwardNonPositiveFluxWinsOverAdjointOuterLimit) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.m_matrix = true;
+    convergence.non_positive_flux_entries = 2;
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->converged = false;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_EQ(result.reason, "not the fundamental mode: 2 non-positive flux entries");
 }
 
 TEST(RunRecord, MissingDirectoryIsAnErrorAndCreatesNothing) {

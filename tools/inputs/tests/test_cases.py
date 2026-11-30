@@ -168,6 +168,8 @@ def test_adjoint_not_converged_limits_the_outer_iterations_at_production_toleran
     assert options.kernel == pi.KernelChoice.FINITE_DIFFERENCE
     assert options.adjoint is True
     assert options.outer_iteration_limit == cases.ADJOINT_OUTER_ITERATION_LIMIT
+    assert options.wielandt_shift == cases.ADJOINT_NOT_CONVERGED_WIELANDT_SHIFT
+    assert options.inner_iteration_limit == cases.ADJOINT_NOT_CONVERGED_INNER_ITERATION_LIMIT
     assert options.eigenvalue_tolerance is None
     assert options.fission_source_l2_tolerance is None
     assert options.fission_source_linf_tolerance is None

@@ -324,6 +324,7 @@ TEST(EigenvalueSolve, NodalUpdateReceivesPositiveFissionSourcesFromAnIndefiniteS
 
     SolverOptions options = verification_options();
     options.wielandt_shift = minimum_wielandt_shift;
+    options.wielandt_shift_rule = WielandtShiftRule::parcs;
     options.nodal_update_period = 1;
     std::vector<HookCall> calls;
     const EigenvalueSolution solution =
@@ -333,6 +334,145 @@ TEST(EigenvalueSolve, NodalUpdateReceivesPositiveFissionSourcesFromAnIndefiniteS
     for (const HookCall& call : calls) {
         EXPECT_GT(call.production_sum, 0.0);
     }
+}
+
+namespace {
+
+// Appends each outer iteration report to `reports`.
+[[nodiscard]] OuterIterationObserver
+recording_observer(std::vector<OuterIterationReport>& reports) {
+    return [&reports](const OuterIterationReport& report) { reports.push_back(report); };
+}
+
+[[nodiscard]] CmfdSystem slab_system(const Slab& slab) {
+    return assemble_cmfd_system(slab.reactor, make_cmfd_coupling(slab.reactor, slab.xs), slab.xs,
+                                Parallelism::serial());
+}
+
+} // namespace
+
+// TM §4.7: the PARCS rule shifts every outer iteration by δk from the last eigenvalue (Eq. (4.8)),
+// and it gives no bracket bound (eigenvalue_bracket_proven is false).
+TEST(EigenvalueSolve, ParcsRuleShiftsByTheLastEigenvalueAndProvesNoBracket) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    options.wielandt_shift_rule = WielandtShiftRule::parcs;
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), {}, recording_observer(reports));
+    ASSERT_TRUE(solution.convergence.converged);
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().shifted_eigenvalue, 1.0 + options.wielandt_shift);
+    for (std::size_t j = 1; j < reports.size(); ++j) {
+        EXPECT_EQ(reports[j].shifted_eigenvalue, reports[j - 1].k_eff + options.wielandt_shift);
+    }
+    EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+}
+
+// TM Eq. (4.12): the first outer iteration is unshifted (k_hi = +inf); afterwards
+// k_s = max(k_hi, k) + δk from the bracket upper bound and eigenvalue of the iteration before.
+TEST(EigenvalueSolve, SafeguardedShiftStartsUnshiftedAndFollowsTheBracket) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    const SolverOptions options = verification_options();
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), {}, recording_observer(reports));
+    ASSERT_TRUE(solution.convergence.converged);
+    ASSERT_GE(reports.size(), 2U);
+    EXPECT_TRUE(std::isinf(reports.front().shifted_eigenvalue));
+    for (std::size_t j = 1; j < reports.size(); ++j) {
+        const OuterIterationReport& before = reports[j - 1];
+        if (std::isinf(before.upper_bound)) {
+            EXPECT_TRUE(std::isinf(reports[j].shifted_eigenvalue));
+        } else {
+            EXPECT_EQ(reports[j].shifted_eigenvalue,
+                      std::max(before.upper_bound, before.k_eff) + options.wielandt_shift);
+        }
+    }
+}
+
+// TM Eq. (4.11): every outer iteration's bracket contains the eigenvalue k0, however early the
+// inner solves stop: here after one inner iteration each.
+TEST(EigenvalueSolve, SafeguardedBracketContainsTheEigenvalueAtEveryOuterIteration) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    options.inner_iteration_limit = 1;
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), {}, recording_observer(reports));
+    ASSERT_TRUE(solution.convergence.converged);
+    ASSERT_FALSE(reports.empty());
+    const double k0 = solution.k_eff;
+    const double tolerance = 1.0e-9 * k0;
+    for (const OuterIterationReport& report : reports) {
+        EXPECT_LE(report.lower_bound, k0 + tolerance);
+        EXPECT_GE(report.upper_bound + tolerance, k0);
+    }
+}
+
+// TM Eq. (4.12): the bracket restarts at a matrix change. With a nodal update after every outer
+// iteration, no iteration has a bracket bound to shift by, so every iteration is unshifted.
+TEST(EigenvalueSolve, EveryIterationAfterANodalUpdateIsUnshifted) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    std::vector<HookCall> calls;
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), recording_hook(system, calls),
+                         recording_observer(reports));
+    ASSERT_GE(reports.size(), 2U);
+    for (const OuterIterationReport& report : reports) {
+        EXPECT_TRUE(std::isinf(report.shifted_eigenvalue));
+    }
+    EXPECT_EQ(static_cast<std::int64_t>(calls.size()), solution.convergence.nodal_updates);
+}
+
+// TM §4.7: the finite-difference matrix is an M-matrix, so the safeguarded bracket is proven on it;
+// the PARCS rule proves no bracket. The converged flux is positive at every entry.
+TEST(EigenvalueSolve, MMatrixAndBracketProofFollowTheShiftRule) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    const EigenvalueSolution safeguarded = solve_eigenvalue(system, options, Parallelism::serial());
+    EXPECT_TRUE(safeguarded.convergence.m_matrix);
+    EXPECT_TRUE(safeguarded.convergence.eigenvalue_bracket_proven);
+    EXPECT_TRUE(std::isfinite(safeguarded.convergence.eigenvalue_upper_bound));
+    EXPECT_EQ(safeguarded.convergence.non_positive_flux_entries, 0);
+
+    options.wielandt_shift_rule = WielandtShiftRule::parcs;
+    const EigenvalueSolution parcs = solve_eigenvalue(system, options, Parallelism::serial());
+    EXPECT_TRUE(parcs.convergence.m_matrix);
+    EXPECT_FALSE(parcs.convergence.eigenvalue_bracket_proven);
+    EXPECT_EQ(parcs.convergence.non_positive_flux_entries, 0);
+}
+
+// TM §4.7: a positive off-diagonal entry of M fails the M-matrix test, so no bracket is proven.
+TEST(EigenvalueSolve, PositiveOffDiagonalOfMFailsTheMMatrixTest) {
+    const Slab slab = make_slab();
+    CmfdSystem system = slab_system(slab);
+    Eigen::Index row = -1;
+    Eigen::Index col = -1;
+    for (Eigen::Index outer = 0; outer < system.migration.outerSize() && row < 0; ++outer) {
+        for (SparseMatrix::InnerIterator it(system.migration, outer); it; ++it) {
+            if (it.row() != it.col() && it.value() < 0.0) {
+                row = it.row();
+                col = it.col();
+                break;
+            }
+        }
+    }
+    ASSERT_GE(row, 0);
+    system.migration.coeffRef(row, col) = 1.0e-4;
+
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, verification_options(), Parallelism::serial());
+    EXPECT_FALSE(solution.convergence.m_matrix);
+    EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
 }
 
 } // namespace nts::test

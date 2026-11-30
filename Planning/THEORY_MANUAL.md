@@ -443,31 +443,43 @@ $k=1.1148782$ against $k_0=1.1815719$, 1116 non-positive flux entries; milestone
 has no guard. The rule below places $k_s$ above a proven upper bound on $k_0$. It is the Noda
 iteration (T. Noda, *Numer. Math.* 17, 382–386, 1971) relaxed by the margin $\delta k$.
 
-**Bound.** Let $\mathbf G=\mathbf F\mathbf M^{-1}$ act on fission sources at fissile nodes;
-$\mathbf G\boldsymbol\psi=k\boldsymbol\psi$ for every eigenpair of
-$\mathbf M\boldsymbol\phi=\lambda\mathbf F\boldsymbol\phi$. If $\mathbf M$ is a nonsingular
-M-matrix (non-positive off-diagonal entries and $\mathbf M^{-1}\ge0$) and the mesh is
-connected, $\mathbf G$ is entrywise positive, and $k_0$ is its dominant eigenvalue with a
-positive eigenvector (Perron; Birkhoff and Varga, *J. SIAM* 6, 1958). For $k_s>k_0$ the step
-(4.8) maps $\boldsymbol\psi^{(i)}$ to
-$\boldsymbol\psi^{(i+1)}=c\,\mathbf B_s\boldsymbol\psi^{(i)}$ with
-$c=1/k_\text{eff}^{(i)}-1/k_s^{(i)}>0$ and
-$\mathbf B_s=\mathbf G(\mathbf I-\mathbf G/k_s)^{-1}$, entrywise positive, whose dominant
-eigenvalue $\mu_0$ satisfies $1/k_0=1/k_s+1/\mu_0$. The Collatz–Wielandt inequalities
-$\min_m(\mathbf B_s\boldsymbol\psi)_m/\psi_m\le\mu_0\le\max_m(\mathbf B_s\boldsymbol\psi)_m/\psi_m$
-for $\boldsymbol\psi>0$ (Collatz, *Math. Z.* 48, 1942; Wielandt, *Math. Z.* 52, 1950) become,
-over the fissile nodes $m$:
+**Bound.** Let $\mathbf G=\mathbf F\mathbf M^{-1}$; its non-zero eigenvalues are those of
+$\mathbf M^{-1}\mathbf F$, so $k_0=\rho(\mathbf G)$. If $\mathbf M$ is a nonsingular M-matrix
+(non-positive off-diagonal entries and $\mathbf M^{-1}\ge0$), $\mathbf G\ge0$ and $k_0$ has a
+non-negative eigenvector (Perron; Birkhoff and Varga, *J. SIAM* 6, 1958). $\mathbf G$ is zero
+outside the fission rows $R$ (the rows of $\mathbf F$ with a non-zero entry), so $k_0$ is the
+spectral radius of its block on $R$. For any flux $\mathbf x$ let $\mathbf z=\mathbf M\mathbf x$,
+split into $\mathbf z_R$ and the rest $\mathbf z_N$. The Collatz–Wielandt inequalities (Collatz,
+*Math. Z.* 48, 1942; Wielandt, *Math. Z.* 52, 1950; for a matrix pair, Ma, Ding and Wei,
+arXiv:2303.01327, Corollary 2.1) applied to $\mathbf u=\mathbf z_R>0$, with
+$\mathbf G\mathbf u=\mathbf F\mathbf x-\mathbf F\mathbf M^{-1}\mathbf z_N$, give
 
 $$
-\frac{1}{k^{m,(i+1)}}=\frac{1}{k_s^{(i)}}+\left(\frac{1}{k_\text{eff}^{(i)}}-\frac{1}{k_s^{(i)}}\right)\frac{\psi^{m,(i)}}{\psi^{m,(i+1)}},\qquad
-\min_m k^{m,(i+1)}\le k_0\le\max_m k^{m,(i+1)} .
+\min_{i\in R}\frac{(\mathbf F\mathbf x)_i-\lVert\mathbf z_N^+\rVert_\infty(\mathbf F\mathbf w)_i}{z_i}
+\;\le\;k_0\;\le\;
+\max_{i\in R}\frac{(\mathbf F\mathbf x)_i+\lVert\mathbf z_N^-\rVert_\infty(\mathbf F\mathbf w)_i}{z_i},
 \tag{4.11}
 $$
 
-$\gamma$ of (4.9) is a mean of the same node ratios with positive weights, so
-$k_\text{eff}^{(i+1)}$ lies inside the bracket. The running bracket
-$k_\text{lo}^{(i)}=\max_j\min_m k^{m,(j)}$, $k_\text{hi}^{(i)}=\min_j\max_m k^{m,(j)}$ is taken
-over the outer iterations $j\le i$ since the matrix last changed (the start or a nodal update).
+where $\mathbf z_N^\pm$ are the positive and negative parts of $\mathbf z_N$ and $\mathbf w$ is a
+bound vector: $\mathbf w>0$ with $\mathbf M\mathbf w\ge\mathbf 1$. Then
+$\mathbf M^{-1}\mathbf 1\le\mathbf w$, so $-\lVert\mathbf z_N^-\rVert_\infty\mathbf w\le
+\mathbf M^{-1}\mathbf z_N\le\lVert\mathbf z_N^+\rVert_\infty\mathbf w$. A Z-matrix with such a
+$\mathbf w$ is a nonsingular M-matrix, so the bound vector also completes the M-matrix test. It is
+found once per matrix by solving $\mathbf M\mathbf w=\mathbf 1$ from the previous $\mathbf w$
+until $\mathbf w>0$ and $\mathbf M\mathbf w>0$ (at most 20 solves of §4.5), then scaled to
+$\min\mathbf M\mathbf w=1$. (4.11) is evaluated at the new flux $\mathbf x=\boldsymbol\phi^{(i+1)}$
+of every outer iteration, with $k_\text{lo}^{(i)}$, $k_\text{hi}^{(i)}$ its two sides and
+$k_\text{lo}\ge0$. It needs nothing from the inner solve: with an exact solve of (4.8)
+$\mathbf z_N=\mathbf 0$, and (4.11) becomes the node ratio
+$1/k^{m}=1/k_s+(1/k_\text{eff}-1/k_s)\,\psi^{m,(i)}/\psi^{m,(i+1)}$ of the Noda iteration; an
+inner solve stopped by §4.5 leaves $\mathbf z_N\ne\mathbf 0$, and the correction terms keep the
+bound. (Changed 2026-11-30 within milestone 1 plan §3 1.9. Previously (4.11) was the node ratio
+itself and the bracket its running intersection since the last matrix change; the ratio is a
+bound only for exact inner solves (Jia, Lin and Liu, arXiv:1309.3926, Lemma 3; C.-S. Liu,
+arXiv:1504.02197, §2.2), and on E1 with one inner iteration the running upper bound stayed at
+1.18154958, below $k_0=1.18157193$.) A fission row with $z_i\le0$ leaves the iteration without
+a bracket ($k_\text{lo}=0$, $k_\text{hi}=\infty$).
 
 **Shift.**
 
@@ -484,28 +496,30 @@ $\delta k$. $\delta k=0$ would be the Noda iteration itself, quadratically conve
 Elsner, *Linear Algebra Appl.* 15, 235–242, 1976), but it leaves (4.8) near singular, which
 inner iterations stopped early do not survive (MPACT Theory Manual §7.7.2.3).
 
-With exact inner solves $k_\text{eff}^{(i)}\le k_\text{hi}^{(i)}$ and the maximum in (4.12) is
-$k_\text{hi}$. Inner solves stopped by §4.5 can leave $k_\text{eff}$ above an earlier upper
-bound; the maximum then keeps $k_s>k_\text{eff}$, so the right side of (4.8) stays positive.
-(Added 2026-11-30 at the freeze of milestone 1 plan §3 1.9.) The PARCS rule
-$k_s=k_\text{eff}+\delta k$ of §4.4 stays available as a setting for code-to-code comparison;
-under it the bracket is computed the same way but is not a bound, since $k_s$ can fall below
-$k_0$.
+$k_s$ above $k_0$ makes $\mathbf A^{-1}\ge0$, so the exact solution of (4.8) is positive.
+Inner solves stopped by §4.5 can leave $k_\text{eff}$ above $k_\text{hi}$; the maximum in (4.12)
+then keeps $k_s>k_\text{eff}$, so the right side of (4.8) stays positive. (Added 2026-11-30 at the
+freeze of milestone 1 plan §3 1.9.) The PARCS rule $k_s=k_\text{eff}+\delta k$ of §4.4 stays
+available as a setting for code-to-code comparison; under it the bracket is the node-ratio
+estimate below and is not a bound, since $k_s$ can fall below $k_0$.
 
-**Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so the
-bound holds with exact inner solves. Inner solves stopped by §4.5 leave an error; the inexact
-Noda iteration keeps the guarantee only for a residual small node by node relative to the
-iterate (Jia, Lin and Liu, arXiv:1309.3926), which a norm-based stop does not ensure. The
-margin $\delta k$ absorbs that error, and every $\boldsymbol\psi^{(i+1)}$ is checked positive
-at every fissile node before it is used. Coupling corrections leave the column sums of the
-volume-integrated matrix unchanged, since the current leaving one node enters its neighbour;
-they break the M-matrix only by making an off-diagonal entry positive, at a dominance-loss face
-(§6.2) or a boundary face with a negative coefficient. With such a face the bracket is reported
-as an estimate, not a bound.
+**Positivity.** Every $\boldsymbol\psi^{(i+1)}$ is checked positive at every fissile node before
+it is used. A shifted step that fails is redone unshifted ($k_s=\infty$, $\mathbf A=\mathbf M$),
+whose exact solution is positive for an M-matrix; if that one fails too, up to 20 further solves
+continue from the current flux (positivity continuation), and the solve stops when they do not
+restore positivity. (The unshifted redo added 2026-11-30 within 1.9.)
 
-**Adjoint.** On the transposed system of §9.1 the reduced operator is $\mathbf G^\mathsf T$, so
-(4.11)–(4.12) apply with the fast-group adjoint at the fissile nodes in place of
-$\boldsymbol\psi$.
+**Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so
+(4.11) is a bound however early the inner solves stop. Coupling corrections leave the column sums
+of the volume-integrated matrix unchanged, since the current leaving one node enters its
+neighbour; they break the M-matrix only by making an off-diagonal entry positive, at a
+dominance-loss face (§6.2) or a boundary face with a negative coefficient. Without the M-matrix
+(sign test failed, or no bound vector found) the bracket is the node-ratio estimate above over
+the fissile nodes, reported as an estimate, not a bound.
+
+**Adjoint.** On the transposed system of §9.1, (4.11)–(4.12) apply with $\mathbf M^\mathsf T$
+and $\mathbf F^\mathsf T$ in place of $\mathbf M$ and $\mathbf F$: the fission rows are those of
+$\mathbf F^\mathsf T$ and the bound vector satisfies $\mathbf M^\mathsf T\mathbf w\ge\mathbf 1$.
 
 **Fundamental-mode check.** After convergence every forward and adjoint flux in the domain
 must be positive, since only the fundamental eigenvector is (Perron). For finite differences a

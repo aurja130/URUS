@@ -807,7 +807,8 @@ on one verified snapshot.
 
 **State.** Proposed 2026-11-30; method approved by the Captain the same day (departure D6,
 TM §4.7). Started 2026-11-30 on `milestone-1.9` from `main`; contract frozen with the details
-settled below. Merges into `main` with `git merge --no-ff`.
+settled below. Bracket amended 2026-11-30 with the Captain's approval (see "Amended" below).
+Merges into `main` with `git merge --no-ff`.
 
 **Why (E1).** With a small Wielandt shift and a distant start, the shifted inverse iteration of
 TM §4.4 can converge to a higher harmonic and report it as converged: the large grid with
@@ -820,10 +821,9 @@ run.
 
 **Builds** (TM §4.7, Eqs. (4.11)–(4.12)).
 
-- **Eigenvalue bracket.** After each outer iteration, the node estimates of Eq. (4.11) at every
-  fissile node; their minimum and maximum bound the fundamental eigenvalue when the
-  coarse-mesh matrix is an M-matrix. The running bracket (largest lower and smallest upper
-  bound) restarts when the matrix changes: at the start and after each nodal update.
+- **Eigenvalue bracket.** After each outer iteration, the two sides of Eq. (4.11) at the new
+  flux bound the fundamental eigenvalue when the coarse-mesh matrix is an M-matrix. The bracket
+  restarts when the matrix changes: at the start and after each nodal update.
 - **Safeguarded Wielandt shift** (Eq. (4.12)). The first outer iteration after a matrix change
   is unshifted; every later one uses k_s = k_hi + δk, with δk the setting `wielandt_shift`
   (default 0.04, floor 1e-6 unchanged).
@@ -847,16 +847,14 @@ run.
   Eq. (4.12)) or `parcs` (k_s = k_eff + δk, PARCS §2.1). Recorded under `options/` and in
   `methods/eigenvalue_iteration` and `methods/adjoint_iteration`.
 - **Output members**, in `convergence/` and `adjoint_convergence/`:
-  `eigenvalue_lower_bound` and `eigenvalue_upper_bound` (float64, units `1`; the running
-  bracket at the end of the solve, 0 and +∞ when no iteration since the last restart gave a
-  bracket), `eigenvalue_bracket_proven` (integer 0/1) and `non_positive_flux_entries` (integer).
-- **The bracket.** Node estimates of Eq. (4.11) over the fissile nodes, with ψ of a node the sum
-  over its two rows (forward: the fast row only; adjoint: both rows are multiples of the
-  fast-group adjoint, so the ratio is that of w = Vφ*). An iteration whose ψ is not positive at
-  every fissile node (possible only under the PARCS rule, or before the run stops) contributes
-  nothing. The bracket is proven when the shift rule is `safeguarded` and the matrix it was
-  taken on passed the M-matrix test; under the PARCS rule k_s can fall below k₀, which voids
-  Eq. (4.11) as a bound.
+  `eigenvalue_lower_bound` and `eigenvalue_upper_bound` (float64, units `1`; the bracket of the
+  last outer iteration, 0 and +∞ when it gave none), `eigenvalue_bracket_proven` (integer 0/1)
+  and `non_positive_flux_entries` (integer).
+- **The bracket.** Eq. (4.11) as amended below; without a bound vector (PARCS rule, or no
+  M-matrix), the node estimates 1/k^m = 1/k_s + (1/k_eff − 1/k_s) ψ^m/ψ'^m over the fissile
+  nodes, with ψ of a node the sum over its two rows, as an estimate. An iteration with an
+  undefined row or node gives no bracket. The bracket is proven when the shift rule is
+  `safeguarded` and the matrix it was taken on has a bound vector.
 - **M-matrix test.** The assembled migration matrix has no positive off-diagonal entry
   (equivalent to the proposal: no dominance-loss face and non-negative boundary
   coefficients). Run on the initial matrix and after every nodal update.
@@ -864,9 +862,10 @@ run.
   k_s = max(k_hi, k_eff) + δk keeps the right side of Eq. (4.8) positive. With exact solves
   k_eff ≤ k_hi and the guard never applies. TM §4.7 gains this sentence.
 - **Positivity continuation** (safeguarded rule only). A non-positive fission source at a
-  fissile node after the inner solve continues the same linear solve from its iterate, up to
-  20 further calls of N_in BiCGSTAB iterations each with the reduction ε_erf (counted as inner
-  iterations). Still non-positive: the solve stops as not converged, exit status 3, reason
+  fissile node after a shifted inner solve redoes the outer iteration unshifted (A = M; added
+  by the amendment); still non-positive, the same linear solve continues from its iterate, up
+  to 20 further calls of N_in BiCGSTAB iterations each with the reduction ε_erf (counted as
+  inner iterations). Still non-positive: the solve stops as not converged, exit status 3, reason
   `not converged: fission source not positive at outer iteration <i>` (adjoint:
   `not converged: adjoint fission source not positive at outer iteration <i>`).
 - **Fundamental-mode check.** Counts the entries (both groups, every node) of the returned
@@ -880,6 +879,24 @@ run.
   keeps its meaning "invalid record"; the reasons are additive under output contract §7.
 - **Per-iteration bracket** is exposed to tests through an optional observer of
   `solve_eigenvalue` and `solve_adjoint`, not written to the output.
+
+**Amended (2026-11-30, the Captain's approval, after a literature review of Jia, Lin and Liu,
+arXiv:1309.3926; C.-S. Liu, arXiv:1504.02197; Ma, Ding and Wei, arXiv:2303.01327).** The frozen
+bracket, the running intersection of the node estimates, is a bound only for exact inner solves.
+With the solves of §4.5 it was not: on E1 with one inner iteration the running upper bound stayed
+at 1.18154958, below k₀ = 1.18157193, the final bracket came out inverted yet proven, and the
+slab_z refinement cases of 1.3 stopped as fission source not positive once k_s fell below k₀.
+Replaced by:
+- **Eq. (4.11), residual-corrected Collatz–Wielandt bracket.** With z = Mφ' at the new flux,
+  over the rows R where F is non-zero and with the other rows N:
+  min_R ((Fφ')_i − ‖z_N⁺‖∞ (Fw)_i)/z_i ≤ k₀ ≤ max_R ((Fφ')_i + ‖z_N⁻‖∞ (Fw)_i)/z_i, valid for
+  any φ' with z_R > 0. The bracket is that of the last outer iteration, not a running one.
+- **Bound vector** w > 0 with Mw ≥ 1, found once per matrix by solves of Mw = 1 from the
+  previous w (at most 20, counted as inner iterations) and scaled to min(Mw) = 1. It completes
+  the M-matrix test (a Z-matrix with such a w is a nonsingular M-matrix). No bound vector:
+  the bracket is the node estimate and not proven.
+- **Unshifted redo** of a shifted step that loses positivity, before the continuation.
+- Acceptance unchanged.
 
 **DBC.** In the rule diagram of `EigenvalueSolve`:
 - `EsShift` changes meaning;
