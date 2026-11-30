@@ -30,7 +30,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
 | PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Done 2026-11-30; merged into `milestone-1` (problem input and output contracts format version 2: the inner iteration limit default changed to 5, one dataset added; `urus --threads`) |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | `milestone-1.7` | Done 2026-11-30; merged into `milestone-1` (output contract format version 2, additive: the adjoint flux, eigenvalue, convergence state and method added; the adjoint setting no longer rejected) |
-| 1.8 Parallel local CI | `milestone-1.8` (from `main`) | Proposed 2026-11-30, the Captain's decision; with note N2 (`openmc` in `pyproject.toml`); contract not frozen |
+| 1.8 Parallel local CI | `milestone-1.8` (from `main`) | Started 2026-11-30; contract frozen (plan §3 1.8): parallel test presets, fixed and declared test thread counts, unique temporary paths, `openmc` required (note N2) |
 | 1.9 Safeguarded eigenvalue iteration | `milestone-1.9` (from `main` after 1.8) | Proposed 2026-11-30; method approved (D6, TM §4.7); contract not frozen |
 
 ## 2. Prerequisites
