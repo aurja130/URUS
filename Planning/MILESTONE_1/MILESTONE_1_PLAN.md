@@ -733,11 +733,12 @@ and for frozen nodal D̂, both groups, every boundary kind; the adjoint bit-for-
 
 ### 1.8 Parallel local CI
 
-**State.** Proposed 2026-11-30; the Captain decided the same day that the local CI's tests
-run in parallel after milestone 1, on their own branch, and that this comes before 1.9 so
-that 1.9's gate runs on the faster CI. Started 2026-11-30 on `milestone-1.8` from `main`,
-into which it merges with `git merge --no-ff`; contract frozen with the details settled
-below.
+**State.** Done 2026-11-30 on `milestone-1.8`, merged into `main` (gate results in
+`CURRENT_PROJECT_STATE.md` §3). Proposed 2026-11-30; the Captain decided the same day that
+the local CI's tests run in parallel after milestone 1, on their own branch, and that this
+comes before 1.9 so that 1.9's gate runs on the faster CI. Started 2026-11-30 on
+`milestone-1.8` from `main`; contract frozen with the details settled below. The local CI
+took 751.3 s (2447.1 s at the milestone 1 gate).
 
 **Why.** The milestone 1 gate's local CI took about 40 minutes (presets `dev-gcc` 281.8 s,
 `dev-clang` 232.5 s, `asan-ubsan-clang` 801.0 s, `tsan-clang` 922.3 s, `release-gcc` 83.2 s,
@@ -1015,3 +1016,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | The Captain's decision on E1, after a literature review (MPACT Theory Manual §7.7.2; Noda 1971; Elsner 1976; Jia, Lin and Liu, arXiv:1309.3926; Oh and Kim 2022): the safeguarded Wielandt shift, a relaxed Noda iteration, approved as departure D6 (TM §4.7, §20.2). Milestone 1 reopened for it as sub-milestone 1.8 (§3), proposed and not yet frozen; milestone 2 starts after it. |
 | 2026-11-30 | The Captain's decision: the parallel local CI and note N2 (`openmc` in `pyproject.toml`) become sub-milestone 1.8, and the safeguarded eigenvalue iteration moves to 1.9, so that 1.9's gate runs on the faster CI and its new tests use the parallel-safe test helpers from the start. |
 | 2026-11-30 | 1.8 started on `milestone-1.8` from `main`; contract frozen in §3 1.8 with the details settled there: every test preset runs in parallel at the machine's hardware-thread count (preset schema 11, so the toolchain check's CMake minimum rises to 4.3), the local CI's `--jobs` sets another count; each test that starts worker threads declares a fixed count to CTest (8 for thread-count sweeps, 4 for other threaded solves); the two tests with shared temporary directories get unique ones; `openmc>=0.15` a required dependency; presets still build one after another. |
+| 2026-11-30 | 1.8 review and close. One tooling reviewer approved `dae9c3f` with no blocker and six non-blocking findings, all taken: N1 the README still gave CMake ≥ 3.28 for the presets (now ≥ 4.3, and the Python packages of `pyproject.toml` with `openmc`); N2 the open item about `openmc` closed in `CURRENT_PROJECT_STATE.md`; N3 a THREADS filter with `-` would have split into a wrong exclusion silently (now a configure error); N4 `--jobs` accepted `+3`, ` 3` and `1_6` (now plain ASCII digits only, tested); N5 the standards did not name the `ParallelTest` suite as a sweep nor the job count's minimum of 2; N6 `TestDirectory` documented as one per test. Re-review approved `0893d4c`. Acceptance on `0893d4c`: local CI 14 steps in 751.3 s; 1304 tests per debug preset, 1305 of 1306 in release with 1 skipped; each preset's tests passed three times in a row in parallel (on `dae9c3f`, whose test code differs from `0893d4c` in one comment); thread-invariance tests bit-identical; toolchain check passed. `LocalCi`, `ToolchainPin` and `Tooling` implemented. |
