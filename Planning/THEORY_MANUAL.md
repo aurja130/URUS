@@ -473,7 +473,7 @@ over the outer iterations $j\le i$ since the matrix last changed (the start or a
 
 $$
 k_s^{(i)}=\begin{cases}\infty, & \text{first outer iteration after the matrix changed},\\
-k_\text{hi}^{(i)}+\delta k, & \text{otherwise.}\end{cases}
+\max\big(k_\text{hi}^{(i)},\,k_\text{eff}^{(i)}\big)+\delta k, & \text{otherwise.}\end{cases}
 \tag{4.12}
 $$
 
@@ -483,6 +483,14 @@ $k_\text{eff}$ both tend to $k_0$, the asymptotic convergence rate is PARCS's fo
 $\delta k$. $\delta k=0$ would be the Noda iteration itself, quadratically convergent (L.
 Elsner, *Linear Algebra Appl.* 15, 235–242, 1976), but it leaves (4.8) near singular, which
 inner iterations stopped early do not survive (MPACT Theory Manual §7.7.2.3).
+
+With exact inner solves $k_\text{eff}^{(i)}\le k_\text{hi}^{(i)}$ and the maximum in (4.12) is
+$k_\text{hi}$. Inner solves stopped by §4.5 can leave $k_\text{eff}$ above an earlier upper
+bound; the maximum then keeps $k_s>k_\text{eff}$, so the right side of (4.8) stays positive.
+(Added 2026-11-30 at the freeze of milestone 1 plan §3 1.9.) The PARCS rule
+$k_s=k_\text{eff}+\delta k$ of §4.4 stays available as a setting for code-to-code comparison;
+under it the bracket is computed the same way but is not a bound, since $k_s$ can fall below
+$k_0$.
 
 **Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so the
 bound holds with exact inner solves. Inner solves stopped by §4.5 leave an error; the inexact

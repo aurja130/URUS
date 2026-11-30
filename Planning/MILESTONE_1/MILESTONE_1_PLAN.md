@@ -806,9 +806,8 @@ on one verified snapshot.
 ### 1.9 Safeguarded eigenvalue iteration
 
 **State.** Proposed 2026-11-30; method approved by the Captain the same day (departure D6,
-TM §4.7). Not started; follows 1.8. The contract freezes when its session starts, on
-`milestone-1.9` from `main` after 1.8 is merged, into which it merges with
-`git merge --no-ff`.
+TM §4.7). Started 2026-11-30 on `milestone-1.9` from `main`; contract frozen with the details
+settled below. Merges into `main` with `git merge --no-ff`.
 
 **Why (E1).** With a small Wielandt shift and a distant start, the shifted inverse iteration of
 TM §4.4 can converge to a higher harmonic and report it as converged: the large grid with
@@ -843,16 +842,44 @@ run.
   it is proven (an M-matrix test passed on every matrix it was taken on) and the
   fundamental-mode check's count. Additive to output contract format version 2.
 
-**Settled at freeze.**
-- The names of the setting and the output members.
-- The M-matrix test. Proposed: no positive off-diagonal entry. Coupling corrections leave the
-  column sums of the volume-integrated matrix unchanged, because the current leaving one node
-  enters its neighbour. So the test is: no dominance-loss face and non-negative boundary
-  coefficients. Finite differences always pass it.
-- The inner-solve rule when an iterate is not positive. Proposed: further BiCGSTAB iterations
-  up to a cap, then the run stops as not converged with its own reason.
-- The exit status of a failed fundamental-mode check. Proposed: 3 with the record's reason;
-  the alternative is a new status.
+**Settled at freeze (2026-11-30).**
+- **Setting.** `wielandt_shift_rule` (settings document, string): `safeguarded` (default,
+  Eq. (4.12)) or `parcs` (k_s = k_eff + δk, PARCS §2.1). Recorded under `options/` and in
+  `methods/eigenvalue_iteration` and `methods/adjoint_iteration`.
+- **Output members**, in `convergence/` and `adjoint_convergence/`:
+  `eigenvalue_lower_bound` and `eigenvalue_upper_bound` (float64, units `1`; the running
+  bracket at the end of the solve, 0 and +∞ when no iteration since the last restart gave a
+  bracket), `eigenvalue_bracket_proven` (integer 0/1) and `non_positive_flux_entries` (integer).
+- **The bracket.** Node estimates of Eq. (4.11) over the fissile nodes, with ψ of a node the sum
+  over its two rows (forward: the fast row only; adjoint: both rows are multiples of the
+  fast-group adjoint, so the ratio is that of w = Vφ*). An iteration whose ψ is not positive at
+  every fissile node (possible only under the PARCS rule, or before the run stops) contributes
+  nothing. The bracket is proven when the shift rule is `safeguarded` and the matrix it was
+  taken on passed the M-matrix test; under the PARCS rule k_s can fall below k₀, which voids
+  Eq. (4.11) as a bound.
+- **M-matrix test.** The assembled migration matrix has no positive off-diagonal entry
+  (equivalent to the proposal: no dominance-loss face and non-negative boundary
+  coefficients). Run on the initial matrix and after every nodal update.
+- **Shift guard.** With inexact inner solves the estimate k_eff can exceed k_hi; then
+  k_s = max(k_hi, k_eff) + δk keeps the right side of Eq. (4.8) positive. With exact solves
+  k_eff ≤ k_hi and the guard never applies. TM §4.7 gains this sentence.
+- **Positivity continuation** (safeguarded rule only). A non-positive fission source at a
+  fissile node after the inner solve continues the same linear solve from its iterate, up to
+  20 further calls of N_in BiCGSTAB iterations each with the reduction ε_erf (counted as inner
+  iterations). Still non-positive: the solve stops as not converged, exit status 3, reason
+  `not converged: fission source not positive at outer iteration <i>` (adjoint:
+  `not converged: adjoint fission source not positive at outer iteration <i>`).
+- **Fundamental-mode check.** Counts the entries (both groups, every node) of the returned
+  flux, or of w for the adjoint, that are not positive. Any count above 0 makes the record
+  invalid with exit status 3. Reasons: on a matrix that passed the M-matrix test,
+  `not the fundamental mode: <n> non-positive flux entries` (adjoint:
+  `not the fundamental mode: <n> non-positive adjoint flux entries`); otherwise
+  `non-positive flux under coupling corrections: <n> non-positive flux entries` (adjoint:
+  `non-positive nodal adjoint: <n> non-positive adjoint flux entries`). Order: forward not
+  converged, forward check, adjoint not converged, adjoint check, table clamps. Exit status 3
+  keeps its meaning "invalid record"; the reasons are additive under output contract §7.
+- **Per-iteration bracket** is exposed to tests through an optional observer of
+  `solve_eigenvalue` and `solve_adjoint`, not written to the output.
 
 **DBC.** In the rule diagram of `EigenvalueSolve`:
 - `EsShift` changes meaning;
@@ -1017,3 +1044,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | The Captain's decision: the parallel local CI and note N2 (`openmc` in `pyproject.toml`) become sub-milestone 1.8, and the safeguarded eigenvalue iteration moves to 1.9, so that 1.9's gate runs on the faster CI and its new tests use the parallel-safe test helpers from the start. |
 | 2026-11-30 | 1.8 started on `milestone-1.8` from `main`; contract frozen in §3 1.8 with the details settled there: every test preset runs in parallel at the machine's hardware-thread count (preset schema 11, so the toolchain check's CMake minimum rises to 4.3), the local CI's `--jobs` sets another count; each test that starts worker threads declares a fixed count to CTest (8 for thread-count sweeps, 4 for other threaded solves); the two tests with shared temporary directories get unique ones; `openmc>=0.15` a required dependency; presets still build one after another. |
 | 2026-11-30 | 1.8 review and close. One tooling reviewer approved `dae9c3f` with no blocker and six non-blocking findings, all taken: N1 the README still gave CMake ≥ 3.28 for the presets (now ≥ 4.3, and the Python packages of `pyproject.toml` with `openmc`); N2 the open item about `openmc` closed in `CURRENT_PROJECT_STATE.md`; N3 a THREADS filter with `-` would have split into a wrong exclusion silently (now a configure error); N4 `--jobs` accepted `+3`, ` 3` and `1_6` (now plain ASCII digits only, tested); N5 the standards did not name the `ParallelTest` suite as a sweep nor the job count's minimum of 2; N6 `TestDirectory` documented as one per test. Re-review approved `0893d4c`. Acceptance on `0893d4c`: local CI 14 steps in 751.3 s; 1304 tests per debug preset, 1305 of 1306 in release with 1 skipped; each preset's tests passed three times in a row in parallel (on `dae9c3f`, whose test code differs from `0893d4c` in one comment); thread-invariance tests bit-identical; toolchain check passed. `LocalCi`, `ToolchainPin` and `Tooling` implemented. |
+| 2026-11-30 | 1.9 started on `milestone-1.9` from `main`; contract frozen in §3 1.9 with the details settled there: setting `wielandt_shift_rule` (`safeguarded` default, `parcs`); output members `eigenvalue_lower_bound`, `eigenvalue_upper_bound`, `eigenvalue_bracket_proven` and `non_positive_flux_entries` in both convergence groups; M-matrix test on the assembled migration matrix (no positive off-diagonal entry); shift guard k_s = max(k_hi, k_eff) + δk; positivity continuation of up to 20 further inner calls, then not converged; fundamental-mode check with exit status 3 and its own reasons. Nodes `EigenvalueSolve`, `EsShift`, `EsUpdate`, `AdjointFlux`, `SolverOptions` and `RunRecord` partial; new nodes `EsBracket` and `EsModeCheck`. |
