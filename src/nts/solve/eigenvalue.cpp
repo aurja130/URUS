@@ -373,7 +373,10 @@ struct WielandtShift {
                                       WielandtShift& shift, SparseMatrix& a,
                                       Eigen::VectorXd& phi_new, Eigen::VectorXd& psi_new,
                                       double& overlap, std::int64_t& inner_iterations) {
-    if (shift.inv_k_s != 0.0 && !fission_source_positive(psi_new, overlap, fissile, parallelism)) {
+    if (fission_source_positive(psi_new, overlap, fissile, parallelism)) {
+        return true;
+    }
+    if (shift.inv_k_s != 0.0) {
         shift = WielandtShift{.k_s = std::numeric_limits<double>::infinity(), .inv_k_s = 0.0};
         a = system.migration;
         phi_new = phi;
