@@ -1,0 +1,316 @@
+# Current Project State
+
+Where the project stands: milestones and sub-milestones, every prerequisite of
+[the project plan](PROJECT_PLAN.md) §5 with its state, and the last gate results. Updated in
+the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
+
+## 1. Milestones
+
+| Milestone | Branch | State |
+|---|---|---|
+| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17) |
+| DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (17,280 runs at 1e6 active histories with the library tallies, coarse tier of 4,800 first) is set up for the 192-core server, manual in `dm1_sizing/README.md`; not yet started. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
+| DM2 Full-core references | — | Not started |
+| 2 Coupled steady state | — | Not started |
+| 3 Kinetics | — | Not started |
+| 4 Primary loop | — | Not started |
+| 5 Fidelity | — | Not started |
+| 6 Polishing | — | Not started |
+
+### 1.1 Milestone 1 sub-milestones
+
+| Sub-milestone | Branch | State |
+|---|---|---|
+| 1.1 Foundations | `milestone-1.1` | Done 2026-11-17; merged into `milestone-1` |
+| 1.2 Library contract and the present library | `milestone-1.2` | Done 2026-11-19; merged into `milestone-1` ([nodal library contract](../docs/contracts/nodal_library.md), format version 1) |
+| 1.3 Problem input and cross-section model | `milestone-1.3` | Done 2026-11-19; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 1) |
+| 1.3a Input documents | `milestone-1.3a` | Done 2026-11-20; merged into `milestone-1` ([problem input contract](../docs/contracts/problem_input.md), format version 2) |
+| 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
+| 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
+| 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
+| PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Done 2026-11-30; merged into `milestone-1` (problem input and output contracts format version 2: the inner iteration limit default changed to 5, one dataset added; `urus --threads`) |
+| 1.7 Adjoint, BEAVRS on the present library, milestone gate | `milestone-1.7` | Done 2026-11-30; merged into `milestone-1` (output contract format version 2, additive: the adjoint flux, eigenvalue, convergence state and method added; the adjoint setting no longer rejected) |
+
+## 2. Prerequisites
+
+States: open, done (with date), waived (by the Captain, with date).
+
+| Milestone | Category | Item | When | State |
+|---|---|---|---|---|
+| 1 | Decide | P6: the C++ standard | Start | Done 2026-11-17: C++23 |
+| 1 | Decide | P1: data work as separate data milestones | Start | Done 2026-11-17: yes |
+| 1 | Obtain | GoogleTest installed (`gtest-devel`) | Scope 1 | Done 2026-11-17: `gtest-devel-1.17.0-2.fc44` |
+| 1 | Obtain | Statepoint archive published on Zenodo | Before 1.2 | Waived 2026-11-18 by the Captain: risk accepted; moved to DM1 close |
+| 1 | Obtain | IAEA 2D and 3D PWR specifications, reference eigenvalues and assembly powers | Scope 5 | Done 2026-11-27: ANL-7416 Supplement 2 from IAEA INIS; references and tolerances set by the Captain (plan §5) |
+| DM1 | Decide | P2: reflector data, discontinuity factors, form functions and rodded data generated now | Start | Decided 2026-11-19: yes |
+| DM1 | Decide | O5: effective or physical delayed-neutron fractions | Start | Decided 2026-11-19: effective fractions tallied into the library |
+| DM1 | Run | Machine time for the sizing campaign | Scope 1 | Done 2026-11-20: 64 cores until 2026-11-23 10:00, used on adama (186 of 653 runs); a relaunch of 107 priority runs (about 37 h on adama) awaits the Captain |
+| DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 | Open |
+| DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
+| DM1 | Run | Run list | Scope 3 | Open |
+| DM1 | Run | Machine time for the pilot | Scope 3 | Open |
+| DM1 | Run | Machine time for the development library | Scope 3 | Granted: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; launched 2026-11-28 with 24 runners × 16 threads at nice 18; relaunch pending after the 2026-11-29 fix |
+| DM1 | Run | Machine time for the production runs and reflector models | Scope 4 | Open |
+| DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
+| DM2 | Run | Run list | Start | Open |
+| DM2 | Run | Machine time for the runs | Start | Open |
+| 2 | Decide | P3: grid and nozzle loss coefficients now | Start | Open |
+| 2 | Decide | P4: rod banks and rodded mixing in milestone 2 | Start | Open |
+| 2 | Decide | P5: validation limited to beginning of cycle | Start | Open |
+| 2 | Decide | P8: recording the run time at every gate | Start | Open |
+| 2 | Obtain | IAPWS-IF97 release with its verification tables | Scope 1 | Open |
+| 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Open |
+| 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Open |
+| 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Open |
+| 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Open |
+| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close | Open |
+| 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
+| 4 | Obtain | Sources for a generic four-loop PWR | Start | Open |
+| 4 | Approve data | Generic four-loop data set | Scope 1 | Open |
+| 5 | Decide | O13: critical heat flux and drift-flux correlations | Scope 4 | Open |
+| 5 | Obtain | Documents of the chosen correlations | Scope 4 | Open |
+| 5 | Obtain | Published PARCS or SIMULATE steady-state results for BEAVRS (optional) | Close | Open |
+| 6 | Decide | P8: the run-time target | Start | Open |
+| 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
+
+## 3. Last gate results
+
+Milestone 1 gate (1.7 close), 2026-11-30, on snapshot `67877c0`: the three 1.7 reviewers
+(adjoint; BEAVRS runs; gate) approved after two rounds (ledger in plan §9); after their approval
+only `Planning/` documents changed. `python3 -m tools.ci.local_ci` passed all 14 steps in
+2447.1 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 268 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc` (281.8 s), `dev-clang` (232.5 s), `asan-ubsan-clang` (801.0 s), `tsan-clang` (922.3 s) | 1304 of 1304 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` (83.2 s) | 1305 of 1306 tests passed, 1 skipped (the worker floating-point trap test; traps are off in release) |
+| clang-tidy (109.7 s) | No finding on every engine source in the `dev-clang` database |
+
+Every "Closes on" item of the milestone 1 plan passes on this snapshot: the bare homogeneous,
+slab, two-region and interpolation cases and IAEA 2D in every preset, IAEA 3D in `release-gcc`,
+with the assertions recorded at their closes below; the forward and adjoint eigenvalues equal;
+BEAVRS converged on the present library. The present-library reproduction of 2026-11-18 stands:
+the library file has not changed since (submodule commit `61821b4`; submodule now at `12ed20b`).
+
+BEAVRS on the present library (BENCHMARKS), through `urus`, production tolerances (ε_k 5e-6,
+ε_L2 5e-5, ε_L∞ 5e-4, Wielandt shift 0.04, inner iteration limit 5): in all five presets the
+printed states are identical to the last digit; every solve converged, zero clamps, run record
+valid, exit status 0, every forward and adjoint flux in the domain finite and positive. No
+accuracy claim: the library has no reflectors and 2–6 % tally noise.
+
+| Run | k_eff | Outer / inner | Nodal updates | δ_k | δ_L2 | δ_L∞ | Residual |
+|---|---|---|---|---|---|---|---|
+| Hybrid, forward | 0.9921605704 | 45 / 89 | 10 | 8.008e-7 | 4.472e-5 | 1.750e-4 | 1.534e-6 |
+| Hybrid, adjoint | 0.9921605369 | 31 / 61 | — | 3.967e-10 | 4.723e-5 | 8.789e-5 | 1.830e-6 |
+| Finite differences, forward | 0.9975953268 | 50 / 99 | 0 | 8.758e-11 | 4.611e-5 | 8.124e-5 | 1.778e-6 |
+| Finite differences, adjoint | 0.9975953288 | 50 / 99 | — | 2.773e-10 | 4.767e-5 | 8.269e-5 | 1.838e-6 |
+
+Eigenvalue differences (adjoint − forward): hybrid −3.349e-8, finite differences 2.096e-9, both
+below ε_k. Hybrid forward: last coupling-correction change 3.407e-5, no skipped face update, 715
+dominance-loss faces; finite differences: 0, none, none. Run time: `release-gcc` 5.1 s (hybrid)
+and 3.9 s (finite differences), `dev-gcc` 24.5 s and 29.5 s.
+
+Adjoint verification (BENCHMARKS; `dev-clang`, verification tolerances ε_k 1e-12, ε_L2 1e-11,
+ε_L∞ 1e-10, every solve converged, forward and adjoint δ_k ≤ 3.5e-13):
+
+| Case | k_eff | Adjoint − forward | Oracle − forward | Largest relative adjoint error | Forward outer / inner / updates, residual | Adjoint outer / inner, δ_L∞, residual |
+|---|---|---|---|---|---|---|
+| Zero-flux exterior, FD | 0.416266027656019 | 4.3e-14 | 2.3e-14 | 4.2e-12 | 15 / 29 / 0, 4.0e-13 | 15 / 15, 1.9e-11, 6.7e-13 |
+| Vacuum exterior, FD | 0.248768806533503 | −8.9e-16 | −5.7e-15 | 2.1e-12 | 11 / 13 / 0, 1.1e-13 | 12 / 12, 1.6e-11, 5.3e-14 |
+| Albedo exterior, FD | 0.305242327722523 | −6.6e-15 | −2.0e-14 | 1.0e-11 | 13 / 13 / 0, 8.4e-13 | 13 / 13, 5.3e-11, 4.1e-13 |
+| Zero-flux exterior, hybrid | 0.387139787979798 | 2.6e-14 | −1.4e-14 | 3.3e-12 | 223 / 317 / 53, 2.2e-13 | 16 / 16, 1.9e-11, 3.8e-13 |
+| Vacuum exterior, hybrid | 0.284698582188844 | 2.3e-14 | 2.7e-15 | 2.2e-12 | 212 / 214 / 51, 4.7e-14 | 11 / 11, 2.6e-11, 1.3e-13 |
+| Albedo exterior, hybrid | 0.316116091031834 | 1.6e-14 | −1.1e-16 | 4.2e-12 | 207 / 207 / 51, 2.2e-14 | 12 / 12, 2.7e-11, 4.8e-13 |
+
+Volume weighting (FD, unequal node volumes): k 0.112880328677892, adjoint − forward 6.1e-15,
+largest relative deviation of φ*/φ from a constant 1.1e-12; forward 15 outer, δ_k 1.1e-13, δ_L∞
+6.4e-12, residual 3.2e-13; adjoint 16 outer, δ_k 1.4e-13, δ_L∞ 9.7e-12, residual 3.7e-13. An
+adjoint stopped by its outer iteration limit (large grid, FD, production tolerances, limit 11)
+gives exit status 3 and an invalid record with the reason "not converged: adjoint outer
+iteration limit 11 reached": forward converged in 10 outer iterations, the adjoint stopped at
+11 with δ_L2 6.98e-5 above ε_L2 (the same in `dev-clang`, `dev-gcc`, `release-gcc` and
+`asan-ubsan-clang`).
+
+Open after milestone 1:
+
+- E1, for the Captain's decision: with a small Wielandt shift (0.01) and a distant start, the
+  shifted inverse iteration can converge to a higher harmonic and report it as converged
+  (large grid, FD: k 1.1148782200 instead of 1.18157193, 1116 non-positive forward and adjoint
+  flux entries, exit status 0, record valid). The method follows TM §2.1 Eqs. (2.5)–(2.14) and
+  PARCS, which have no guard; present since 1.4; the default shift 0.04 is not affected in any
+  case run. Possible remedies: reject a converged finite-difference flux that changes sign,
+  power iterations before the shift, or a larger smallest shift.
+- Parallel local CI (the Captain, 2026-11-30, after milestone 1, on its own branch): run the
+  tests of each preset in parallel; needs unique temporary paths in the test helpers and the
+  threaded tests kept from oversubscribing the machine.
+- The BEAVRS input writer imports `openmc` through the submodule's `beavrs` package, which
+  `pyproject.toml` does not list; the toolchain Python (`openmc_venv`) provides it.
+
+PostM1.6-x1 close, 2026-11-30, on the final snapshot: the three reviewers (execution layer;
+BiCGSTAB and BILU3D; engine loops, API, `urus` and tooling) approved after two rounds (ledger in
+plan §9); after their approval only two code comments (a citation and a line break, raised in
+the review) and `Planning/` documents changed, and the local CI ran after the comment change.
+`python3 -m tools.ci.local_ci` passed all 14 steps in 918.9 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 254 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc` (93.9 s), `dev-clang` (84.8 s), `asan-ubsan-clang` (277.7 s), `tsan-clang` (303.9 s) | 1287 of 1287 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` (44.6 s) | 1288 of 1289 tests passed, 1 skipped (the worker floating-point trap test; traps are off in release) |
+| clang-tidy (107.1 s) | No finding on every engine source in the `dev-clang` database |
+
+The `asan-ubsan-clang` preset runs OpenMP on LLVM's runtime with `KMP_AFFINITY=disabled` (plan
+§3 PostM1.6-x1, settled during the work); before, it had run serially without notice.
+
+IAEA 3D on the NESTLE mesh, hybrid kernel with quadratic transverse leakage, `release-gcc`,
+verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10, Wielandt shift 0.04), inner
+iteration limit 5, thread count set by `NTS_THREADS`, on the snapshot before the review (the
+review changed no arithmetic). Every run converged with the same bits: k 1.0290746604324896
+(+0.47 pcm from NESTLE NEM, tolerance 5 pcm), 112 outer iterations, 27 nodal updates, final δ_k
+1.11e-15, δ_L2 2.31e-12, δ_L∞ 8.73e-11, residual 8.95e-14, last coupling-correction change
+2.55e-9, no skipped face update, largest power error 0.0022 at assembly 2 (tolerance 0.005).
+Machine: i7-1370P, 20 hardware threads. The 1.6 engine took about 9 min 20 s.
+
+| Threads | 1 | 2 | 4 | 8 | 14 | 20 |
+|---|---|---|---|---|---|---|
+| Wall time (s) | 7.38 | 6.18 | 5.65 | 6.19 | 6.02 | 7.01 |
+| User time (s) | 7.26 | 7.70 | 8.33 | 10.71 | 12.16 | 15.53 |
+
+1.6 close, 2026-11-29, on the final snapshot: the three reviewers (engine leakage; settings,
+input and output; IAEA benchmarks) approved after up to four rounds (ledger in plan §9); only
+`Planning/` documents changed after the run. `python3 -m tools.ci.local_ci` passed all 14 steps
+in 1870.7 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 253 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-gcc` | 1253 of 1253 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` | 1255 of 1255 tests passed, the three-dimensional IAEA tests included |
+| clang-tidy | No finding on every engine source in the `dev-clang` database |
+
+IAEA PWR benchmarks (BENCHMARKS), hybrid kernel with quadratic transverse leakage, verification
+tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10, Wielandt shift 0.04), every run converged with no
+skipped face update. Values from a `release-gcc` run of the 1.6 engine before the review; the
+review changed only tests, comments and one parenthesisation with the same evaluation order, and
+the final release-gcc run passed the same assertions.
+
+| Case | k_eff | Against reference | Outer iterations | Nodal updates | Largest power error |
+|---|---|---|---|---|---|
+| 2D, 10 cm, against the TM §19.1 script (FD / NEM / ANM / hybrid) | 1.0296497 / 1.0296092 / 1.0296079 / 1.0296079 | −0.028 / +0.024 / −0.012 / −0.012 pcm (0.1 pcm) | 32 / 114 / 114 / 114 | 0 / 26 / 26 / 26 | — |
+| 2D, 10 cm, against MEDIUM-2 | 1.0296079 | +2.288 pcm (3 pcm) | 114 | 26 | 0.0023 at assembly 2 (0.003) |
+| 2D flat transverse leakage | 1.0297099 | +10.21 pcm above quadratic (reported) | 125 | 28 | — |
+| 3D, NESTLE mesh 5 × 5 × 10 cm, against NESTLE NEM | 1.0290747 | +0.47 pcm (5 pcm) | 124 | 30 | 0.0022 at assembly 2 (0.005) |
+| 3D, 10 cm radial mesh, against VENTURE extrapolated | 1.0290969 | +6.69 pcm (reported) | 120 | 28 | 0.0073 at assembly 11 (reported) |
+
+Final changes: 2D hybrid δ_k 5.5e-14, δ_L2 6.8e-12, residual 2.5e-13, last coupling-correction
+change 1.6e-9; 3D NESTLE mesh δ_k 2.7e-15, δ_L2 2.0e-12, residual 2.1e-13, coupling-correction
+change 5.0e-9. The NESTLE-mesh run takes about 9 min 20 s on one thread in release. The 1.5
+slab cases give the same results as thin three-dimensional problems (dev-gcc; BENCHMARKS).
+
+1.5 close, 2026-11-28, on the final snapshot: both reviewers (kernels and interface solve;
+nodal update, iteration and output) approved after three rounds (ledger in plan §9); only
+`Planning/` documents changed after the run. `python3 -m tools.ci.local_ci` passed all 14 steps
+in 2268.1 s.
+
+| Step | Result |
+|---|---|
+| toolchain | Every pinned tool matches `manifests/toolchain.txt` |
+| license-headers | Every code file of ours has its header |
+| clang-format | No change needed |
+| ruff check, ruff format | Clean |
+| basedpyright | 0 errors |
+| pytest | 250 passed |
+| dbc | `check_dbc.py` ok |
+| preset `dev-gcc` | 1237 of 1237 tests passed |
+| preset `dev-clang` | 1237 of 1237 tests passed |
+| preset `asan-ubsan-clang` | 1237 of 1237 tests passed |
+| preset `tsan-gcc` | 1237 of 1237 tests passed |
+| preset `release-gcc` | 1237 of 1237 tests passed |
+| clang-tidy | No finding on every engine source in the `dev-clang` database |
+
+One-dimensional fuel and reflector slab and the two-region slab with discontinuity factors
+(BENCHMARKS), against the reference script (k 1.0507066586811504 without factors,
+1.0507347593021112 with), at the verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10,
+Wielandt shift 0.04); every run converged with no skipped face update, final δ_k ≤ 1.6e-13,
+residual ≤ 3.1e-13, last coupling-correction change ≤ 4.6e-12 (dev-gcc values):
+
+| Run | k error (pcm) | Outer iterations | Nodal updates |
+|---|---|---|---|
+| Analytic kernel, 30 cm | +4.0e-9 | 77 | 16 |
+| Analytic kernel, 15 cm | −2.4e-9 | 80 | 17 |
+| Analytic kernel with factors, 30 cm | +3.7e-9 | 82 | 17 |
+| Analytic kernel with factors, 15 cm | −2.1e-9 | 83 | 18 |
+| Expansion kernel, 30 cm | −8.9106 | 76 | 16 |
+| Expansion kernel, 15 cm | −1.0269 | 80 | 17 |
+| Finite difference, 30 cm | +32.903 | 27 | 0 |
+| Finite difference, 15 cm | −17.613 | 25 | 0 |
+
+Node fluxes within their tolerances; the slab along y and z and mirrored gives the same k to the
+last digit. Known limits of the analytic kernel: a node whose two-group operator has a repeated
+eigenvalue (defective) gives no response and the face update is skipped and counted; a leaky
+node very close to k∞ = k loses accuracy as round-off divided by the determinant of the
+operator (the particular solution inverts it); the hybrid kernel switch sends such nodes to the
+expansion kernel.
+
+1.4 close, 2026-11-27: local CI passed all 14 steps (1191 tests per preset, 226 pytest); bare
+homogeneous benchmark results in BENCHMARKS.
+
+Submodule `external/BEAVRS_minimal` at `f041ee7` since 2026-11-20 (was `4bf2d26`, then
+`aedc5a8`): adds the DM1 sizing campaign (`dm1_sizing/`) on ENDF/B-VII.1 with one
+photon-transport run, reviewed and approved; local end-to-end test with OpenMC 0.15.3 (setup,
+data subset of 119 files verified, smoke runs of two replicas and the photon run, copy-back with
+removal at `aedc5a8`). Smoke runs have 2 active batches of 2000 histories and are not converged;
+they test the chain only. Caveats for the analysis: fuel temperatures between the six neutron
+data temperatures, and moderator temperatures between the nine thermal-scattering temperatures
+(294–800 K in 50 K steps up to 650 K), are OpenMC's stochastic interpolation, so the scans there
+show the data grid, not physics; the moderator-temperature spacing found holds for ENDF/B-VII.1
+with interpolation only. The photon cost factor (2.5) was measured with JEFF-4.0; the photon
+run's wall time re-measures it.
+
+Sizing campaign result (2026-11-23): 186 of 653 runs done on adama (4 runners × 16 threads),
+none failed; every run 2e7 active histories after 40 inactive batches, the long run 1e8. The
+analysis module `dm1_sizing/analyze.py` regenerates every number; findings and the decisions they
+ask for in `dm1_sizing/SIZING_ANALYSIS.md`. Convergence: the two-group balance reproduces the
+Monte Carlo k in 185 runs (rms 0.96 σ, max 2.69 σ); σ·√n constant within 8 % over 100–1000
+active batches; no Shannon entropy tallied. Grid: moderator nodes on the thermal-scattering
+data temperatures (550 K required); proposed 4 × 6 × 8 × 6 = 1,152 states per composition,
+worst interval errors 35–62 pcm per axis at nominal curvature (157 pcm for rodded ρ at
+0.3–0.4 g/cm³ with the unrodded off-nominal factor 2.5); the ρ node 0.8 keeps the isothermal
+temperature coefficient's grid bias near +0.1 pcm/°F.
+Open for the Captain: the delayed-group count (the library has 6, the engine 8), the grid
+accuracy criterion (per axis at nominal curvature proposed), the statistics target (1e7
+proposed), production compute (the proposed tensor takes 121 days on adama at 1e7, 41 without
+scoring cost), the O5 route (fitted delayed-fraction ratio proposed), η_c (0.028 or 0.038,
+O10), ω_D (Rowlands 4/9 until O9 profile runs), windowed multipole, and the relaunch (107
+priority runs in the reordered list).
+
+Development library set up (2026-11-23, submodule `dm1_sizing/`): campaign `devlib`, 17,280
+runs (15 compositions × 1,152 states, the 4,800 of the coarse tier first), 25,000 histories ×
+(40 inactive + 40 active) batches, IFP on, with the library tallies. Local checks with OpenMC
+0.15.4-dev94 and ENDF/B-VII.1 (123 files, Xe-135 and Sm-149 added from the official archive):
+one full-statistics run (A16, 294 K, 0.3 g/cm³, 0 ppm) took 2.2 min on 20 threads, k_inf 1.08818
+± 0.00095 after 40 inactive batches, entropy 8.031 → 8.032 over the active batches; thermal
+microscopic cross sections Xe-135 absorption 1.79e6 b, Sm-149 absorption 4.69e4 b, U-235
+detector fission 353 b; `(n,fission)` and `fission` agree for U-235 in the fuel within 4e-5
+relative (OpenMC skips a `fission` score where the material does not fission, so the detector
+uses `(n,fission)`). The library tallies cost about 15 % of the active rate (two states, 20
+batches each). Estimate [inference]: 6–7 min per run on an adama runner; on 12 runners × 16
+threads, 1–2 days for the coarse tier and 4–7 days for all runs.
+
+First launch on banyan (2026-11-28, 24 runners × 16 threads, nice 18): 57 runs done at about
+6,800 active histories/s per runner, then from 12:41 every run failed within a second (17,223
+error records, no physics failure). Cause: the runners inherited the TMPDIR of the nix-shell
+they were started from; it was deleted when that shell exited, and OpenMC's run wrapper creates
+a temporary file there. Reproduced locally by deleting TMPDIR under a running runner. Fixed in
+the submodule (2026-11-29): `start_campaign.sh` gives the runners `ROOT/tmp`, and a runner stops
+after 5 failed runs in a row. The 57 finished runs stand; relaunching reruns the failed ones.

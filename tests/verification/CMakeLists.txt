@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Aurora Jahan
+# Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+find_package(GTest 1.17 REQUIRED CONFIG)
+
+add_executable(nts_verification_tests
+    ${PROJECT_SOURCE_DIR}/tests/unit/main.cpp
+    ${PROJECT_SOURCE_DIR}/tests/unit/io/library_fixture.cpp
+    ${PROJECT_SOURCE_DIR}/tests/unit/io/problem_fixture.cpp
+    ${PROJECT_SOURCE_DIR}/tests/unit/solve/core_fixture.cpp
+    cross_section_interpolation_test.cpp
+    bare_homogeneous_test.cpp
+    cmfd_properties_test.cpp
+    nodal_slab_test.cpp
+    iaea_test.cpp
+    adjoint_test.cpp
+)
+target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
+target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")
+target_compile_definitions(nts_verification_tests PRIVATE
+    NTS_BARE_HOMOGENEOUS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/bare_homogeneous_reference.csv"
+    NTS_NODAL_SLAB_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/nodal_slab_reference.csv"
+    NTS_IAEA_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/iaea_reference.csv"
+    NTS_IAEA_REGION_MAP="${PROJECT_SOURCE_DIR}/tests/verification/iaea_region_map.csv")
+target_link_libraries(nts_verification_tests
+    PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
+
+include(GoogleTest)
+# The NESTLE test took 1258 s under load in release, close to the default 1500 s ctest timeout;
+# the explicit 3600 s gives headroom for the discovered tests of this executable.
+gtest_discover_tests(nts_verification_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 3600)

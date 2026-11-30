@@ -37,21 +37,24 @@ Coupling -.->|iterates to convergence| CoreThermalHydraulics
 Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
-class ProblemInput,Knobs,Neutronics,CoreThermalHydraulics,PrimaryLoop,Coupling,Results planned
-class NodalLibrary,Tooling implemented
+Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
+class Knobs,CoreThermalHydraulics,PrimaryLoop,Coupling planned
+class Tooling,Parallelism,ProblemInput,Neutronics,Results implemented
+class NodalLibrary partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from one input file and checked before anything is solved. | problem input, reactor description, operating state, solver options | planned |
+| `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from four input documents (reactor, initial state, control signals, settings), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-11-20; was "Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from one input file and checked before anything is solved." | problem input, reactor description, operating state, solver options, input document | implemented |
 | `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | planned |
-| `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
-| `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | planned |
+| `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | partial |
+| `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | planned |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | planned |
-| `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state | planned |
-| `Tooling` | The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard. | toolchain pin, usage guard | implemented |
+| `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
+| `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
+| `Parallelism` | How the engine spreads independent work over the threads of one machine: the thread count of a run, the work blocks a loop is cut into, the thread pool that runs them and the deterministic reductions that combine them, so that every result is bit-for-bit identical for every thread count. | thread, execution layer, thread-count invariance | implemented |
 
 ### L2 · Problem input (`ProblemInput`)
 ```mermaid
@@ -64,16 +67,20 @@ ReactorDescription["Reactor description"] -->|geometry, maps, banks| InputValida
 OperatingState["Operating state"] -->|initial conditions| InputValidation
 SolverOptions["Solver options"] -->|tolerances, method choices| InputValidation
 LibraryBinding["Library binding"] -->|compositions, group structure| InputValidation
-class ReactorDescription,OperatingState,SolverOptions,LibraryBinding,InputValidation planned
+InputDocuments["Input documents"] -->|reactor, initial state, control signals, settings| InputValidation
+InputWriter["Input writer"] -.->|writes the problem input and document files| InputValidation
+class ReactorDescription,LibraryBinding,OperatingState,InputValidation,InputDocuments,SolverOptions,InputWriter implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ReactorDescription` | The reactor as built: core layout, node mesh, composition map, rod banks and their absorber zones, channel geometry and loop geometry. | reactor description, node, composition, rod bank | planned |
-| `OperatingState` | The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions. | operating state, system pressure | planned |
-| `SolverOptions` | Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction and the coupling sequence. | solver options, tolerance | planned |
-| `LibraryBinding` | Which nodal library the run uses and which library composition each node of the composition map refers to. | nodal library, composition | planned |
-| `InputValidation` | Rejects an inconsistent input before solving, including any library whose group structure is not two energy groups and eight delayed groups. | input validation, group structure | planned |
+| `ReactorDescription` | The reactor as built: core layout, node mesh, composition map with its excluded positions, the boundary conditions of the bounding and exterior faces, rod banks and their absorber zones, channel geometry and loop geometry. Changed 2026-11-19; was "The reactor as built: core layout, node mesh, composition map, rod banks and their absorber zones, channel geometry and loop geometry." | reactor description, node, composition, rod bank, excluded position, boundary condition, bounding face, exterior face | implemented |
+| `OperatingState` | The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node. Given by the initial state document, stated value by value. Changed 2026-11-20; was "The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node." | operating state, system pressure, node state, initial state document | implemented |
+| `SolverOptions` | Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction and the coupling sequence, given in the settings document together with whether table clamps are allowed. Changed 2026-11-20; was "Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction and the coupling sequence." | solver options, tolerance, settings document, table clamp | implemented |
+| `LibraryBinding` | Which nodal library the run uses and which composition of which composition set each input composition refers to. Changed 2026-11-19; was "Which nodal library the run uses and which library composition each node of the composition map refers to." | nodal library, composition, input composition, composition set | implemented |
+| `InputValidation` | Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state, a missing, misnamed or unreadable input document, and an initial node state outside its library coverage unless the settings allow table clamps. The library's own rules, its group structure among them, are checked when it is read (`LibraryReader`). Changed 2026-11-20; was "Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state." | input validation, library entry, validity flag, problem input contract, library coverage | implemented |
+| `InputWriter` | The tool that writes a problem input from a description in code, one description per input document, either as one file or as document files linked from the problem input, without validating it; the engine is the authority on what is valid. Changed 2026-11-20; was "The tool that writes a problem input from a description in code, without validating it; the engine is the authority on what is valid." | input writer, problem input contract, document file | implemented |
+| `InputDocuments` | The four parts a problem input is made of, one responsibility each: reactor, initial state, control signals and settings. Each is a group of the problem input or its own file linked from it, with its own kind and format version, so a reactor is written once and combined with any initial state, control signals and settings. | input document, reactor document, initial state document, control signals document, settings document, document file, external link | implemented |
 
 ### L2 · Operator knobs (`Knobs`)
 ```mermaid
@@ -108,18 +115,22 @@ BranchGrid["Branch grid"] -->|branch states| LatticeGeneration["Lattice generati
 BranchGrid -->|branch states| FullCoreReference["Full-core reference"]
 LatticeGeneration -->|assembly data| LibraryContract["Library contract"]
 ReflectorData["Reflector data"] -->|reflector data| LibraryContract
+FullCoreReference -->|present library| LibraryContract
 FullCoreReference -.->|reference powers and eigenvalues| LibraryContract
-class BranchGrid,FullCoreReference implemented
-class LatticeGeneration,ReflectorData,LibraryContract planned
+LibraryContract -->|library file| LibraryReader["Library reader"]
+class BranchGrid,FullCoreReference,LibraryContract,LibraryReader implemented
+class LatticeGeneration partial
+class ReflectorData planned
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `BranchGrid` | The set of branch states data are generated at: a tensor grid in fuel temperature, moderator state, boron and rod state. The present grid has no boron axis. | branch state, tensor grid | implemented |
-| `LatticeGeneration` | Single-assembly OpenMC calculations with reflective boundaries, one per assembly type and branch state, giving cross sections, kinetics data, discontinuity factors and form functions. | lattice calculation, OpenMC, discontinuity factor, form function | planned |
+| `LatticeGeneration` | Single-assembly OpenMC calculations with reflective boundaries, one per assembly type and branch state, giving cross sections, kinetics data, discontinuity factors and form functions. The sizing campaign runs the same lattice model at the nominal state and along scans of the branch-state axes first, to set the statistics target and the branch-grid spacing, and once with photon transport for the direct heating fraction. The development library then runs it on the whole proposed grid at low statistics, with the library tallies, to build and test the chain from lattice calculation to engine. | lattice calculation, OpenMC, nuclear data library, discontinuity factor, form function, sizing campaign, statistics target, direct heating fraction, development library, coarse tier, library tallies | partial |
 | `ReflectorData` | Cross sections of the radial, top and bottom reflectors from fuel-and-reflector models. | reflector, composition | planned |
-| `FullCoreReference` | Full-core OpenMC runs at library states with node-wise tallies. They produced the present library and are kept as the reference solution the nodal results must reproduce. | full-core reference, OpenMC, tally | implemented |
-| `LibraryContract` | The file layout the engine reads: quantities per composition and branch state, units, statistical uncertainties and validity flags for empty tallies. | nodal library, library contract, validity flag | planned |
+| `FullCoreReference` | Full-core OpenMC runs at library states with node-wise tallies. Their library writer re-extracts the statepoints into the present library under the library contract, after a reproduction check against the library it replaces; the runs are kept as the reference solution the nodal results must reproduce. (2026-11-18; before: "They produced the present library and are kept as the reference solution the nodal results must reproduce.") | full-core reference, OpenMC, tally, statepoint, library writer, reproduction check | implemented |
+| `LibraryContract` | The file layout the engine reads: quantities per composition and branch state, units, statistical uncertainties and validity flags for empty tallies. | nodal library, library contract, validity flag | implemented |
+| `LibraryReader` | Reads a nodal library into memory and rejects it when it breaks the library contract: format, group structure, units, state axes, shapes, and every entry marked valid against its entry rules. All problems are reported together, each naming the file, the dataset and the entry. It also tells which of the compositions a problem uses hold an invalid entry. | nodal library, library contract, entry rule, validity flag | implemented |
 
 ### L2 · Nodal neutronics (`Neutronics`)
 ```mermaid
@@ -142,22 +153,78 @@ Kinetics["Kinetics"] -->|transient source and terms| CmfdSolve
 CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
-class ControlRods,XenonSamarium,CrossSectionModel,CmfdSolve,NodalKernels,EigenvalueSolve,CriticalBoron,AdjointEdits,Kinetics,DecayHeat,PinPower planned
+class ControlRods,XenonSamarium,CriticalBoron,Kinetics,DecayHeat,PinPower planned
+class CrossSectionModel,NodalKernels,EigenvalueSolve,CmfdSolve,AdjointEdits implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. | cross section, multilinear interpolation, table clamp | planned |
+| `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. | cross section, multilinear interpolation, table clamp, node state | implemented |
 | `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | planned |
-| `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels. | CMFD, coupling correction | planned |
-| `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | planned |
-| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system. | eigenvalue, Wielandt shift | planned |
+| `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels, and the linear solver of its inner iterations. Changed 2026-11-29; was "The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels." | CMFD, coupling correction, inner iteration | implemented |
+| `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
+| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen. Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update | implemented |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical. | critical boron, boron | planned |
-| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | planned |
+| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | planned |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | planned |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | planned |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
+
+#### L3 · Coarse-mesh solve (`CmfdSolve`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+CmfdCouplings["Face couplings"] -->|"D̃, D̂ per face and group"| CmfdAssembly["Matrix assembly"]
+CmfdAssembly -->|"migration and production matrices, mesh structure"| InnerIteration["Inner iteration"]
+CmfdAssembly -->|"shifted matrix, mesh structure"| Bilu3d["BILU3D preconditioner"]
+Bilu3d -->|preconditioner solves| InnerIteration
+class CmfdCouplings,CmfdAssembly,InnerIteration,Bilu3d implemented
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `CmfdCouplings` | The finite-difference coupling of every node face and group, from the diffusion coefficients and widths or from the boundary condition of a face without neighbour, and the coupling correction held beside it; the face current they give. | CMFD, coupling correction, boundary condition | implemented |
+| `CmfdAssembly` | The migration and production matrices of the coarse-mesh equations, two unknowns per node with the groups adjacent, assembled row by row in parallel, together with the mesh structure the preconditioner sweeps: planes, rows, and the node across each face. | CMFD, work block | implemented |
+| `InnerIteration` | BiCGSTAB from the last flux, stopped when its residual has fallen by the set factor or after the set number of iterations; its inner products are deterministic reductions and its matrix products run in parallel. | inner iteration, BiCGSTAB, deterministic reduction | implemented |
+| `Bilu3d` | The preconditioner of the inner iteration: an incomplete LU factorization of each axial plane whose 2×2 blocks couple the two groups exactly, the planes factorized in parallel, joined by block Gauss–Seidel sweeps between the planes in axial order. | BILU3D preconditioner | implemented |
+
+#### L3 rule · Eigenvalue solve (`EigenvalueSolve`)
+```mermaid
+flowchart TD
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+EsStart["Start from a flat flux, k = 1 and zero coupling corrections"] --> EsShift["Shift the eigenvalue estimate"]
+EsShift --> EsInner["Solve the shifted system"]
+EsInner --> EsUpdate["Update the eigenvalue and the fission source"]
+EsUpdate --> EsConverged{"All changes below tolerance?"}
+EsConverged -->|"yes, finite differences or just after a nodal update"| EsFinish["Scale to the core power and record the convergence state"]
+EsConverged -->|"yes, otherwise"| EsNodalUpdate["Update the coupling corrections"]
+EsConverged -->|no| EsNodalDue{"Nodal update due?"}
+EsNodalDue -->|yes| EsNodalUpdate
+EsNodalDue -->|no| EsLimit{"Outer iteration limit reached?"}
+EsNodalUpdate --> EsLimit
+EsLimit -->|no| EsShift
+EsLimit -->|yes| EsFinish
+class EsStart,EsShift,EsConverged,EsNodalDue,EsLimit,EsInner,EsUpdate,EsNodalUpdate,EsFinish implemented
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `EsStart` | Every node starts with flux 1 in both groups and the eigenvalue estimate 1; every coupling correction starts at zero. Changed 2026-11-27; was "Every node starts with flux 1 in both groups and the eigenvalue estimate 1." | eigenvalue, coupling correction | implemented |
+| `EsShift` | The shifted eigenvalue is the current estimate plus the Wielandt shift; the coarse-mesh matrix is shifted by the fission term divided by it. | Wielandt shift, CMFD | implemented |
+| `EsInner` | The shifted system, with the fission source scaled by the difference of the inverse eigenvalues on the right, is solved by inner iterations from the last flux. | inner iteration, fission source | implemented |
+| `EsUpdate` | The new fission source gives the new eigenvalue through the Rayleigh-quotient form of the shifted iteration; the flux is not rescaled. | outer iteration, eigenvalue, fission source | implemented |
+| `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. With a nodal kernel the answer ends the solve only on the outer iteration just after a nodal update; otherwise it triggers one. Changed 2026-11-27; was the question alone, which ended every solve. | tolerance, convergence state, nodal update | implemented |
+| `EsNodalDue` | Asks whether a nodal kernel is chosen and the nodal update period of outer iterations has passed since the start or the last nodal update. | nodal update, outer iteration | implemented |
+| `EsNodalUpdate` | New coupling corrections from the nodal kernels at the current fluxes and eigenvalue, under-relaxed, with the skipped face updates and the faces that lose diagonal dominance counted; the coarse-mesh matrix is reassembled. | nodal update, coupling correction, skipped face update, dominance-loss face | implemented |
+| `EsLimit` | Asks whether the outer iteration limit of the solver options is reached; a result at the limit is reported as not converged. Reached also after a nodal update. | outer iteration, exit status | implemented |
+| `EsFinish` | The flux is scaled so that the node powers sum to the core power, the residual is evaluated, and the iteration counts, final changes and residual are recorded. | node power, residual, convergence state | implemented |
 
 #### L3 · Control rods (`ControlRods`)
 ```mermaid
@@ -192,17 +259,17 @@ KernelSwitch -.->|chooses per node| NemKernel
 AnmKernel -->|node response| InterfaceSolve["Interface solve"]
 NemKernel -->|node response| InterfaceSolve
 DiscontinuityFactors["Discontinuity factors"] -->|flux jump| InterfaceSolve
-class TransverseLeakage,AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve planned
+class TransverseLeakage,AnmKernel,NemKernel,KernelSwitch,DiscontinuityFactors,InterfaceSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `TransverseLeakage` | The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes. | transverse leakage | planned |
-| `AnmKernel` | The analytic nodal method: the exact solution of the two-group one-dimensional equation inside a node. | analytic nodal method, node response | planned |
-| `NemKernel` | The nodal expansion method: a fourth-order polynomial flux with weighted-residual moments. | nodal expansion method, node response | planned |
-| `KernelSwitch` | The rule that uses the expansion method in nodes too close to critical for the analytic kernel to be well conditioned. | kernel switch, analytic nodal method | planned |
-| `DiscontinuityFactors` | Assembly factors that let the homogeneous flux jump at an interface so that the nodal model keeps the heterogeneous reaction rates and leakage. | discontinuity factor | planned |
-| `InterfaceSolve` | Flux and current continuity at an interface, solved for the face current and turned into the coupling correction. | coupling correction, node response | planned |
+| `TransverseLeakage` | The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes, a missing neighbour standing in at the core edge; the flat shape is selectable for comparison. Changed 2026-11-28; was "The leakage in the two directions a one-dimensional problem leaves out, approximated by a quadratic over three neighbouring nodes." | transverse leakage, quadratic transverse leakage, flat transverse leakage, missing neighbour | implemented |
+| `AnmKernel` | The analytic nodal method: the exact solution of the two-group one-dimensional equation inside a node. | analytic nodal method, node response | implemented |
+| `NemKernel` | The nodal expansion method: a fourth-order polynomial flux with weighted-residual moments. | nodal expansion method, node response | implemented |
+| `KernelSwitch` | The rule that uses the expansion method in nodes too close to critical for the analytic kernel to be well conditioned. | kernel switch, analytic nodal method | implemented |
+| `DiscontinuityFactors` | Assembly factors that let the homogeneous flux jump at an interface so that the nodal model keeps the heterogeneous reaction rates and leakage. | discontinuity factor | implemented |
+| `InterfaceSolve` | Flux and current continuity at an interface, or the boundary condition at a face without neighbour, solved for the face current and turned into the coupling correction. Changed 2026-11-27; was "Flux and current continuity at an interface, solved for the face current and turned into the coupling correction." | coupling correction, node response | implemented |
 
 #### L3 · Kinetics (`Kinetics`)
 ```mermaid
@@ -225,6 +292,25 @@ class ExponentialTransform,ThetaMethod,PrecursorIntegration,TransientFixedSource
 | `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | planned |
 | `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | planned |
 | `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step. | coupling correction, nodal update | planned |
+
+#### L3 · Adjoint and reactivity edits (`AdjointEdits`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+AdjointFlux["Adjoint flux"] -->|importance weights| DynamicReactivity["Dynamic reactivity"]
+AdjointFlux -->|importance weights| PointKineticsParameters["Point-kinetics parameters"]
+class AdjointFlux implemented
+class DynamicReactivity,PointKineticsParameters planned
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `AdjointFlux` | The solution of the transposed coarse-mesh eigenvalue problem of the final forward iteration, coupling corrections frozen and node volumes weighted once, by the same shifted inverse iteration; normalized so that its fast-group mean weighted by the forward fission source is one; its eigenvalue differs from the forward one only by iteration error. | adjoint flux, CMFD, coupling correction, adjoint normalization, eigenvalue difference | implemented |
+| `DynamicReactivity` | The adjoint-weighted reactivity of a changed state, split by cause, with the unexplained remainder that checks the split. | reactivity, adjoint flux | planned |
+| `PointKineticsParameters` | The adjoint-weighted delayed-neutron fractions and generation time of the whole core, used as edits and to check the kinetics against point kinetics. | point kinetics, delayed-neutron precursor, adjoint flux | planned |
 
 ### L2 · Core thermal-hydraulics (`CoreThermalHydraulics`)
 ```mermaid
@@ -366,14 +452,15 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 BalanceChecks["Balance checks"] -->|balance residuals| RunRecord["Run record"]
 RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
-class BalanceChecks,RunRecord,FieldOutput,HistoryOutput planned
+class BalanceChecks,HistoryOutput planned
+class FieldOutput,RunRecord implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `FieldOutput` | Node and pin fields at the requested times: fluxes, powers, temperatures, densities, flows and boron. | solution field | planned |
+| `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, temperatures, densities, flows and boron. Changed 2026-11-30; was "… fluxes, powers, …". | solution field, adjoint flux, output | implemented |
 | `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | planned |
-| `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, and the input. A run whose converged state is clamped is not valid. | run record, convergence state, table clamp | planned |
+| `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, and how the result was computed (engine build and thread count). A run whose converged state is clamped is not valid. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count | implemented |
 | `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check | planned |
 
 ### L2 · Development tooling (`Tooling`)
@@ -386,13 +473,37 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 ToolchainPin["Toolchain pin"] -.->|pins compilers and tools for| BuildPresets["Build presets"]
 BuildPresets -->|configured builds| LocalCi["Local CI"]
 UsageGuard["Usage guard"]
-class ToolchainPin,UsageGuard implemented
-class BuildPresets,LocalCi planned
+BuildPresets -.->|switches floating-point traps in| RuntimeChecks["Runtime checks"]
+class UsageGuard,ToolchainPin,RuntimeChecks,BuildPresets,LocalCi implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `ToolchainPin` | The recorded versions of every compiler and tool the project relies on, and the check that the machine still has them. | toolchain pin | implemented |
 | `UsageGuard` | The check agents run at batch boundaries that reads the cached usage of the model provider and says whether to continue, wait or stop. | usage guard | implemented |
-| `BuildPresets` | Named build configurations: compilers, warnings as errors, sanitizers, release and debug. | build preset, sanitizer | planned |
-| `LocalCi` | One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail. | local CI | planned |
+| `BuildPresets` | Named build configurations: compilers, OpenMP runtimes, warnings as errors, sanitizers (the thread sanitizer with Archer), release and debug. Changed 2026-11-29; was "Named build configurations: compilers, warnings as errors, sanitizers, release and debug." | build preset, sanitizer, OpenMP, Archer | implemented |
+| `LocalCi` | One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail. | local CI | implemented |
+| `RuntimeChecks` | The checks inside the engine that stop a run where it goes wrong: invariant checks in every build, and floating-point traps in debug and sanitizer builds so that a NaN or an infinity stops the program where it is made. | invariant check, floating-point trap | implemented |
+
+### L2 · Parallel execution (`Parallelism`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+ThreadCount["Thread count"] -->|threads per loop| ThreadPool["Thread pool"]
+WorkBlocks["Work blocks"] -->|blocks of nodes, rows, planes or vector entries| ThreadPool
+ThreadPool -->|one partial per block| DeterministicReduction["Deterministic reduction"]
+ThreadInvariance["Thread-count invariance"] -.->|checks| DeterministicReduction
+ThreadInvariance -.->|checks| WorkBlocks
+class ThreadCount,ThreadPool,WorkBlocks,DeterministicReduction,ThreadInvariance implemented
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `ThreadCount` | The number of threads a run uses: given on the command line, by default every hardware thread of the machine, passed down to every parallel loop and recorded in the run record. Not a solver option. | thread count, thread, run record | implemented |
+| `ThreadPool` | The threads that compute the work blocks of a loop, started once and reused, through OpenMP in the execution layer alone; each inherits the floating-point traps of the thread that started it. | thread pool, OpenMP, execution layer, floating-point trap | implemented |
+| `WorkBlocks` | How a loop is cut: ranges of a fixed number of nodes, matrix rows or vector entries, or one axial plane each, the size set by the problem and never by the thread count; blocks of one loop write disjoint data. | work block | implemented |
+| `DeterministicReduction` | Every sum, maximum or count over a loop formed from one partial per work block, each computed in item order, combined in block order; never an atomic or an unordered combination. | deterministic reduction | implemented |
+| `ThreadInvariance` | The property that every result is bit-for-bit identical for every thread count, checked by exact equality at 1, 2, 3 and 8 threads, and the absence of data races, checked by the thread sanitizer with Archer. | thread-count invariance, bit-for-bit identical, data race, sanitizer, Archer | implemented |

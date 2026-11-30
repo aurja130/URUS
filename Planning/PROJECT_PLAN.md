@@ -6,7 +6,8 @@ each one delivers, and what has to be in hand before it can close. Written 2026-
 over the theory manual, and both win over this plan. Terms are defined in
 [DEFINITIONS](DBC/DEFINITIONS.md); concept nodes are those of [CONCEPTS](DBC/CONCEPTS.md).
 
-Each milestone gets `Planning/MILESTONE_<n>_PLAN.md` when it starts. That plan splits it into
+Each milestone gets a folder `Planning/MILESTONE_<n>/` when it starts, holding its plan
+`MILESTONE_<n>_PLAN.md` and any other document of that milestone. That plan splits it into
 sub-milestones (one per session), freezes the contracts, and sets every tolerance with its
 justification. This plan says what and in which order; it does not set tolerances. It
 changes only by the Captain's decision, recorded in §7.
@@ -99,6 +100,8 @@ three-dimensional PWR benchmarks; forward and adjoint eigenvalues equal (adjoint
 reactivity edits). A converged BEAVRS run on the present library.
 
 **Prerequisites.** §5.1.
+
+**State.** Done 2026-11-30 (milestone 1 plan; gate results in `CURRENT_PROJECT_STATE.md` §3).
 
 ### Milestone 2 · Coupled steady state
 
@@ -224,15 +227,24 @@ under the library contract. Work happens in `external/BEAVRS_minimal` through it
 commits, then a pointer update here.
 
 **Scope.**
-1. The milestone plan, approved before any OpenMC run: the assembly types (nine in BEAVRS
-   cycle 1, NUREG Table 2-3); the tensor grid with a boron axis and separate moderator
-   temperature and density (L4, L5), sized so that D2 needs no fallback; rodded data per
-   composition and absorber type (L6); statistics target; run count and compute estimate.
-   The decisions deferred to it are made here: effective delayed fractions (O5), Doppler
-   weight (O9), direct heating fraction (O10).
+1. The milestone plan, approved before any OpenMC run except the sizing campaign: the assembly
+   types (nine in BEAVRS cycle 1, NUREG Table 2-3); the tensor grid with a boron axis and
+   separate moderator temperature and density (L4, L5), sized so that D2 needs no fallback;
+   rodded data per composition and absorber type (L6); statistics target; run count and
+   compute estimate. The sizing campaign supplies the last four: lattice calculations at the
+   nominal state, along one-dimensional scans of each branch-state axis and on two-dimensional
+   patches, for each unrodded assembly type and with each absorber, and one with photon
+   transport for the direct heating fraction; it produces no library data. The lattice
+   calculations use ENDF/B-VII.1, the official OpenMC library (Captain, 2026-11-20).
+   The decisions deferred to it are made here: Doppler weight (O9), direct heating fraction
+   (O10); it also plans the tally of effective delayed fractions (O5, decided 2026-11-19).
 2. Generator changes producing L1–L3, L6–L8, L10, L12–L14 of TM §19.3. The decay-heat fits
    (L8) are input data from a decay-heat standard, not OpenMC tallies (TM §12.3).
-3. A pilot: one assembly type at one branch state through the whole chain.
+3. A pilot: one assembly type at one branch state through the whole chain. Before it, the
+   development library (Captain, 2026-11-23): every composition on the proposed grid at 1e6
+   active histories with the library tallies, coarse tier first, as the test data from which
+   scope 2 and the library writer are built and the engine's library input is exercised; it
+   is not the production library.
 4. The production runs; then the reflector models (L11).
 
 **Closes on.** The library passes the engine's input validation; at every branch state the
@@ -312,9 +324,12 @@ and is not repeated in the tables.
 | Decide | O5: effective or physical delayed-neutron fractions in the library | Start |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], or a decay-heat standard) | Scope 2 |
 | Approve data | The decay-heat group constants (L8) | Scope 2 |
+| Run | Machine time for the sizing campaign | Scope 1 |
 | Run | The run list: assembly types, branch grid, statistics target, the tallies for O9 and O10, compute estimate | Scope 3 |
+| Run | Machine time for the development library (17,280 runs at 1e6 active histories) | Scope 3 |
 | Run | Machine time for the pilot | Scope 3 |
 | Run | Machine time for the production runs and the reflector models | Scope 4 |
+| Obtain | A Zenodo record of the DM1 statepoints and the 72 present statepoints, its DOI recorded | Close |
 
 ### 5.3 DM2
 
@@ -377,13 +392,14 @@ each one is due.
 | ID | Question | Recommendation |
 |---|---|---|
 | P1 | Data work as separate data milestones DM1 and DM2, beside the engine milestones | Yes: OpenMC campaigns take compute time and Captain approval, not engine sessions; separating them lets both proceed. **Decided 2026-11-17: yes.** |
-| P2 | Reflector data, discontinuity factors, form functions and rodded data per composition (L1, L6, L10, L11) generated in DM1, before milestone 2, not just before milestone 5 as TM §22 allows | Yes: a lattice library without reflectors cannot run BEAVRS at all, and one lattice run produces all of them at no extra cost. The engine uses the factors from milestone 2 on, as PARCS does; milestone 5 assesses them |
+| P2 | Reflector data, discontinuity factors, form functions and rodded data per composition (L1, L6, L10, L11) generated in DM1, before milestone 2, not just before milestone 5 as TM §22 allows | Yes: a lattice library without reflectors cannot run BEAVRS at all, and one lattice run produces all of them at no extra cost. The engine uses the factors from milestone 2 on, as PARCS does; milestone 5 assesses them. **Decided 2026-11-19: yes.** |
 | P3 | Grid and nozzle loss coefficients before milestone 2, not before stage 4 as O12 says | Yes: the steady channels need them. Only the loop part of O12 waits for milestone 4 |
 | P4 | Rod banks and rodded mixing (TM §8.1–§8.2), which TM §22 does not place | Milestone 2: the hot zero power comparison is at bank D, step 213 |
 | P5 | `VISION.md` §6 lists the cycle 1 boron letdown, which needs depletion, out of scope (TM §0.1) | Narrow validation to beginning-of-cycle measurements: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps. Edit `VISION.md` §6, and §8, whose open questions TM §0.1 has answered |
 | P6 | C++ standard (`VISION.md` §8 proposes C++20; the toolchain also supports C++23) | C++20, fixed in the coding standards at the start of milestone 1. **Decided 2026-11-17: C++23** (`std::expected`, `std::mdspan`, `std::print`; students need GCC ≥ 14 or Clang ≥ 18). |
 | P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance |
 | P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6 |
+| P9 | BWR cores (Captain's proposal, 2026-11-26), after milestone 5, when the core components are built and PWRs are handled properly. Today the plan is PWR-only: single-phase channels with local subcooled boiling at most (TM §15.3), no void axis in the library (library contract §3.1), no control blades, and a PWR primary loop | A later milestone beyond milestone 6, scoped when due: (1) library axes for instantaneous void and void history, and the DM work to generate them; (2) bulk-boiling channels on the drift-flux model of milestone 5 with BWR correlations and a critical power ratio monitor in place of DNB; (3) cruciform control blades in the rod model; (4) a BWR plant loop (recirculation, steam separation, pressure control) beside the PWR loop; (5) a BWR benchmark with plant or Monte Carlo references. The nodal neutronics, kinetics and coupling carry over unchanged. Decide before milestone 6 closes |
 
 ## 7. Changes
 
@@ -392,3 +408,11 @@ each one is due.
 | 2026-11-17 | First version. |
 | 2026-11-17 | §5 rewritten as prerequisites by milestone in four categories, presented to the Captain when due; the "Needs" lines of §3 and §4 point to it. |
 | 2026-11-17 | P1 and P6 decided. Milestone 1 scope item 2: the converter is replaced by re-extraction from the statepoints in the submodule's library writer, whose contract file replaces the present library file; GoogleTest is the test framework (§5.1). Milestone plan: `MILESTONE_1_PLAN.md`. |
+| 2026-11-18 | §5.2: DM1 closes with a Zenodo record of its statepoints and the present ones; the Captain accepted the risk of keeping the present statepoints without a backup during milestone 1. |
+| 2026-11-19 | DM1 start decisions: P2 yes (reflector data, discontinuity factors, form functions and rodded data generated in DM1); O5 (a), effective (adjoint-weighted) delayed fractions tallied into the library (TM §21). |
+| 2026-11-20 | The Captain's decision: each milestone's documents live in its own folder, `Planning/MILESTONE_<n>/`; the milestone 1 plan moved to `Planning/MILESTONE_1/MILESTONE_1_PLAN.md`. |
+| 2026-11-20 | The Captain's decision: the problem input becomes four input documents, one responsibility each (reactor, initial state, control signals, settings), stored in one file or as separate files linked from it; Vision §1 amended. Milestone 1 gains sub-milestone 1.3a before 1.4 (milestone 1 plan §9). |
+| 2026-11-20 | The Captain's decision: DM1 starts with a sizing campaign before its plan is approved (scope 1, §5.2), on the university server galactica, 2026-11-20 to 2026-11-23 10:00. Photon transport is left out of it: with the JEFF-4.0 library in use, the photon heating tally gives 0.06 % of the neutron heating, so it cannot give the direct heating fraction (O10); the DM1 plan must find another way. (Corrected the same day, next row.) |
+| 2026-11-20 | Correction: the 0.06 % photon finding was a tally error. A photon hands most of its energy to electrons and positrons, which score their own heating; with them counted, photon, electron and positron heating is 9.95 % of the total (A16 nominal, JEFF-4.0, 2e5 active histories, relative σ 0.2 %). Photon transport costs 2.5 times the wall time, so the sizing campaign gains one photon-transport run for the direct heating fraction (O10) (Captain). The Captain's decision: the lattice calculations use ENDF/B-VII.1 in place of JEFF-4.0 (scope 1). |
+| 2026-11-23 | The Captain's decision: before the pilot (scope 3), DM1 runs the development library, all 15 compositions on the proposed 4 × 6 × 8 × 6 grid at 1e6 active histories (17,280 runs, the 4,800 of the coarse tier first), with the library tallies for the xenon and samarium chains (L7) and the detector response (L10), on a 192-core server without root rights; production statistics (1e7 proposed) stay open. |
+| 2026-11-26 | The Captain's proposal recorded as P9 (§6): BWR cores once the core components are built and PWRs are handled properly; `VISION.md` §8 gains the open question. No scope change until decided. |

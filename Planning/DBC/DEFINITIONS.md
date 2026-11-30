@@ -15,12 +15,15 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | energy group, group structure | The engine has exactly two energy groups (fast and thermal, every fission neutron born fast) and eight delayed-neutron groups. Any other structure is rejected. | O2, 2026-11-16; Vision §2.1, §5; TM §0.1 |
 | two-group nodal diffusion | Neutron diffusion in two energy groups, solved per node with node-average fluxes and face currents. | TM §3 |
 | delayed-neutron precursor | A fission product that emits a neutron after a delay; eight groups with fixed half-lives from 55.6 s to 0.195 s, abundances from the library. | TM §3.1, §7.5 |
-| effective delayed-neutron fraction | The delayed fraction weighted by neutron importance. The model gives the physical fraction, about 3 % larger for a PWR. **Open:** whether to tally the effective fractions into the library is deferred to the data generation plan. | O5; TM §9.3 |
+| effective delayed-neutron fraction | The delayed fraction weighted by neutron importance; about 3 % smaller than the physical fraction for a PWR. The single-assembly library tallies it (decided 2026-11-19); the present library holds the physical fraction. (2026-11-19; before: "The model gives the physical fraction, about 3 % larger for a PWR. **Open:** whether to tally the effective fractions into the library is deferred to the data generation plan.") | O5; TM §9.3 |
 | eigenvalue | The multiplication factor k_eff of the steady state and its fundamental-mode flux. | TM §4.4 |
 | Wielandt shift | A shift of the eigenvalue problem that speeds up the power iteration. | TM §4.4 |
 | CMFD | Coarse-mesh finite difference: the global problem in node-average fluxes, with face currents from finite differences plus a correction. | TM §4 |
 | outer iteration | One update of the fission source and the eigenvalue in the shifted power iteration. | TM §4.4 |
-| inner iteration | The iterative linear solve inside an outer iteration: BiCGSTAB with a preconditioner (incomplete LU first; PARCS's BILU3D is a later performance item), stopped when its residual has fallen by a set factor. | TM §4.5 |
+| inner iteration | The iterative linear solve inside an outer iteration: BiCGSTAB with the BILU3D preconditioner, stopped when its residual has fallen by a set factor or after a set number of iterations. Changed 2026-11-29; was "BiCGSTAB with a preconditioner (incomplete LU first; PARCS's BILU3D is a later performance item), stopped when its residual has fallen by a set factor." | TM §4.5; PARCS §3.2.1 |
+| BiCGSTAB | The biconjugate gradient stabilized method: a Krylov iteration for non-symmetric linear systems, each step needing two matrix-vector products, two preconditioner solves and four inner products. | PARCS §3.2.1 |
+| BILU3D preconditioner | PARCS's preconditioner for the inner iteration: an incomplete LU factorization of each axial plane on its own, whose 2×2 blocks couple the two groups exactly, joined by block Gauss–Seidel sweeps between the planes. The factorization of each plane is independent of the others; applying it sweeps the planes in order. | TM §4.5; PARCS §3.2.3–3.2.6 |
+| incomplete LU with dual threshold (ILUT) | The general-purpose sparse preconditioner of the linear algebra library (Eigen `IncompleteLUT`) the inner iteration used from its first version until the BILU3D preconditioner replaced it: it keeps the largest fill entries of each row, factorizes the whole matrix at once and has no parallel form. Changed 2026-11-29; was "… the inner iteration has used since its first version …". | TM §4.5 |
 | boundary condition | The relation at an outer face of the domain between outward current and surface flux, given as an albedo: reflective (0), vacuum, also called Marshak or zero incoming current (1/2), zero flux (10³⁰), or an input value per group. | TM §4.2 |
 | effective down-scatter | The fast-to-thermal transfer cross section with the small thermal-to-fast transfer folded in at the generating flux, so that the data carry no up-scatter. | TM §3.1, Eq. (3.5) |
 | coupling correction | The term added to the finite-difference face current so that it equals the accurate current from a two-node problem (PARCS's D-hat). Never clipped. | TM §4.1, §6.2 |
@@ -29,12 +32,17 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | nodal expansion method | The kernel that expands the flux in fourth-order polynomials and determines the coefficients by weighted residuals (NEM). | TM §5.4 |
 | node response | The common form both kernels deliver: the relation between a node's face fluxes, currents and average flux. | TM §5.3 |
 | kernel switch | The rule that uses the expansion method where the analytic kernel would divide by a near-zero quantity; its threshold is an input, default 0.01. | O8; TM §5.8 |
-| transverse leakage | Leakage in the two directions a transverse-integrated problem leaves out, approximated by a quadratic through three neighbouring nodes. | TM §5.2; O7 |
+| transverse leakage | Leakage in the two directions a transverse-integrated problem leaves out, entering the node's one-dimensional problem as a node average with a shape across the node, quadratic or flat. Changed 2026-11-28; was "Leakage in the two directions a transverse-integrated problem leaves out, approximated by a quadratic through three neighbouring nodes." | TM §5.2; O7 |
 | discontinuity factor | The ratio of heterogeneous to homogeneous surface flux of an assembly; lets the homogeneous flux jump at interfaces. Equal to one until the library carries them. | TM §5.6, §5.9 |
 | nodal update | One recomputation of the coupling corrections from the current fluxes. | TM §6.1, §11.7 |
+| skipped face update | A face and group whose coupling correction a nodal update leaves unchanged because the flux it divides by is not positive or a kernel or interface system is singular; counted in the run record. | TM §6.2; milestone 1 plan §3 1.5, 2026-11-27 |
+| dominance-loss face | A face and group whose coupling correction exceeds its finite-difference coupling in magnitude after a nodal update, so the coarse-mesh matrix may lose diagonal dominance there; counted, never clipped. | TM §6.2; milestone 1 plan §3 1.5, 2026-11-27 |
+| flat transverse leakage | The transverse leakage taken as constant across a node at its node average from the coarse-mesh currents (shape coefficients zero); the setting `transverse_leakage` = `flat`, kept to measure the effect of the quadratic shape. Changed 2026-11-28; was "The transverse leakage taken as constant across a node at its node average from the coarse-mesh currents; used until the quadratic fit is built." | TM §5.2; milestone 1 plan §3 1.5, 2026-11-27, and §3 1.6, 2026-11-28 |
+| quadratic transverse leakage | The transverse leakage as the quadratic over a node whose averages over the node and its two neighbours along the direction equal their node averages, for any width ratio of the neighbours; the default of the setting `transverse_leakage`. | TM §5.2, Eqs. (5.4)–(5.6); milestone 1 plan §3 1.6, 2026-11-28 |
+| missing neighbour | The neighbour of a node across a bounding face or a face toward an excluded position, which the quadratic transverse leakage still needs; in each group it is the mirror image of the node (same leakage, same width) where that face's albedo is zero, and otherwise a ghost node of the same width with zero leakage. | O7; TM §5.2; milestone 1 plan §3 1.6, 2026-11-28 |
 | cross section | A macroscopic reaction rate per unit flux of a node and group, interpolated at the node's state. | TM §7 |
 | multilinear interpolation | Interpolation that is linear in each table axis at once, keeping cross terms between axes; reproduces every table point. | D2, 2026-11-16; TM §7.2 |
-| table clamp | A node state outside the library table, set to the nearest edge and counted. A clamped converged state is not a valid result. | TM §7.2 |
+| table clamp | A node state outside the library table, set to the nearest edge and counted per node, state axis and side (below the first point or above the last). A clamped converged state is not a valid result. An initial node state is clamped only when the settings allow table clamps; otherwise it is an input error (library coverage). Changed 2026-11-20; was "A node state outside the library table, set to the nearest edge and counted per node, state axis and side (below the first point or above the last). A clamped converged state is not a valid result." | TM §7.2; Milestone 1 plan §3; Problem input contract §6–§7, 2026-11-20 |
 | critical boron | The uniform boron concentration that makes the core exactly critical, found by a search. | TM §6.3 |
 | boron | Soluble boron in the coolant, in ppm by mass. | TM §0.5, §7.1 |
 | rod bank | A group of control rods moving together, its position given in steps; each rod is a stack of absorber zones. | TM §8.1 |
@@ -43,6 +51,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | rod cusping | The artificial bump in reactivity against tip position that comes from volume-weighting a partly rodded node. | TM §8.3 |
 | three-node problem | The axial problem across a partly rodded node and its two neighbours that removes rod cusping. Fine-mesh finite differences first, at 40 meshes per node by default; the kernel form is adopted only after it passes its two tests. | D5 conditional, 2026-11-16; TM §8.3 |
 | adjoint flux | The solution of the transposed steady problem; the importance of a neutron at a place and energy. | TM §9.1 |
+| adjoint normalization | The scale of the adjoint flux: dimensionless, its fast-group mean weighted by the forward fission source equal to one, Σ_m V^m φ*_1 S^m = Σ_m V^m S^m. | [OURS]; PARCS fixes none; Milestone 1 plan §3 1.7, 2026-11-30 |
+| eigenvalue difference | The adjoint eigenvalue minus the forward one; zero in exact arithmetic, since the two are eigenvalues of transposed matrices; reported in every run with an adjoint, checked only by the benchmarks. | TM §9.1; Milestone 1 plan §3 1.7, 2026-11-30 |
 | reactivity | The departure from criticality, (k − 1)/k statically; dynamically the adjoint-weighted net production, split by cause. | TM §9.2 |
 | point kinetics | The single-node model of reactor kinetics with adjoint-weighted parameters; used here for edits and checks. | TM §9.3 |
 | xenon | Xenon-135 and its parent iodine-135, tracked per node. | TM §10; D3 |
@@ -63,6 +73,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | fuel rod | The average pin of a node: fuel pellet, gas gap and cladding, with radial conduction only. | TM §14.1 |
 | gap conductance | The heat transfer coefficient across the pellet–cladding gap. | TM §14.8 |
 | Doppler temperature | The effective fuel temperature the cross sections are interpolated at, a weighted mix of centreline and surface temperatures; the weight is set with the lattice calculations. | O9; TM §14.6 |
+| Doppler weight | ω_D, the weight of the centreline temperature in the Doppler temperature, T_D = (1 − ω_D) T_surface + ω_D T_centre; the TM's default is 0.3, Rowlands' value for a cylinder 4/9. **Open:** the value, from lattice runs with a radial pellet temperature profile (O9). | O9; TM §14.6 Eq. 14.10; Marguet §6.8 |
+| direct heating fraction | The fraction of the reactor power deposited directly in the coolant, by neutrons slowing down in it and by photons and the electrons and positrons they set moving, rather than conducted out of the fuel; an input value taken from an OpenMC heating tally with photon transport. | O10; TM §14.2, §21; Captain, 2026-11-20 |
 | moderator density | The density of the coolant in a node, the moderator axis of the library table. | TM §7.1, §7.3 |
 | coolant channel | One flow path per assembly with the axial layers of the neutronic nodes, solving mass, energy and momentum. | Vision §2.2; TM §15.1 |
 | drift-flux model | The two-phase model in which vapour and liquid share one momentum equation and the vapour moves with a drift velocity. No slip until a correlation valid at PWR pressure is chosen. **Open:** the correlation is chosen when fidelity work starts. | O13; TM §15.3, §16.4 |
@@ -75,6 +87,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | closure correlation | An empirical relation that closes the balance equations: heat transfer, friction, drift-flux parameters, critical heat flux. | TM §16 |
 | heat transfer coefficient | The ratio of wall heat flux to the difference between wall and coolant temperature. | TM §16.3 |
 | DNB ratio | The ratio of the critical heat flux to the actual heat flux, reported as a margin and never fed back. **Open:** the critical heat flux correlation is chosen when fidelity work starts. | O13; TM §16.5 |
+| BWR | Boiling water reactor: the coolant boils in bulk inside the core, so void is the main feedback and control is by blades and recirculation flow. Not in scope; proposed for later, **Open:** decision P9. | Project plan §6 P9, 2026-11-26 |
+| critical power ratio | The BWR thermal margin: the assembly power at which dryout would begin, over the actual power; plays the role the DNB ratio plays for a PWR. | Project plan §6 P9, 2026-11-26 |
+| void history | The void fraction a BWR node's fuel was depleted at; a library axis beside the instantaneous void. | Project plan §6 P9, 2026-11-26 |
 | boron transport | Boron carried with the coolant through channels and loop, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
 | primary loop | The coolant path outside the core in one equivalent loop: plena, hot leg, steam generator, pump, cold leg. Not in PARCS or SIMULATE-5. | Vision §2.2; TM §17 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
@@ -102,8 +117,13 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | time-step control | The choice of each step: schedule discontinuities, input limits, optional halving on an error estimate. | TM §18.5 |
 | tolerance | A convergence limit on a change or residual, given in the solver options. | TM §4.6, §11.5, §18.3 |
 | convergence state | Iteration counts, final changes and residuals with their tolerances; every reported result carries it. | TM §18.4 |
+| production tolerances | The default iteration tolerances, PARCS's: ε_k 5e-6 on the eigenvalue change, ε_L2 5e-5 and ε_L∞ 5e-4 on the fission-source change; used whenever the settings give none. | TM §4.6; Problem input contract §7 |
 | verification tolerances | Iteration tolerances far tighter than the production ones (PARCS's defaults), used in benchmarks so that iteration error never passes for agreement. | Milestone 1 plan §2.1 |
 | run record | What a result is stamped with: convergence state, table clamp counts, methods used, the input. | TM §18.4 |
+| output, output contract | The HDF5 file a run writes: the eigenvalue, the solution fields and the run record; its layout, units and versions are fixed by the output contract. | Vision §1; Output contract, 2026-11-26 |
+| exit status | The number a run ends with, saying what its output is: 0 a valid result, 1 a usage or write error, 2 a rejected input, 3 not converged, 4 converged with table clamps. Only 0, 3 and 4 write an output. | Output contract §2, 2026-11-26 |
+| residual | How far the converged flux and eigenvalue miss the coarse-mesh equations: ‖Mφ − λFφ‖₂ / ‖λFφ‖₂; reported in the convergence state, not used as a stopping test. | TM §4.6; Output contract §6, 2026-11-26 |
+| fission source | The neutrons born from fission per unit volume and time in each node, νΣ_f1 φ_1 + νΣ_f2 φ_2; its change between outer iterations is one of the convergence tests. | TM §4.4, Eq. (4.10) |
 | balance check | A neutron, energy or mass balance evaluated and reported with its residual. | TM §17.9, §18.3 |
 | solution field | A quantity defined on nodes or pins at one time. | Vision §1 |
 | time history | A quantity sampled over a transient. | Vision §1 |
@@ -112,26 +132,70 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 
 | Term | Meaning | Decision |
 | --- | --- | --- |
-| problem input | The single HDF5 file that defines a run. | Vision §1 |
-| reactor description | Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine. | Vision §5 |
+| problem input | The HDF5 file a run is started from: it holds the four input documents, each written in it or in a document file it links to. Changed 2026-11-20; was "The single HDF5 file that defines a run." | Vision §1; Problem input contract §2, 2026-11-20 |
+| reactor description | Geometry, composition map, boundary conditions, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine. Changed 2026-11-19; was "Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine." | Vision §5; Problem input contract §3–§4, 2026-11-19 |
 | composition map | The node-by-node assignment of compositions. A position may be excluded, outside the domain, so a core need not be rectangular. | Vision §5; Milestone 1 plan §3 |
-| operating state | The power, pressure, inlet conditions, boron and rod positions a run starts from. | Vision §1 |
-| solver options | Tolerances, iteration limits and method choices given in the input. | Vision §1 |
+| excluded position | A position of the composition map that lies outside the domain: it has no node, no node state and no data. | Problem input contract §3, 2026-11-19 |
+| bounding face | One of the six faces of the box the composition map fills; a node face lying on it takes its boundary condition. | Problem input contract §4, 2026-11-19 |
+| exterior face | A node face next to an excluded position; all exterior faces take one boundary condition given in the input. | Milestone 1 plan §3; Problem input contract §4, 2026-11-19 |
+| input composition | One entry of the problem input's composition list, naming a composition set of the library and a composition in it; the composition map points into this list. Several entries may name the same library composition. | Problem input contract §5, 2026-11-19 |
+| node state | The Doppler temperature, moderator density, moderator temperature and boron of one node, at which its cross sections are interpolated; given in the input until the thermal-hydraulics computes it. | TM §7.1; Problem input contract §6, 2026-11-19 |
+| operating state | The power, pressure, inlet conditions, boron and rod positions a run starts from; without thermal-hydraulics, the power and the node state of every node. Changed 2026-11-19; was "The power, pressure, inlet conditions, boron and rod positions a run starts from." | Vision §1; Problem input contract §6, 2026-11-19 |
+| solver options | Tolerances, iteration limits and method choices, given in the settings document. Changed 2026-11-20; was "Tolerances, iteration limits and method choices given in the input." | Vision §1; Problem input contract §7, 2026-11-20 |
 | input validation | The checks an input must pass before anything is solved. | Vision §5 |
+| problem input contract | The documented layout, units, defaults and validation rules of the problem input, versioned like the library contract. | Milestone 1 plan §3, 2026-11-19 |
+| input writer | The Python program that writes a problem input from a description in code, one description per input document, as one file or as document files linked from the problem input; it does not validate, the engine does. Changed 2026-11-20; was "The Python program that writes a problem input from a description in code; it does not validate, the engine does." | Milestone 1 plan §3, 2026-11-19 and (1.3a) 2026-11-20 |
+| input document | One of the four parts of a problem input, one responsibility each: the reactor document, the initial state document, the control signals document and the settings document. Each carries its kind and its own format version, and is stored either as a group of the problem input or as a document file linked from it. | Vision §1; Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| reactor document | The input document of the reactor as built: its reactor description and its library binding. Written once and used by every run of that reactor. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| initial state document | The input document of the operating state a run starts from, stated value by value; starting from an earlier output comes later. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| control signals document | The input document of the knob schedules applied during a run. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| settings document | The input document of how a run is computed: the solver options, whether table clamps are allowed, and later the run length and time-step controls. It does not change what is simulated. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| document file | An HDF5 file holding one input document at its root, linked from a problem input. | Milestone 1 plan §3 (1.3a), 2026-11-20 |
+| external link | An HDF5 link in one file to an object in another. The engine follows only the four document links of a problem input and resolves them against the problem input's directory, never the working directory. | Milestone 1 plan §3 (1.3a), 2026-11-20 |
+| library coverage | The range a composition set's table spans: from the first to the last point of each of its state axes. An initial node state outside it is rejected unless the settings allow table clamps. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
 | knob | One of the four student controls: rods, boron, primary flow, heat load. | Vision §3 |
 | knob schedule | The value of a knob over time, a constant or a table; a jump is a discontinuity a step must land on. | Vision §3; TM §11.8 |
 | nodal library | The HDF5 file of nodal data the engine reads. | Vision §4 |
 | library contract | The documented layout, units and validity rules of the nodal library. | Vision §4; TM §19.3 |
+| present library | The BEAVRS full-core nodal library the data submodule re-extracts from its 72 full-core statepoints and writes under library contract format version 1: one composition set of 7650 compositions, named by rod state and mesh position, on fuel temperature, moderator density and boron axes (36 branch states); no reflector compositions. The library DM1 replaces. | Milestone 1 plan §1 (library route), §3 1.2 |
 | composition | A material description of a node that has its own set of library data, such as an assembly type with or without rods, or a reflector. | TM §7.4 |
 | branch state | One combination of fuel temperature, moderator state, boron and rod state at which data are generated. | TM §7.1, §19.3 |
+| rod state | Whether the control rods of a branch state are out or in; the present library has all banks out or all in, and its rodded and unrodded data are separate compositions. | TM §7.1; Library contract §7.2, 2026-11-18 |
 | tensor grid | Branch states forming every combination of the values on each axis. | D2; TM §7.2 |
 | lattice calculation | A single-assembly calculation with reflective boundaries that produces the nodal data of one assembly type at one branch state. | O1, 2026-11-16; TM §19.3 |
+| sizing campaign | Lattice calculations run before the DM1 plan is approved, at the nominal state and along one- and two-dimensional scans of the branch-state axes, that give the statistics target, the compute estimate and the branch-grid spacing, plus one with photon transport that gives the direct heating fraction. They produce no library data. (2026-11-20: the photon-transport calculation added; before, the campaign had none.) | Project plan §4, DM1 scope 1; Captain, 2026-11-20 |
+| statistics target | The number of histories per lattice calculation that brings the tallies the library needs within their required uncertainty. | Project plan §4, DM1 scope 1 |
+| active histories | The neutron histories of the active batches, the ones that score the tallies; the statistics target counts them. Inactive batches before them only converge the fission source. | Project plan §4, DM1 scope 1 |
+| replica | A repeat of a lattice calculation at the same state with another random-number seed; the spread of replicas measures the true statistical uncertainty. | Sizing campaign, 2026-11-23 |
+| deviation ratio | The replica spread of a quantity over the standard deviation OpenMC reports for it; below one for cross sections, because OpenMC treats the reaction rate and flux of a ratio as independent. | Sizing campaign, 2026-11-23 |
+| data temperature | A temperature at which the nuclear data library holds data; between two of them OpenMC samples the neighbours with probabilities linear in temperature, which is not the physical Doppler dependence. For moderator scattering the eigenvalue bends at each of them, so moderator grid nodes sit on them. | Sizing campaign, 2026-11-23 |
+| windowed multipole | Nuclear data from which OpenMC Doppler-broadens resolved resonances at any temperature from a fitted pole representation (about 0.1 % on cross sections), removing the mixing between data temperatures there; the unresolved range and thermal scattering stay mixed. Available for ENDF/B-VII.1 on the laptop, not yet used. | Sizing campaign, 2026-11-23 |
+| interpolation error | The relative eigenvalue error of two-group data interpolated between branch states, 1e5 (k_interp/k_state − 1) in pcm, where both eigenvalues are infinite-medium values from the two-group data; leave-one-out when a scan point is interpolated from its two scan neighbours. An interval's error is measured when scan points fall inside it, otherwise predicted from the leave-one-out errors scaled by the squared interval width. | TM §7.2; sizing campaign, 2026-11-23 |
+| mixed difference | k(a₂,b₂) − k(a₁,b₂) − k(a₂,b₁) + k(a₁,b₁) over one cell of two state axes; zero if the axes act additively, so it measures the cross term the tensor grid keeps. | TM §7.2; sizing campaign, 2026-11-23 |
+| off-nominal factor | How much the leave-one-out interpolation error along one axis grows away from the nominal state: the largest error along the edges of a two-dimensional patch over the same error interpolated to the nominal value of the other axis; it scales the per-axis interpolation error into the error bound. | Sizing campaign, 2026-11-23 |
+| fast-fission share | The fraction of fission neutrons produced by fast fission in an infinite medium, s_f = νΣf1 / (νΣf1 + νΣf2 Σ12/(Σa2 + Σ21)); the delayed-fraction ratio is linear in it within each composition. | O5; sizing campaign, 2026-11-23 |
+| isothermal temperature coefficient | The change of reactivity per degree when fuel and moderator temperature change together, with the moderator density following the temperature; measured at hot zero power in BEAVRS. | BEAVRS 2.0.2 Table 22; sizing campaign, 2026-11-23 |
+| delayed-fraction ratio | The effective delayed fraction over the physical one at a branch state, from iterated fission probability; about 0.95 unrodded and 0.90 rodded in the sizing campaign. | O5; sizing campaign, 2026-11-23 |
+| iterated fission probability | The OpenMC method that weights each neutron by the fission progeny it has some generations later, giving adjoint-weighted kinetics parameters (effective delayed fraction, generation time). | O5; TM §9.3 |
+| runner-hour | One hour of one campaign runner (one OpenMC process with 16 threads); the unit of the compute estimate. | Sizing campaign, 2026-11-23 |
+| accuracy criterion of the branch grid | **Open:** the largest interpolation error the branch grid may leave; proposed 50 pcm per axis, about twice the noise of one error estimate. **Open:** per axis, or for the error bound summed over the axes. | DM1 scope 1; sizing campaign, 2026-11-23 |
+| shard | One of N runners that share a campaign's run list, each taking every N-th run, so that they run side by side on one machine without taking the same run. | Captain, 2026-11-20 |
+| development library | Lattice calculations at 1e6 active histories (25,000 per batch, 40 inactive and 40 active batches) on the proposed 4 × 6 × 8 × 6 branch grid of all 15 compositions, 17,280 runs, with the library tallies; they give the data from which the generator, the library writer and the engine's library input are built and tested end to end. Its statistical uncertainty is √10 times that at the proposed statistics target of 1e7 (95 pcm on k in its first run, cold and at 0.3 g/cm³), so it is not the production library. | Captain, 2026-11-23 |
+| coarse tier | The first 4,800 runs of the development library: a 4 × 4 × 5 × 4 subset of its grid for all 15 compositions, run first so that a campaign stopped early still leaves a complete coarser library. | Captain, 2026-11-23 |
+| library tallies | Tallies a lattice calculation adds for library items beyond the cross sections: the microscopic absorption of Xe-135 and Sm-149 and the fission rate of each uranium isotope in the fuel (xenon and samarium chains, TM §19.3 L7), and the flux and microscopic U-235 fission at a detector position (detector response, L10), plus the source entropy on the pin mesh. Xe-135 and Sm-149 enter the fuel at 1e-12 of its atoms so that their data load; the detector is water in the central guide tube of the lattice, not the BEAVRS instrument thimble. | TM §10.1–10.4, §13.7–13.8, §19.3; 2026-11-23 |
 | OpenMC | The Monte Carlo transport code that generates the nodal data. | Vision §4 |
+| nuclear data library | The evaluated cross-section data, processed for OpenMC, that the lattice calculations read: ENDF/B-VII.1, the official OpenMC library (until 2026-11-20 the campaign was set up with JEFF-4.0). | Project plan §4, DM1 scope 1; Captain, 2026-11-20 |
 | tally | An OpenMC estimate of a reaction rate or flux, with a statistical uncertainty. | TM §19.3 |
 | statepoint | The output file of an OpenMC run, holding each tally's sum and sum of squares, from which its mean and standard deviation follow. | TM §19.3 |
 | library writer | The program in the BEAVRS data submodule that turns OpenMC output into a nodal library under the library contract. | Project plan §3, 2026-11-17 |
 | full-core reference | Full-core OpenMC solutions at library states, the reference the nodal results must reproduce. | O1, 2026-11-16; TM §19.3 |
 | validity flag | The mark of a library entry that holds no physical value, such as an empty tally. | TM §19.3, item L14 |
+| composition set | Compositions of a nodal library that share one table of branch states, with their own state axes. | Library contract §3, 2026-11-18 |
+| state axis | One table dimension of a composition set: fuel temperature, moderator density, moderator temperature or boron, with strictly ascending points. A one-point axis is a fixed value. | Library contract §3.1, 2026-11-18; TM §7.2 |
+| library entry | One composition at one branch state, the unit a validity flag marks. | Library contract §3.4, 2026-11-18 |
+| entry rule | The physical bound a library quantity must meet in a valid entry, such as a positive diffusion coefficient; a broken rule makes the writer mark the entry invalid. | Library contract §3.3, 2026-11-18 |
+| provenance | The record of where library data came from: the run of every entry, its statepoint checksum and eigenvalue, and the code and settings that produced it. | Library contract §6, 2026-11-18 |
+| reproduction check | The library writer's comparison of what it extracts with the library it replaces: every raw value bit for bit, at the same branch state. | Library contract §7.4, 2026-11-18 |
 | reflector | Non-fuel material around the core whose data come from fuel-and-reflector models. | TM §5.9, §19.3 |
 
 ## Plant states and measurements
@@ -160,9 +224,12 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | test framework | The library the engine's C++ tests are written with: GoogleTest. | Project plan §5.1, 2026-11-17 |
 | license header | The three-line GPL-3.0-or-later notice every code file of ours starts with. | AGENTS.md, License |
 | invariant check | A check of a condition the code itself guarantees; on in every build, it stops the program with its location and message when violated. | Milestone 1 plan §2 |
+| floating-point trap | A hardware exception, switched on at program start in debug and sanitizer builds, that stops the program with SIGFPE at the operation that makes a NaN (invalid operation), divides by zero or overflows. Underflow and inexact results are not trapped. | Milestone 1 plan §2 |
+| runtime checks | The invariant checks and floating-point traps together. | Coding standards §4, 2026-11-17 |
 | milestone | One large step of the project plan with its own milestone plan; engine milestones 1–6 carry the numbers of the vision's stages. | Project plan §1 |
 | data milestone | A milestone that produces nodal data or reference solutions with OpenMC, beside the engine milestones: DM1 and DM2. | Project plan §4 |
 | sub-milestone | The part of a milestone one session delivers; its contract freezes when it starts. | AGENTS.md |
+| milestone branch, sub-milestone branch | The git branch a milestone (`milestone-<n>`, from `main`) or sub-milestone (`milestone-<n>.<k>`, from its milestone branch) is built on; each merges into its parent when it closes. | Captain, 2026-11-17 |
 | gate | The checks a snapshot must pass before a milestone or sub-milestone closes. | AGENTS.md; Project plan §2 |
 | prerequisite | Something the Captain does so that a milestone can proceed: decide, obtain a document, approve and give machine time to OpenMC runs, or approve an assembled data set. Each is presented to her only when it is due. | Project plan §5 |
 | departure | A method that differs from PARCS or SIMULATE-5 and needs the Captain's approval; D1–D5. | TM §20.2 |
@@ -173,3 +240,14 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | observed order | The rate at which an error falls under mesh or step refinement, measured from successive refinements. | Milestone 1 plan §5 |
 | code-path exercise | A run that shows the code works end to end on real data and makes no accuracy claim. | Project plan §3 |
 | pcm | Per cent mille, 10⁻⁵ in reactivity or relative eigenvalue. | TM §0.5 |
+| thread | One stream of instructions of a running program; the threads of a program share its memory and run at the same time on different processor cores. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread count | The number of threads a run computes with; 1 is a serial run. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread pool | Threads started once by a run and reused for every parallel loop, so a loop does not pay for starting threads. | Milestone 1 plan §1.2, 2026-11-29 |
+| work block | A fixed piece of a parallel loop, for example a range of nodes or one axial plane, that one thread computes whole. Its size is set by the problem, never by the thread count. | Milestone 1 plan §1.2, 2026-11-29 |
+| deterministic reduction | A sum, maximum or count over a parallel loop formed from one partial result per work block, combined in the fixed order of the blocks, so its value does not depend on which threads computed which blocks. | Milestone 1 plan §1.2, 2026-11-29 |
+| bit-for-bit identical | Equal in every bit of every floating-point number, not merely within a tolerance. | Milestone 1 plan §1.2, 2026-11-29 |
+| thread-count invariance | The property that a run gives bit-for-bit identical results for every thread count. | Milestone 1 plan §1.2, 2026-11-29 |
+| data race | Two threads touching the same memory at the same time, at least one of them writing, without an order between them; its result is undefined. | Milestone 1 plan §1.2, 2026-11-29 |
+| OpenMP | A standard set of compiler directives and a runtime library (GCC's libgomp, LLVM's libomp) that run marked loops on several threads. | Milestone 1 plan §1.2, 2026-11-29 |
+| execution layer | The part of the engine that runs work blocks on the thread pool and forms deterministic reductions; the only place that uses OpenMP. | Milestone 1 plan §3 PostM1.6-x1, 2026-11-29 |
+| Archer | LLVM's OpenMP tool for the thread sanitizer: it tells the sanitizer how OpenMP orders the threads' memory accesses, so that only real data races are reported. | Milestone 1 plan §3 PostM1.6-x1, 2026-11-29 |

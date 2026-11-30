@@ -399,9 +399,11 @@ iteration is usually enough (PARCS §10.1.7). The inner iteration stops when the
 dropped by the factor $\varepsilon_\text{erf}$ (PARCS Eq. (10.4), typical value 0.01) or after
 $N_\text{in}$ iterations.
 
-The converged solution does not depend on the linear solver or the preconditioner. The first
-milestone may therefore start with a simpler preconditioner, provided the residual-based
-stopping rule is kept; BILU3D is a performance item, not a physics item.
+The converged solution does not depend on the linear solver or the preconditioner; BILU3D is a
+performance item, not a physics item. The engine's first versions used a general incomplete LU
+factorization with the same residual-based stopping rule; BiCGSTAB with BILU3D replaced it in
+milestone 1 (sub-milestone PostM1.6-x1). The planes are factorized independently, so their
+factorizations run in parallel; the substitutions sweep the planes in axial order.
 
 ### 4.6 Convergence of the steady state [PARCS]
 
@@ -889,14 +891,18 @@ The library gives each quantity $X$ of a composition on a tensor-product grid of
 interpolation coordinates
 
 $$
-\mathbf s=\left(\sqrt{T_D},\ \rho_m,\ C_B\right).
+\mathbf s=\left(\sqrt{T_D},\ \rho_m,\ T_m,\ C_B\right),
 \tag{7.1}
 $$
 
-Between grid points $X$ is multilinear:
+restricted to the axes the composition set has; an axis the set lacks is not interpolated and
+never clamps. (Changed 2026-11-19 to match the milestone 1 plan §1.3; was
+$\mathbf s=(\sqrt{T_D},\rho_m,C_B)$ with three axes.)
+
+Between grid points $X$ is multilinear over the $n$ axes of the set:
 
 $$
-X(\mathbf s)=\sum_{c\in\text{corners}}\Big[\prod_{a=1}^{3}w_a^{c}\Big]X_c,\qquad
+X(\mathbf s)=\sum_{c\in\text{corners}}\Big[\prod_{a=1}^{n}w_a^{c}\Big]X_c,\qquad
 w_a^{c}=\begin{cases}1-t_a&\text{lower corner}\\t_a&\text{upper corner}\end{cases},\quad
 t_a=\frac{s_a-s_a^\text{lo}}{s_a^\text{hi}-s_a^\text{lo}} .
 \tag{7.2}
@@ -937,7 +943,7 @@ model.
 
 In this order (PARCS §9.2, Eqs. (9.2)–(9.4); §9.6, Eq. (9.31); §10.1.2):
 
-1. Interpolate the unrodded composition at the node's $(T_D,\rho_m,C_B)$ with (7.2).
+1. Interpolate the unrodded composition at the node's $(T_D,\rho_m,T_m,C_B)$ with (7.2).
 2. If $\zeta>0$, interpolate the rodded composition the same way and mix with (8.2).
 3. Add xenon and samarium absorption with (10.9).
 4. Form $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$, $\Sigma_{r2}=\Sigma_{a2}$, $D_g$, and recompute
@@ -1483,8 +1489,8 @@ is in equilibrium (PARCS Eq. (9.17)), $D_i^\infty=\alpha_iq_f/\zeta_i$, and $q_T
 from a shut-down state needs $D_i$ as input.
 
 For (12.1) to conserve energy, $\kappa$ must be the total recoverable energy per fission,
-delayed part included. Whether OpenMC's `kappa-fission` with the JEFF-4.0 data satisfies that
-is a check of the data generation, not an assumption of the engine (data item L8).
+delayed part included. Whether OpenMC's `kappa-fission` with the nuclear data library in use
+satisfies that is a check of the data generation, not an assumption of the engine (data item L8).
 
 ### 12.2 Time integration [PARCS, DEPARTURE D4]
 
@@ -2626,6 +2632,19 @@ mesh tallies on a 15×15×17 mesh covering exactly the active fuel (assembly pit
 | L13 | Units and conventions recorded in the file | none | §0.5 |
 | L14 | Validity of every entry; empty tallies marked, not stored as numbers | 46 to 220 unphysical entries per quantity | §7.2 |
 
+**Replaced library (2026-11-18).** The present data now sit in the library contract's format
+version 1 (`docs/contracts/nodal_library.md`), re-extracted from the same 72 statepoints after
+a bit-for-bit reproduction check of every raw quantity. That closes L2 ($\Sigma_{12}$ is the
+effective down-scatter (3.5); $\Sigma_{21}$ stored), L12 (every quantity with its standard
+deviation), L13 (units on every quantity and axis, provenance per entry) and L14 (a validity
+flag per entry). Rod states are separate compositions (7650 = 2 × 3825), and κΣ_f is in J cm⁻¹.
+Counted against the entry rules, $D_1$ breaks in 46 entries, $D_2$ in 79, $\Sigma_{a1}$ and
+$1/v_1$ in 41, $\Sigma_{a2}$ and $1/v_2$ in 77, and the effective $\Sigma_{12}$ in 222: the
+220 entries where the raw $\Sigma_{12}$ is zero (179 stay zero; 41, where the fast flux is
+also zero, become NaN) plus two corner entries that (3.5) makes slightly negative, each within
+one standard deviation of zero. All 227 invalid entries lie in the 32 corner positions; none
+is in a fuel node.
+
 **The decision behind most of these rows (O1).** PARCS and SIMULATE-5 are fed by
 single-assembly lattice calculations with reflective boundaries, one per assembly type and
 branch state (PARCS §9.2; S5 §2.3; NUREG §2.2). Such a calculation gives the cross sections,
@@ -2697,7 +2716,7 @@ are deferred, as their recommendations say.
 | O2 | `VISION.md` §2.1 and §5 said the group count and the delayed-group count are not hard-coded | Edit the vision to two and eight; or keep the sentence as a long-term aim | **Decided 2026-11-16:** vision edited to two energy groups and eight delayed groups, fixed |
 | O3 | Meaning of the flow knob | Imposed flow; pump speed with loop momentum (§17.4) | **Adopted 2026-11-16:** pump speed, with imposed flow as the first implementation step |
 | O4 | System pressure | Imposed (§17.3); pressurizer model | **Adopted 2026-11-16:** imposed |
-| O5 | Effective delayed-neutron fractions | Physical $\beta_k$ as now; adjoint-weighted $\beta_k$ tallied into the library | **Deferred 2026-11-16** to the O1 generation plan; the difference is a few percent of β |
+| O5 | Effective delayed-neutron fractions | Physical $\beta_k$ as now; adjoint-weighted $\beta_k$ tallied into the library | **Deferred 2026-11-16** to the O1 generation plan; the difference is a few percent of β. **Decided 2026-11-19:** adjoint-weighted $\beta_k$ tallied into the library (DM1) |
 | O6 | Meaning of the boron knob in a transient | Uniform imposed concentration; injection with transport (§17.7) | **Adopted 2026-11-16:** injection, with uniform as the first step |
 | O7 | Transverse leakage beyond a non-reflective external face | Zero-leakage ghost node; flat extension | **Adopted 2026-11-16:** ghost node (used in §19.1 item 1) |
 | O8 | Threshold $\varepsilon_k$ of the ANM/NEM switch | Input; default to be fixed by a scan on IAEA 3D and BEAVRS | **Adopted 2026-11-16:** input, default 0.01 until the scan |
