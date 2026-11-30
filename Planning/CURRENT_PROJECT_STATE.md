@@ -28,7 +28,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.4 CMFD with zero coupling corrections, eigenvalue, output | `milestone-1.4` | Done 2026-11-27; merged into `milestone-1` ([output contract](../docs/contracts/output.md), format version 2) |
 | 1.5 Nodal kernels and the interface solve | `milestone-1.5` | Done 2026-11-28; merged into `milestone-1` (output contract format version 2, two datasets added) |
 | 1.6 Transverse leakage and the three-dimensional nodal solution | `milestone-1.6` | Done 2026-11-29; merged into `milestone-1` (problem input and output contracts format version 2, one setting and two datasets added) |
-| PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Contract frozen 2026-11-29 (milestone 1 plan §3); in progress |
+| PostM1.6-x1 Parallel processing architecture | `milestone-1.6-x1` | Done 2026-11-30; merged into `milestone-1` (problem input and output contracts format version 2: the inner iteration limit default changed to 5, one dataset added; `urus --threads`) |
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | — | Not started |
 
 ## 2. Prerequisites
@@ -74,6 +74,39 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+PostM1.6-x1 close, 2026-11-30, on the final snapshot: the three reviewers (execution layer;
+BiCGSTAB and BILU3D; engine loops, API, `urus` and tooling) approved after two rounds (ledger in
+plan §9); after their approval only two code comments (a citation and a line break, raised in
+the review) and `Planning/` documents changed, and the local CI ran after the comment change.
+`python3 -m tools.ci.local_ci` passed all 14 steps in 918.9 s.
+
+| Step | Result |
+|---|---|
+| toolchain, license-headers, clang-format, ruff check, ruff format | Pass |
+| basedpyright | 0 errors |
+| pytest | 254 passed |
+| dbc | `check_dbc.py` ok |
+| presets `dev-gcc` (93.9 s), `dev-clang` (84.8 s), `asan-ubsan-clang` (277.7 s), `tsan-clang` (303.9 s) | 1287 of 1287 tests passed (the two three-dimensional IAEA tests excluded by the `debug-test` filter) |
+| preset `release-gcc` (44.6 s) | 1288 of 1289 tests passed, 1 skipped (the worker floating-point trap test; traps are off in release) |
+| clang-tidy (107.1 s) | No finding on every engine source in the `dev-clang` database |
+
+The `asan-ubsan-clang` preset runs OpenMP on LLVM's runtime with `KMP_AFFINITY=disabled` (plan
+§3 PostM1.6-x1, settled during the work); before, it had run serially without notice.
+
+IAEA 3D on the NESTLE mesh, hybrid kernel with quadratic transverse leakage, `release-gcc`,
+verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10, Wielandt shift 0.04), inner
+iteration limit 5, thread count set by `NTS_THREADS`, on the snapshot before the review (the
+review changed no arithmetic). Every run converged with the same bits: k 1.0290746604324896
+(+0.47 pcm from NESTLE NEM, tolerance 5 pcm), 112 outer iterations, 27 nodal updates, final δ_k
+1.11e-15, δ_L2 2.31e-12, δ_L∞ 8.73e-11, residual 8.95e-14, last coupling-correction change
+2.55e-9, no skipped face update, largest power error 0.0022 at assembly 2 (tolerance 0.005).
+Machine: i7-1370P, 20 hardware threads. The 1.6 engine took about 9 min 20 s.
+
+| Threads | 1 | 2 | 4 | 8 | 14 | 20 |
+|---|---|---|---|---|---|---|
+| Wall time (s) | 7.38 | 6.18 | 5.65 | 6.19 | 6.02 | 7.01 |
+| User time (s) | 7.26 | 7.70 | 8.33 | 10.71 | 12.16 | 15.53 |
 
 1.6 close, 2026-11-29, on the final snapshot: the three reviewers (engine leakage; settings,
 input and output; IAEA benchmarks) approved after up to four rounds (ledger in plan §9); only

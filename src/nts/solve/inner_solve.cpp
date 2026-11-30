@@ -80,9 +80,9 @@ double parallel_dot(const Eigen::VectorXd& x, const Eigen::VectorXd& y,
                              [xd, yd](std::size_t i) { return xd[i] * yd[i]; });
 }
 
-// BiCGSTAB preconditioned by BILU3D (PARCS §3.2.1): the
-// preconditioner is built once per call from `a`; every product, dot and vector update is
-// elementwise or folded in block order, so the iterates are bit-for-bit thread invariant.
+// BiCGSTAB preconditioned by BILU3D (PARCS §3.2.1): the preconditioner is built once per call
+// from `a`; every product, dot and vector update is elementwise or folded in block order, so the
+// iterates are bit-for-bit thread invariant.
 InnerSolveResult solve_inner(const CmfdLayout& layout, const SparseMatrix& a,
                              const Eigen::VectorXd& b, Eigen::VectorXd& x, double reduction,
                              std::int64_t iteration_limit, const Parallelism& parallelism) {

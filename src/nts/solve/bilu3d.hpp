@@ -40,7 +40,7 @@ public:
 private:
     // The factors of one node. Within its row Δ_j (PARCS Eq. 3.19, block tridiagonal in x):
     // `h` = Δ(n, n−1) and `f` = Δ(n, n+1), and `diagonal` is Δ(n, n) during factorisation and
-    // Γ_n after it (Eq. 3.21), with `gamma_inv` = Γ_n^{-1}. `omega_d`, `omega_xm` and `omega_xp`
+    // Γ_n after it (Eq. 3.20), with `gamma_inv` = Γ_n^{-1}. `omega_d`, `omega_xm` and `omega_xp`
     // are the blocks E(n, n), E(n, n−1) and E(n, n+1) of Δ_j^{-1} that Ω keeps (Eqs. 3.24–3.25);
     // the next row of the plane uses them in Eq. (3.19).
     struct NodeFactor {
