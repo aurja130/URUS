@@ -226,6 +226,7 @@ protected:
             }
             EXPECT_TRUE(std::isfinite(flux[index])) << index;
             EXPECT_GT(flux[index], 0.0) << index;
+            EXPECT_TRUE(std::isfinite(adjoint[index])) << index;
             EXPECT_GT(adjoint[index], 0.0) << index;
             ++positive_count;
         }
@@ -252,25 +253,41 @@ protected:
             EXPECT_EQ(count, 0);
         }
 
+        // The run used the kernel asked for and the production tolerances, the defaults of
+        // problem input contract §7 (milestone 1 plan §3 1.7).
+        const H5::Group options = record.openGroup("options");
+        EXPECT_EQ(scalar_string(options, "kernel"), kernel);
+        EXPECT_EQ(scalar_int(options, "adjoint"), 1);
+        EXPECT_EQ(scalar_double(options, "eigenvalue_tolerance"), 5e-6);
+        EXPECT_EQ(scalar_double(options, "fission_source_l2_tolerance"), 5e-5);
+        EXPECT_EQ(scalar_double(options, "fission_source_linf_tolerance"), 5e-4);
+
         const H5::Group methods = record.openGroup("methods");
+        EXPECT_EQ(scalar_string(methods, "kernel"), kernel);
         EXPECT_EQ(scalar_string(methods, "adjoint_iteration"), std::string(adjoint_method));
 
         std::cout << std::format(
             "[beavrs {}] k_eff = {:.10f}, adjoint k_eff = {:.10f}, difference = {:.3e}\n"
             "[beavrs {}] forward: outer = {}, inner = {}, nodal updates = {}, eigenvalue change = "
-            "{:.3e}, L2 = {:.3e}, Linf = {:.3e}, residual = {:.3e}\n"
-            "[beavrs {}] adjoint: outer = {}, inner = {}, eigenvalue change = {:.3e}, "
-            "residual = {:.3e}\n",
+            "{:.3e}, L2 = {:.3e}, Linf = {:.3e}, residual = {:.3e}, coupling correction change = "
+            "{:.3e}, skipped face updates = {}, dominance loss faces = {}\n"
+            "[beavrs {}] adjoint: outer = {}, inner = {}, eigenvalue change = {:.3e}, L2 = {:.3e}, "
+            "Linf = {:.3e}, residual = {:.3e}\n",
             kernel, k_eff, adjoint_k_eff, difference, kernel,
             scalar_int(convergence, "outer_iterations"),
             scalar_int(convergence, "inner_iterations"), scalar_int(convergence, "nodal_updates"),
             scalar_double(convergence, "eigenvalue_change"),
             scalar_double(convergence, "fission_source_l2_change"),
             scalar_double(convergence, "fission_source_linf_change"),
-            scalar_double(convergence, "residual"), kernel,
+            scalar_double(convergence, "residual"),
+            scalar_double(convergence, "coupling_correction_change"),
+            scalar_int(convergence, "skipped_face_updates"),
+            scalar_int(convergence, "dominance_loss_faces"), kernel,
             scalar_int(adjoint_convergence, "outer_iterations"),
             scalar_int(adjoint_convergence, "inner_iterations"),
             scalar_double(adjoint_convergence, "eigenvalue_change"),
+            scalar_double(adjoint_convergence, "fission_source_l2_change"),
+            scalar_double(adjoint_convergence, "fission_source_linf_change"),
             scalar_double(adjoint_convergence, "residual"));
         ::testing::Test::RecordProperty("adjoint_k_eff_" + kernel,
                                         std::format("{:.10f}", adjoint_k_eff));

@@ -160,6 +160,20 @@ def test_not_converged_limits_the_outer_iterations_with_tight_tolerances(tmp_pat
     assert options.fission_source_linf_tolerance == cases.VERIFICATION_LINF_TOLERANCE
 
 
+def test_adjoint_not_converged_limits_the_outer_iterations_at_production_tolerances(
+    tmp_path: Path,
+) -> None:
+    problem = _write(tmp_path, "adjoint_not_converged")
+    options = _settings(problem)
+    assert options.kernel == pi.KernelChoice.FINITE_DIFFERENCE
+    assert options.adjoint is True
+    assert options.outer_iteration_limit == cases.ADJOINT_OUTER_ITERATION_LIMIT
+    assert options.eigenvalue_tolerance is None
+    assert options.fission_source_l2_tolerance is None
+    assert options.fission_source_linf_tolerance is None
+    assert problem.reactor.reactor.composition_map.shape == (8, 12, 12)
+
+
 def test_clamped_allows_clamps_and_has_one_node_above_the_fuel_temperature(
     tmp_path: Path,
 ) -> None:

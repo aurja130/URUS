@@ -46,6 +46,10 @@ VERIFICATION_EIGENVALUE_TOLERANCE: Final = 1e-12
 VERIFICATION_L2_TOLERANCE: Final = 1e-11
 VERIFICATION_LINF_TOLERANCE: Final = 1e-10
 
+# Between the outer iterations of the forward solve (10) and the adjoint solve (12) of
+# adjoint_not_converged at the production tolerances.
+ADJOINT_OUTER_ITERATION_LIMIT: Final = 11
+
 
 @dataclass(frozen=True)
 class Case:
@@ -237,6 +241,16 @@ def _not_converged(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(), pi.SettingsDocument(options)))
 
 
+def _adjoint_not_converged(library: Path) -> Case:
+    """The large grid on finite difference with the adjoint, at the production tolerances: only the
+    adjoint reaches the outer iteration limit."""
+    options = replace(
+        _FINITE_DIFFERENCE, adjoint=True, outer_iteration_limit=ADJOINT_OUTER_ITERATION_LIMIT
+    )
+    settings = pi.SettingsDocument(solver_options=options)
+    return Case(_problem(_large_grid_reactor(library), _state(), settings))
+
+
 def _clamped(library: Path) -> Case:
     # One node (x 0, y 0, z 0) above the last fuel_temperature point; the rest inside.
     doppler = np.full((2, 3, 3), FUEL_TEMPERATURE_K, dtype=np.float64)
@@ -271,6 +285,7 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "adjoint": _adjoint,
     "invalid": _invalid,
     "not_converged": _not_converged,
+    "adjoint_not_converged": _adjoint_not_converged,
     "linked_wielandt_shift": _linked_wielandt_shift,
     "wielandt_shift": _wielandt_shift,
     "clamped": _clamped,

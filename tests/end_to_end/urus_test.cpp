@@ -621,6 +621,39 @@ TEST_F(UrusEndToEnd, NotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3
     EXPECT_GT(scalar_int(convergence, "inner_iterations"), 0);
 }
 
+// The forward solve converges in 10 outer iterations and the adjoint needs 12; with the limit at 11
+// only the adjoint stops short, and the run record names it (output contract §6).
+TEST_F(UrusEndToEnd, AdjointNotConvergedWritesTheOutputWithAnInvalidRecordAndExitsWith3) {
+    const std::string input = write_case("adjoint_not_converged");
+    const RunResult run = run_urus(
+        std::format("{} -o adjoint_not_converged.h5", shell_quote(input)), "adjoint_not_converged");
+    ASSERT_EQ(run.status, status_not_converged) << run.err;
+    EXPECT_NE(run.out.find("adjoint converged = false"), std::string::npos) << run.out;
+    ASSERT_TRUE(fs::exists(root_ / "adjoint_not_converged.h5"));
+
+    const H5::H5File file((root_ / "adjoint_not_converged.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group record = root.openGroup("run_record");
+    EXPECT_EQ(int_attribute(record, "valid"), 0);
+    EXPECT_EQ(int_attribute(record, "exit_status"), status_not_converged);
+    EXPECT_EQ(string_attribute(record, "reason"),
+              "not converged: adjoint outer iteration limit 11 reached");
+    EXPECT_EQ(scalar_int(record.openGroup("options"), "outer_iteration_limit"), 11);
+
+    const H5::Group convergence = record.openGroup("convergence");
+    EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+    EXPECT_EQ(scalar_int(convergence, "outer_iterations"), 10);
+    const H5::Group adjoint_convergence = record.openGroup("adjoint_convergence");
+    EXPECT_EQ(scalar_int(adjoint_convergence, "converged"), 0);
+    EXPECT_EQ(scalar_int(adjoint_convergence, "outer_iterations"), 11);
+    EXPECT_GT(scalar_int(adjoint_convergence, "inner_iterations"), 0);
+
+    // The unconverged adjoint is still written, over the whole grid.
+    const H5::Group fields = root.openGroup("fields");
+    EXPECT_EQ(doubles(fields, "adjoint_flux").size(), doubles(fields, "flux").size());
+    EXPECT_TRUE(std::isfinite(scalar_double(root.openGroup("eigenvalue"), "adjoint_k_eff")));
+}
+
 TEST_F(UrusEndToEnd, ClampedStateWritesTheOutputWithCountsAndExitsWith4) {
     const std::string input = write_case("clamped");
     const RunResult run = run_urus(std::format("{} -o clamped.h5", shell_quote(input)), "clamped");

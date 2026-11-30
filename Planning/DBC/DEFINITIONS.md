@@ -117,6 +117,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | time-step control | The choice of each step: schedule discontinuities, input limits, optional halving on an error estimate. | TM §18.5 |
 | tolerance | A convergence limit on a change or residual, given in the solver options. | TM §4.6, §11.5, §18.3 |
 | convergence state | Iteration counts, final changes and residuals with their tolerances; every reported result carries it. | TM §18.4 |
+| production tolerances | The default iteration tolerances, PARCS's: ε_k 5e-6 on the eigenvalue change, ε_L2 5e-5 and ε_L∞ 5e-4 on the fission-source change; used whenever the settings give none. | TM §4.6; Problem input contract §7 |
 | verification tolerances | Iteration tolerances far tighter than the production ones (PARCS's defaults), used in benchmarks so that iteration error never passes for agreement. | Milestone 1 plan §2.1 |
 | run record | What a result is stamped with: convergence state, table clamp counts, methods used, the input. | TM §18.4 |
 | output, output contract | The HDF5 file a run writes: the eigenvalue, the solution fields and the run record; its layout, units and versions are fixed by the output contract. | Vision §1; Output contract, 2026-11-26 |
@@ -156,6 +157,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | knob schedule | The value of a knob over time, a constant or a table; a jump is a discontinuity a step must land on. | Vision §3; TM §11.8 |
 | nodal library | The HDF5 file of nodal data the engine reads. | Vision §4 |
 | library contract | The documented layout, units and validity rules of the nodal library. | Vision §4; TM §19.3 |
+| present library | The BEAVRS full-core nodal library the data submodule re-extracts from its 72 full-core statepoints and writes under library contract format version 1: one composition set of 7650 compositions, named by rod state and mesh position, on fuel temperature, moderator density and boron axes (36 branch states); no reflector compositions. The library DM1 replaces. | Milestone 1 plan §1 (library route), §3 1.2 |
 | composition | A material description of a node that has its own set of library data, such as an assembly type with or without rods, or a reflector. | TM §7.4 |
 | branch state | One combination of fuel temperature, moderator state, boron and rod state at which data are generated. | TM §7.1, §19.3 |
 | rod state | Whether the control rods of a branch state are out or in; the present library has all banks out or all in, and its rodded and unrodded data are separate compositions. | TM §7.1; Library contract §7.2, 2026-11-18 |

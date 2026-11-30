@@ -29,7 +29,8 @@ struct AdjointSolution {
 // once). Normalization ([OURS]): with S_n = (F φ)_{n,0} of the forward flux, both groups are scaled
 // by one factor so that Σ_n V_n φ*_{n,0} S_n = Σ_n V_n S_n. Sums are deterministic reductions.
 // Preconditions: final_system square with M and F of the same shape; forward_flux.size() ==
-// rows; volume_cm3.size() == node count; all volumes > 0; Σ V S ≠ 0.
+// rows; volume_cm3.size() == node count; all volumes > 0; Σ V S > 0, and the adjoint's fission
+// weight Σ V φ*₁ S > 0 before scaling (both asserted).
 [[nodiscard]] AdjointSolution solve_adjoint(const CmfdSystem& final_system,
                                             std::span<const double> forward_flux,
                                             std::span<const double> volume_cm3,
