@@ -6,11 +6,12 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/solve/inner_solve.hpp"
 
 #include <Eigen/Core>
-#include <Eigen/IterativeLinearSolvers>
 #include <Eigen/SparseCore>
 
 #include <algorithm>
@@ -58,52 +59,35 @@ namespace {
     return nodes;
 }
 
-} // namespace
-
-InnerSolveResult solve_inner(const SparseMatrix& a, const Eigen::VectorXd& b, Eigen::VectorXd& x,
-                             double reduction, std::int64_t iteration_limit) {
-    NTS_ASSERT(a.rows() == a.cols(), "the inner matrix must be square");
-    NTS_ASSERT(b.size() == a.rows() && x.size() == a.rows(), "sizes must agree");
-    NTS_ASSERT(reduction > 0.0 && reduction < 1.0, "the reduction must lie in (0, 1)");
-    NTS_ASSERT(iteration_limit >= 1, "at least one inner iteration is needed");
-
-    const Eigen::VectorXd start_residual = b - (a * x);
-    const double initial = start_residual.norm();
-    if (initial == 0.0) {
-        return {.iterations = 0, .initial_residual = 0.0, .final_residual = 0.0};
-    }
-    const double b_norm = b.norm();
-    if (b_norm == 0.0) {
-        // A non-singular: the solution of A x = 0 is x = 0, reached without iterating.
-        x.setZero();
-        return {.iterations = 0, .initial_residual = initial, .final_residual = 0.0};
-    }
-
-    // TM §4.5: stop at ‖b − A x‖ ≤ reduction ‖b − A x0‖. Eigen 5's internal::bicgstab
-    // (BiCGSTAB.h) loops while ‖r‖ > tolerance, an absolute residual, although its
-    // documentation calls the tolerance relative to ‖b‖ (as in Eigen 3.4); the toolchain pins
-    // Eigen 5.0.1, so the absolute target is passed as is.
-    static_assert(EIGEN_VERSION_AT_LEAST(3, 5, 0),
-                  "solve_inner relies on the absolute BiCGSTAB tolerance of Eigen 5");
-    Eigen::BiCGSTAB<SparseMatrix, Eigen::IncompleteLUT<double>> solver;
-    solver.setMaxIterations(static_cast<Eigen::Index>(iteration_limit));
-    solver.setTolerance(reduction * initial);
-    solver.compute(a);
-    NTS_ASSERT(solver.info() == Eigen::Success, "the incomplete-LU factorisation failed");
-
-    // NoConvergence at the iteration limit is the normal outcome of an inner solve; the
-    // residual is measured below rather than taken from the solver's status.
-    const Eigen::VectorXd guess = x;
-    x = solver.solveWithGuess(b, guess);
-
-    InnerSolveResult result;
-    result.iterations = static_cast<std::int64_t>(solver.iterations());
-    result.initial_residual = initial;
-    result.final_residual = (b - (a * x)).norm();
-    return result;
+// Σ v_i, summed in the deterministic block order of deterministic_sum.
+[[nodiscard]] double sum_of(const Eigen::VectorXd& v, const Parallelism& parallelism) {
+    return deterministic_sum(parallelism, static_cast<std::size_t>(v.size()), vector_block_size,
+                             [&v](std::size_t i) { return v[static_cast<Eigen::Index>(i)]; });
 }
 
+// TM Eq. (4.10): the largest relative change of the group-1 fission source over the fissile
+// nodes, max over blocks of node_block_size nodes.
+[[nodiscard]] double fissile_linf_change(const Eigen::VectorXd& psi_new, const Eigen::VectorXd& psi,
+                                         const std::vector<std::size_t>& fissile,
+                                         const Parallelism& parallelism) {
+    return reduce_blocks(
+        parallelism, fissile.size(), node_block_size, 0.0,
+        [&psi_new, &psi, &fissile](BlockRange range) {
+            double linf = 0.0;
+            for (std::size_t i = range.begin; i < range.end; ++i) {
+                const auto row = static_cast<Eigen::Index>(unknown_index(fissile[i], 0));
+                linf = std::max(
+                    linf, safe_ratio(std::abs(psi_new[row] - psi[row]), std::abs(psi_new[row])));
+            }
+            return linf;
+        },
+        [](double a, double b) { return std::max(a, b); });
+}
+
+} // namespace
+
 EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOptions& options,
+                                    const Parallelism& parallelism,
                                     const NodalUpdateHook& nodal_update) {
     NTS_ASSERT(system.migration.rows() == system.migration.cols(), "M must be square");
     NTS_ASSERT(system.production.rows() == system.migration.rows() &&
@@ -141,18 +125,21 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         NTS_ASSERT(k_s > 0.0, "the shifted eigenvalue must be positive");
         const double inv_k_s = 1.0 / k_s;
         const SparseMatrix a = m - (inv_k_s * f);
-        const Eigen::VectorXd psi = f * phi;
+        Eigen::VectorXd psi;
+        parallel_multiply(f, phi, psi, parallelism);
         const Eigen::VectorXd rhs = (inv_k - inv_k_s) * psi;
 
         Eigen::VectorXd phi_new = phi;
         const InnerSolveResult inner =
-            solve_inner(a, rhs, phi_new, options.inner_reduction, options.inner_iteration_limit);
+            solve_inner(active->layout, a, rhs, phi_new, options.inner_reduction,
+                        options.inner_iteration_limit, parallelism);
         conv.inner_iterations += inner.iterations;
 
         // TM Eq. (4.8): γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩ and 1/k' = 1/k_s + γ (1/k − 1/k_s).
-        const Eigen::VectorXd psi_new = f * phi_new;
-        const double overlap = psi_new.dot(psi);
-        const double self = psi_new.dot(psi_new);
+        Eigen::VectorXd psi_new;
+        parallel_multiply(f, phi_new, psi_new, parallelism);
+        const double overlap = parallel_dot(psi_new, psi, parallelism);
+        const double self = parallel_dot(psi_new, psi_new, parallelism);
         NTS_ASSERT(self > 0.0, "the fission source of the new flux must not vanish");
         const double gamma = overlap / self;
         const double inv_k_new = inv_k_s + (gamma * (inv_k - inv_k_s));
@@ -162,15 +149,10 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         // TM Eq. (4.10).
         conv.eigenvalue_change = std::abs(k_new - k);
         const double l2_norm_overlap = overlap > 0.0 ? std::sqrt(overlap) : 0.0;
-        conv.fission_source_l2_change = safe_ratio((psi_new - psi).norm(), l2_norm_overlap);
-        double linf = 0.0;
-        for (const std::size_t node : fissile) {
-            const std::size_t row = unknown_index(node, 0);
-            linf = std::max(linf, safe_ratio(std::abs(psi_new[static_cast<Eigen::Index>(row)] -
-                                                      psi[static_cast<Eigen::Index>(row)]),
-                                             std::abs(psi_new[static_cast<Eigen::Index>(row)])));
-        }
-        conv.fission_source_linf_change = linf;
+        const Eigen::VectorXd psi_change = psi_new - psi;
+        conv.fission_source_l2_change = safe_ratio(
+            std::sqrt(parallel_dot(psi_change, psi_change, parallelism)), l2_norm_overlap);
+        conv.fission_source_linf_change = fissile_linf_change(psi_new, psi, fissile, parallelism);
         const bool tests_hold =
             conv.eigenvalue_change < options.eigenvalue_tolerance &&
             conv.fission_source_l2_change < options.fission_source_l2_tolerance &&
@@ -188,7 +170,7 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         } else if (tests_hold || since_update >= options.nodal_update_period) {
             // The hook takes the sign-normalised flux: D̂ is invariant under a sign change of φ.
             Eigen::VectorXd flux_for_update = phi;
-            if (psi_new.sum() < 0.0) {
+            if (sum_of(psi_new, parallelism) < 0.0) {
                 flux_for_update = -flux_for_update;
             }
             NodalUpdate update = nodal_update(
@@ -209,14 +191,20 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
 
     // Final residual ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ with λ = 1/k (TM §4.6), on the last system.
     const double lambda = 1.0 / k;
-    const Eigen::VectorXd lambda_f_phi = lambda * (active->production * phi);
+    Eigen::VectorXd m_phi;
+    parallel_multiply(active->migration, phi, m_phi, parallelism);
+    Eigen::VectorXd f_phi;
+    parallel_multiply(active->production, phi, f_phi, parallelism);
+    const Eigen::VectorXd lambda_f_phi = lambda * f_phi;
+    const Eigen::VectorXd residual = m_phi - lambda_f_phi;
     solution.convergence.residual =
-        safe_ratio((active->migration * phi - lambda_f_phi).norm(), lambda_f_phi.norm());
+        safe_ratio(std::sqrt(parallel_dot(residual, residual, parallelism)),
+                   std::sqrt(parallel_dot(lambda_f_phi, lambda_f_phi, parallelism)));
     solution.k_eff = k;
     // While k_s lies below the eigenvalue, A is indefinite and each solve flips the sign of φ;
     // Eq. (4.9) is invariant under that. Return the eigenvector with a positive total fission
     // source.
-    if ((active->production * phi).sum() < 0.0) {
+    if (sum_of(f_phi, parallelism) < 0.0) {
         phi = -phi;
     }
     solution.flux.assign(phi.data(), phi.data() + phi.size());

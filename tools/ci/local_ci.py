@@ -44,7 +44,7 @@ from tools.ci import REPO_ROOT, repository_files
 EXIT_OK = 0
 EXIT_FAILED = 1
 FAILURE_TAIL_LINES = 60
-PRESETS = ("dev-gcc", "dev-clang", "asan-ubsan-clang", "tsan-gcc", "release-gcc")
+PRESETS = ("dev-gcc", "dev-clang", "asan-ubsan-clang", "tsan-clang", "release-gcc")
 PRESETS_SHORTHAND = "presets"
 TIDY_BUILD_DIR = "build/dev-clang"
 TIDY_HINT = "rerun cmake --preset dev-clang"

@@ -10,6 +10,7 @@ add_executable(nts_unit_tests
     common/diagnostic_test.cpp
     common/floating_point_test.cpp
     common/invariant_test.cpp
+    common/parallel_test.cpp
     common/sha256_test.cpp
     io/library_fixture.cpp
     io/nodal_library_test.cpp
@@ -24,9 +25,12 @@ add_executable(nts_unit_tests
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp
+    solve/bilu3d_test.cpp
     solve/core_fixture.cpp
     solve/eigenvalue_test.cpp
+    solve/inner_solve_test.cpp
     solve/steady_state_test.cpp
+    solve/thread_invariance_test.cpp
     xs/cross_section_model_test.cpp
 )
 target_link_libraries(nts_unit_tests

@@ -108,6 +108,7 @@ nts::RunRecord test_record(const nts::SteadyState& state, const nts::ClampCounts
     record.library = {.file = "/cases/library.h5", .sha256 = std::string(64, 'd')};
     record.build = nts::build_info();
     record.wall_time_s = 1.5;
+    record.threads = 3;
     return record;
 }
 
@@ -349,6 +350,7 @@ Members contract_members() {
     add_member(table, "/run_record/provenance/build_preset", "dataset", "utf8");
     add_member(table, "/run_record/provenance/build_type", "dataset", "utf8");
     add_member(table, "/run_record/provenance/wall_time", "dataset", "float64", {}, "s");
+    add_member(table, "/run_record/provenance/threads", "dataset", "int64");
     return table;
 }
 
@@ -483,7 +485,8 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     const H5::Group methods = run_record.openGroup("methods");
     EXPECT_EQ(string_dataset(methods, "kernel"), kernel);
     EXPECT_EQ(string_dataset(methods, "transverse_leakage"), transverse);
-    EXPECT_EQ(string_dataset(methods, "linear_solver"), "BiCGSTAB (Eigen)");
+    EXPECT_EQ(string_dataset(methods, "linear_solver"), "BiCGSTAB (PARCS §3.2.1)");
+    EXPECT_EQ(string_dataset(methods, "preconditioner"), "BILU3D (PARCS §3.2.3-3.2.6)");
 
     const H5::Group provenance = run_record.openGroup("provenance");
     EXPECT_EQ(string_dataset(provenance, "problem_input"), "/cases/problem.yaml");
@@ -494,6 +497,7 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
               std::string(record.build.engine_version));
     EXPECT_EQ(string_dataset(provenance, "build_preset"), std::string(record.build.build_preset));
     EXPECT_EQ(double_dataset(provenance, "wall_time"), 1.5);
+    EXPECT_EQ(int_dataset(provenance, "threads"), 3);
 
     const std::vector<std::string> document_files =
         string_array(provenance, "document_files", nts::input_document_count);

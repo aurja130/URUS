@@ -177,7 +177,7 @@ default. Every member is a scalar dataset.
 | `fission_source_l2_tolerance` | ε_L2 | float64 | finite, > 0 | 5e-5 | TM §4.6 |
 | `fission_source_linf_tolerance` | ε_L∞ | float64 | finite, > 0 | 5e-4 | TM §4.6 |
 | `inner_reduction` | ε_erf of TM §4.5 | float64 | finite, 0 < ε < 1 | 0.01 | TM §4.5 |
-| `inner_iteration_limit` | N_in | integer | ≥ 1 | 1 | PARCS §10.1.7 |
+| `inner_iteration_limit` | N_in | integer | ≥ 1 | 5 | PARCS §10.1.7 (N_in = 1 "in most practical calculations", 3 or 5 for irregular convergence; 5 since PostM1.6-x1, when N_in = 1 with BILU3D diverged on IAEA 3D) |
 | `outer_iteration_limit` | — | integer | ≥ 1 | 1000 | [OURS] |
 | `nodal_update_period` | N_upd of TM §6.1 | integer | ≥ 1 | 5 | [OURS] |
 | `coupling_relaxation` | ω_D of TM §6.2 | float64 | finite, 0 < ω ≤ 1 | 1 | TM §6.2 |

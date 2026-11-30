@@ -9,6 +9,7 @@
 // D̂ is recomputed with TM Eqs. (4.3) and (5.26).
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -60,12 +61,15 @@ missing_neighbour_leakage(const Eigen::Vector2d& self_average,
 // TM §6.1 step 4.1–4.2 and §6.2, with the transverse leakage of `options.transverse_leakage`
 // (TM §5.2: quadratic, or flat with ρ1 = ρ2 = 0). Every current is
 // computed from the D̂ of `coupling` before any change; the new D̂ are then applied with the
-// relaxation ω_D of `options`. Preconditions: options.kernel != finite_difference; every
-// discontinuity factor finite and > 0; k_eff > 0; sizes consistent with `reactor`.
+// relaxation ω_D of `options`. The per-node steps run in work blocks of node_block_size nodes on
+// `parallelism`'s threads, and the record's counts and largest change are deterministic
+// reductions; `coupling` and the record are bit-for-bit the same for every thread count.
+// Preconditions: options.kernel != finite_difference; every discontinuity factor finite and
+// > 0; k_eff > 0; sizes consistent with `reactor`.
 [[nodiscard]] NodalUpdateRecord
 update_coupling_corrections(const ReactorDescription& reactor,
                             std::span<const NodeCrossSections> cross_sections,
                             const SolverOptions& options, std::span<const double> flux,
-                            double k_eff, CmfdCoupling& coupling);
+                            double k_eff, CmfdCoupling& coupling, const Parallelism& parallelism);
 
 } // namespace nts

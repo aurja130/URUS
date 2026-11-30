@@ -600,6 +600,35 @@ leave that time in place, so BILU3D comes with the execution layer.
   14 threads, each with its convergence state. No speed target; P8 stays open. The machine has
   6 performance and 8 efficiency cores (20 hardware threads), so the times are indicative.
 
+**Settled during the work (2026-11-29).**
+
+- **N_in** (the Captain's decision): the default inner iteration limit, in the engine, the
+  problem input contract §7 and the verification options, is 5 instead of 1. With BILU3D and
+  N_in = 1 the outer iteration diverged: the inner residual grew from one outer iteration to the
+  next until the Wielandt eigenvalue turned negative. Cases: IAEA 3D on the NESTLE mesh (k
+  1.02913 by outer iteration 19, then divergent, aborted at 572), the bare homogeneous cuboids,
+  and the 2×2×2 infinite medium with k∞ > k_s. The incomplete LU had hidden it by solving these
+  systems almost exactly in one step. PARCS §10.1.7 sets N_in = 1 for most practical
+  calculations and recommends 3 or 5 for irregular convergence, so this is no departure.
+  Release, all tests: N_in = 3 and 5 both pass; IAEA 3D NESTLE takes 111 and 112 outer
+  iterations, and the hardest axial slab (160 nodes) 827 and 404, against 3211 with N_in = 1.
+  BILU3D was checked first: it agrees with an independent dense build of Eq. (3.27) to 4e-16,
+  with symmetric and non-symmetric couplings and with excluded positions.
+- **Axial slabs.** A pure z-line on a fine axial mesh converges slowly (160 nodes: 8 outer
+  iterations before, 377–505 now). Between planes BILU3D is block symmetric Gauss–Seidel
+  (Eq. (3.16)), which PARCS §3.2.5 justifies only for axial coupling weaker than radial. The
+  references and tolerances are met; no change is made.
+- **Inner-solve exits** beyond the freeze text: ω_{i−1} = 0 and (t, t) = 0 with s ≠ 0 are also
+  breakdowns; a right-hand side b with every entry 0 and a non-zero residual gives x = 0 (the
+  solution), with 0 iterations. The test is entry by entry, because b · b underflows to 0 for a
+  tiny non-zero b.
+- **Address sanitizer runtime.** The freeze's `-fopenmp=libgomp` for `asan-ubsan-clang` does not
+  work: Clang then ignores every OpenMP directive (`_OPENMP` undefined), so that preset ran
+  serially. It uses libomp like `dev-clang`; its tests set `KMP_AFFINITY=disabled`, which turns
+  off libomp's affinity detection, the source of the 176-byte allocation, so no leak
+  suppression is needed. `NTS_OPENMP_RUNTIME` is removed, and the execution layer refuses to
+  compile without OpenMP.
+
 **Tests.** The execution layer: block ranges; every block run once; reductions at 1, 2, 3 and
 8 threads equal to the serial fold bit for bit; the trap in a worker thread; a thread count of 0
 rejected. BILU3D: exact on one x-row; equal to the dense factor of Eq. (3.27) on small

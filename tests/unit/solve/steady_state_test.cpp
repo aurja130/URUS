@@ -3,6 +3,7 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 #include "nts/common/diagnostic.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -68,8 +69,8 @@ struct Grid {
 TEST(EigenvalueSolve, PowerSumsToTheThermalPowerAndFollowsVkappaPhi) {
     const Slab slab = make_slab();
     const double thermal_power_w = 2.5e6;
-    const SteadyState state =
-        solve_steady_state(slab.reactor, slab.xs, verification_options(), thermal_power_w);
+    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, verification_options(),
+                                                 thermal_power_w, Parallelism::serial());
 
     ASSERT_EQ(state.power_w.size(), slab.reactor.node_count());
     ASSERT_EQ(state.volume_cm3.size(), slab.reactor.node_count());
@@ -101,7 +102,8 @@ TEST(EigenvalueSolve, PowerWeightsNodesByTheirVolumes) {
     const ReactorDescription reactor = make_reactor({7.0, 10.5}, {10.0}, {1.0}, faces);
     const std::vector<NodeCrossSections> xs(reactor.node_count(), example_fuel());
 
-    const SteadyState state = solve_steady_state(reactor, xs, verification_options(), 1.0e5);
+    const SteadyState state =
+        solve_steady_state(reactor, xs, verification_options(), 1.0e5, Parallelism::serial());
     EXPECT_NEAR(state.volume_cm3[0], 70.0, 1.0e-12 * 70.0);
     EXPECT_NEAR(state.volume_cm3[1], 105.0, 1.0e-12 * 105.0);
     EXPECT_NEAR(state.power_w[1] / state.power_w[0], 1.5, 1.0e-9);
@@ -113,7 +115,8 @@ TEST(EigenvalueSolve, NonConvergedResultIsStillScaledToThePower) {
     SolverOptions options = verification_options();
     options.outer_iteration_limit = 2;
     const double thermal_power_w = 1.0e6;
-    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w);
+    const SteadyState state =
+        solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w, Parallelism::serial());
 
     EXPECT_FALSE(state.convergence.converged);
     double total_w = 0.0;
@@ -125,8 +128,8 @@ TEST(EigenvalueSolve, NonConvergedResultIsStillScaledToThePower) {
 
 TEST(EigenvalueSolve, FiniteDifferenceSolveHasNoNodalUpdates) {
     const Slab slab = make_slab();
-    const SteadyState state =
-        solve_steady_state(slab.reactor, slab.xs, verification_options(), 1.0e6);
+    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, verification_options(),
+                                                 1.0e6, Parallelism::serial());
     EXPECT_TRUE(state.convergence.converged);
     EXPECT_EQ(state.convergence.nodal_updates, 0);
     EXPECT_EQ(state.convergence.skipped_face_updates, 0);
@@ -140,7 +143,8 @@ TEST(EigenvalueSolve, NodalSolveConvergesAndScalesToThePower) {
     SolverOptions options = verification_options();
     options.kernel = KernelChoice::anm;
     const double thermal_power_w = 2.5e6;
-    const SteadyState state = solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w);
+    const SteadyState state =
+        solve_steady_state(slab.reactor, slab.xs, options, thermal_power_w, Parallelism::serial());
 
     EXPECT_TRUE(state.convergence.converged);
     EXPECT_GE(state.convergence.nodal_updates, 1);

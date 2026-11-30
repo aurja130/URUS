@@ -11,6 +11,7 @@
 // NESTLE's refined NEM differs from the VENTURE extrapolated value by +4 pcm and up to 0.006 in
 // power, so VENTURE is reported on the 10 cm mesh only.
 
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -407,7 +408,8 @@ void print_run(const std::string& label, const SteadyState& state, std::optional
     SolverOptions options = verification_options();
     options.kernel = kernel;
     options.transverse_leakage = leakage;
-    const SteadyState state = solve_steady_state(model.reactor, model.xs, options, thermal_power_w);
+    const SteadyState state = solve_steady_state(model.reactor, model.xs, options, thermal_power_w,
+                                                 Parallelism(hardware_thread_count()));
     print_run(label, state, k_ref);
     EXPECT_TRUE(state.convergence.converged) << label;
     EXPECT_EQ(state.convergence.skipped_face_updates, 0) << label;

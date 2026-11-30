@@ -9,6 +9,7 @@
 // the thermal power (TM §3.3, §4, §6).
 
 #include "nts/common/diagnostic.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -56,6 +57,7 @@ inline constexpr double minimum_wielandt_shift = 1.0e-6;
 // thermal_power_w > 0.
 [[nodiscard]] SteadyState solve_steady_state(const ReactorDescription& reactor,
                                              std::span<const NodeCrossSections> cross_sections,
-                                             const SolverOptions& options, double thermal_power_w);
+                                             const SolverOptions& options, double thermal_power_w,
+                                             const Parallelism& parallelism);
 
 } // namespace nts

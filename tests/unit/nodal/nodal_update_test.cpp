@@ -3,6 +3,7 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 #include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/interface_solve.hpp"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -75,7 +77,7 @@ struct Line {
 
 NodalUpdateRecord update(Line& line, const SolverOptions& options, double k_eff) {
     return update_coupling_corrections(line.reactor, line.xs, options, line.flux, k_eff,
-                                       line.coupling);
+                                       line.coupling, Parallelism::serial());
 }
 
 // Node-averaged flux of `node` (cm^-2 s^-1).
@@ -834,6 +836,47 @@ TEST(NodalUpdate, QuadraticTransverseLeakageOnAPlaneWithAnExcludedCornerMatchesH
                 EXPECT_NEAR(line.coupling.d_hat[slot], expected[slot], 1.0e-12)
                     << "position " << position << " face " << face << " group " << group;
             }
+        }
+    }
+}
+
+// The nodal update is bit-for-bit the same for every thread count: 6 × 6 × 4 = 144 nodes span
+// three node blocks, and the fluxes are non-uniform so that the D̂ are non-trivial.
+TEST(NodalUpdate, ResultIsBitIdenticalForEveryThreadCount) {
+    std::array<BoundaryCondition, face_count> faces{};
+    faces.fill(boundary(BoundaryKind::vacuum));
+    const ReactorDescription reactor = make_reactor(
+        uniform_widths(30.0, 6), uniform_widths(30.0, 6), uniform_widths(20.0, 4), faces);
+    const std::size_t node_count = reactor.node_count();
+    ASSERT_EQ(node_count, 144U);
+    std::vector<NodeCrossSections> xs;
+    std::vector<double> flux(2 * node_count);
+    for (std::size_t node = 0; node < node_count; ++node) {
+        xs.push_back((node % 3 == 0) ? example_reflector() : example_fuel());
+        flux[unknown_index(node, 0)] = 1.0 + (0.013 * static_cast<double>(node));
+        flux[unknown_index(node, 1)] = 0.4 + (0.007 * static_cast<double>(node % 11));
+    }
+    const SolverOptions options = nodal_options(0.7);
+    const auto run = [&](std::size_t threads) {
+        Line line = make_line(reactor, xs, flux);
+        const NodalUpdateRecord record = update_coupling_corrections(
+            line.reactor, line.xs, options, line.flux, 1.0, line.coupling, Parallelism(threads));
+        return std::pair{record, std::move(line.coupling)};
+    };
+
+    const auto [reference_record, reference] = run(1);
+    ASSERT_GT(reference_record.largest_change, 0.0);
+    for (const std::size_t threads : {std::size_t{2}, std::size_t{3}, std::size_t{8}}) {
+        const auto [record, coupling] = run(threads);
+        EXPECT_EQ(record.skipped_face_updates, reference_record.skipped_face_updates);
+        EXPECT_EQ(record.dominance_loss_faces, reference_record.dominance_loss_faces);
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(record.largest_change),
+                  std::bit_cast<std::uint64_t>(reference_record.largest_change));
+        ASSERT_EQ(coupling.d_hat.size(), reference.d_hat.size());
+        for (std::size_t slot = 0; slot < coupling.d_hat.size(); ++slot) {
+            EXPECT_EQ(std::bit_cast<std::uint64_t>(coupling.d_hat[slot]),
+                      std::bit_cast<std::uint64_t>(reference.d_hat[slot]))
+                << "slot " << slot << " threads " << threads;
         }
     }
 }

@@ -40,9 +40,8 @@ constexpr std::string_view time_units = "s";
 // Output contract §6, methods/.
 constexpr std::string_view eigenvalue_iteration_method =
     "Wielandt-shifted inverse iteration (TM Eqs. (4.8)-(4.9))";
-constexpr std::string_view linear_solver_method = "BiCGSTAB (Eigen)";
-constexpr std::string_view preconditioner_method =
-    "incomplete LU with dual threshold (Eigen IncompleteLUT)";
+constexpr std::string_view linear_solver_method = "BiCGSTAB (PARCS §3.2.1)";
+constexpr std::string_view preconditioner_method = "BILU3D (PARCS §3.2.3-3.2.6)";
 
 H5::StrType utf8_string_type() {
     H5::StrType const type(H5::PredType::C_S1, H5T_VARIABLE);
@@ -255,6 +254,7 @@ void write_provenance(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_string(group, "build_preset", record.build.build_preset);
     write_scalar_string(group, "build_type", record.build.build_type);
     write_scalar_double(group, "wall_time", record.wall_time_s, time_units);
+    write_scalar_int(group, "threads", static_cast<std::int64_t>(record.threads));
 }
 
 // Output contract §6.

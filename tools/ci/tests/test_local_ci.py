@@ -26,7 +26,7 @@ EXPECTED_STEPS = [
     "preset dev-gcc",
     "preset dev-clang",
     "preset asan-ubsan-clang",
-    "preset tsan-gcc",
+    "preset tsan-clang",
     "preset release-gcc",
     "clang-tidy",
 ]

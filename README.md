@@ -25,7 +25,7 @@ come later; see `Planning/PROJECT_PLAN.md`.
 
 ## Build and test
 
-The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-gcc` and `release-gcc`:
+The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang` and `release-gcc`:
 
 ```sh
 cmake --preset release-gcc

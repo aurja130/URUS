@@ -7,27 +7,80 @@
 #include "nts/common/build_info.hpp"
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/floating_point.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <print>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace {
 
 constexpr int exit_usage = 1;
 constexpr int exit_rejected = 2;
+
+constexpr std::size_t max_threads = 4096;
+
+// The command line of output contract §2.
+struct Arguments {
+    std::filesystem::path input;
+    std::filesystem::path output;
+    std::size_t threads = nts::hardware_thread_count();
+};
+
+void print_usage() {
+    std::println(stderr, "usage: urus <problem input> -o <output> [--threads <n>]");
+}
+
+// Output contract §2: `<n>` is a decimal integer written with digits only, from 1 to 4096.
+std::optional<std::size_t> parse_thread_count(std::string_view text) {
+    const bool digits_only =
+        !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+    if (!digits_only) {
+        return std::nullopt;
+    }
+    std::size_t count = 0;
+    const std::from_chars_result result =
+        std::from_chars(text.data(), text.data() + text.size(), count);
+    if (result.ec != std::errc{} || count < 1 || count > max_threads) {
+        return std::nullopt;
+    }
+    return count;
+}
+
+// `<input> -o <output>`, or `<input> -o <output> --threads <n>` (output contract §2).
+std::optional<Arguments> parse_arguments(int argc, char** argv) {
+    if ((argc != 4 && argc != 6) || std::string_view(argv[2]) != "-o") {
+        return std::nullopt;
+    }
+    Arguments arguments{.input = argv[1], .output = argv[3]};
+    if (argc == 6) {
+        if (std::string_view(argv[4]) != "--threads") {
+            return std::nullopt;
+        }
+        const std::optional<std::size_t> threads = parse_thread_count(argv[5]);
+        if (!threads) {
+            return std::nullopt;
+        }
+        arguments.threads = *threads;
+    }
+    return arguments;
+}
 
 void print_diagnostics(const nts::Diagnostics& diagnostics) {
     for (const nts::Diagnostic& diagnostic : diagnostics) {
@@ -76,12 +129,14 @@ std::expected<void, std::string> record_inputs(const nts::Problem& problem,
 
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    if (argc != 4 || std::string_view(argv[2]) != "-o") {
-        std::println(stderr, "usage: urus <problem input> -o <output>");
+    const std::optional<Arguments> arguments = parse_arguments(argc, argv);
+    if (!arguments) {
+        print_usage();
         return exit_usage;
     }
-    const std::filesystem::path input_file = argv[1];
-    const std::filesystem::path output_file = argv[3];
+    const std::filesystem::path& input_file = arguments->input;
+    const std::filesystem::path& output_file = arguments->output;
+    const nts::Parallelism parallelism(arguments->threads);
 
     std::expected<nts::Problem, nts::Diagnostics> loaded = nts::load_problem(input_file);
     if (!loaded) {
@@ -105,8 +160,9 @@ int run_urus(int argc, char** argv) {
         return exit_rejected;
     }
 
-    const nts::SteadyState state = nts::solve_steady_state(
-        problem.input.reactor, field.nodes, options, problem.input.operating_state.thermal_power_w);
+    const nts::SteadyState state =
+        nts::solve_steady_state(problem.input.reactor, field.nodes, options,
+                                problem.input.operating_state.thermal_power_w, parallelism);
     const double wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
@@ -116,6 +172,7 @@ int run_urus(int argc, char** argv) {
     record.clamp_counts = field.clamp_counts;
     record.options = options;
     record.allow_table_clamps = problem.input.allow_table_clamps;
+    record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
 
