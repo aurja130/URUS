@@ -51,6 +51,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | rod cusping | The artificial bump in reactivity against tip position that comes from volume-weighting a partly rodded node. | TM §8.3 |
 | three-node problem | The axial problem across a partly rodded node and its two neighbours that removes rod cusping. Fine-mesh finite differences first, at 40 meshes per node by default; the kernel form is adopted only after it passes its two tests. | D5 conditional, 2026-11-16; TM §8.3 |
 | adjoint flux | The solution of the transposed steady problem; the importance of a neutron at a place and energy. | TM §9.1 |
+| adjoint normalization | The scale of the adjoint flux: dimensionless, its fast-group mean weighted by the forward fission source equal to one, Σ_m V^m φ*_1 S^m = Σ_m V^m S^m. | [OURS]; PARCS fixes none; Milestone 1 plan §3 1.7, 2026-11-30 |
+| eigenvalue difference | The adjoint eigenvalue minus the forward one; zero in exact arithmetic, since the two are eigenvalues of transposed matrices; reported in every run with an adjoint, checked only by the benchmarks. | TM §9.1; Milestone 1 plan §3 1.7, 2026-11-30 |
 | reactivity | The departure from criticality, (k − 1)/k statically; dynamically the adjoint-weighted net production, split by cause. | TM §9.2 |
 | point kinetics | The single-node model of reactor kinetics with adjoint-weighted parameters; used here for edits and checks. | TM §9.3 |
 | xenon | Xenon-135 and its parent iodine-135, tracked per node. | TM §10; D3 |
