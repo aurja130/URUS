@@ -72,6 +72,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Category | Item | Due | Presented |
 |---|---|---|---|
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
+| Run | Machine time for the 8 confirmation runs (one round of about 35–60 min on banyan) | DM1.1 | Approved 2026-12-01 (option B); not launched |
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | With this plan |
 | Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | With this plan |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
@@ -258,6 +259,13 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** Every grid interval measured or predicted at most 50 pcm per axis at
   densities ≥ 0.5 g/cm³ (B5), with its noise stated; else the failing interval goes to the
   Captain with the extra grid points it needs and their cost.
+- **Result of the relaunch (2026-12-01).** 4 of 59 measured intervals above 50 pcm (A16-AIC
+  boron 500–975 ppm +85±27 pcm, A16-AIC moderator 500–550 K +61±28, A16-B4C moderator
+  550–600 K −55±31, C31-B4C boron 975–1500 ppm +52±25), against about 2 expected if every
+  true error were zero; χ²/n against zero 1.11 over all 59. The Captain chose (2026-12-01) to
+  confirm with 8 confirmation runs: seeds 2 and 3 at the four points, one block after the
+  relaunch priorities, launched with 8 runners and `--limit 1`. Their analysis judges the
+  seed-only interval error against 50 pcm (the original runs were chosen for their error).
 
 ### DM1.2 Doppler weight, fuel axis and second photon run
 
