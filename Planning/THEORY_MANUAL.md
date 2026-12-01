@@ -390,6 +390,17 @@ shift is an input. $\delta k\to\infty$ recovers the unshifted power iteration. F
 sub-milestone 1.9 the shifted eigenvalue follows §4.7 [DEPARTURE D6]; the rule above stays
 selectable.
 
+**Eigenvalue stop [OURS].** (4.9) needs $\langle\boldsymbol\psi^{(i+1)},\boldsymbol\psi^{(i+1)}\rangle>0$
+and gives a positive $k_\text{eff}^{(i+1)}$ only while $\gamma$ is not too negative. A diverging
+iteration can violate both: under PARCS's rule with a nodal update after every outer iteration,
+the hybrid solve of a small vacuum-bounded grid reaches $\gamma<0$ with
+$1/k_\text{eff}^{(i+1)}\le0$ (milestone 1 plan §1.2). The rule for that case is ours. When
+$1/k_\text{eff}^{(i+1)}$ is not positive or $k_\text{eff}^{(i+1)}$ not finite, the solve stops
+after iteration $i+1$, not converged, with $k_\text{eff}^{(i)}$ and $\boldsymbol\phi^{(i)}$ kept
+and $\delta_k=\infty$, and the run is reported invalid. Under §4.7 the positivity check gives
+$\gamma>0$ and $1/k_s<1/k_\text{eff}$, so $1/k_\text{eff}^{(i+1)}>0$ and the stop is not reached
+there. A converged result is unchanged.
+
 ### 4.5 Linear solver [PARCS]
 
 (4.8) is non-symmetric. PARCS solves it with preconditioned BiCGSTAB, or GMRES as a more

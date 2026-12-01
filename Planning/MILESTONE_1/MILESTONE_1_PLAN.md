@@ -1061,7 +1061,8 @@ verified snapshot (numerics and output).
 
 **State.** Decided by the Captain 2026-12-01 (option (a) of both §1.2 proposals from the
 period-1 diagnosis). Contract frozen 2026-12-01 at the start of its session on
-`milestone-1.10-x1` from `main`. Milestone 2 starts after it.
+`milestone-1.10-x1` from `main`. Done 2026-12-01; merged into `main`. Milestone 2 starts after
+it.
 
 **Why.** Under PARCS's rule, a hybrid solve that diverges can reach an outer iteration whose
 (4.9) gives 1/k' ≤ 0: the new fission source points against the old one. The engine then
@@ -1073,17 +1074,20 @@ diagnosis (§1.2) found that stop correct, but the input contract does not say i
 **Builds** (TM §4.4, §6.1).
 - **Stop on a non-positive eigenvalue [OURS].** When (4.9) gives a new eigenvalue that is not
   positive and finite (γ from ⟨ψ', ψ'⟩ = 0, 1/k' ≤ 0, or a value not finite), the solve stops
-  after that outer iteration: not converged, k kept, δ_k = +∞, no observer report or nodal
-  update for it, a new convergence flag `eigenvalue_not_positive` set. Under the safeguarded
-  rule the positivity check makes ⟨ψ', ψ⟩ > 0, so the stop is reached only under PARCS's rule;
-  the code does not depend on that. Forward and adjoint alike (the adjoint uses the same solve).
+  after that outer iteration: not converged, k and the flux of the iteration before kept (the
+  flux added in the build, so that k, flux and residual stay a pair), δ_k = +∞, no observer
+  report or nodal update for it, a new convergence flag `eigenvalue_not_positive` set. Under
+  the safeguarded rule the positivity check makes ⟨ψ', ψ⟩ > 0, so the stop is reached only
+  under PARCS's rule; the code does not depend on that. Forward and adjoint alike (the adjoint
+  uses the same solve).
 - **Run classification.** Exit status 3, run invalid, reasons `not converged: eigenvalue not
   positive at outer iteration <i>` and `not converged: adjoint eigenvalue not positive at outer
   iteration <i>`, placed after the positivity stop and before the fundamental-mode check. No
   dataset added; output format version 2 kept (additive reason strings).
-- **Input contract.** The `nodal_update_period` row says that a short period can stop the solve
-  not converged where the coupling corrections are large (§1.2: periods 1 and 2 on the vacuum
-  and albedo verification grids; 3 and more converge there).
+- **Input contract.** The `nodal_update_period` row and the §7 paragraph below the settings
+  table say that a short period can stop the solve not converged where the coupling corrections
+  are large (§1.2: periods 1 and 2 on the vacuum and albedo verification grids; 3 and more
+  converge there).
 - TM §4.4 gains the stop; `EsUpdate` changes meaning. Converged results unchanged.
 
 **Acceptance.**
@@ -1097,6 +1101,20 @@ diagnosis (§1.2) found that stop correct, but the input contract does not say i
 
 **Gate.** §6 for this sub-milestone: its acceptance, the local CI once at wrap-up, and one
 reviewer (numerics and output) on one verified snapshot.
+
+**Measured at close** (2026-12-01). The orchestrator built it (disclosed to the Captain). The
+vacuum grid, hybrid, PARCS's rule, period 1, verification options: the solve ends on the
+eigenvalue stop before the outer limit, not converged, δ_k = +∞, k positive and finite, the node
+powers summing to the core power within 1e-9 relative; no abort. One reviewer (numerics and
+output) approved the snapshot with no blocker and two non-blocking findings, both fixed: the
+`RunClassification` comment named neither the eigenvalue stop nor its reasons; the
+`nodal_update_period` row did not point to the §7 paragraph. Its optional note (the test did not
+check the power scaling) was taken as the power-sum check; the same reviewer approved the fixes.
+Targeted unit tests on dev-clang (eigenvalue, run record, thread invariance, steady state,
+adjoint) 76 of 76 passed. Local CI once
+at wrap-up: all 14 steps passed in 998.1 s; 1356 of 1356 tests on each debug and sanitizer
+preset; `release-gcc` 1359 of 1360 passed, 1 disabled (the worker floating-point trap test);
+clang-tidy no finding.
 
 ## 4. Contract freeze and status flips
 
@@ -1225,3 +1243,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-12-01 | Two scope proposals added to §1.2 for the Captain's decision before milestone 2 is frozen: R2-N2 of the 1.10 review (the bracket written after a positivity stop right after a nodal update) and the loss of the fission source at nodal update period 1 on two adjoint verification grids. The local CI rule of §7 step 3 also recorded in `.omp/AGENTS.md`. |
 | 2026-12-01 | The Captain's decisions on the §1.2 proposals: R2-N2 accepted as built (option a); the period-1 loss of the fission source diagnosed before milestone 2. Diagnosis recorded in §1.2: the stop is correct, since the rebuilt matrix has no positive fundamental mode; the cause is a nodal update at a far-from-converged flux, also at period 2; fix options put to the Captain. New §1.2 proposal: the abort on the invariant check of TM Eq. (4.8) under PARCS's rule at period 1. |
 | 2026-12-01 | The Captain's decisions on the period-1 diagnosis: option (a) for the safeguarded stop (kept and documented) and option (a) for the abort under PARCS's rule (a reported stop). Sub-milestone PostM1.10-x1 added to §3 and frozen on `milestone-1.10-x1`; `EsUpdate`, `EigenvalueSolve` and `Neutronics` partial. |
+| 2026-12-01 | PostM1.10-x1 done and merged into `main`: the eigenvalue stop (TM §4.4 [OURS]) and its run classification, the input contract note on short nodal update periods; `EsUpdate`, `EigenvalueSolve` and `Neutronics` back to implemented. Builds wording refined: the flux of the iteration before is kept with k. One reviewer approved with no blocker; local CI passed (§3 PostM1.10-x1, Measured at close). |

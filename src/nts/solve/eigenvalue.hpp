@@ -58,6 +58,10 @@ struct ConvergenceState {
     // The solve stopped because the fission source stayed non-positive at a fissile node after
     // the positivity continuation (safeguarded rule); `outer_iterations` names the iteration.
     bool fission_source_not_positive = false;
+    // [OURS] TM §4.4: the solve stopped because Eq. (4.9) gave a new eigenvalue that is not
+    // positive and finite (in practice under PARCS's rule); `outer_iterations` names the
+    // iteration, and k and the flux are those of the iteration before.
+    bool eigenvalue_not_positive = false;
 };
 
 // The result of a nodal update (TM §6.1 step 4–5): the record and the CMFD system rebuilt with
@@ -129,7 +133,10 @@ struct EigenvalueSolution {
 // the same linear solve (same A and right-hand side) continues from φ' at most 20 times. If the
 // fission source is still not positive, the solve stops after that outer iteration: not
 // converged, k kept, δ_k = +inf, fission_source_not_positive set, and no observer report or
-// nodal update for it. Under the
+// nodal update for it. Either rule ([OURS], TM §4.4): when 1/k' of Eq. (4.9) is not positive or
+// k' not finite (ψ' = 0, or ψ' against ψ; under the safeguarded rule excluded by the check above),
+// the solve stops after that outer iteration: not converged, k and φ of the iteration before kept,
+// δ_k = +inf, eigenvalue_not_positive set, and no observer report or nodal update for it. Under the
 // safeguarded rule with an M-matrix, a bound vector w > 0 with M w ≥ 1 is found at the start and
 // after each nodal update (up to 20 solves of M w = 1, counted as inner iterations), and the
 // bracket of each iteration is the residual-corrected Eq. (4.11) at φ'; otherwise it is the node

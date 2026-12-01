@@ -104,8 +104,8 @@ reactivity edits). A converged BEAVRS run on the present library.
 **State.** Done 2026-11-30 (milestone 1 plan; gate results in `CURRENT_PROJECT_STATE.md` §3).
 Reopened 2026-11-30 for sub-milestone 1.8, the parallel local CI, and 1.9, the safeguarded
 Wielandt shift (departure D6, TM §4.7), and 2026-12-01 for 1.10, the eigenvalue bracket after
-a nodal update (amendment of D6), all approved by the Captain and done (1.10 on 2026-12-01);
-milestone 2 is next.
+a nodal update (amendment of D6), and PostM1.10-x1, the eigenvalue stop under PARCS's rule, all
+approved by the Captain and done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next.
 
 ### Milestone 2 · Coupled steady state
 
@@ -425,3 +425,4 @@ each one is due.
 | 2026-12-01 | The Captain's decision on N2 of the 1.9 review: the eigenvalue bracket is evaluated on the new matrix right after each nodal update (option 2), so that the convergence test after an update runs on a shifted step where a bound vector exists; an amendment of D6, recorded as sub-milestone 1.10 of milestone 1, before milestone 2. |
 | 2026-12-01 | Sub-milestone 1.10 frozen, extended by the Captain at freeze: the first outer iteration after a nodal update is shifted from the eigenvalue bracket on the new matrix, proven where a bound vector exists and an estimate otherwise (amendment of D6; milestone 1 plan §3 1.10). |
 | 2026-12-01 | The Captain's decision: the local CI runs once per sub-milestone, on the snapshot that wraps it up; each change in between is checked by building it and running the tests that exercise the changed code (milestone 1 plan §7). Sub-milestone 1.10 done. |
+| 2026-12-01 | The Captain's decisions on the period-1 diagnosis: the positivity stop under a short nodal update period is kept and documented in the problem input contract; the abort under PARCS's rule becomes a reported stop, not converged (the eigenvalue stop). Built and done as sub-milestone PostM1.10-x1 of milestone 1. |

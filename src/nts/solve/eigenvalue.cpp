@@ -317,15 +317,33 @@ struct WielandtShift {
     return {.k_s = k_s, .inv_k_s = std::isinf(k_s) ? 0.0 : 1.0 / k_s};
 }
 
+// TM Eq. (4.9): γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩ and 1/k' = 1/k_s + γ (1/k − 1/k_s), with
+// overlap = ⟨ψ', ψ⟩ and self = ⟨ψ', ψ'⟩. [OURS] TM §4.4: 0 when k' is not positive and finite
+// (ψ' = 0, or 1/k' ≤ 0 when ψ' points against ψ), the eigenvalue stop; reachable under PARCS's
+// rule, since the positivity check of the safeguarded rule makes ⟨ψ', ψ⟩ > 0.
+[[nodiscard]] double rayleigh_eigenvalue(double overlap, double self, double inv_k,
+                                         double inv_k_s) {
+    if (!(self > 0.0)) {
+        return 0.0;
+    }
+    const double inv_k_new = inv_k_s + ((overlap / self) * (inv_k - inv_k_s));
+    if (!(inv_k_new > 0.0)) {
+        return 0.0;
+    }
+    const double k_new = 1.0 / inv_k_new;
+    return std::isfinite(k_new) ? k_new : 0.0;
+}
+
 // TM Eq. (4.10): records the three changes of the outer iteration in conv and returns whether
-// the tests hold. A stopped iteration (fission_source_lost) has an infinite eigenvalue change.
-[[nodiscard]] bool measure_changes(bool fission_source_lost, double k_new, double k,
+// the tests hold. A stopped iteration (positivity or eigenvalue stop) has an infinite eigenvalue
+// change.
+[[nodiscard]] bool measure_changes(bool stopped, double k_new, double k,
                                    const Eigen::VectorXd& psi_new, const Eigen::VectorXd& psi,
                                    double overlap, const std::vector<std::size_t>& fissile,
                                    const SolverOptions& options, const Parallelism& parallelism,
                                    ConvergenceState& conv) {
     conv.eigenvalue_change =
-        fission_source_lost ? std::numeric_limits<double>::infinity() : std::abs(k_new - k);
+        stopped ? std::numeric_limits<double>::infinity() : std::abs(k_new - k);
     const double l2_norm_overlap = overlap > 0.0 ? std::sqrt(overlap) : 0.0;
     const Eigen::VectorXd psi_change = psi_new - psi;
     conv.fission_source_l2_change =
@@ -519,20 +537,23 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
                                 phi_new, psi_new, overlap, conv.inner_iterations);
         const double inv_k_s = shift.inv_k_s;
 
-        // TM Eq. (4.8): γ = ⟨ψ', ψ⟩ / ⟨ψ', ψ'⟩ and 1/k' = 1/k_s + γ (1/k − 1/k_s). A stopped
-        // iteration keeps k.
+        // TM Eq. (4.9); a stopped iteration keeps k. A k' that is not positive is the eigenvalue
+        // stop.
         double k_new = k;
         if (!fission_source_lost) {
-            const double self = parallel_dot(psi_new, psi_new, parallelism);
-            NTS_ASSERT(self > 0.0, "the fission source of the new flux must not vanish");
-            const double gamma = overlap / self;
-            const double inv_k_new = inv_k_s + (gamma * (inv_k - inv_k_s));
-            NTS_ASSERT(inv_k_new > 0.0, "the Wielandt eigenvalue must be positive");
-            k_new = 1.0 / inv_k_new;
+            k_new = rayleigh_eigenvalue(overlap, parallel_dot(psi_new, psi_new, parallelism), inv_k,
+                                        inv_k_s);
         }
+        const bool eigenvalue_lost = !(k_new > 0.0);
 
-        const bool tests_hold = measure_changes(fission_source_lost, k_new, k, psi_new, psi,
-                                                overlap, fissile, options, parallelism, conv);
+        const bool tests_hold =
+            measure_changes(fission_source_lost || eigenvalue_lost, k_new, k, psi_new, psi, overlap,
+                            fissile, options, parallelism, conv);
+        if (eigenvalue_lost) {
+            // The flux of the last completed iteration is kept with its k.
+            conv.eigenvalue_not_positive = true;
+            break;
+        }
         phi = phi_new;
         k = k_new;
         if (fission_source_lost) {

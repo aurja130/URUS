@@ -24,7 +24,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "core_fixture.hpp"
@@ -731,6 +733,33 @@ TEST(EigenvalueSolve, PositivityStopRightAfterANodalUpdateKeepsTheBracketOfTheRe
     EXPECT_EQ(solution.convergence.eigenvalue_lower_bound, nodal.lower_bound);
     EXPECT_EQ(solution.convergence.eigenvalue_upper_bound, nodal.upper_bound);
     EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+}
+
+// [OURS] TM §4.4, PostM1.10-x1: under PARCS's rule a nodal update after every outer iteration
+// makes the hybrid solve of the vacuum grid diverge until Eq. (4.9) gives 1/k' ≤ 0. The solve
+// stops not converged on that iteration, keeping the k of the iteration before, instead of
+// aborting; the steady state is still scaled to the core power.
+TEST(EigenvalueSolve, ParcsRuleStopsWhenTheEigenvalueIsNotPositive) {
+    const std::vector<HeterogeneousGrid> grids = heterogeneous_grids();
+    const auto vacuum =
+        std::ranges::find(grids, std::string("vacuum_exterior"), &HeterogeneousGrid::name);
+    ASSERT_NE(vacuum, grids.end());
+    SolverOptions options = verification_options();
+    options.kernel = KernelChoice::hybrid;
+    options.wielandt_shift_rule = WielandtShiftRule::parcs;
+    options.nodal_update_period = 1;
+    const SteadyState result =
+        solve_steady_state(vacuum->reactor, vacuum->xs, options, 1.0e6, Parallelism::serial());
+    const ConvergenceState& convergence = result.convergence;
+    EXPECT_FALSE(convergence.converged);
+    EXPECT_TRUE(convergence.eigenvalue_not_positive);
+    EXPECT_FALSE(convergence.fission_source_not_positive);
+    EXPECT_LT(convergence.outer_iterations, options.outer_iteration_limit);
+    EXPECT_TRUE(std::isinf(convergence.eigenvalue_change));
+    EXPECT_TRUE(std::isfinite(result.k_eff));
+    EXPECT_GT(result.k_eff, 0.0);
+    const double total_w = std::accumulate(result.power_w.begin(), result.power_w.end(), 0.0);
+    EXPECT_NEAR(total_w, 1.0e6, 1.0e-9 * 1.0e6);
 }
 
 } // namespace nts::test

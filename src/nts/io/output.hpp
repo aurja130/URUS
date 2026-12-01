@@ -35,21 +35,23 @@ enum class ExitStatus : std::uint8_t {
 };
 
 // Output contract §2: first match wins. A forward solve not converged gives not_converged; then a
-// forward positivity stop; then non-positive forward flux; then an adjoint solve not converged,
-// positivity stop or non-positive adjoint flux (not_converged); otherwise any clamp count > 0 gives
-// clamped; otherwise valid.
+// forward positivity stop; then a forward eigenvalue stop; then non-positive forward flux; then an
+// adjoint solve not converged, positivity stop, eigenvalue stop or non-positive adjoint flux
+// (not_converged); otherwise any clamp count > 0 gives clamped; otherwise valid.
 struct RunClassification {
     ExitStatus exit_status = ExitStatus::valid;
     bool valid = false;
     // "converged"; "not converged: outer iteration limit <n> reached";
     // "not converged: fission source not positive at outer iteration <i>";
+    // "not converged: eigenvalue not positive at outer iteration <i>";
     // "not the fundamental mode: <n> non-positive flux entries" (m_matrix true) or
     // "non-positive flux under coupling corrections: <n> non-positive flux entries" (m_matrix
     // false); "not converged: adjoint outer iteration limit <n> reached"; "not converged: adjoint
-    // fission source not positive at outer iteration <i>"; "not the fundamental mode: <n>
-    // non-positive adjoint flux entries" (m_matrix true) or "non-positive nodal adjoint: <n>
-    // non-positive adjoint flux entries" (m_matrix false); "converged with table clamps: <n>
-    // node-axis clamps" (n the sum of all counts).
+    // fission source not positive at outer iteration <i>"; "not converged: adjoint eigenvalue not
+    // positive at outer iteration <i>"; "not the fundamental mode: <n> non-positive adjoint flux
+    // entries" (m_matrix true) or "non-positive nodal adjoint: <n> non-positive adjoint flux
+    // entries" (m_matrix false); "converged with table clamps: <n> node-axis clamps" (n the sum of
+    // all counts).
     std::string reason;
 };
 
