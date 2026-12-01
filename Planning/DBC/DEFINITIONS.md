@@ -209,6 +209,11 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | provenance | The record of where library data came from: the run of every entry, its statepoint checksum and eigenvalue, and the code and settings that produced it. | Library contract §6, 2026-11-18 |
 | reproduction check | The library writer's comparison of what it extracts with the library it replaces: every raw value bit for bit, at the same branch state. | Library contract §7.4, 2026-11-18 |
 | reflector | Non-fuel material around the core whose data come from fuel-and-reflector models. | TM §5.9, §19.3 |
+| reflector model | An OpenMC model of fuel next to reflector, out to the vessel with a vacuum boundary, that gives the reflector data at the reflector's states: **flat-face** (a C31 assembly with the radial reflector on one face; serves the positions next to one fuel face and those touching fuel only at a corner), **inner-corner** (a C31 assembly with the reflector on two faces; serves the positions at an inner corner of the core outline), **top** and **bottom** (a three-dimensional B24 assembly with the structure above or below the active fuel). | DM1 plan §3; Captain, 2026-12-01 (R1, R2) |
+| generalized equivalence theory | The rule that gives a node discontinuity factors so that its homogeneous diffusion solution reproduces the reference face currents and node-average flux; the factor of a face is the reference surface flux over the homogeneous surface flux there. | TM §5.9 Eq. 5.28; Dem §3.9 |
+| profile run | A lattice calculation with the pellet split into rings at the temperatures of a radial pellet temperature profile, whose eigenvalue, placed on uniform-temperature runs with the same data, gives the effective fuel temperature and the Doppler weight. | O9; DM1 plan §5.1 |
+| pilot | One assembly composition at one branch state taken through the whole chain at production settings: OpenMC run, library writer, library file, the engine's validation and the infinite-medium check; it also measures the run time. | Project plan §4, DM1 scope 3 |
+| reproducibility pin | The recorded set every run of a library shares: OpenMC build, nuclear data files by checksum, model code commit, statistics and tallies; runs added later must match it. | DM1 plan §2.4; Captain, 2026-12-01 |
 
 ## Plant states and measurements
 
