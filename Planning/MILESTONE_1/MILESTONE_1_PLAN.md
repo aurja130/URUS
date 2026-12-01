@@ -950,10 +950,11 @@ verified snapshot (numerics and output).
 
 ### 1.10 Eigenvalue bracket after a nodal update
 
-**State.** Proposed 2026-12-01; method approved by the Captain the same day (option 2 of the
-1.9 numerics review's N2; an amendment of departure D6, TM §4.7). Contract frozen 2026-12-01 at
-the start of its session on `milestone-1.10` from `main`, with the Captain's decisions at freeze
-below. In progress. Merges into `main` with `git merge --no-ff`. Milestone 2 starts after it.
+**State.** Done 2026-12-01 on `milestone-1.10`, merged into `main` (gate results in
+`CURRENT_PROJECT_STATE.md` §3). Proposed 2026-12-01; method approved by the Captain the same
+day (option 2 of the 1.9 numerics review's N2; an amendment of departure D6, TM §4.7).
+Contract frozen 2026-12-01 at the start of its session on `milestone-1.10` from `main`, with
+the Captain's decisions at freeze below. Milestone 2 starts after it.
 
 **Why (N2).** The convergence test of TM §4.6, step 5, runs on the first CMFD solution after a
 nodal update (PARCS §10.1.16). Under PARCS's rule (PARCS §2.1) that solution is a shifted step;
@@ -996,9 +997,14 @@ as well defined a bracket in 10 of 120 runs and added 66 outer iterations net ov
 - **Observer.** After each nodal update the observer gets one more report, marked as a
   nodal-update report, with the iteration number of the outer iteration it follows, k
   unchanged, the bracket on the new matrix, and the shifted eigenvalue the next outer iteration
-  will use. Every report says whether its bracket is proven. Output files unchanged.
+  will use. Every report says whether its bracket is proven. Output files unchanged, except
+  the two cases below.
 - An outer iteration limit reached right after an update reports the bracket on the new matrix
   (the matrix the residual is taken on), instead of none.
+- A solve stopped by the positivity check on the first outer iteration after an update
+  reports the bracket of the new matrix at the flux of the iteration before, the one its
+  nodal report carries, instead of 0 and +∞ (found in review round 1 as B1; the code kept and
+  the output contract amended; put to the Captain at close as a scope change).
 - TM §4.7 and the D6 row of TM §20.2 amended; `EsShift` and `EsBracket` change meaning.
 
 **Settled at freeze (the Captain, 2026-12-01).**
@@ -1025,6 +1031,25 @@ as well defined a bracket in 10 of 120 runs and added 66 outer iterations net ov
   converges; k reported against 1.9 (hybrid 0.9921631426), 1.7 (0.9921605704) and the tight
   reference above (0.9921596278); finite differences bit-for-bit 1.9 (0.9975953268).
 - Thread invariance at 1, 2, 3 and 8 threads with both kernels and both rules.
+
+**Measured at close** (snapshot `6b3014d`; every run converged unless stated).
+- `NodalUpdateBracket` (verification tolerances): zero-flux, vacuum and albedo grids with 53,
+  51 and 51 nodal updates, 0, 51 and 5 brackets proven (56 of 155), each proven bracket
+  containing the dense reference within 1e-12 and proven exactly where the rebuilt matrix has
+  no positive off-diagonal entry; k 0.387139787979797 (223 outer, 315 inner, δ_k 3.4e-13,
+  residual 2.2e-13), 0.284698582188844 (212/213, residual 4.7e-14), 0.316116091031834
+  (207/208, residual 2.2e-14).
+- The 18 safeguarded nodal and fundamental-mode verification tests pass with references and
+  tolerances unchanged; 4077 outer iterations in 1.9, 4036 now.
+- BEAVRS, 8 threads, production tolerances (ε_k 5e-6, ε_L2 5e-5, ε_L∞ 5e-4, shift 0.04):
+  hybrid safeguarded k 0.992160567891 (45 outer, 87 inner, 10 updates, δ_k 8.0e-7, residual
+  1.58e-6, bracket [0.99215394, 0.99216290] not proven; adjoint 0.992160534404, 33/63), error
+  +0.94e-6 against the tight reference, where 1.9 gave +3.51e-6; hybrid PARCS 0.992160570413
+  (45/89/10, residual 1.53e-6; adjoint 0.992160536925, 31/61); finite differences safeguarded
+  0.997595326816 (52/102, δ_k 8.2e-11, residual 1.89e-6, proven; adjoint 0.997595328954,
+  52/101), bit-for-bit 1.9; finite differences PARCS 0.997595326751 (50/99).
+- Eigenvalue, fields and convergence datasets byte-identical at 1, 2, 3 and 8 threads for
+  both kernels under both rules.
 
 **Gate.** §6 for this sub-milestone: its acceptance, the local CI, and reviewers on one
 verified snapshot (numerics and output).
@@ -1077,7 +1102,9 @@ skipped case is reported as skipped, never as passed.
 2. Workers (`task`; `sonic` for mechanical edits) get their target files, the cited and
    restated equations, the standards, interfaces with units, non-goals, the tests that must
    pass and their node IDs. One owner per file. Workers do not build or test.
-3. The orchestrator builds and tests the batch on every preset and runs the local CI.
+3. The orchestrator builds each change and runs the tests that exercise the changed code
+   (one preset); the local CI runs once, on the snapshot that wraps up the sub-milestone, not
+   after every change (the Captain, 2026-12-01).
 4. Reviewers (`reviewer`, read-only, same acceptance criteria) review the verified
    snapshot; one blocker ledger per sub-milestone (AGENTS.md Review).
 5. DBC update, `CURRENT_PROJECT_STATE.md`, commit; merge `milestone-1.<k>` into
@@ -1149,3 +1176,5 @@ skipped case is reported as skipped, never as passed.
 | 2026-12-01 | The Captain's decision on N2 of the 1.9 review, after a literature check (PARCS §10.1.16, §10.2.3; Ma, Ding and Wei, arXiv:2303.01327; Jia, Lin and Liu, arXiv:1309.3926; C.-S. Liu, arXiv:1504.02197; Varga, *Matrix Iterative Analysis*, Thm 2.2): option 2, the eigenvalue bracket evaluated on the new matrix right after each nodal update, so that the first step after an update is shifted where a bound vector exists. Option 1 (one shifted outer iteration required before convergence) rejected: a heuristic on changes between iterations, with no support found. Recorded as sub-milestone 1.10 (§3), proposed, to be started in its own session; milestone 2 starts after it. |
 | 2026-12-01 | 1.10 contract frozen at the start of its session (§3 1.10). Measured first: BEAVRS hybrid at production tolerances is off a tight reference (0.9921596278) by +3.51e-6 under the safeguarded rule against +0.94e-6 under PARCS's; the approved method alone left it unchanged, since only matrices with a bound vector were covered and every slab, IAEA and BEAVRS matrix after the first updates has dominance-loss faces (63 of 607 verification updates kept a bound vector). The Captain's decisions at freeze: the first step after an update is shifted from the uncorrected estimate of Eq. (4.11) on the new matrix where no bound vector exists (an amendment of D6; prototype: BEAVRS hybrid +0.94e-6, all nodal verification tests pass); the initial matrix unchanged; no bracket-width convergence test. Nodes `EsShift` and `EsBracket` `partial`. |
 | 2026-12-01 | 1.10 review round 1 on `76a934f` (local CI passed all steps in 1301 s). Numerics reviewer approved with two non-blocking wording findings, both taken: N1 the nodal report's shift is the one the next outer iteration starts with (a step failing the positivity check is redone unshifted; none follows at the outer limit), now in the `OuterIterationReport` comment; N2 the `ConvergenceState` bracket comment after a positivity stop. Output and tests reviewer requested changes. Blocker ledger: **B1** (new; rule §3 1.10 "Output files unchanged" except the outer-limit case; evidence: a solve that loses the fission source at the first outer iteration after an update now reports the bracket of the rebuilt matrix, where 1.9 wrote 0 and +∞, and `docs/contracts/output.md` still said "the bracket of iteration i − 1"; correction: code kept, the contract row and its 2026-12-01 change row name the case; regression test `PositivityStopRightAfterANodalUpdateKeepsTheBracketOfTheRebuiltMatrix`; fixed). **B2** (new; rule AGENTS.md DBC, a commit that changes a node's meaning updates `CONCEPTS.md` and `DEFINITIONS.md`; evidence: `EsShift`, `EsBracket`, "eigenvalue bracket" and "safeguarded Wielandt shift" still gave the 1.9 rule; correction: rewritten in place with "Changed 2026-12-01; was …"; no regression test, the checker does not read meanings; fixed). Non-blocking, all taken: N1 the outer-limit case now asserts the proven bracket of the rebuilt matrix; N2 the estimate test starts on the slab's M-matrix and every update returns the modified matrix, so a bracket on the old matrix or a stale bound vector fails it; N3 the verification test asserts that a nodal report is proven exactly when the rebuilt matrix has no positive off-diagonal entry (it held at all 155 updates); N4 the nodal report's iteration and k asserted equal to those of the outer iteration it follows; N5 TM §4.7 "the only one unshifted by the first case of (4.12)"; N6 "a few dozen rows" (22, 22 and 34), not "a few hundred"; N7 the sign remark dropped (the duplicate loop of `PositiveOffDiagonalOfMFailsTheMMatrixTest` left as it is). |
+| 2026-12-01 | The Captain's decision: the local CI runs once per sub-milestone, on the snapshot that wraps it up; each change is checked by building it and running the tests that exercise the changed code (§7 step 3). |
+| 2026-12-01 | 1.10 review round 2 and close, on `6b3014d` (round 1 fixes; the changed tests passed on dev-clang, the thread-invariance runs byte-identical; local CI passed all 14 steps in 1284.7 s). Numerics reviewer approved (N1, N2 closed; no new findings). Output and tests reviewer approved (B1, B2 and N1–N6 fixed, N7 accepted) with two new non-blocking findings: R2-N1 the `TESTS.md` clause for the positivity stop after an update said "stops the same way" (taken: now names the stop on the non-positive fission source after two outer iterations); R2-N2 the B1 output change was named only in the §9 ledger (taken: §3 1.10 Builds names it as the second exception to "Output files unchanged", put to the Captain at close as a scope change). Nodes `EsShift`, `EsBracket`, `EigenvalueSolve` and `Neutronics` implemented. Measurements in §3 1.10 and `CURRENT_PROJECT_STATE.md` §3. Found outside scope: at nodal update period 1 the vacuum and albedo adjoint grids lose the fission source at outer iteration 2, under 1.9 as well. |

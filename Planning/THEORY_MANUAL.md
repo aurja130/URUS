@@ -527,13 +527,12 @@ restore positivity. (The unshifted redo added 2026-11-30 within 1.9.)
 iteration of the solve is the only one unshifted by the first case of (4.12). Coupling
 corrections leave the column sums of the volume-integrated matrix unchanged, since the current
 leaving one node enters its neighbour; they break the M-matrix only by making an off-diagonal
-entry positive, at a
-dominance-loss face (§6.2) or a boundary face with a negative coefficient. Without the M-matrix
-(sign test failed, or no bound vector found) the bracket is an estimate, not a bound: the
-uncorrected (4.11) right after a nodal update, the node-ratio estimate above after every other
-outer iteration. A shift from an estimate is the rule of §4.4 with the estimate in place of
-$k_\text{eff}$; no shift guarantees positivity on such a matrix, and the positivity check above
-guards every step.
+entry positive, at a dominance-loss face (§6.2) or a boundary face with a negative coefficient.
+Without the M-matrix (sign test failed, or no bound vector found) the bracket is an estimate,
+not a bound: the uncorrected (4.11) right after a nodal update, the node-ratio estimate above
+after every other outer iteration. A shift from an estimate is the rule of §4.4 with the
+estimate in place of $k_\text{eff}$; no shift guarantees positivity on such a matrix, and the
+positivity check above guards every step.
 
 **Adjoint.** On the transposed system of §9.1, (4.11)–(4.12) apply with $\mathbf M^\mathsf T$
 and $\mathbf F^\mathsf T$ in place of $\mathbf M$ and $\mathbf F$: the fission rows are those of
