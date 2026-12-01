@@ -105,7 +105,7 @@ reactivity edits). A converged BEAVRS run on the present library.
 Reopened 2026-11-30 for sub-milestone 1.8, the parallel local CI, and 1.9, the safeguarded
 Wielandt shift (departure D6, TM §4.7), both approved by the Captain and done; and 2026-12-01
 for 1.10, the eigenvalue bracket after a nodal update (amendment of D6), approved by the
-Captain; milestone 2 starts after it.
+Captain, in progress since 2026-12-01; milestone 2 starts after it.
 
 ### Milestone 2 · Coupled steady state
 
@@ -423,3 +423,4 @@ each one is due.
 | 2026-11-30 | The Captain's decision on E1: the safeguarded Wielandt shift (relaxed Noda iteration) approved as departure D6 (TM §4.7, §20.2); milestone 1 reopened for sub-milestone 1.8 (milestone 1 plan §3), which comes before milestone 2. |
 | 2026-11-30 | The Captain's decision: the parallel local CI becomes sub-milestone 1.8 and the safeguarded Wielandt shift moves to 1.9, so that its gate runs on the faster CI. |
 | 2026-12-01 | The Captain's decision on N2 of the 1.9 review: the eigenvalue bracket is evaluated on the new matrix right after each nodal update (option 2), so that the convergence test after an update runs on a shifted step where a bound vector exists; an amendment of D6, recorded as sub-milestone 1.10 of milestone 1, before milestone 2. |
+| 2026-12-01 | Sub-milestone 1.10 frozen, extended by the Captain at freeze: the first outer iteration after a nodal update is shifted from the eigenvalue bracket on the new matrix, proven where a bound vector exists and an estimate otherwise (amendment of D6; milestone 1 plan §3 1.10). |

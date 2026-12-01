@@ -32,7 +32,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | `milestone-1.7` | Done 2026-11-30; merged into `milestone-1` (output contract format version 2, additive: the adjoint flux, eigenvalue, convergence state and method added; the adjoint setting no longer rejected) |
 | 1.8 Parallel local CI | `milestone-1.8` (from `main`) | Done 2026-11-30; merged into `main` (plan §3 1.8): parallel test presets, fixed and declared test thread counts, unique temporary paths, `openmc` required (note N2); local CI 751.3 s instead of 2447.1 s |
 | 1.9 Safeguarded eigenvalue iteration | `milestone-1.9` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.9, departure D6): safeguarded Wielandt shift (default) and PARCS's rule as `wielandt_shift_rule`; eigenvalue bracket with a bound vector, proven on an M-matrix; positivity continuation; fundamental-mode check; output contract format version 2, additive |
-| 1.10 Eigenvalue bracket after a nodal update | — | Proposed 2026-12-01 (plan §3 1.10; amendment of departure D6): the bracket of Eq. (4.11) on the new matrix right after each nodal update, so the first step after an update is shifted where a bound vector exists; method approved by the Captain, not started |
+| 1.10 Eigenvalue bracket after a nodal update | `milestone-1.10` (from `main`) | In progress; contract frozen 2026-12-01 (plan §3 1.10; amendment of departure D6): the bracket of Eq. (4.11) on the new matrix right after each nodal update, proven with a bound vector and an estimate otherwise (the Captain's extension at freeze), shifts the first step after the update |
 
 ## 2. Prerequisites
 

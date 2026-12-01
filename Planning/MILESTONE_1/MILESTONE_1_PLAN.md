@@ -951,9 +951,9 @@ verified snapshot (numerics and output).
 ### 1.10 Eigenvalue bracket after a nodal update
 
 **State.** Proposed 2026-12-01; method approved by the Captain the same day (option 2 of the
-1.9 numerics review's N2; an amendment of departure D6, TM §4.7). Not started: it runs in its own
-session on `milestone-1.10` from `main`, its contract frozen at the start of that session.
-Merges into `main` with `git merge --no-ff`. Milestone 2 starts after it.
+1.9 numerics review's N2; an amendment of departure D6, TM §4.7). Contract frozen 2026-12-01 at
+the start of its session on `milestone-1.10` from `main`, with the Captain's decisions at freeze
+below. In progress. Merges into `main` with `git merge --no-ff`. Milestone 2 starts after it.
 
 **Why (N2).** The convergence test of TM §4.6, step 5, runs on the first CMFD solution after a
 nodal update (PARCS §10.1.16). Under PARCS's rule (PARCS §2.1) that solution is a shifted step;
@@ -962,37 +962,69 @@ nothing about the new one. The changes of an unshifted step understate the remai
 about 1/(1 − dominance ratio): about 17.7 on the E1 grid, against about 1.55 for a step shifted
 by 0.04. So under the safeguarded rule the test PARCS intends is weaker than PARCS's.
 
+**Measured before the freeze** (release-gcc, 8 threads, `main` at `67b45b0`). Hybrid BEAVRS on
+the present library, tight tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10): k = 0.9921596278
+under both rules (safeguarded 171 outer, 304 inner, 34 updates, δ_k 6.1e-13, residual 9.5e-12;
+PARCS 173/335/37, δ_k 9.5e-14, residual 3.6e-13). At production tolerances: PARCS's rule
+0.9921605704 (45/89/10, error +0.94e-6), safeguarded 0.9921631426 (41/71/8, error +3.51e-6,
+0.70 ε_k). A prototype of the approved method left BEAVRS hybrid bit-for-bit unchanged: its
+matrices have dominance-loss faces (715), so no bound vector. Of 607 nodal updates in the
+safeguarded nodal verification runs (slabs, IAEA 2D, adjoint grids) only 63 left a bound vector
+(the three hybrid adjoint grids and the first update of each IAEA 2D run); every slab and IAEA
+run after its first update has dominance-loss faces. The extension chosen at freeze (below)
+gave BEAVRS hybrid 0.9921605679 (45/87/10, error +0.94e-6), passed all 18 nodal and
+fundamental-mode verification tests with references and tolerances unchanged, and changed 24 of
+77 iteration counts (4077 → 4036 outer iterations in total). Evaluating (4.11) at the flat start
+as well defined a bracket in 10 of 120 runs and added 66 outer iterations net over 134 runs.
+
 **Builds** (TM §4.7, Eqs. (4.11)–(4.12)).
-- **Bracket on the new matrix.** Right after each nodal update, once the bound vector of the
-  new matrix is found, Eq. (4.11) is evaluated at the current flux on the new matrix. (4.11)
-  holds for any flux whose migration-matrix product is positive on the fission rows (Ma, Ding
-  and Wei, arXiv:2303.01327, Cor. 2.1; Varga, *Matrix Iterative Analysis*, Thm 2.2), so it
-  needs no extra solve.
-- **Shift of the first step after an update.** When that bracket is defined and the new matrix
-  has a bound vector, the first outer iteration after the update is shifted by Eq. (4.12)'s
-  second case with its upper end; otherwise it stays unshifted, as in 1.9, since a shift from an
-  unproven estimate can fall below k₀.
+- **Bracket on the new matrix.** Under the safeguarded rule, right after each nodal update,
+  once the bound vector of the new matrix is sought, Eq. (4.11) is evaluated at the current flux
+  on the new matrix. (4.11) holds for any flux whose migration-matrix product is positive on the
+  fission rows (Ma, Ding and Wei, arXiv:2303.01327, Cor. 2.1; Varga, *Matrix Iterative
+  Analysis*, Thm 2.2), so it needs no extra solve. With a bound vector it is a bound. Without
+  one (sign test failed, or no bound vector found) it is (4.11) without the correction terms,
+  min and max over the fission rows of (Fφ)ᵢ/(Mφ)ᵢ, an estimate (the Captain's decision at
+  freeze, below).
+- **Shift of the first step after an update.** Eq. (4.12)'s second case with that bracket's
+  upper end whenever the bracket is defined; unshifted only when it is not (a fission row with
+  (Mφ)ᵢ ≤ 0 or a value not finite), as in 1.9. The bracket of every later outer iteration is
+  unchanged from 1.9.
+- **The initial matrix unchanged:** the first outer iteration of a solve stays unshifted.
 - **The convergence test unchanged** (TM §4.6 step 5, PARCS §10.1.16), now on a shifted step
-  wherever the bound vector exists.
+  wherever the bracket on the new matrix is defined.
+- **Observer.** After each nodal update the observer gets one more report, marked as a
+  nodal-update report, with the iteration number of the outer iteration it follows, k
+  unchanged, the bracket on the new matrix, and the shifted eigenvalue the next outer iteration
+  will use. Every report says whether its bracket is proven. Output files unchanged.
+- An outer iteration limit reached right after an update reports the bracket on the new matrix
+  (the matrix the residual is taken on), instead of none.
 - TM §4.7 and the D6 row of TM §20.2 amended; `EsShift` and `EsBracket` change meaning.
 
-**Settled at freeze.** Whether the same applies to the initial matrix (from the flat start
-flux the bracket can be undefined); how the per-iteration observer reports the bracket taken
-right after an update; whether a proven bracket's width also becomes a convergence test for k
-(not in this proposal; the Captain's call).
+**Settled at freeze (the Captain, 2026-12-01).**
+- **Matrices without a bound vector:** the first step after an update is shifted from the
+  uncorrected estimate on the new matrix (above), not left unshifted. Every later outer
+  iteration on such a matrix already shifts from an unproven estimate in 1.9, and
+  k_s = max(k_hi, k) + δk is never below PARCS's k + δk. An amendment of D6.
+- **Initial matrix:** not applied (measured above); finite-difference results stay bit-for-bit
+  those of 1.9.
+- **Proven bracket width as a convergence test for k:** not added; the Captain wants no extra
+  convergence tests that make the tool slower or more cumbersome.
+- **Observer:** as above (the orchestrator's choice, unopposed).
 
-**Acceptance (proposed).**
-- At every nodal update of a nodal case whose matrices keep a bound vector, the bracket on the
-  new matrix contains that matrix's fundamental eigenvalue (independent reference with the
-  coupling corrections frozen) and the first step after the update is shifted.
-- On a case without a bound vector (BEAVRS hybrid, 715 dominance-loss faces) the first step
-  after an update stays unshifted and results equal 1.9's.
+**Acceptance.**
+- At every nodal update that leaves a bound vector (56 of the 150 updates of the three hybrid
+  adjoint grids in the prototype), the bracket on the new matrix is proven and contains that
+  matrix's fundamental eigenvalue (dense reference with the coupling corrections frozen), and
+  the first step after the update is shifted by Eq. (4.12)'s second case.
+- On a matrix without a bound vector, the first step after an update is shifted from the
+  uncorrected estimate on the new matrix, the bracket reported as not proven.
 - Every §5 case passes with its reference and tolerance unchanged, under both shift rules;
-  iteration counts reported.
+  iteration counts reported against 1.9's.
 - BEAVRS on the present library, hybrid and finite differences, forward and adjoint,
-  converges; k reported against 1.9 (hybrid 0.9921631426) and 1.7 (0.9921605704).
-- Thread invariance at 1, 2, 3 and 8 threads with both kernels.
-- First step of the session, before the freeze: measure how far the hybrid BEAVRS k moves.
+  converges; k reported against 1.9 (hybrid 0.9921631426), 1.7 (0.9921605704) and the tight
+  reference above (0.9921596278); finite differences bit-for-bit 1.9 (0.9975953268).
+- Thread invariance at 1, 2, 3 and 8 threads with both kernels and both rules.
 
 **Gate.** §6 for this sub-milestone: its acceptance, the local CI, and reviewers on one
 verified snapshot (numerics and output).
@@ -1115,3 +1147,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | 1.9 amended with the Captain's approval (§3 1.9 "Amended"): the residual-corrected Collatz–Wielandt bracket of Eq. (4.11) with a bound vector replaces the running intersection of the node estimates, which was a bound only for exact inner solves (on E1 with one inner iteration it stayed below k₀ and came out inverted yet proven); unshifted redo of a shifted step that loses positivity. Acceptance unchanged. |
 | 2026-12-01 | 1.9 review and close. Round 1 on `4147934` (local CI passed): output and tests reviewer approved with seven non-blocking findings (N1 adjoint thread invariance compared only k and flux; N2 stale `ConvergenceState` comments; N3 includes; N4 adjoint half of the E1 sweep unasserted; N5 TESTS and BENCHMARKS figures; N6 test-name comment; N7 bracket after a positivity stop undocumented); numerics reviewer requested changes: B1 the positivity continuation solved A φ = c ψ′ with the new, non-positive source instead of continuing the same linear solve, so it could not restore positivity and broke Eq. (4.9) (fixed: the step's right-hand side (1/k − 1/k_s) ψ kept; regression tests `PositivityContinuationContinuesTheSameLinearSolve` and `FissionSourceThatStaysNonPositiveStopsTheSolve`, both failing with the old right-hand side), non-blocking N1 continuation and stop untested (tests above; the unshifted redo still has no direct test, accepted), N2 plan level (open, the Captain's decision: the convergence test runs on the unshifted outer iteration after a nodal update and understates the error by about 1/(1 − dominance ratio)), N3 containment could pass on an empty bracket (finite bracket asserted after the first iteration, adjoint proven and positive), N4 comments, N5 include. All others taken; the unbacked "18" adjoint iterations dropped from the `adjoint_not_converged` comments. Re-review approved `27a80f7` (both) with one new P3 finding (the right-hand side built on every outer iteration), fixed in `99bfa0a` and approved by both. Acceptance on `99bfa0a`: local CI 14 steps in 802.5 s; 1350 tests per debug preset, 1353 of 1354 in release with 1 skipped; E1 safeguarded at every shift k 1.181571934410, proven, positive, forward and adjoint; PARCS rule k 1.114878220046 rejected with 1116 non-positive entries; BEAVRS converged (hybrid bracket not proven, 715 dominance-loss faces; finite differences proven). The 1.9 nodes implemented. |
 | 2026-12-01 | The Captain's decision on N2 of the 1.9 review, after a literature check (PARCS §10.1.16, §10.2.3; Ma, Ding and Wei, arXiv:2303.01327; Jia, Lin and Liu, arXiv:1309.3926; C.-S. Liu, arXiv:1504.02197; Varga, *Matrix Iterative Analysis*, Thm 2.2): option 2, the eigenvalue bracket evaluated on the new matrix right after each nodal update, so that the first step after an update is shifted where a bound vector exists. Option 1 (one shifted outer iteration required before convergence) rejected: a heuristic on changes between iterations, with no support found. Recorded as sub-milestone 1.10 (§3), proposed, to be started in its own session; milestone 2 starts after it. |
+| 2026-12-01 | 1.10 contract frozen at the start of its session (§3 1.10). Measured first: BEAVRS hybrid at production tolerances is off a tight reference (0.9921596278) by +3.51e-6 under the safeguarded rule against +0.94e-6 under PARCS's; the approved method alone left it unchanged, since only matrices with a bound vector were covered and every slab, IAEA and BEAVRS matrix after the first updates has dominance-loss faces (63 of 607 verification updates kept a bound vector). The Captain's decisions at freeze: the first step after an update is shifted from the uncorrected estimate of Eq. (4.11) on the new matrix where no bound vector exists (an amendment of D6; prototype: BEAVRS hybrid +0.94e-6, all nodal verification tests pass); the initial matrix unchanged; no bracket-width convergence test. Nodes `EsShift` and `EsBracket` `partial`. |
