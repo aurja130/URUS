@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -112,6 +113,46 @@ SolverOptions verification_options() {
     options.inner_iteration_limit = 5;
     options.outer_iteration_limit = 10000;
     return options;
+}
+
+HeterogeneousGrid make_heterogeneous_grid(std::string name, ReactorDescription reactor) {
+    HeterogeneousGrid grid{.name = std::move(name), .reactor = std::move(reactor), .xs = {}};
+    const std::size_t nx = grid.reactor.nx();
+    for (std::size_t node = 0; node < grid.reactor.node_count(); ++node) {
+        const std::size_t i = grid.reactor.node_positions[node] % nx;
+        grid.xs.push_back(i + 1 == nx ? example_reflector() : example_fuel());
+    }
+    return grid;
+}
+
+std::vector<HeterogeneousGrid> heterogeneous_grids() {
+    std::vector<HeterogeneousGrid> result;
+    // Position 11 = (x 2, y 1, z 1) excluded: an edge notch.
+    result.push_back(make_heterogeneous_grid(
+        "zero_flux_exterior",
+        make_reactor({4.0, 8.0, 12.0}, {10.0, 14.0}, {10.0, 14.0},
+                     {boundary(BoundaryKind::reflective), boundary(BoundaryKind::vacuum),
+                      boundary(BoundaryKind::zero_flux), boundary(BoundaryKind::albedo, {0.3, 0.6}),
+                      boundary(BoundaryKind::vacuum), boundary(BoundaryKind::reflective)},
+                     boundary(BoundaryKind::zero_flux), {11})));
+    // Position 0 = (x 0, y 0, z 0) excluded: a corner.
+    result.push_back(make_heterogeneous_grid(
+        "vacuum_exterior",
+        make_reactor({6.0, 3.0, 9.0}, {12.0, 5.0}, {7.0, 15.0},
+                     {boundary(BoundaryKind::vacuum), boundary(BoundaryKind::albedo, {0.5, 0.2}),
+                      boundary(BoundaryKind::reflective), boundary(BoundaryKind::zero_flux),
+                      boundary(BoundaryKind::albedo, {0.1, 0.4}), boundary(BoundaryKind::vacuum)},
+                     boundary(BoundaryKind::vacuum), {0})));
+    // Position 4 = (x 1, y 1, z 0) excluded: a hole with exterior faces on four sides and above.
+    result.push_back(make_heterogeneous_grid(
+        "albedo_exterior",
+        make_reactor({5.0, 10.0, 7.0}, {4.0, 9.0, 6.0}, {8.0, 16.0},
+                     {boundary(BoundaryKind::zero_flux), boundary(BoundaryKind::reflective),
+                      boundary(BoundaryKind::albedo, {0.2, 0.7}), boundary(BoundaryKind::vacuum),
+                      boundary(BoundaryKind::reflective),
+                      boundary(BoundaryKind::albedo, {0.6, 0.3})},
+                     boundary(BoundaryKind::albedo, {0.4, 0.7}), {4})));
+    return result;
 }
 
 } // namespace nts::test

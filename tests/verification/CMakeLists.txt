@@ -16,6 +16,7 @@ add_executable(nts_verification_tests
     iaea_test.cpp
     adjoint_test.cpp
     fundamental_mode_test.cpp
+    nodal_update_bracket_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")

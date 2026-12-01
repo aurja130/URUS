@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -414,9 +415,11 @@ TEST(EigenvalueSolve, SafeguardedBracketContainsTheEigenvalueAtEveryOuterIterati
     }
 }
 
-// TM Eq. (4.12): the bracket restarts at a matrix change. With a nodal update after every outer
-// iteration, no iteration has a bracket bound to shift by, so every iteration is unshifted.
-TEST(EigenvalueSolve, EveryIterationAfterANodalUpdateIsUnshifted) {
+// TM Eqs. (4.11)-(4.12), 1.10: after a nodal update the bracket of the rebuilt matrix, evaluated at
+// the current flux, shifts the next outer iteration. With an update after every outer iteration,
+// each update is reported as a nodal report, followed by the ordinary report of the iteration it
+// shifts; both carry the same shift.
+TEST(EigenvalueSolve, FirstIterationAfterANodalUpdateIsShiftedByTheBracketOnTheNewMatrix) {
     const Slab slab = make_slab();
     const CmfdSystem system = slab_system(slab);
     SolverOptions options = verification_options();
@@ -426,10 +429,32 @@ TEST(EigenvalueSolve, EveryIterationAfterANodalUpdateIsUnshifted) {
     const EigenvalueSolution solution =
         solve_eigenvalue(system, options, Parallelism::serial(), recording_hook(system, calls),
                          recording_observer(reports));
-    ASSERT_GE(reports.size(), 2U);
-    for (const OuterIterationReport& report : reports) {
-        EXPECT_TRUE(std::isinf(report.shifted_eigenvalue));
+    ASSERT_TRUE(solution.convergence.converged);
+    ASSERT_FALSE(reports.empty());
+    EXPECT_FALSE(reports.front().nodal_update);
+    EXPECT_TRUE(std::isinf(reports.front().shifted_eigenvalue));
+    EXPECT_FALSE(reports.back().nodal_update);
+
+    const double tolerance = 1.0e-9 * solution.k_eff;
+    std::int64_t nodal_reports = 0;
+    for (std::size_t j = 0; j < reports.size(); ++j) {
+        const OuterIterationReport& report = reports[j];
+        if (!report.nodal_update) {
+            continue;
+        }
+        ++nodal_reports;
+        ASSERT_LT(j + 1, reports.size());
+        const OuterIterationReport& next = reports[j + 1];
+        EXPECT_FALSE(next.nodal_update);
+        EXPECT_TRUE(report.bracket_proven);
+        EXPECT_TRUE(std::isfinite(report.upper_bound));
+        EXPECT_LE(report.lower_bound, solution.k_eff + tolerance);
+        EXPECT_GE(report.upper_bound + tolerance, solution.k_eff);
+        EXPECT_EQ(report.shifted_eigenvalue,
+                  std::max(report.upper_bound, report.k_eff) + options.wielandt_shift);
+        EXPECT_EQ(next.shifted_eigenvalue, report.shifted_eigenvalue);
     }
+    EXPECT_EQ(nodal_reports, solution.convergence.nodal_updates);
     EXPECT_EQ(static_cast<std::int64_t>(calls.size()), solution.convergence.nodal_updates);
 }
 
@@ -474,6 +499,106 @@ TEST(EigenvalueSolve, PositiveOffDiagonalOfMFailsTheMMatrixTest) {
         solve_eigenvalue(system, verification_options(), Parallelism::serial());
     EXPECT_FALSE(solution.convergence.m_matrix);
     EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+}
+
+namespace {
+
+// Sets the first negative off-diagonal entry of `m` to a small positive value, so that m is no
+// M-matrix and no bound vector exists. False when m has no negative off-diagonal entry.
+[[nodiscard]] bool make_one_off_diagonal_positive(SparseMatrix& m) {
+    for (Eigen::Index outer = 0; outer < m.outerSize(); ++outer) {
+        for (SparseMatrix::InnerIterator it(m, outer); it; ++it) {
+            if (it.row() != it.col() && it.value() < 0.0) {
+                it.valueRef() = 1.0e-4;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The uncorrected estimate of TM Eq. (4.11): min and max of (Fφ)_i / (Mφ)_i over the rows of F
+// with a non-zero entry; undefined when (Mφ)_i ≤ 0 or not finite on one of them.
+struct RatioBracket {
+    bool defined = true;
+    double lower = std::numeric_limits<double>::infinity();
+    double upper = -std::numeric_limits<double>::infinity();
+};
+
+[[nodiscard]] RatioBracket uncorrected_estimate(const CmfdSystem& system,
+                                                const Eigen::VectorXd& phi) {
+    std::vector<bool> fission_rows(static_cast<std::size_t>(system.production.rows()), false);
+    for (Eigen::Index outer = 0; outer < system.production.outerSize(); ++outer) {
+        for (SparseMatrix::InnerIterator it(system.production, outer); it; ++it) {
+            fission_rows[static_cast<std::size_t>(it.row())] =
+                fission_rows[static_cast<std::size_t>(it.row())] || it.value() != 0.0;
+        }
+    }
+    const Eigen::VectorXd psi = system.production * phi;
+    const Eigen::VectorXd z = system.migration * phi;
+    RatioBracket bracket;
+    for (Eigen::Index i = 0; i < z.size(); ++i) {
+        if (!fission_rows[static_cast<std::size_t>(i)]) {
+            continue;
+        }
+        bracket.defined = bracket.defined && z[i] > 0.0 && std::isfinite(z[i]);
+        bracket.lower = std::min(bracket.lower, psi[i] / z[i]);
+        bracket.upper = std::max(bracket.upper, psi[i] / z[i]);
+    }
+    return bracket;
+}
+
+} // namespace
+
+// TM §4.7, 1.10: without a bound vector the nodal report's bracket is the uncorrected estimate, the
+// min and max of (Fφ)_i / (Mφ)_i over the fission rows at the flux the hook received (up to the
+// sign of φ, which cancels in the ratio). It is an estimate, not a bound, so none is proven.
+TEST(EigenvalueSolve, NodalBracketWithoutABoundVectorIsTheUncorrectedEstimate) {
+    const Slab slab = make_slab();
+    CmfdSystem system = slab_system(slab);
+    ASSERT_TRUE(make_one_off_diagonal_positive(system.migration));
+
+    std::vector<Eigen::VectorXd> fluxes;
+    const NodalUpdateHook hook = [&system, &fluxes](std::span<const double> flux, double) {
+        const auto n = static_cast<Eigen::Index>(flux.size());
+        fluxes.emplace_back(Eigen::Map<const Eigen::VectorXd>(flux.data(), n));
+        return NodalUpdate{.record = {}, .system = system};
+    };
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    std::vector<OuterIterationReport> reports;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), hook, recording_observer(reports));
+    EXPECT_FALSE(solution.convergence.m_matrix);
+    EXPECT_FALSE(solution.convergence.eigenvalue_bracket_proven);
+    EXPECT_TRUE(solution.convergence.converged);
+    EXPECT_EQ(static_cast<std::int64_t>(fluxes.size()), solution.convergence.nodal_updates);
+
+    std::size_t call = 0;
+    std::size_t defined_reports = 0;
+    for (std::size_t j = 0; j < reports.size(); ++j) {
+        const OuterIterationReport& report = reports[j];
+        if (!report.nodal_update) {
+            continue;
+        }
+        ASSERT_LT(call, fluxes.size());
+        const RatioBracket expected = uncorrected_estimate(system, fluxes[call++]);
+        EXPECT_FALSE(report.bracket_proven);
+        if (expected.defined) {
+            ++defined_reports;
+            EXPECT_TRUE(std::isfinite(report.upper_bound));
+            EXPECT_NEAR(report.lower_bound, std::max(0.0, expected.lower), 1.0e-12 * report.k_eff);
+            EXPECT_NEAR(report.upper_bound, expected.upper, 1.0e-12 * report.k_eff);
+        } else {
+            EXPECT_EQ(report.lower_bound, 0.0);
+            EXPECT_TRUE(std::isinf(report.upper_bound));
+        }
+        ASSERT_LT(j + 1, reports.size());
+        EXPECT_EQ(reports[j + 1].shifted_eigenvalue,
+                  std::max(report.upper_bound, report.k_eff) + options.wielandt_shift);
+    }
+    EXPECT_EQ(static_cast<std::int64_t>(call), solution.convergence.nodal_updates);
+    EXPECT_GT(defined_reports, 0U);
 }
 
 // TM §4.7 positivity continuation: it continues the outer iteration's own solve A φ' = rhs from

@@ -94,7 +94,9 @@ enum class KernelChoice : std::uint8_t { finite_difference, nem, anm, hybrid };
 enum class TransverseLeakage : std::uint8_t { quadratic, flat };
 
 // TM §4.4, §4.7: how the shifted eigenvalue k_s of Eq. (4.8) is set. `safeguarded`: Eq. (4.12),
-// unshifted after each matrix change, then max(k_hi, k_eff) + δk. `parcs`: k_eff + δk (PARCS §2.1).
+// with k_hi from the bracket held, which after each nodal update is re-evaluated on the rebuilt
+// matrix (unshifted only until a bracket exists); then max(k_hi, k_eff) + δk. `parcs`: k_eff + δk
+// (PARCS §2.1).
 enum class WielandtShiftRule : std::uint8_t { safeguarded, parcs };
 
 // Defaults: contract §7.

@@ -484,10 +484,23 @@ a bracket ($k_\text{lo}=0$, $k_\text{hi}=\infty$).
 **Shift.**
 
 $$
-k_s^{(i)}=\begin{cases}\infty, & \text{first outer iteration after the matrix changed},\\
+k_s^{(i)}=\begin{cases}\infty, & \text{first outer iteration of a solve, or after a matrix change whose bracket is undefined},\\
 \max\big(k_\text{hi}^{(i)},\,k_\text{eff}^{(i)}\big)+\delta k, & \text{otherwise.}\end{cases}
 \tag{4.12}
 $$
+
+After a nodal update the matrix changes and $k_\text{hi}^{(i)}$ of the outer iteration just
+finished belongs to the old one. (4.11) is then evaluated once more, at the same flux
+$\boldsymbol\phi^{(i+1)}$ on the new matrix: with its bound vector when one is found, a proven
+bracket; otherwise without the correction terms, $\min_{i\in R}$ and $\max_{i\in R}$ of
+$(\mathbf F\mathbf x)_i/z_i$, an estimate (the node ratio needs a step on the same matrix, so
+it is not available here). The first outer iteration after the update is shifted from that
+bracket; it is unshifted only when the bracket is undefined. (Changed 2026-12-01 in milestone 1
+plan §3 1.10; previously the first outer iteration after every matrix change was unshifted.
+That step converges at the unshifted dominance ratio, about 0.94 on the large E1 grid against
+0.35 shifted by 0.04, yet the convergence test of §4.6 runs on it, so its changes understated the
+remaining error: BEAVRS with the hybrid kernel converged $3.5\times10^{-6}$ above a tightly
+converged reference, against $0.9\times10^{-6}$ under the rule of §4.4.)
 
 $k_s=\infty$ is (4.8) with $1/k_s=0$, the power iteration, whose bound needs no condition on
 $k_s$. $\delta k$ is the input of §4.4 with its floor. Since $k_\text{hi}$ and
@@ -510,12 +523,16 @@ continue from the current flux (positivity continuation), and the solve stops wh
 restore positivity. (The unshifted redo added 2026-11-30 within 1.9.)
 
 **Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so
-(4.11) is a bound however early the inner solves stop. Coupling corrections leave the column sums
+(4.11) is a bound however early the inner solves stop, and it never changes, so the first outer
+iteration of the solve is the only unshifted one. Coupling corrections leave the column sums
 of the volume-integrated matrix unchanged, since the current leaving one node enters its
 neighbour; they break the M-matrix only by making an off-diagonal entry positive, at a
 dominance-loss face (§6.2) or a boundary face with a negative coefficient. Without the M-matrix
-(sign test failed, or no bound vector found) the bracket is the node-ratio estimate above over
-the fissile nodes, reported as an estimate, not a bound.
+(sign test failed, or no bound vector found) the bracket is an estimate, not a bound: the
+uncorrected (4.11) right after a nodal update, the node-ratio estimate above after every other
+outer iteration. A shift from an estimate is the rule of §4.4 with the estimate in place of
+$k_\text{eff}$; no shift guarantees positivity on such a matrix, and the positivity check above
+guards every step.
 
 **Adjoint.** On the transposed system of §9.1, (4.11)–(4.12) apply with $\mathbf M^\mathsf T$
 and $\mathbf F^\mathsf T$ in place of $\mathbf M$ and $\mathbf F$: the fission rows are those of
@@ -2780,7 +2797,7 @@ the Captain asks.
 | D3 | Exact integration of the xenon and samarium chains over a step (10.5)–(10.8) | PARCS Eqs. (9.27)–(9.30), explicit Euler | Xenon transients last days. Explicit Euler is first order and unstable for steps of several hours; the exact form costs the same. | (10.4), with a step limit. | Approved |
 | D4 | Decay-heat groups integrated with the power linear over the step (12.3) | PARCS Eq. (9.16), power frozen at the start of the step | Second order, consistent with the precursor treatment (11.4); same cost. | (12.2). | Approved |
 | D5 | Rod three-node problem solved with the kernels of §5 on material segments (§8.3) | PARCS §9.3, fine-mesh finite differences | The finite-difference current is 6 % off at PARCS's 10 meshes per node and steps as a tip crosses a node boundary; the kernel form is exact in 1D and continuous with the two-node result. | (8.4) with a demonstrated $N_\text{fine}$. | Approved on condition: (8.4) first, D5 adopted only after passing the two tests of §8.3 |
-| D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration after a matrix change unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per matrix change. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.9. Amendment approved 2026-12-01 (1.9 review N2): the bracket evaluated on the new matrix right after each nodal update, so the first iteration after it is shifted where a bound vector exists; to be built in sub-milestone 1.10 |
+| D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration of a solve unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per solve. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.9. Amendment approved 2026-12-01 (1.9 review N2), extended by the Captain at the 1.10 freeze: the bracket evaluated on the new matrix right after each nodal update, proven with a bound vector and an estimate otherwise, shifts the first iteration after it; being built in sub-milestone 1.10 |
 
 ### 20.3 Choices where both references are silent
 

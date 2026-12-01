@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <ostream>
+#include <string>
 #include <vector>
 
 namespace nts::test {

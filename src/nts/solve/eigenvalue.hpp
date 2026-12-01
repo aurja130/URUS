@@ -40,8 +40,10 @@ struct ConvergenceState {
     double fission_source_linf_change = 0.0; // δ_L∞, over nodes with νΣ_f > 0
     double residual = 0.0; // ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ at the returned flux and eigenvalue, λ = 1/k
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
-    // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration (an iteration
-    // stopped by the positivity check keeps the one before); 0 and +inf when it gave none.
+    // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration, or, when the
+    // outer limit stopped the solve right after a nodal update, that of the rebuilt matrix (1.10);
+    // an iteration stopped by the positivity check keeps the one before. 0 and +inf when it gave
+    // none.
     double eigenvalue_lower_bound = 0.0;
     double eigenvalue_upper_bound = std::numeric_limits<double>::infinity();
     // The shift rule is safeguarded, a bound vector w > 0 with M w ≥ 1 of the final matrix was
@@ -69,15 +71,20 @@ struct NodalUpdate {
 // k_eff of the current outer iteration, and returns the rebuilt system.
 using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, double k_eff)>;
 
-// What one outer iteration reports to an observer (tests of TM Eq. (4.11)). `shifted_eigenvalue`
-// is +inf for an unshifted iteration. The bounds are the bracket of the iteration, 0 and +inf
-// when it gave none.
+// What one outer iteration reports to an observer (tests of TM Eqs. (4.11)-(4.12)).
+// `shifted_eigenvalue` is +inf for an unshifted iteration. The bounds are the bracket of the
+// iteration, 0 and +inf when it gave none. A report with `nodal_update` set is the one after a
+// nodal update: its bounds are the bracket on the rebuilt matrix, its `shifted_eigenvalue` is the
+// shift the next outer iteration uses, and its `iteration` is the outer iteration the update
+// followed. `bracket_proven`: the bracket comes from a bound vector (TM §4.7) and is defined.
 struct OuterIterationReport {
     std::int64_t iteration = 0;
     double shifted_eigenvalue = 0.0;
     double k_eff = 0.0;
     double lower_bound = 0.0;
     double upper_bound = 0.0;
+    bool nodal_update = false;
+    bool bracket_proven = false;
 };
 using OuterIterationObserver = std::function<void(const OuterIterationReport&)>;
 
@@ -92,8 +99,9 @@ struct EigenvalueSolution {
 
 // TM Eqs. (4.8)-(4.12), starting from φ = 1 in every unknown and k = 1. Each outer iteration:
 // the shift is k_s = max(k_hi, k) + δk under the safeguarded rule (TM Eq. (4.12); k_hi is the
-// upper bound of the previous iteration's bracket, +inf after a matrix change or an iteration
-// without a bracket, which makes the iteration unshifted) or k_s = k + δk under the PARCS rule
+// upper bound of the bracket held: that of the previous iteration, or after a nodal update that of
+// the rebuilt matrix (1.10); +inf when there is none, which makes the iteration unshifted, as for
+// the first iteration of a solve) or k_s = k + δk under the PARCS rule
 // (options.wielandt_shift_rule); 1/k_s = 0 when
 // k_s = +inf. A = M − F / k_s; ψ = F φ; solve A φ' = (1/k − 1/k_s) ψ by solve_inner from φ
 // (reduction options.inner_reduction, limit options.inner_iteration_limit, system.layout);
@@ -123,9 +131,12 @@ struct EigenvalueSolution {
 // safeguarded rule with an M-matrix, a bound vector w > 0 with M w ≥ 1 is found at the start and
 // after each nodal update (up to 20 solves of M w = 1, counted as inner iterations), and the
 // bracket of each iteration is the residual-corrected Eq. (4.11) at φ'; otherwise it is the node
-// estimate 1/k^m = 1/k_s + (1/k − 1/k_s) ψ^m/ψ'^m over the fissile nodes. The observer, if given,
-// is called after each completed outer iteration with the shifted eigenvalue (+inf when
-// unshifted) and the iteration's bracket.
+// estimate 1/k^m = 1/k_s + (1/k − 1/k_s) ψ^m/ψ'^m over the fissile nodes. After a nodal update the
+// bracket of the rebuilt matrix is evaluated at the current flux, ψ' = Fφ, by Eq. (4.11): with the
+// bound vector's correction (proven), else without it (an estimate, not a bound; 1.10). The
+// observer, if given, is called after each completed outer iteration with the shifted eigenvalue
+// (+inf when unshifted) and the iteration's bracket, and after each nodal update with the bracket
+// on the rebuilt matrix (nodal_update set; no bracket under the PARCS rule).
 // convergence.m_matrix is the sign test of the final matrix (no positive off-diagonal entry);
 // eigenvalue_bracket_proven holds for the safeguarded rule with a bound vector of the final
 // matrix and a finite upper bound.
