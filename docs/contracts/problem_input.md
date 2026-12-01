@@ -180,7 +180,7 @@ default. Every member is a scalar dataset.
 | `inner_reduction` | ε_erf of TM §4.5 | float64 | finite, 0 < ε < 1 | 0.01 | TM §4.5 |
 | `inner_iteration_limit` | N_in | integer | ≥ 1 | 5 | PARCS §10.1.7 (N_in = 1 "in most practical calculations", 3 or 5 for irregular convergence; 5 since PostM1.6-x1, when N_in = 1 with BILU3D diverged on IAEA 3D) |
 | `outer_iteration_limit` | — | integer | ≥ 1 | 1000 | [OURS] |
-| `nodal_update_period` | N_upd of TM §6.1 | integer | ≥ 1 | 5 | [OURS] |
+| `nodal_update_period` | N_upd of TM §6.1; a short period can stop the solve not converged (see below) | integer | ≥ 1 | 5 | [OURS] |
 | `coupling_relaxation` | ω_D of TM §6.2 | float64 | finite, 0 < ω ≤ 1 | 1 | TM §6.2 |
 | `adjoint` | — | integer | 0 (off) or 1 (on) | 0 | — |
 | `allow_table_clamps` | — | integer | 0 (a node state outside its tables is an input error) or 1 (clamped and counted) | 0 | [OURS] (§6) |
@@ -192,7 +192,12 @@ values (milestone 1 plan §2.1); verification runs set the tighter ones explicit
 gives no default for N_upd (ΔN₀, "somewhat arbitrary but can be optimized", PARCS §4.2) or
 for the outer iteration limit. N_upd changes the path, not the fixed point: the tests (4.10)
 are checked on the first CMFD solution after a nodal update (TM §6.1). An iteration that
-reaches the outer limit is reported as not converged. `allow_table_clamps` defaults to 0 so
+reaches the outer limit is reported as not converged. A short N_upd can stop the solve not
+converged where the coupling corrections are large: a nodal update taken far from the
+converged flux can leave a matrix without a positive fundamental mode, so the fission source
+stays non-positive (TM §4.7; periods 1 and 2 on two of the verification grids), or, under
+`parcs`, make the iteration diverge until the eigenvalue estimate is no longer positive
+(TM §4.4). Both are reported (output contract §6). `allow_table_clamps` defaults to 0 so
 that a run never extrapolates its tables silently; a clamped state is a modelling choice the
 input must state.
 
@@ -268,3 +273,4 @@ changes and of the problem input.
 | 2026-11-30 | The Captain confirmed format version 2 for the `inner_iteration_limit` default change of 2026-11-29. |
 | 2026-11-30 | Additive, format version 2 kept: the setting `wielandt_shift_rule` (§7), `safeguarded` (default) or `parcs`. The default changes the engine's eigenvalue method (TM §4.7, departure D6): the outer iteration takes the safeguarded shift of TM Eq. (4.12) and a positivity continuation, where the engine before sub-milestone 1.9 took k + δk every iteration; `parcs` reproduces that earlier method bit for bit. The method used is recorded in the output's `methods/eigenvalue_iteration` and `options/wielandt_shift_rule`. |
 | 2026-12-01 | Format version 2 kept, no new setting: the method of `safeguarded` (§7) changes with nodal kernels. After each nodal update the eigenvalue bracket is evaluated on the rebuilt matrix, proven with a bound vector and an estimate otherwise, and the first outer iteration after the update is shifted by it instead of unshifted (TM §4.7, Eq. (4.12)); the first iteration of a solve stays unshifted. Nodal results change within the convergence tolerances (TM §4.6); finite-difference results and `parcs` are unchanged bit for bit (milestone 1 plan §3 1.10). |
+| 2026-12-01 | Text only, format version 2 kept: §7 states that a short `nodal_update_period` can stop the solve not converged where the coupling corrections are large (milestone 1 plan §3 PostM1.10-x1). No input changes meaning. |

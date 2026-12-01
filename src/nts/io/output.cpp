@@ -350,8 +350,10 @@ RunClassification classify_run(const ConvergenceState& convergence,
                                const std::optional<ConvergenceState>& adjoint_convergence,
                                std::int64_t outer_iteration_limit,
                                const ClampCounts& clamp_counts) {
-    // Output contract §2, §6, first match wins. A positivity stop is not an outer-limit stop.
-    if (!convergence.converged && !convergence.fission_source_not_positive) {
+    // Output contract §2, §6, first match wins. A positivity or eigenvalue stop is not an
+    // outer-limit stop.
+    if (!convergence.converged && !convergence.fission_source_not_positive &&
+        !convergence.eigenvalue_not_positive) {
         return {.exit_status = ExitStatus::not_converged,
                 .valid = false,
                 .reason = std::format("not converged: outer iteration limit {} reached",
@@ -363,6 +365,13 @@ RunClassification classify_run(const ConvergenceState& convergence,
                 .reason = std::format("not converged: fission source not positive at outer "
                                       "iteration {}",
                                       convergence.outer_iterations)};
+    }
+    if (convergence.eigenvalue_not_positive) {
+        return {.exit_status = ExitStatus::not_converged,
+                .valid = false,
+                .reason =
+                    std::format("not converged: eigenvalue not positive at outer iteration {}",
+                                convergence.outer_iterations)};
     }
     if (convergence.non_positive_flux_entries > 0) {
         return {.exit_status = ExitStatus::not_converged,
@@ -377,7 +386,8 @@ RunClassification classify_run(const ConvergenceState& convergence,
     }
     if (adjoint_convergence) {
         const ConvergenceState& adjoint = *adjoint_convergence;
-        if (!adjoint.converged && !adjoint.fission_source_not_positive) {
+        if (!adjoint.converged && !adjoint.fission_source_not_positive &&
+            !adjoint.eigenvalue_not_positive) {
             return {.exit_status = ExitStatus::not_converged,
                     .valid = false,
                     .reason = std::format("not converged: adjoint outer iteration limit {} "
@@ -388,6 +398,13 @@ RunClassification classify_run(const ConvergenceState& convergence,
             return {.exit_status = ExitStatus::not_converged,
                     .valid = false,
                     .reason = std::format("not converged: adjoint fission source not positive at "
+                                          "outer iteration {}",
+                                          adjoint.outer_iterations)};
+        }
+        if (adjoint.eigenvalue_not_positive) {
+            return {.exit_status = ExitStatus::not_converged,
+                    .valid = false,
+                    .reason = std::format("not converged: adjoint eigenvalue not positive at "
                                           "outer iteration {}",
                                           adjoint.outer_iterations)};
         }

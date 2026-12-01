@@ -8,7 +8,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
 | Milestone | Branch | State |
 |---|---|---|
-| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review), all three done (1.10 on 2026-12-01); milestone 2 is next |
+| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (17,280 runs at 1e6 active histories with the library tallies, coarse tier of 4,800 first) is set up for the 192-core server, manual in `dm1_sizing/README.md`; not yet started. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | — | Not started |
@@ -33,6 +33,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.8 Parallel local CI | `milestone-1.8` (from `main`) | Done 2026-11-30; merged into `main` (plan §3 1.8): parallel test presets, fixed and declared test thread counts, unique temporary paths, `openmc` required (note N2); local CI 751.3 s instead of 2447.1 s |
 | 1.9 Safeguarded eigenvalue iteration | `milestone-1.9` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.9, departure D6): safeguarded Wielandt shift (default) and PARCS's rule as `wielandt_shift_rule`; eigenvalue bracket with a bound vector, proven on an M-matrix; positivity continuation; fundamental-mode check; output contract format version 2, additive |
 | 1.10 Eigenvalue bracket after a nodal update | `milestone-1.10` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.10; amendment of departure D6): under the safeguarded rule the bracket of Eq. (4.11) is taken on the rebuilt matrix right after each nodal update, proven with a bound vector and an estimate otherwise, and shifts the first step after the update; a nodal-update observer report; output contract format version 2, unchanged except the bracket after an outer limit or a positivity stop right after an update |
+| PostM1.10-x1 Stop on a non-positive eigenvalue and the short nodal update period | `milestone-1.10-x1` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 PostM1.10-x1): the eigenvalue stop (TM §4.4 [OURS]) replaces the abort under PARCS's rule, with exit status 3 and its own reason; the problem input contract says a short nodal update period can stop the solve not converged; output contract format version 2, additive reasons |
 
 ## 2. Prerequisites
 
@@ -77,6 +78,14 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Sub-milestone PostM1.10-x1 close, 2026-12-01: one reviewer (numerics and output) approved with
+no blocker; its two non-blocking findings were fixed (plan §3 PostM1.10-x1, Measured at close).
+`python3 -m tools.ci.local_ci` passed all 14 steps in 998.1 s: toolchain to dbc 10.1 s;
+`dev-gcc` 95.3 s, `dev-clang` 69.7 s, `asan-ubsan-clang` 294.5 s and `tsan-clang` 344.0 s, each
+1356 of 1356 passed; `release-gcc` 56.9 s, 1359 of 1360 passed, 1 disabled (the worker
+floating-point trap test); clang-tidy 127.6 s, no finding. The 1.10 results below stand: no
+converged result changes.
 
 Sub-milestone 1.10 close, 2026-12-01, on snapshot `6b3014d`: the numerics reviewer approved
 `76a934f` and `6b3014d`; the output and tests reviewer requested changes on `76a934f` (B1, B2)

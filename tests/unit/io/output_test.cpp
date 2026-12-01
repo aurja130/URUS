@@ -810,6 +810,29 @@ TEST(RunRecord, NonPositiveForwardFluxUnderCouplingWithoutMMatrix) {
               "non-positive flux under coupling corrections: 4 non-positive flux entries");
 }
 
+TEST(RunRecord, ForwardEigenvalueStopIsNotAnOuterLimitStop) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.converged = false;
+    convergence.eigenvalue_not_positive = true;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not converged: eigenvalue not positive at outer iteration 12");
+}
+
+TEST(RunRecord, AdjointEigenvalueStopIsNamedWithItsIteration) {
+    std::optional<nts::ConvergenceState> adjoint = converged_state();
+    adjoint->converged = false;
+    adjoint->eigenvalue_not_positive = true;
+    adjoint->outer_iterations = 7;
+    const nts::RunClassification result =
+        nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not converged: adjoint eigenvalue not positive at outer iteration 7");
+}
+
 TEST(RunRecord, AdjointPositivityStopIsNamedWithItsIteration) {
     std::optional<nts::ConvergenceState> adjoint = converged_state();
     adjoint->converged = false;

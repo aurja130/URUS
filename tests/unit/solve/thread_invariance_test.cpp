@@ -72,6 +72,7 @@ void expect_same_convergence(const ConvergenceState& got, const ConvergenceState
         << "threads " << threads;
     EXPECT_EQ(got.fission_source_not_positive, want.fission_source_not_positive)
         << "threads " << threads;
+    EXPECT_EQ(got.eigenvalue_not_positive, want.eigenvalue_not_positive) << "threads " << threads;
 }
 
 // The adjoint solve (TM Eq. (9.1)): k, flux and every convergence field, bit for bit.
