@@ -118,14 +118,14 @@ ReflectorData["Reflector data"] -->|reflector data| LibraryContract
 FullCoreReference -->|present library| LibraryContract
 FullCoreReference -.->|reference powers and eigenvalues| LibraryContract
 LibraryContract -->|library file| LibraryReader["Library reader"]
-class BranchGrid,FullCoreReference,LibraryContract,LibraryReader implemented
-class LatticeGeneration partial
+class FullCoreReference,LibraryContract,LibraryReader implemented
+class BranchGrid,LatticeGeneration partial
 class ReflectorData planned
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `BranchGrid` | The set of branch states data are generated at: a tensor grid in fuel temperature, moderator state, boron and rod state. The present grid has no boron axis. | branch state, tensor grid | implemented |
+| `BranchGrid` | The set of branch states data are generated at: a tensor grid in fuel temperature, moderator state, boron and rod state. The present grid has no boron axis; DM1 confirms and builds the four-axis grid with the rod state. | branch state, tensor grid | partial |
 | `LatticeGeneration` | Single-assembly OpenMC calculations with reflective boundaries, one per assembly type and branch state, giving cross sections, kinetics data, discontinuity factors and form functions. The sizing campaign runs the same lattice model at the nominal state and along scans of the branch-state axes first, to set the statistics target and the branch-grid spacing, and once with photon transport for the direct heating fraction. The development library then runs it on the whole proposed grid at low statistics, with the library tallies, to build and test the chain from lattice calculation to engine. | lattice calculation, OpenMC, nuclear data library, discontinuity factor, form function, sizing campaign, statistics target, direct heating fraction, development library, coarse tier, library tallies | partial |
 | `ReflectorData` | Cross sections of the radial, top and bottom reflectors from fuel-and-reflector models. | reflector, composition | planned |
 | `FullCoreReference` | Full-core OpenMC runs at library states with node-wise tallies. Their library writer re-extracts the statepoints into the present library under the library contract, after a reproduction check against the library it replaces; the runs are kept as the reference solution the nodal results must reproduce. (2026-11-18; before: "They produced the present library and are kept as the reference solution the nodal results must reproduce.") | full-core reference, OpenMC, tally, statepoint, library writer, reproduction check | implemented |

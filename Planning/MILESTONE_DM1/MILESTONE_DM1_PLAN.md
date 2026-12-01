@@ -1,9 +1,10 @@
 # Data milestone DM1 Plan · Single-assembly library
 
-**Status.** Draft of 2026-12-01 for the Captain's approval. The scope-1 decisions in §1.1 are
-hers, made 2026-11-19 to 2026-12-01; §1.2 lists what this plan proposes and she has not yet
-decided. Each sub-milestone's contract freezes when its session starts (§6). Approval of this
-plan releases the OpenMC runs of §6 in their order, each on machine time the Captain grants.
+**Status.** Approved by the Captain, 2026-12-01, as a working plan, with the proposals of §1.2;
+problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
+hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
+starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
+the Captain grants. DM1.1 started 2026-12-01.
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -56,7 +57,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | R1 | Two radial reflector models, flat face and inner corner; corner-only positions use the flat-face data; one full-core radial check at the nominal state | §3 |
 | R2 | Separate top and bottom models with B24 fuel; sensitivity runs at the nominal state with A16 and C31 | §3 |
 
-### 1.2 Proposed in this plan, decided with its approval
+### 1.2 Proposed in this plan, decided with its approval (2026-12-01)
 
 | Item | Proposal | Alternative |
 |---|---|---|
@@ -70,7 +71,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 
 | Category | Item | Due | Presented |
 |---|---|---|---|
-| Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; not launched |
+| Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; launch prepared (§6, DM1.1) |
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | With this plan |
 | Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | With this plan |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
@@ -113,12 +114,15 @@ multilinear interpolation (TM §7.2) needs every corner of a cell.
 
 ### 2.4 Reproducibility pin
 
-Every production and reflector run uses one recorded set: the OpenMC build (0.15.4-dev94,
-commit `417343c`), the nuclear data files by SHA-256 (`pack_nuclear_data.verify` before each
-campaign), the submodule commit of the model, and the statistics and tallies of §2.3. Each run
-directory and the library provenance record all four. A later slice (for example densities
-below 0.5 g/cm³) may join the library only with the same pin and after a consistency check:
-replicas at four existing states agree with the library entries within 3σ.
+Every production and reflector run uses one recorded set: the OpenMC build of the campaign
+environment on banyan (OpenMC 0.15.3 from conda-forge, installed by `setup_server.sh`; every
+sizing and development-library run so far used 0.15.3, on adama and on banyan; the laptop's
+0.15.4-dev94 build is not the campaign build), with its exact package build read from the
+environment before the pilot; the nuclear data files by SHA-256 (`pack_nuclear_data.verify`
+before each campaign); the submodule commit of the model; and the statistics and tallies of
+§2.3. Each run directory and the library provenance record all four. A later slice (for example
+densities below 0.5 g/cm³) may join the library only with the same pin and after a consistency
+check: replicas at four existing states agree with the library entries within 3σ.
 
 ### 2.5 Compute estimate
 
@@ -243,7 +247,12 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.1 Sizing closure
 
-- **Runs.** The 107 relaunch runs on banyan (the Captain launches them; SIZING_ANALYSIS §7).
+- **Contract frozen 2026-12-01.** Nodes `BranchGrid` and `LatticeGeneration` `partial`.
+- **Runs.** The 107 relaunch runs on banyan (the Captain launches them; SIZING_ANALYSIS §7):
+  24 runners of 16 threads with `--limit 5`, each runner starting at most 5 runs. That takes
+  the 107 priority runs and the next 13 of the list (fuel- and moderator-temperature scan
+  points of C31-B4C), 120 runs, about 3.7 h [INFERENCE: 5 rounds of about 44 min at the
+  development library's rate per runner]; the runners then stop by themselves.
 - **Builds.** SIZING_ANALYSIS §2 rerun with the new runs: measured errors of the moderator
   intervals 500–550–600–650 K, off-nominal factors of the rodded and the C31-20 patches.
 - **Acceptance.** Every grid interval measured or predicted at most 50 pcm per axis at
@@ -344,3 +353,4 @@ updated.
 | Date | Change |
 |---|---|
 | 2026-12-01 | First draft, for the Captain's approval. |
+| 2026-12-01 | Approved by the Captain with the proposals of §1.2. §2.4 corrected: the campaign build is OpenMC 0.15.3 (conda-forge), not the laptop's 0.15.4-dev94. DM1.1 frozen; its launch uses `--limit 5` (120 runs). |
