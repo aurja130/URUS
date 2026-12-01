@@ -808,8 +808,8 @@ on one verified snapshot.
 **State.** Done 2026-12-01 on `milestone-1.9`, merged into `main` (gate results in
 `CURRENT_PROJECT_STATE.md` §3). Proposed 2026-11-30; method approved by the Captain the same
 day (departure D6, TM §4.7); contract frozen with the details settled below; bracket amended
-2026-11-30 with the Captain's approval (see "Amended" below). Open for the Captain: N2 of the
-review (§9), recorded under "safeguarded Wielandt shift" in DEFINITIONS.
+2026-11-30 with the Captain's approval (see "Amended" below). N2 of the review (§9) decided
+2026-12-01 by the Captain: sub-milestone 1.10.
 
 **Why (E1).** With a small Wielandt shift and a distant start, the shifted inverse iteration of
 TM §4.4 can converge to a higher harmonic and report it as converged: the large grid with
@@ -948,6 +948,55 @@ safeguarded Wielandt shift, eigenvalue bracket, fundamental-mode check, M-matrix
 **Gate.** §6 for this sub-milestone: its acceptance, the local CI, and reviewers on one
 verified snapshot (numerics and output).
 
+### 1.10 Eigenvalue bracket after a nodal update
+
+**State.** Proposed 2026-12-01; method approved by the Captain the same day (option 2 of the
+1.9 numerics review's N2; an amendment of departure D6, TM §4.7). Not started: it runs in its own
+session on `milestone-1.10` from `main`, its contract frozen at the start of that session.
+Merges into `main` with `git merge --no-ff`. Milestone 2 starts after it.
+
+**Why (N2).** The convergence test of TM §4.6, step 5, runs on the first CMFD solution after a
+nodal update (PARCS §10.1.16). Under PARCS's rule (PARCS §2.1) that solution is a shifted step;
+under Eq. (4.12) it is unshifted, because the upper end of the bracket on the old matrix says
+nothing about the new one. The changes of an unshifted step understate the remaining error by
+about 1/(1 − dominance ratio): about 17.7 on the E1 grid, against about 1.55 for a step shifted
+by 0.04. So under the safeguarded rule the test PARCS intends is weaker than PARCS's.
+
+**Builds** (TM §4.7, Eqs. (4.11)–(4.12)).
+- **Bracket on the new matrix.** Right after each nodal update, once the bound vector of the
+  new matrix is found, Eq. (4.11) is evaluated at the current flux on the new matrix. (4.11)
+  holds for any flux whose migration-matrix product is positive on the fission rows (Ma, Ding
+  and Wei, arXiv:2303.01327, Cor. 2.1; Varga, *Matrix Iterative Analysis*, Thm 2.2), so it
+  needs no extra solve.
+- **Shift of the first step after an update.** When that bracket is defined and the new matrix
+  has a bound vector, the first outer iteration after the update is shifted by Eq. (4.12)'s
+  second case with its upper end; otherwise it stays unshifted, as in 1.9, since a shift from an
+  unproven estimate can fall below k₀.
+- **The convergence test unchanged** (TM §4.6 step 5, PARCS §10.1.16), now on a shifted step
+  wherever the bound vector exists.
+- TM §4.7 and the D6 row of TM §20.2 amended; `EsShift` and `EsBracket` change meaning.
+
+**Settled at freeze.** Whether the same applies to the initial matrix (from the flat start
+flux the bracket can be undefined); how the per-iteration observer reports the bracket taken
+right after an update; whether a proven bracket's width also becomes a convergence test for k
+(not in this proposal; the Captain's call).
+
+**Acceptance (proposed).**
+- At every nodal update of a nodal case whose matrices keep a bound vector, the bracket on the
+  new matrix contains that matrix's fundamental eigenvalue (independent reference with the
+  coupling corrections frozen) and the first step after the update is shifted.
+- On a case without a bound vector (BEAVRS hybrid, 715 dominance-loss faces) the first step
+  after an update stays unshifted and results equal 1.9's.
+- Every §5 case passes with its reference and tolerance unchanged, under both shift rules;
+  iteration counts reported.
+- BEAVRS on the present library, hybrid and finite differences, forward and adjoint,
+  converges; k reported against 1.9 (hybrid 0.9921631426) and 1.7 (0.9921605704).
+- Thread invariance at 1, 2, 3 and 8 threads with both kernels.
+- First step of the session, before the freeze: measure how far the hybrid BEAVRS k moves.
+
+**Gate.** §6 for this sub-milestone: its acceptance, the local CI, and reviewers on one
+verified snapshot (numerics and output).
+
 ## 4. Contract freeze and status flips
 
 When a sub-milestone's session starts, its contract (the "Builds" and "Contract" parts
@@ -1065,3 +1114,4 @@ skipped case is reported as skipped, never as passed.
 | 2026-11-30 | 1.9 started on `milestone-1.9` from `main`; contract frozen in §3 1.9 with the details settled there: setting `wielandt_shift_rule` (`safeguarded` default, `parcs`); output members `eigenvalue_lower_bound`, `eigenvalue_upper_bound`, `eigenvalue_bracket_proven` and `non_positive_flux_entries` in both convergence groups; M-matrix test on the assembled migration matrix (no positive off-diagonal entry); shift guard k_s = max(k_hi, k_eff) + δk; positivity continuation of up to 20 further inner calls, then not converged; fundamental-mode check with exit status 3 and its own reasons. Nodes `EigenvalueSolve`, `EsShift`, `EsUpdate`, `AdjointFlux`, `SolverOptions` and `RunRecord` partial; new nodes `EsBracket` and `EsModeCheck`. |
 | 2026-11-30 | 1.9 amended with the Captain's approval (§3 1.9 "Amended"): the residual-corrected Collatz–Wielandt bracket of Eq. (4.11) with a bound vector replaces the running intersection of the node estimates, which was a bound only for exact inner solves (on E1 with one inner iteration it stayed below k₀ and came out inverted yet proven); unshifted redo of a shifted step that loses positivity. Acceptance unchanged. |
 | 2026-12-01 | 1.9 review and close. Round 1 on `4147934` (local CI passed): output and tests reviewer approved with seven non-blocking findings (N1 adjoint thread invariance compared only k and flux; N2 stale `ConvergenceState` comments; N3 includes; N4 adjoint half of the E1 sweep unasserted; N5 TESTS and BENCHMARKS figures; N6 test-name comment; N7 bracket after a positivity stop undocumented); numerics reviewer requested changes: B1 the positivity continuation solved A φ = c ψ′ with the new, non-positive source instead of continuing the same linear solve, so it could not restore positivity and broke Eq. (4.9) (fixed: the step's right-hand side (1/k − 1/k_s) ψ kept; regression tests `PositivityContinuationContinuesTheSameLinearSolve` and `FissionSourceThatStaysNonPositiveStopsTheSolve`, both failing with the old right-hand side), non-blocking N1 continuation and stop untested (tests above; the unshifted redo still has no direct test, accepted), N2 plan level (open, the Captain's decision: the convergence test runs on the unshifted outer iteration after a nodal update and understates the error by about 1/(1 − dominance ratio)), N3 containment could pass on an empty bracket (finite bracket asserted after the first iteration, adjoint proven and positive), N4 comments, N5 include. All others taken; the unbacked "18" adjoint iterations dropped from the `adjoint_not_converged` comments. Re-review approved `27a80f7` (both) with one new P3 finding (the right-hand side built on every outer iteration), fixed in `99bfa0a` and approved by both. Acceptance on `99bfa0a`: local CI 14 steps in 802.5 s; 1350 tests per debug preset, 1353 of 1354 in release with 1 skipped; E1 safeguarded at every shift k 1.181571934410, proven, positive, forward and adjoint; PARCS rule k 1.114878220046 rejected with 1116 non-positive entries; BEAVRS converged (hybrid bracket not proven, 715 dominance-loss faces; finite differences proven). The 1.9 nodes implemented. |
+| 2026-12-01 | The Captain's decision on N2 of the 1.9 review, after a literature check (PARCS §10.1.16, §10.2.3; Ma, Ding and Wei, arXiv:2303.01327; Jia, Lin and Liu, arXiv:1309.3926; C.-S. Liu, arXiv:1504.02197; Varga, *Matrix Iterative Analysis*, Thm 2.2): option 2, the eigenvalue bracket evaluated on the new matrix right after each nodal update, so that the first step after an update is shifted where a bound vector exists. Option 1 (one shifted outer iteration required before convergence) rejected: a heuristic on changes between iterations, with no support found. Recorded as sub-milestone 1.10 (§3), proposed, to be started in its own session; milestone 2 starts after it. |
