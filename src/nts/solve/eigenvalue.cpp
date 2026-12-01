@@ -310,8 +310,9 @@ struct WielandtShift {
         NTS_ASSERT(k_s > 0.0, "the shifted eigenvalue must be positive");
         return {.k_s = k_s, .inv_k_s = 1.0 / k_s};
     }
-    // TM Eq. (4.12): k_s = max(k_hi, k) + δk. k_hi is +inf until the bracket has a bound since the
-    // last matrix change, so the shift is then +inf: the unshifted power iteration, 1/k_s = 0.
+    // TM Eq. (4.12): k_s = max(k_hi, k) + δk. k_hi is +inf when the bracket held gives no bound
+    // (the first outer iteration of a solve, or an undefined bracket after a nodal update), so the
+    // shift is then +inf: the unshifted power iteration, 1/k_s = 0.
     const double k_s = std::max(k_hi, k) + delta_k;
     return {.k_s = k_s, .inv_k_s = std::isinf(k_s) ? 0.0 : 1.0 / k_s};
 }

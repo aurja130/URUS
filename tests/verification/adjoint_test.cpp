@@ -131,7 +131,8 @@ struct Oracle {
 // (eigenvalues of transposed matrices; the iteration converges k to 1e-12); both agree with the
 // dense oracle within 1e-10; every adjoint unknown is positive and matches the oracle within 1e-9
 // relative (fission source converged to 1e-10 in L∞).
-void expect_adjoint_matches_oracle(const Grid& grid, KernelChoice kernel, WielandtShiftRule rule) {
+void expect_adjoint_matches_oracle(const HeterogeneousGrid& grid, KernelChoice kernel,
+                                   WielandtShiftRule rule) {
     SCOPED_TRACE(grid.name);
     SolverOptions options = verification_options();
     options.kernel = kernel;

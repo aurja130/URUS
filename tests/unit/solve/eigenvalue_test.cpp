@@ -277,7 +277,8 @@ TEST(EigenvalueSolve, NodalUpdateAtFiniteDifferenceConvergenceTakesOneMoreOuterI
     EXPECT_EQ(nodal.convergence.nodal_updates, 1);
     ASSERT_EQ(calls.size(), 1U);
     EXPECT_EQ(calls[0].k_eff, fd.k_eff);
-    // Outer N+1 is one more power step, so its k differs from the FD k by less than one tolerance.
+    // Outer N+1 is one more outer iteration, shifted by the bracket of the rebuilt matrix (1.10),
+    // so its k differs from the FD k by less than one tolerance.
     EXPECT_NEAR(nodal.k_eff, fd.k_eff, options.eigenvalue_tolerance);
 
     options.outer_iteration_limit = n;
