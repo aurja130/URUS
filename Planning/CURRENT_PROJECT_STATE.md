@@ -9,7 +9,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Milestone | Branch | State |
 |---|---|---|
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
-| DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (17,280 runs at 1e6 active histories with the library tallies, coarse tier of 4,800 first) is set up for the 192-core server, manual in `dm1_sizing/README.md`; not yet started. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
+| DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) is done: run on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01 (§3). Open: scope 2 (generator), the pilot, scope 4 (production runs, reflector models), the closing checks and the Zenodo record. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | — | Not started |
 | 3 Kinetics | — | Not started |
@@ -53,7 +53,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Open |
-| DM1 | Run | Machine time for the development library | Scope 3 | Granted: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; launched 2026-11-28 with 24 runners × 16 threads at nice 18; relaunch pending after the 2026-11-29 fix |
+| DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
 | DM1 | Run | Machine time for the production runs and reflector models | Scope 4 | Open |
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |
@@ -420,3 +420,24 @@ they were started from; it was deleted when that shell exited, and OpenMC's run 
 a temporary file there. Reproduced locally by deleting TMPDIR under a running runner. Fixed in
 the submodule (2026-11-29): `start_campaign.sh` gives the runners `ROOT/tmp`, and a runner stops
 after 5 failed runs in a row. The 57 finished runs stand; relaunching reruns the failed ones.
+
+Development library result (2026-12-01): all 17,280 runs done (relaunch 2026-11-29 03:01 to
+2026-11-30 16:42, 852 runner-hours, median 2.8 min per run, OpenMC 0.15.3 with the packed
+ENDF/B-VII.1 subset, every run on banyan with 16 threads), copied by hand to
+`~/Programming/OpenMC_inputs/DM1_devlib/devlib` (14 GB) without `finish_campaign.sh`. Full
+check of every run on the laptop: statepoint SHA-256 equal to the one recorded at the run's end
+(the copy is intact); run id, state, seed and statistics equal to the run list; k_inf in the
+statepoint equal to `done.json`; library tallies positive and finite (thermal Xe-135 absorption
+1.02e6 to 2.27e6 b, Sm-149 3.2e4 to 5.7e4 b, U-235 detector fission 235 to 443 b); every
+two-group quantity finite. Convergence: 25,000 histories × (40 inactive + 40 active) batches,
+no tolerance-based stop; k_inf 0.442 to 1.413, sd(k) 39 to 137 pcm (median 83). Source
+entropy: the mean over inactive batches 21–40 minus the mean over the active batches, in units
+of its standard deviation, is symmetric about zero (mean +0.02, 1st and 99th percentiles
+−2.5 and +2.7, 16 runs beyond ±4, no sign trend, where batch-to-batch correlation widens the
+tails), so the source had converged by batch 20. Balance check (`analyze` extraction): the
+two-group k minus the Monte Carlo k, in units of sd(k), mean −0.01, rms 0.97, max |z| 4.3,
+69 runs beyond 3 against 47 expected for independent normal deviations. Trends: k_inf falls
+with boron and with fuel temperature between every pair of neighbouring grid points (14,400
+and 12,960 pairs, none rising). The grid holds fuel temperatures 294, 600, 1200 and 2500 K,
+moderator temperatures 294, 400, 500, 550, 600 and 650 K, densities 0.3, 0.4, 0.5, 0.6,
+0.71187, 0.8, 0.9 and 1.0 g/cm³, and boron 0, 500, 975, 1500, 2000 and 2500 ppm.
