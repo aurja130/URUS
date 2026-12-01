@@ -346,10 +346,10 @@ and is not repeated in the tables.
 
 | Category | Item | When |
 |---|---|---|
-| Decide | P3: grid and nozzle loss coefficients now, not before milestone 4 | Start |
-| Decide | P4: rod banks and rodded mixing in this milestone | Start |
-| Decide | P5: validation limited to beginning of cycle; the edit of `VISION.md` §6 and §8 | Start |
-| Decide | P8: recording the run time at every gate | Start |
+| Decide | P3: grid and nozzle loss coefficients now, not before milestone 4 | Start (decided 2026-12-01) |
+| Decide | P4: rod banks and rodded mixing in this milestone | Start (decided 2026-12-01) |
+| Decide | P5: validation limited to beginning of cycle; the edit of `VISION.md` §6 and §8 | Start (decided 2026-12-01) |
+| Decide | P8: recording the run time at every gate | Start (decided 2026-12-01) |
 | Obtain | The IAPWS-IF97 release with its verification tables | Scope 1 |
 | Obtain | A source for spacer grid and nozzle loss coefficients | Scope 2 |
 | Approve data | The grid and nozzle loss coefficients (core part of O12) | Scope 2 |
@@ -397,12 +397,12 @@ each one is due.
 |---|---|---|
 | P1 | Data work as separate data milestones DM1 and DM2, beside the engine milestones | Yes: OpenMC campaigns take compute time and Captain approval, not engine sessions; separating them lets both proceed. **Decided 2026-11-17: yes.** |
 | P2 | Reflector data, discontinuity factors, form functions and rodded data per composition (L1, L6, L10, L11) generated in DM1, before milestone 2, not just before milestone 5 as TM §22 allows | Yes: a lattice library without reflectors cannot run BEAVRS at all, and one lattice run produces all of them at no extra cost. The engine uses the factors from milestone 2 on, as PARCS does; milestone 5 assesses them. **Decided 2026-11-19: yes.** |
-| P3 | Grid and nozzle loss coefficients before milestone 2, not before stage 4 as O12 says | Yes: the steady channels need them. Only the loop part of O12 waits for milestone 4 |
-| P4 | Rod banks and rodded mixing (TM §8.1–§8.2), which TM §22 does not place | Milestone 2: the hot zero power comparison is at bank D, step 213 |
-| P5 | `VISION.md` §6 lists the cycle 1 boron letdown, which needs depletion, out of scope (TM §0.1) | Narrow validation to beginning-of-cycle measurements: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps. Edit `VISION.md` §6, and §8, whose open questions TM §0.1 has answered |
+| P3 | Grid and nozzle loss coefficients before milestone 2, not before stage 4 as O12 says | Yes: the steady channels need them. Only the loop part of O12 waits for milestone 4. **Decided 2026-12-01: yes**; the core part of O12 is a referenced data set the Captain approves before milestone 2 scope 2 (TM §21 O12). |
+| P4 | Rod banks and rodded mixing (TM §8.1–§8.2), which TM §22 does not place | Milestone 2: the hot zero power comparison is at bank D, step 213. **Decided 2026-12-01: milestone 2**, scope item 5. |
+| P5 | `VISION.md` §6 lists the cycle 1 boron letdown, which needs depletion, out of scope (TM §0.1) | Narrow validation to beginning-of-cycle measurements: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps. Edit `VISION.md` §6, and §8, whose open questions TM §0.1 has answered. **Decided 2026-12-01: yes**; `VISION.md` §6 and §8 edited the same day, the BWR question (P9) left open. |
 | P6 | C++ standard (`VISION.md` §8 proposes C++20; the toolchain also supports C++23) | C++20, fixed in the coding standards at the start of milestone 1. **Decided 2026-11-17: C++23** (`std::expected`, `std::mdspan`, `std::print`; students need GCC ≥ 14 or Clang ≥ 18). |
 | P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance |
-| P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6 |
+| P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6. **Decided 2026-12-01: yes**, the transient from milestone 3 on; no target before milestone 6. |
 | P9 | BWR cores (Captain's proposal, 2026-11-26), after milestone 5, when the core components are built and PWRs are handled properly. Today the plan is PWR-only: single-phase channels with local subcooled boiling at most (TM §15.3), no void axis in the library (library contract §3.1), no control blades, and a PWR primary loop | A later milestone beyond milestone 6, scoped when due: (1) library axes for instantaneous void and void history, and the DM work to generate them; (2) bulk-boiling channels on the drift-flux model of milestone 5 with BWR correlations and a critical power ratio monitor in place of DNB; (3) cruciform control blades in the rod model; (4) a BWR plant loop (recirculation, steam separation, pressure control) beside the PWR loop; (5) a BWR benchmark with plant or Monte Carlo references. The nodal neutronics, kinetics and coupling carry over unchanged. Decide before milestone 6 closes |
 
 ## 7. Changes
@@ -430,3 +430,4 @@ each one is due.
 | 2026-12-01 | The Captain's decisions for the DM1 plan, continued: the lower bound of the moderator density axis is 0.5 g/cm³ (about 19 % steam at 15.5 MPa; six density nodes, 864 branch states per composition, 12,960 production runs); a lower slice can be added later from the same OpenMC build, nuclear data and model code, after a consistency check on existing states. The library's uncertainty entries (L12) are OpenMC's reported σ, labelled as an upper bound. A second photon run (C31-20 at low density) bounds the direct heating fraction. |
 | 2026-12-01 | The Captain's decisions on the reflector models for DM1: two radial models, flat face (also serving the positions that touch fuel only at a corner) and inner corner, with one full-core radial check at the nominal state; separate top and bottom models with B24 fuel and sensitivity runs with A16 and C31. The DM1 milestone plan is drafted (`MILESTONE_DM1/MILESTONE_DM1_PLAN.md`). |
 | 2026-12-01 | The Captain approved the DM1 milestone plan with its proposals: reflector states moderator temperature × density × boron (216 per model, fuel at 900 K); reflector models out to the vessel with a vacuum boundary and an outer-face albedo; reflector discontinuity factors by generalized equivalence theory on the reflector side; library contract format version 2; the run order relaunch, Doppler-weight runs, pilot, production, reflector models. DM1.1 started. |
+| 2026-12-01 | Milestone 2 started. The Captain's Start decisions (§5.4): P3 yes, P4 milestone 2, P5 yes with the edit of `VISION.md` §6 and §8, P8 yes (§6). TM §21 O12 amended for P3. |

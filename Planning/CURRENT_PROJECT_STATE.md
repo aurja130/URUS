@@ -11,7 +11,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7). DM1.1 (sizing closure) started 2026-12-01: the relaunch of the sizing campaign on banyan is prepared, not launched. The sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis is `dm1_sizing/SIZING_ANALYSIS.md`. The development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) is done: run on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01 (§3). Open: DM1.1–DM1.7. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
-| 2 Coupled steady state | — | Not started |
+| 2 Coupled steady state | — | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2); the milestone plan is next |
 | 3 Kinetics | — | Not started |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
@@ -58,10 +58,10 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |
 | DM2 | Run | Machine time for the runs | Start | Open |
-| 2 | Decide | P3: grid and nozzle loss coefficients now | Start | Open |
-| 2 | Decide | P4: rod banks and rodded mixing in milestone 2 | Start | Open |
-| 2 | Decide | P5: validation limited to beginning of cycle | Start | Open |
-| 2 | Decide | P8: recording the run time at every gate | Start | Open |
+| 2 | Decide | P3: grid and nozzle loss coefficients now | Start | Done 2026-12-01: yes, core part of O12 before scope 2 |
+| 2 | Decide | P4: rod banks and rodded mixing in milestone 2 | Start | Done 2026-12-01: yes, scope 5 |
+| 2 | Decide | P5: validation limited to beginning of cycle | Start | Done 2026-12-01: yes; `VISION.md` §6 and §8 edited |
+| 2 | Decide | P8: recording the run time at every gate | Start | Done 2026-12-01: yes; target before milestone 6 |
 | 2 | Obtain | IAPWS-IF97 release with its verification tables | Scope 1 | Open |
 | 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Open |
 | 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Open |

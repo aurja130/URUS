@@ -126,8 +126,11 @@ rejected when it is read.
 - Compare against PARCS and SIMULATE-5 results for BEAVRS as each capability
   lands: eigenvalue, critical boron, rod worths, radial/axial power
   distributions, and transient responses.
-- Where applicable, compare against BEAVRS measured plant data (hot zero power
-  physics tests, cycle 1 boron letdown, flux maps).
+- Where applicable, compare against BEAVRS measured plant data from the
+  beginning of cycle 1: hot zero power physics tests, hot full power critical
+  boron and the beginning-of-cycle flux maps. The boron letdown needs
+  depletion, which is out of scope (§8). (Narrowed 2026-12-01, Project plan
+  §6 P5; before: also the cycle 1 boron letdown.)
 
 ## 7. Development stages
 
@@ -140,10 +143,11 @@ rejected when it is read.
 
 ## 8. Open questions
 
-- Fuel depletion and multi-cycle analysis (both in PARCS and SIMULATE-5): in
-  scope or not?
-- Hexagonal geometry for non-PWR/VVER generality, or Cartesian only?
-- SP3 transport option (both reference codes have it), or diffusion only?
-- C++ standard and build system (proposal: C++20, CMake, HDF5 C++ API).
+- **Answered:** fuel depletion and multi-cycle analysis are out of scope
+  (Theory manual §0.1).
+- **Answered:** Cartesian geometry only, no hexagonal (Theory manual §0.1).
+- **Answered:** diffusion only, no SP3 (Theory manual §0.1).
+- **Answered:** C++23 (decided 2026-11-17, Project plan §6 P6), CMake and the
+  HDF5 C++ API.
 - BWR cores, once the core components are built and PWRs are handled properly
   (proposal recorded 2026-11-26, Project plan §6 P9): in scope later or not?
