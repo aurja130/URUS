@@ -1,0 +1,354 @@
+# Milestone 2 Plan · Coupled steady state
+
+**Status.** Draft, 2026-12-01, for the Captain's approval. The Start decisions are hers
+(Project plan §6: P3, P4, P5, P8, decided 2026-12-01). The proposals of §1.2 are decided with
+the plan's approval. Each sub-milestone's contract freezes when its session starts (§4).
+
+**Outcome** (Project plan §3). BEAVRS at hot zero power and hot full power with fuel and
+coolant feedback, critical boron, equilibrium xenon and samarium, and rod banks, on the DM1
+library. Core inlet temperature, flow and pressure are imposed, as in PARCS and SIMULATE-5.
+First comparison with the plant and with the published PARCS results.
+
+**Closes on** (Project plan §2, §3, made precise in §5). Water properties; steady fuel rod
+conduction; coolant channels; critical boron search (verification, and the BEAVRS hot zero
+power critical boron, 975 ppm with bank D at step 213, BEAVRS Table 21); equilibrium xenon and
+samarium; coupled steady state (verification, and BEAVRS hot zero power and hot full power
+with the power defect, NUREG §3.3); full-core OpenMC references at branch states (node powers
+and eigenvalue against DM2); fully inserted bank worths against BEAVRS §3.2 and NUREG §3.3.1.
+Every capability also runs on the second core (§1.2, Proposal 4). The BEAVRS hot full power
+steady-state run time is recorded (P8).
+
+**Sub-milestones** (§3 gives each one's contract, acceptance and state):
+
+| Sub-milestone | The Captain can then | Concept nodes it builds |
+|---|---|---|
+| 2.1 Water properties | Get water and steam properties from IAPWS-IF97, checked against the release's own verification tables | `WaterProperties` |
+| 2.2 Coolant channels and closures | Compute the coolant enthalpy, temperature, density and pressure drop along every assembly channel, with the flow divided so that all channels share one pressure drop | `CoolantChannel`, `FlowDistribution`, `Closures`, `WallHeatTransfer`, `WallFriction` |
+| 2.3 Steady fuel rod | Compute the radial temperature profile of a node's average pin and its Doppler temperature | `FuelRod` |
+| 2.4 Coupled steady state | Run a core at power with fuel and coolant feedback to one consistent state, from a problem input that describes the channels, rods and operating state, and get every temperature, density and flow in the output | `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest`, `CoreThermalHydraulics`, `Coupling`, `BalanceChecks` (core energy); `ReactorDescription`, `OperatingState`, `SolverOptions`, `InputValidation`, `InputWriter`, `FieldOutput`, `RunRecord` change |
+| 2.5 Rod banks | Position rod banks by step and get the cross sections of partly rodded nodes | `ControlRods`, `RodBanks`, `RoddedMixing`, `RodKnob` (constant positions); `ReactorDescription` changes |
+| 2.6 Critical boron | Ask for the boron concentration that makes the core critical | `CriticalBoron`; `SteadyCoupledSolve` changes |
+| 2.7 Equilibrium xenon and samarium | Run the steady state with equilibrium xenon and samarium, or with input densities, or without them | `XenonSamarium` (equilibrium part) |
+| 2.8 BEAVRS at the beginning of cycle 1, milestone gate | Compare BEAVRS with the plant at hot zero power and hot full power, and with full-core OpenMC solutions | none new; every node above `implemented` |
+
+Order: 2.1 → 2.2 → 2.3 → 2.4 → 2.5, 2.6, 2.7 (any order) → 2.8. 2.6 and 2.7 close with an
+exercise on the development library, so they need DM1.3; 2.8 needs DM1 closed and the DM2
+node references (§1.3).
+
+## 1. Decisions and prerequisites
+
+### 1.1 Decided at the start, 2026-12-01
+
+| Item | Decision | Consequence for this plan |
+|---|---|---|
+| P3 | Grid and nozzle loss coefficients now, as a referenced generic data set the Captain approves before scope 2 (core part of O12); the loop part waits for milestone 4 | 2.2 cannot close without the approved coefficients (§1.3) |
+| P4 | Rod banks and rodded mixing in this milestone, scope item 5 | 2.5. Partial insertion carries the rod cusping error until milestone 5, and every result with a partly rodded node says so |
+| P5 | Validation at the beginning of cycle only: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps | 2.8 compares hot zero power critical boron, bank worths and isothermal temperature coefficients, and hot full power boron. The flux maps need the detector response (TM §13.7) and wait for milestone 5 |
+| P8 | Record the BEAVRS hot full power steady-state run time at every gate from milestone 2 on; the target is set before milestone 6 | The run record carries the wall time (2.4); the gate records it with machine, preset and thread count (§6) |
+
+### 1.2 Proposed in this plan, decided with its approval
+
+| Item | Proposal | Alternative |
+|---|---|---|
+| Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm |
+| Proposal 2: build 2.6 and 2.7 before DM1 closes | Build and verify the critical boron search and equilibrium xenon and samarium on verification problems and on the development library (17,280 runs at 1e6, the full branch grid, the library tallies, no reflectors), once DM1.3 has written it under library contract version 2. Only the BEAVRS comparisons (2.8) wait for the production library and the reflector models. Project plan §3, Milestone 2 Prerequisites, changes from "DM1 closed before scope item 6" to "DM1.3 before 2.6 and 2.7 close; DM1 closed and the DM2 node references before 2.8", recorded in Project plan §7 | Keep the Project plan rule: 2.6 and 2.7 start only after DM1.7, which idles the engine work for the length of the production campaign (about 8.6 days of runs on banyan [INFERENCE], DM1 plan §2.5, plus DM1.4, DM1.6 and DM1.7) |
+| Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping |
+| Proposal 4: the second core of Project plan §2 item 3 | A core written for the purpose with `tools/inputs/`: 69 assembly positions in a 9 × 9 map with the corners excluded, a reflector ring, quarter symmetry, three axial zones with non-uniform node heights, two rod banks, a different power density, flow and bypass fraction, built from DM1 compositions (present library until DM1.3, development library after). It carries verification checks only (no reference solution): iteration-parameter independence, balances, symmetry, the boron and xenon consistency checks of §5 | The NEACRP rod-ejection benchmark's steady states, which have published critical boron and power distributions: the specification is a milestone 3 Close item not in `Resources/`; its derivative-form cross sections (PARCS Eq. (9.2)) are linear in √T_F, which a multilinear table in T_D reproduces only approximately |
+| Coupled convergence test | TM §18.2 tests (4.10) and the moderator density. This plan also tests the Doppler temperature, which the concept node `ConvergenceTest` already names, with the same relative test; TM §18.2 is amended at the 2.4 freeze | TM §18.2 as written, the Doppler temperature change only reported |
+
+### 1.3 Prerequisites and when they are presented
+
+| Category | Item | Due | Presented |
+|---|---|---|---|
+| Obtain | IAPWS-IF97 release (IAPWS R7-97(2012)) with its verification tables, and the IAPWS releases on the viscosity (R12-08) and thermal conductivity (R15-11) of water, used for the Reynolds and Prandtl numbers (TM §16.1); freely downloadable from iapws.org [INFERENCE] | Start of 2.1 | With this plan |
+| Obtain | A source for spacer grid and nozzle loss coefficients (P3) | Start of 2.2 | At the close of 2.1 |
+| Obtain | The source of the McAdams turbulent friction factor a = 0.184, b = 0.2 (TM §16.2, not in `Resources/`); otherwise the Captain chooses Rehme's bundle law from Kolev §5.2 | Start of 2.2 | At the close of 2.1 |
+| Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the two differ by about 12 % in BEAVRS's diameter); recommendation: hydraulic, the usual convention, unless the primary source says otherwise | Start of 2.2 | At the close of 2.1 |
+| Approve data | The grid and nozzle loss coefficients with their sources (core part of O12) | Close of 2.2 | When assembled |
+| Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11) | Start of 2.3 | At the close of 2.1 |
+| Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4) | Close of 2.3 | When assembled |
+| DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | — |
+| DM1 | DM1.3: the development library under contract version 2, with the boron axis, Σ_f (L3) and the xenon and samarium data (L7); its own prerequisite, the fission yields (DM1 plan §1.3), is DM1's | Close of 2.6 and 2.7 (Proposal 2) | — |
+| DM1 | DM1 closed: the production library and the reflector models | Start of 2.8 | — |
+| DM2 | The DM2 node references; DM2's Start items (run list, machine time) are presented when DM2 starts. Recommendation: start DM2 when 2.4 closes, so that its runs finish before 2.8 | Start of 2.8 | When DM2 starts |
+| Obtain | ANSI/ANS-19.6.1, the reload startup physics test standard, for the acceptance criteria of bank worths and isothermal temperature coefficients (not in `Resources/`; §5 states the values to be verified) | Start of 2.8 | When 2.7 closes |
+| Run | Optional: single-assembly OpenMC depletion runs to about 30 EFPD at hot full power, one per unrodded composition, to compute the burnup bias of Proposal 1; run list and compute estimate with the request | Start of 2.8 | When 2.7 closes |
+| Obtain | Optional, Project plan §5.7: published PARCS or SIMULATE steady-state results for BEAVRS beyond NUREG §3.3 | Close | When 2.7 closes |
+
+## 2. Engineering baseline (all sub-milestones)
+
+Unchanged from `CODING_STANDARDS.md` and milestone 1 plan §2. Additions:
+
+- **Layout.** `src/nts/th/` (water properties, closures, channels, fuel rod); `src/nts/couple/`
+  (field exchange, the steady coupled solve, critical boron, poisons); rod banks in
+  `src/nts/xs/`.
+- **Units.** Inside the thermal-hydraulic code: Pa, J kg⁻¹, kg s⁻¹, m, W m⁻¹, K. The engine's cm
+  is converted at the field exchange (TM §18.1), and only there; each conversion is a named
+  function with a unit test.
+- **Validity ranges.** Every correlation states its range; a value outside is clamped and
+  counted (TM §14.7), except water properties outside regions 1, 2 and 4, which are errors
+  (TM §16.1).
+- **References.** Each verification reference is a committed script in `tools/references/`
+  that shares no code with the engine, or a table copied from an obtained document with its
+  section and table number.
+
+### 2.1 Iteration tolerances
+
+| Set | ε_k | ε_L2 | ε_L∞ | ρ_m and T_D (relative, L∞) | Boron change ε_B | Fuel rod ΔT | Channel pressure and flow split (relative) | Used for |
+|---|---|---|---|---|---|---|---|---|
+| Production | 5e-6 | 5e-5 | 5e-4 | 5e-4 | 0.05 ppm | 1e-3 K | 1e-10 | BEAVRS runs; solver option defaults |
+| Verification | 1e-12 | 1e-11 | 1e-10 | 1e-10 | 1e-8 ppm | 1e-9 K | 1e-12 | Every verification case of §5 |
+
+Justification. The first three are milestone 1's. TM §18.2 applies "the same relative test"
+to ρ_m, so it takes ε_L∞; T_D follows it (§1.2). ε_B: at hot zero power BEAVRS Table 22 gives
+788 pcm for the 73 ppm between all rods out and bank D in, 10.8 pcm/ppm, so 0.05 ppm is
+0.5 pcm, the size of ε_k, and 1000 times below the 50 ppm acceptance of §5. Fuel rod: 1e-3 K
+moves k by about 3e-3 pcm at a Doppler coefficient of a few pcm per kelvin [INFERENCE]. The
+channel tolerances are cheap (Newton on a bordered system, TM §15.8) and sit far below every
+§5 tolerance. Verification values keep the milestone 1 rule: each tolerance in §5 is at least
+100 times the iteration error. Every result carries the convergence state of TM §18.4, with
+the Picard iteration count, the last change of each tested field, the boron change when the
+search is on, and the clamp counts of TM §7.2 and §14.7.
+
+## 3. Sub-milestones
+
+Ordered by TM §22, stage 2. One session each; branch per §7. Each lists the DBC nodes it
+builds or changes; at contract freeze those nodes become `partial`.
+
+### 2.1 Water properties
+
+**State.** Not started. Needs the IAPWS documents (§1.3).
+
+**Builds.** `WaterProperties` (TM §16.1): IAPWS-IF97 regions 1 and 2 (ρ, h, c_p, T from
+(p, T)), the backward equations T(p, h) of regions 1 and 2, region 4 (T_sat(p), p_sat(T)),
+saturated liquid and vapour properties, viscosity and thermal conductivity. Range: up to
+16.5 MPa and 623.15 K (TM §16.1); outside, an error that names the state. After the backward
+equation, Newton steps on h(p, T) until |h(p, T) − h| ≤ 1e-12 |h|; TM §16.1 expects one step
+to suffice, and the test records how many are taken.
+
+**Acceptance.** Every value of the release's verification tables for regions 1, 2 and 4, the
+backward equations and the transport properties (§5); round trips T → h → T and
+p → T_sat → p; out-of-range states rejected with a diagnostic; floating-point traps clean on
+all presets.
+
+### 2.2 Coolant channels and closures
+
+**State.** Not started. Needs the 2.2 items of §1.3.
+
+**Builds.**
+
+- `CoolantChannel`, single phase, steady (TM §15.1, §15.2, §15.4, §15.6): one channel per
+  assembly on the neutronic axial mesh; geometry (A, P_w, P_h, D_h) from pitch, radii and rod
+  counts; (15.8) marched upward, (15.9) downward, repeated until the pressure profile stops
+  changing; the node state at the mean enthalpy (15.13). Bulk enthalpy reaching saturation
+  switches the cell to the homogeneous equilibrium model (TM §15.3: C₀ = 1, V_gj = 0,
+  homogeneous two-phase multiplier of TM §16.2), and the run record reports every such cell; a
+  state leaving the envelope of TM §15.10 stops the run with a message.
+- `FlowDistribution` (TM §15.8): equal pressure drop by Newton on the bordered system, with
+  inlet and outlet loss coefficients; the bypass a fixed input fraction of the core flow
+  (BEAVRS Table 1: 5 %), one unheated channel; the uniform-inlet-flow option.
+- `Closures`, `WallFriction` (TM §16.2): laminar and turbulent friction with the source chosen
+  in §1.3; form losses of the grids in the cell that holds each grid's mid-elevation [OURS];
+  `WallHeatTransfer` (TM §16.3): Dittus–Boelter (16.1) with the diameter chosen in §1.3, Thom
+  (16.2) above saturation, the lower wall temperature, the onset of nucleate boiling
+  reported.
+
+Interfaces are C++ only in 2.2; the problem input gains the channel description in 2.4.
+
+**Acceptance.** The channel cases of §5: energy balance, enthalpy rise against P/W, the
+pressure-drop terms against a reference script, the analytic flow split, the axial order of
+the node moderator temperature, the closures against hand values.
+
+### 2.3 Steady fuel rod
+
+**State.** Not started. Needs MATPRO (§1.3) for the default cladding conductivity; the
+constant-conductivity option does not.
+
+**Builds.** `FuelRod`, steady (TM §14.1–§14.4, §14.6–§14.8): the radial mesh in r², the heat
+source split with η_c = 0.038 (O10, TM §14.2), the conduction equations with temperature-
+dependent conductivity iterated to the fuel rod tolerance of §2.1, gap conductance constant by
+default and the gas-gap model of TM §14.8 as an option, the material correlations of TM §14.7
+with a constant-property option per material and clamp counting outside their ranges, the
+Doppler temperature (14.10) with ω_D from the input.
+
+**Acceptance.** The fuel rod cases of §5: closed form with constant conductivity, observed
+order 2 with the Fink conductivity, heat to the coolant equal to the node power (TM §14.5).
+
+### 2.4 Coupled steady state
+
+**State.** Not started.
+
+**Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state: the bypass
+for radial reflector nodes, the channel inlet below the core, the channel outlet above it);
+`SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
+4); `ConvergenceTest` (§2.1, §1.2); the core energy balance in `BalanceChecks`. The
+under-relaxation of node powers (Dem Eq. (6.26)) is available and off by default. Feedback can
+be switched off, in which case the node states are stated as in version 2.
+
+**Contract.**
+
+- Problem input format version 3 (`docs/contracts/problem_input.md`), replacing version 2;
+  every input writer and test input is migrated in the same commit. The reactor document gains
+  the channels (geometry per assembly type, grid elevations and loss coefficients, inlet and
+  outlet losses, bypass fraction), the fuel rod (radii, rods per assembly, materials, gap
+  model, η_c, ω_D) and the map from assembly positions to channel types. The initial state
+  document becomes the operating state: thermal power, system pressure, core inlet
+  temperature, core flow, boron, and, with feedback off, the stated node states. Settings gain
+  the tolerances of §2.1, the initial power shape (flat or cosine), the under-relaxation, and
+  the feedback switch.
+- Output format version 3 (`docs/contracts/output.md`): per node T_D, fuel centreline and
+  surface temperature, cladding surface temperature, T_m, ρ_m, C_B; per channel inlet flow,
+  outlet enthalpy and pressure drop; the core pressure drop; the energy balance; the coupled
+  convergence state (§2.1); the wall time of the solve (P8).
+- Library contract: the engine reads versions 1 and 2 (version 2 from DM1.3).
+
+**Acceptance.** The coupled cases of §5 on verification problems and the second core; BEAVRS at
+hot zero power and hot full power on the present library as a code-path exercise (boron
+fixed at 975 ppm, clamps reported).
+
+### 2.5 Rod banks
+
+**State.** Not started.
+
+**Builds.** `RodBanks` (TM §8.1): banks of assemblies, step length, tip elevation at step 0,
+absorber zones (BEAVRS §2.3.5: B₄C above Ag-In-Cd), the rodded fraction (8.1) per node and
+zone. `RoddedMixing` (TM §8.2): (8.2) per zone and group on every reaction cross section and
+on 1/(3D), the radial discontinuity factors mixed with the same weights; w = α ζ with α as in
+Proposal 3, stored between solutions with ζ current. `RodKnob`: constant bank positions; their
+schedules come with milestone 3.
+
+**Contract.** Problem input version 3, additive: reactor `rod_banks` (banks, assemblies, step
+length, tip elevation, absorber zones and the rodded input composition of each unrodded one);
+the control signals document holds constant bank positions; settings gain α or α(ζ) per zone
+and group. Output: ζ and w per node and zone.
+
+**Acceptance.** The rod cases of §5. Every output with a partly rodded node carries the note
+that rod cusping is uncorrected (P4).
+
+### 2.6 Critical boron
+
+**State.** Not started. Closes after DM1.3 (Proposal 2).
+
+**Builds.** `CriticalBoron` (TM §6.3): the secant step (6.1) at each nodal or thermal-hydraulic
+update, no outer iterations of its own; the second start point from an input boron-worth
+estimate, the step limit, a result clamped to the library's boron range reported as an error;
+the added tests |k − k_target| < ε_k and |ΔC_B| < ε_B. Settings gain the search switch,
+k_target (default 1), the worth estimate and the step limit; output gains the critical boron
+and the search history.
+
+**Acceptance.** The boron cases of §5 on verification problems and the second core; BEAVRS
+hot zero power on the development library as a code-path exercise.
+
+### 2.7 Equilibrium xenon and samarium
+
+**State.** Not started. Closes after DM1.3 (Proposal 2).
+
+**Builds.** `XenonSamarium`, equilibrium part (TM §10.1, §10.2, §10.4, §10.5): (10.3)
+re-evaluated at every nodal or thermal-hydraulic update, (10.9) on the absorption cross
+sections, the options none, equilibrium and input densities; Σ_f, yields, decay constants and
+microscopic absorption from the library (L3, L7). The densities enter the output. Time
+integration (10.5)–(10.8) is milestone 3.
+
+**Acceptance.** The xenon cases of §5 on verification problems and the second core; BEAVRS hot
+full power on the development library as a code-path exercise.
+
+### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
+
+**State.** Not started. Needs DM1 closed, the DM2 node references and ANSI/ANS-19.6.1 (§1.3).
+
+**Builds.** The BEAVRS inputs on the production library with the reflector models: the axial
+mesh puts the fully inserted tip on a node boundary, so that the bank worths of §5 carry no
+cusping error; hot zero power at 25 MWth, inlet 560 °F, 61.5e6 kg/h with 5 % bypass (BEAVRS
+Table 21), xenon and samarium none (TM §10.5); hot full power at the Table 25 point of
+Proposal 1. The runs of §5's validation rows, the DM2 comparisons and the run time.
+
+**Acceptance.** §5 and §6.
+
+## 4. Contract freeze and status flips
+
+As in milestone 1 plan §4. When a sub-milestone's session starts its contract freezes and its
+nodes become `partial` in the same commit; when it closes they become `implemented`, or
+`planned` if deferred. A node this milestone builds only in part stays `partial` until the rest
+is built: `XenonSamarium` (time integration, milestone 3), `ControlRods` (cusping correction,
+milestone 5), `CoreThermalHydraulics` and `Closures` (transient and two-phase parts, milestones
+3 and 5), `Coupling` (transient step, milestone 3), `BalanceChecks` (loop energy, milestone 4).
+A contract change after freeze needs a new format version unless it is additive.
+
+## 5. Benchmarks, references and tolerances
+
+Verification cases run at the verification tolerances of §2.1, validation cases at the
+production ones; every result carries its convergence state.
+
+| Case | Reference | Tolerance | Justification |
+|---|---|---|---|
+| IAPWS-IF97 verification tables | The release's tables (regions 1, 2, 4, backward equations) and those of the transport releases | Every printed digit: half a unit in the last printed place | The tables are computed values rounded to 9 significant digits; a correct double-precision evaluation reproduces them |
+| Backward consistency | h(p, T(p, h)) | 1e-12 relative after the Newton steps | TM §16.1: energy balances close to round-off |
+| Channel energy balance | Σ Q_k against W (h_out − h_in), per channel and core | 1e-12 relative | (15.8) is a telescoping sum; only round-off remains |
+| Enthalpy rise | h_out = h_in + P/W for any axial power shape | 1e-12 relative | Same |
+| Pressure-drop terms | Reference script: acceleration, gravity, friction and form loss of (15.9) evaluated independently on one channel | 1e-10 relative per term and in total | Same formulas, independent code; the margin covers the converged pressure sweep (1e-12) |
+| Flow split | Channels with form losses only, isothermal, equal height: W_i ∝ K_i^(−1/2); with friction, the scipy root of (15.15) at 1e-14 | 1e-10 relative per channel | 100 times the verification flow-split tolerance |
+| Node moderator temperature, axial refinement | Cosine power shape, 4 to 32 cells, the exact T at the exact cell-mean enthalpy | Observed order 2 ± 0.1 | TM §15.6: the box scheme is second order |
+| Closures | Dittus–Boelter (16.1) and Thom (16.2) at stated states, by hand in the reference script | 1e-12 relative; the onset of nucleate boiling at the predicted heat flux within 1e-10 | Closed forms |
+| Fuel rod, constant conductivity | Closed form, Kolev Eqs. (2.6), (2.18), (2.31), (2.35); TM §19.1 row 5 | Centreline, surface and average temperature within 1e-9 K for 1, 2, 5, 10 rings | The discretization is exact for constant k (TM §19.1 row 5); 1e-9 K is the rod tolerance |
+| Fuel rod, Fink conductivity | Conductivity integral (Kirchhoff transform) solved at 1e-13 in the reference script | Observed order 2 ± 0.1 over 5, 10, 20, 40 rings; centreline error ≤ 0.01 K at 20 rings | TM §19.1 row 5: 0.0075 K at 20 rings, order 2 |
+| Fuel rod heat balance | q'_w against the node power (TM §14.5) | 1e-12 relative | Steady state: an identity up to round-off |
+| Zero-power limit | Fixed-state eigenvalue solve at the inlet state (milestone 1 engine) | 1e-10 in k; 1e-9 relative per node flux | At negligible power the thermal state is the inlet state; 100 × ε_k |
+| Coupled state independent of iteration | The same problem with N_upd 2, 5, 10, relaxation off and 0.5, flat and cosine start | 1e-10 in k; 1e-8 relative in node power, T_D, ρ_m | Fixed point unchanged (TM §18.2); 100 × the verification tolerances |
+| Core energy balance | Σ node thermal power against Σ channel heat plus bypass heat | 1e-12 relative | TM §14.5 and (15.8) |
+| Mirror symmetry, second core | The mirrored solution | 1e-10 relative per node field; 1e-10 in k | As milestone 1 |
+| Rodded fraction | (8.1) by hand: tip on a node boundary, inside a node, two zones in one node, withdrawn above the core | Exact (1e-15 absolute) | Arithmetic on the input elevations |
+| Rodded mixing limits | ζ = 0 and 1 against the unrodded and rodded compositions; flat flux at half insertion against half ΔΣ (TM Appendix C item 5) | 1e-14 relative | One multiply-add per entry |
+| Fully inserted bank | The same core with the rodded composition in the map | Bit-identical k and fluxes | Same cross sections, same solve |
+| k against bank position | Second core, the bank stepped through two nodes | k non-increasing with insertion; the cusp reported, no tolerance | P4: the cusping error is known and uncorrected until milestone 5 |
+| Critical boron, infinite medium | Closed form: k∞ linear in Σ_a(C_B), library data linear in boron | 1e-9 ppm | Multilinear tables reproduce linear data exactly (milestone 1 §5); ε_B = 1e-8 ppm |
+| Critical boron, consistency | A fixed-boron run at the found concentration | |k − k_target| ≤ 1e-10; the found C_B independent of start and worth estimate within 1e-6 ppm | 100 × ε_k and 100 × ε_B |
+| Equilibrium xenon and samarium | (10.3) evaluated in the reference script from the run's node fluxes and data | 1e-12 relative per node | Closed form |
+| Xenon feedback, infinite medium | Scalar root of k∞(N_Xe(φ(P))) = k at a given power, reference script at 1e-14 | 1e-10 in k | 100 × ε_k |
+| BEAVRS hot zero power critical boron (validation) | BEAVRS Table 21 and Table 22: 975 ppm at bank D step 213; 902, 810, 686 and 508 ppm in the rodded configurations | ±50 ppm each | The industry acceptance criterion NUREG §3.3.1 cites (its reference [25]). The production library's statistical part is about 3 ppm [INFERENCE: about 30 pcm on k, √10 below the development library's 95 pcm, at 10.8 pcm/ppm]. Bank D at step 213 is partly inserted in the top node; NUREG Tables 3-4 and 3-5 show 2–3 ppm between it and all rods out, so the uncorrected cusping is small against 50 ppm |
+| BEAVRS bank worths (validation) | BEAVRS Table 22: seven banks in the insertion sequence, 788 to 1203 pcm; computed at 975 ppm as NUREG Table 3-8 does | Each bank ±15 % or ±100 pcm, the larger; the total of all seven ±10 % | ANSI/ANS-19.6.1 acceptance criteria (values to be verified with the standard, §1.3). Fully inserted tips sit on node boundaries, so no cusping error |
+| BEAVRS isothermal temperature coefficients (validation) | BEAVRS Table 22: −1.75, −2.75 and −8.01 pcm/°F (all rods out; D in; C and D in) | ±2 pcm/°F | ANSI/ANS-19.6.1 (to be verified, §1.3). Central difference over ±2.5 °F about 560 °F at constant boron; its truncation error is second order and far below the tolerance [INFERENCE] |
+| BEAVRS hot full power boron (validation, Proposal 1) | BEAVRS Table 25, 25 EFPD: 598 ppm at 98.5 % power, bank D step 207, inlet 561.5 °F | Without the depletion runs: ±90 ppm, labelled indicative. With them: the computed burnup bias subtracted, ±(50 ppm + 2σ of the bias estimate) | 50 ppm as above. The burnup bias: samarium at roughly 85–90 % of equilibrium at 25 EFPD (about 10 ppm [INFERENCE]) and 25 EFPD of absorber and fuel depletion; Table 24 rises 39 ppm between 4 and 31 EFPD, which sets the 40 ppm scale of the bias without depletion runs [INFERENCE: a data-derived scale, not a bound] |
+| BEAVRS power defect (validation) | The boron swing between hot zero power (975 ppm, Table 22) and hot full power (598 ppm, Table 25): 377 ppm. The computed power defect is reported split into Doppler, moderator, xenon and samarium parts | The computed swing within the hot full power tolerance above | The swing is the measurable form of the power defect plus xenon and samarium. Systematic library and reflector errors common to both states cancel in part [INFERENCE], so the 50 ppm criterion applies once, plus the burnup bias |
+| NUREG PARCS results | NUREG Tables 3-4 to 3-8 (PARCS with 238- and 44-group SCALE data) | Listed beside the plant comparison, not compared | A different library; the plant is the reference |
+| DM2 node references | DM2 full-core OpenMC solutions at uniform states, node powers and eigenvalue with their standard deviations | Proposed: k within 300 pcm; assembly power RMS ≤ 2 % and largest ≤ 5 %, each widened by 2σ of the reference. Frozen with the 2.8 contract, before any run, once DM2's statistics are known | [INFERENCE] the size of nodal-method errors with single-assembly data and no pin-power reconstruction; the Captain fixes the values at the 2.8 freeze |
+| BEAVRS hot full power run time (P8) | None | Recorded, no target | P8: the target is set before milestone 6 |
+
+## 6. Gate
+
+On one verified snapshot: every preset builds and its tests pass; the local CI passes; every
+§5 case passes, or is reported as not run with its missing reference (Project plan §2 item 2;
+a skipped case is never counted as passed); every capability ran on the second core; the
+BEAVRS hot full power run time is recorded with the machine, preset, thread count and the
+convergence state; reviewers approve the snapshot (AGENTS.md Review), with one gate reviewer
+who checks that every "Closes on" item and every §5 case has passing evidence on the final
+snapshot and that this plan, `CURRENT_PROJECT_STATE.md` and the DBC agree; DBC statuses
+flipped (§4), `CODE.md`, `TESTS.md`, `BENCHMARKS.md` and `DEFINITIONS.md` current and the
+checker passing; `CURRENT_PROJECT_STATE.md` and Project plan §3 marked; throwaway scripts
+removed.
+
+## 7. Workflow per sub-milestone
+
+As in milestone 1 plan §7, with `milestone-2` branched from `main` when this plan is approved
+and sub-milestone branches `milestone-2.<k>` from `milestone-2`, merged with `git merge
+--no-ff`. The local CI runs once per sub-milestone, on the snapshot that wraps it up. Usage
+guard at every batch boundary.
+
+## 8. Risks
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| DM1 production campaign or reflector models late | 2.8 waits | Proposal 2: 2.1–2.7 proceed on verification problems and the development library |
+| DM2 not started in time | The DM2 rows of §5 not run at the gate | DM2's Start items presented when 2.4 closes (§1.3) |
+| A source cannot be obtained (IAPWS, friction, MATPRO, loss coefficients, ANSI/ANS-19.6.1) | The sub-milestone that needs it stops, never a guessed value (Project plan §5) | Alternatives named in §1.3 (Rehme from Kolev; constant cladding conductivity in verification); reported with the item |
+| Burnup bias larger than the 40 ppm scale | Hot full power comparison inconclusive | The optional depletion runs compute it; until then the comparison is labelled indicative |
+| Rod cusping at partial insertion | k and power at bank D steps 213 and 207 carry an uncorrected error | Reported on every such result; bank worths on node-boundary tips; correction in milestone 5 |
+| Local boiling at the wall of hot assemblies | Wall and fuel temperatures change regime | Thom (16.2) above saturation and the onset reported; bulk saturation switches the cell to the homogeneous equilibrium model and is reported |
+| Picard iteration slow or oscillating at full power | Long or non-converged runs | The node-power under-relaxation (Dem Eq. (6.26)), off by default; a non-converged run is reported as such |
+| Fuel or moderator states beyond the branch grid (centreline above 2500 K is not a T_D; T_D and ρ_m of BEAVRS sit inside the grid) | Clamps | Counted and reported (TM §7.2); `allow_table_clamps` must be set for a clamped run |
+| Present library only for code paths | No claim before 2.8 | Every pre-2.8 BEAVRS result is labelled a code-path exercise |
+
+## 9. Changes
+
+| Date | Change |
+|---|---|
+| 2026-12-01 | First version, a draft with the Start decisions P3, P4, P5, P8 and Proposals 1–4 and the coupled convergence test (§1.2) for the Captain's approval. |

@@ -58,6 +58,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | rod bank | A group of control rods moving together, its position given in steps; each rod is a stack of absorber zones. | TM §8.1 |
 | rodded fraction | The fraction of a node's height occupied by an absorber zone. | TM §8.2 |
 | flux weight | The share of a partly rodded node's reaction rates in its rodded part, from the axial flux shape. | TM §8.2 |
+| flux-weighting factor | α in the flux weight w = α ζ: the ratio of the rodded part's average flux to the node's, per absorber zone and group; 1 is volume weighting. In milestone 2 from the input, one value or a table in ζ, default 1. | PARCS Eq. (9.4); TM §8.2; Milestone 2 plan §1.2 Proposal 3 (draft, 2026-12-01) |
+| absorber zone | One axial section of a control rod with one absorber material, such as the Ag-In-Cd tip below the B₄C of a BEAVRS rod. | TM §8.1; BEAVRS §2.3.5 |
 | rod cusping | The artificial bump in reactivity against tip position that comes from volume-weighting a partly rodded node. | TM §8.3 |
 | three-node problem | The axial problem across a partly rodded node and its two neighbours that removes rod cusping. Fine-mesh finite differences first, at 40 meshes per node by default; the kernel form is adopted only after it passes its two tests. | D5 conditional, 2026-11-16; TM §8.3 |
 | adjoint flux | The solution of the transposed steady problem; the importance of a neutron at a place and energy. | TM §9.1 |
@@ -67,6 +69,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | point kinetics | The single-node model of reactor kinetics with adjoint-weighted parameters; used here for edits and checks. | TM §9.3 |
 | xenon | Xenon-135 and its parent iodine-135, tracked per node. | TM §10; D3 |
 | samarium | Samarium-149 and its parent promethium-149, tracked per node. | TM §10; D3 |
+| equilibrium xenon and samarium | The xenon and samarium densities at which production equals loss at the present flux, re-evaluated during the steady-state iteration. | TM §10.2 |
+| boron worth | The reactivity change per ppm of boron; at BEAVRS hot zero power about 10.8 pcm/ppm (Table 22: 788 pcm for 73 ppm). | TM §6.3; Milestone 2 plan §2.1 |
 | theta method | Time differencing that weights the start and the end of a step by 1 − θ and θ. | TM §11.1, §11.8 |
 | exponential transform | Writing the flux as an exponential in time times a slowly varying part, so that differencing errors shrink. | TM §11.2 |
 | inverse period | The growth rate of the exponential transform, per node and group. | TM §11.2 |
@@ -92,6 +96,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | flow distribution | The division of the core flow among the channels so that all have the same pressure drop. | TM §15.8 |
 | pressure drop | The pressure difference along a channel or a loop component from friction, form losses, gravity and acceleration. | TM §15.2, §16.2 |
 | form loss | The pressure loss of a local obstacle such as a spacer grid or a nozzle. Values for BEAVRS come from a generic referenced data set. | O12; TM §16.2 |
+| hydraulic diameter | D_h = 4A/P_w, four times the flow area over the wetted perimeter; the length in the friction and heat-transfer correlations. | TM §15.1 |
+| bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel. | TM §15.1 |
+| onset of nucleate boiling | The point where the wall exceeds saturation enough for bubbles to form while the bulk coolant stays subcooled; the wall heat transfer switches from Dittus–Boelter to Thom there. | TM §16.3 |
+| homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |
 | cross flow | Lateral flow between neighbouring assemblies; optional. | TM §15.9 |
 | IAPWS-IF97 | The industrial formulation of water and steam properties the engine uses. | Vision §2.2; TM §16.1 |
 | closure correlation | An empirical relation that closes the balance equations: heat transfer, friction, drift-flux parameters, critical heat flux. | TM §16 |
@@ -137,6 +145,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | balance check | A neutron, energy or mass balance evaluated and reported with its residual. | TM §17.9, §18.3 |
 | solution field | A quantity defined on nodes or pins at one time. | Vision §1 |
 | time history | A quantity sampled over a transient. | Vision §1 |
+| second core | A core other than BEAVRS, with its own size, layout and axial zoning, on which every new capability also runs verification checks (Project plan §2 item 3). | Milestone 2 plan §1.2 Proposal 4 (draft, 2026-12-01) |
 
 ## Input, knobs and data
 
@@ -227,6 +236,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | scram | Insertion of all rod banks at once to shut the reactor down. | TM §12 |
 | depletion | The change of fuel composition with burnup over a cycle. Out of scope. | TM §0.1 |
 | beginning of cycle | The fresh core of a cycle, before depletion matters; the only part of a cycle this simulator models. | TM §0.1 |
+| all rods out | The state with every rod bank fully withdrawn. | BEAVRS §3.2 |
+| effective full power day | EFPD: the energy of one day at rated power; the exposure axis of the BEAVRS boron measurements. | BEAVRS Nomenclature, §3.3.3 |
+| boron letdown curve | The measured critical boron concentration against exposure over a cycle. | BEAVRS §3.3.3, Tables 24–25 |
+| burnup bias | The difference between a measurement after some exposure and what a fresh-fuel model can compute for it, from absorber and fuel depletion and samarium build-up. **Open:** estimated or computed, Milestone 2 plan Proposal 1. | Milestone 2 plan §1.2, §5 (draft, 2026-12-01) |
 
 ## Tooling and working words
 
@@ -247,6 +260,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | runtime checks | The invariant checks and floating-point traps together. | Coding standards §4, 2026-11-17 |
 | milestone | One large step of the project plan with its own milestone plan; engine milestones 1–6 carry the numbers of the vision's stages. | Project plan §1 |
 | data milestone | A milestone that produces nodal data or reference solutions with OpenMC, beside the engine milestones: DM1 and DM2. | Project plan §4 |
+| node reference | A full-core OpenMC solution at a uniform branch state, node powers and eigenvalue with their standard deviations, against which the engine is compared. | Project plan §4, DM2 |
 | sub-milestone | The part of a milestone one session delivers; its contract freezes when it starts. | AGENTS.md |
 | milestone branch, sub-milestone branch | The git branch a milestone (`milestone-<n>`, from `main`) or sub-milestone (`milestone-<n>.<k>`, from its milestone branch) is built on; each merges into its parent when it closes. | Captain, 2026-11-17 |
 | gate | The checks a snapshot must pass before a milestone or sub-milestone closes. | AGENTS.md; Project plan §2 |
