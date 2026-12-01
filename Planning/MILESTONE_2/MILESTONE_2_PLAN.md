@@ -126,9 +126,17 @@ builds or changes; at contract freeze those nodes become `partial`.
 
 ### 2.1 Water properties
 
-**State.** In progress since 2026-12-01 on `milestone-2.1`; contract frozen 2026-12-01. The
-three IAPWS releases were obtained from iapws.org on 2026-12-01: R7-97(2012) (IAPWS-IF97),
-R12-08 (viscosity) and R15-11 (thermal conductivity), kept in `Resources/iapws/`.
+**State.** Done 2026-12-01 on `milestone-2.1`, merged into `milestone-2`; contract frozen
+2026-12-01 and amended at review (WP-1, WP-2, §9). The three IAPWS releases were obtained from
+iapws.org on 2026-12-01: R7-97(2012) (IAPWS-IF97), R12-08 (viscosity) and R15-11 (thermal
+conductivity), kept in `Resources/iapws/`. Measured at close: every printed value of the
+acceptance tables within half a unit in its last place; T → h → T within 1e-8 K over the
+envelope and on 2000 saturation-line states per phase; Newton steps after the backward
+equation at most 2 (58 of 300 round-trip states took 1, 242 took 2; TM §16.1 expects one, the
+stop test 1e-12 max(\|h\|, R T) asks more than the backward equations' consistency gives in
+one step); p → T_sat → p within 1e-12 relative. Gates: two reviewers approved the corrected
+snapshot (ledger in §9); `python3 -m tools.ci.local_ci` passed all 14 steps in 940.3 s, every
+preset with floating-point traps on in its Debug builds.
 
 **Builds.** `WaterProperties` (TM §16.1): IAPWS-IF97 regions 1 and 2 (ρ, h, c_p, T from
 (p, T)), the backward equations T(p, h) of regions 1 and 2, region 4 (T_sat(p), p_sat(T)),
@@ -154,12 +162,16 @@ W m⁻¹ K⁻¹.
   and the bounds of its footnote 2.
 - The water property envelope (namespace `nts::th`, the `WaterProperties` node): 273.15 K ≤ T
   ≤ 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa. A (p, T) state is liquid (region 1) when
-  p ≥ p_sat(T), else vapour (region 2). A (p, h) state is liquid for h ≤ h_f(p) and vapour for
-  h ≥ h_g(p), its T from the backward equation and Newton steps on h(p, T) of that region
+  p ≥ p_sat(T), else vapour (region 2). A (p, h) state is liquid for h ≤ h_f(p) + δ_f and
+  vapour for h ≥ h_g(p) − δ_g, with δ = 1e-12 max(|h_sat|, R T_sat(p)) the Newton tolerance at
+  the saturated state (amended 2026-12-01, review finding WP-2: without the band, about a third
+  of the (p, T) states on the saturation line came back two-phase through round-off in h_f and
+  h_g), its T from the backward equation and Newton steps on h(p, T) of that region
   until |h(p, T) − h| ≤ 1e-12 max(|h|, R T), at most 8 steps (an invariant check), the step
   count returned with the state. Saturation at p: T_sat and the saturated liquid and vapour
-  states; p_sat(T). A state outside the envelope, a non-finite argument, and a (p, h) state
-  between h_f(p) and h_g(p) return an error (`std::expected`) whose message names the state;
+  states; p_sat(T), an error above T_sat(16.5 MPa) where p_sat leaves the envelope (amended
+  2026-12-01, WP-1). A state outside the envelope, a non-finite argument, and a (p, h) state
+  between the two bounds return an error (`std::expected`) whose message names the state;
   the two-phase mixture is built by 2.2 (homogeneous equilibrium model) from the saturation
   states. Viscosity and thermal conductivity of an envelope state.
 - The coefficient tables are copied into the source from the releases, each with its release,
@@ -171,8 +183,10 @@ W m⁻¹ K⁻¹.
 **Acceptance.** Every value of the release's verification tables for regions 1, 2 and 4, the
 backward equations and the transport properties (§5): IF97 Tables 5, 7, 15, 24, 35 and 36 and
 the B2bc check point of its §6.3; R12-08 Table 4; R15-11 Table 4, the λ₀ and λ₁ of its
-Table 5, Tables 7 and 8. Not applicable: R12-08 Table 5 and the λ₂ of R15-11 Table 5 (both use
-IAPWS-95 at the critical point) and R15-11 Table 9 (region 3). Round trips T → h → T and
+Table 5, Tables 7 and 8, and the (∂ρ/∂p)_T at (ρ, T_R) row of its Table 9 (it depends on ρ
+only; added 2026-12-01, review finding TT-2). Not applicable: R12-08 Table 5 and the λ₂ of
+R15-11 Table 5 (both use IAPWS-95 at the critical point) and the rest of R15-11 Table 9
+(region 3). Round trips T → h → T, including the states on the saturation line, and
 p → T_sat → p; out-of-range states rejected with a diagnostic; floating-point traps clean on
 all presets.
 
@@ -330,8 +344,11 @@ production ones; every result carries its convergence state.
 |---|---|---|---|
 | IAPWS-IF97 verification tables | The release's tables (regions 1, 2, 4, backward equations) and those of the transport releases | Every printed digit: half a unit in the last printed place | The tables are computed values rounded to 9 significant digits; a correct double-precision evaluation reproduces them |
 | Backward consistency | h(p, T(p, h)) | 1e-12 max(\|h\|, R T) after the Newton steps | TM §16.1: energy balances close to round-off. The floor R T (h/(RT) = τγ_τ is IF97's own scale) keeps the test meaningful where h passes through zero near 273.15 K |
-| Round trip T → h → T | T(p, h(p, T)) over the envelope, liquid and vapour | 1e-8 K | The stop test bounds the error by 1e-12 × 3.2e6 J kg⁻¹ / c_p ≥ 1.9e3 J kg⁻¹ K⁻¹, 1.7e-9 K; Newton converges quadratically, so the observed error is round-off |
+| Round trip T → h → T | T(p, h(p, T)) over the envelope, liquid and vapour, including the states on the saturation line | 1e-8 K | The stop test bounds the error by 1e-12 × 3.2e6 J kg⁻¹ / c_p ≥ 1.8e3 J kg⁻¹ K⁻¹, 1.8e-9 K; Newton converges quadratically, so the observed error is round-off |
 | Round trip p → T_sat → p | p_sat(T_sat(p)) from p_sat(273.15 K) to 16.5 MPa | 1e-12 relative | Eqs. (30) and (31) solve the same quadratic (IF97 §8.1); only round-off remains |
+| (∂ρ/∂p)_T against a central difference of ρ(p) | IF97 region 1 at (3 MPa, 500 K) and region 2 at (3.5 kPa, 700 K), Table 5 and 15 states | 1e-6 relative | Supplementary: the binding check is R15-11 Tables 7 and 8 at printed digits. Step 1e-3 p: truncation about (Δp/p)²/6 times a dimensionless third derivative, ~1e-7; round-off below 1e-9 for ρ correct to an ulp, about 5e-9 for 100 ulp |
+| Eq. (26) column j = 3 of R15-11 (400–600 kg m⁻³, no printed value) | ζ(T_R, ρ) 1e-6 relative on both sides of ρ̄ = 1.242236025 and 1.863354037 | Relative jump below 1% | The release's piecewise fit jumps 0.17% and 0.12% there; a wrong exponent or sign of a Table 6 coefficient gives a jump above 1% (a digit error of 0.01 moves it 0.15–1.5%, so small errors pass). The coefficients were checked entry by entry in review |
+| Subregion 2b backward equation below the B2bc line | T₂b(p, h(p, T)) at 4.1, 4.3, 4.5 MPa, T_sat + 1 K to 800 K | 10 mK | IF97 Table 23: the tolerated \|ΔT\| of Eq. (23); the release's maximum over its test states is 9.6 mK. The envelope's T(p, h) adds Newton steps to 1e-12 |
 | Channel energy balance | Σ Q_k against W (h_out − h_in), per channel and core | 1e-12 relative | (15.8) is a telescoping sum; only round-off remains |
 | Enthalpy rise | h_out = h_in + P/W for any axial power shape | 1e-12 relative | Same |
 | Pressure-drop terms | Reference script: acceleration, gravity, friction and form loss of (15.9) evaluated independently on one channel | 1e-10 relative per term and in total | Same formulas, independent code; the margin covers the converged pressure sweep (1e-12) |
@@ -404,3 +421,25 @@ guard at every batch boundary.
 | 2026-12-01 | §1.2 restructured at the Captain's request: Proposals 1–5 (the coupled convergence test is Proposal 5) stay open after approval, each with its due point and state. |
 | 2026-12-01 | Approved by the Captain, with Proposals 1–5 open. Branch `milestone-2` created from `main`; 2.1 starts in its own session. |
 | 2026-12-01 | 2.1 started on `milestone-2.1` (from `milestone-2`); IAPWS releases obtained; contract frozen (§3 2.1). Freeze-time change: the Newton stop test on h(p, T) is 1e-12 max(\|h\|, R T) instead of 1e-12 \|h\|, which cannot be met where h is near zero at 273.15 K; two round-trip rows added to §5. `WaterProperties` and `CoreThermalHydraulics` partial. |
+| 2026-12-01 | 2.1 review (two reviewers, one verified snapshot): no blocker; the findings and their corrections are in the 2.1 review ledger below. Contract amended: the (p, h) phase bounds carry the Newton tolerance (WP-2); p_sat(T) is refused above T_sat(16.5 MPa) (WP-1). Three §5 rows added: the (∂ρ/∂p)_T central difference, the Eq. (26) column j = 3 continuity and the subregion 2b backward equation below the B2bc line. Re-review of the corrected snapshot: both reviewers approve; their four documentation notes were applied as they specified them (comments, a test name, a §5 row), a mechanical change with no review of its own. |
+| 2026-12-01 | 2.1 closed: local CI passed (14 steps, 940.3 s), State recorded in §3 2.1; merged into `milestone-2`. `WaterProperties` and its five L3 nodes implemented; `CoreThermalHydraulics` implemented by the status rule (its highest child) until 2.2's freeze marks it partial again. The prerequisites due at the start of 2.2 and 2.3 presented (§1.3). |
+
+**2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
+
+| Id | Rule | Evidence | Correction | Regression test | Status |
+|---|---|---|---|---|---|
+| R1 | Review rule 5 (table bounds); IF97 §6.3 | Subregion 2b between 4 and 6.5467 MPa, where Eq. (21) is undefined below 4.5258 MPa, was reached by no test | None in code; header states the domain (R2) | 2b round trip at 4.1, 4.3, 4.5 MPa within the IF97 Table 23 tolerance; 4.3 MPa in the envelope round trips | Fixed |
+| R2 | Coding standards §5 (accurate documentation) | The header omitted the rule that every region-2 state below 6.5467 MPa is 2b, and the B2bc domain | Header comments | R1's test | Fixed |
+| R3 | Coding standards §7 (tolerances justified in the plan) | The 1e-6 relative tolerance of the (∂ρ/∂p)_T difference test had no §5 row | §5 row | — | Fixed |
+| WP-1 | §3 2.1 Contract (out-of-envelope state → error) | p_sat(623.1 K) ≈ 16.52 MPa returned with no error | Error `pressure_out_of_range` above T_sat(16.5 MPa) | p_sat(623.1 K) refused; p_sat 1e-9 K below T_sat(16.5 MPa) accepted | Fixed |
+| WP-2 | §5 round trip over the envelope | (p_sat(T), T) liquid by (p, T) came back two-phase by (p, h) for 38% of sampled T; same on the vapour side | Phase bounds h_f + δ_f, h_g − δ_g (contract amended) | (p, T) → h → (p, h) on 2000 saturation-line states, both phases | Fixed |
+| TT-1 | §5 (half a unit in the last place) | The λ̄₁ test bounded λ̄₀λ̄₁, admitting 1.45 half-units of λ̄₁ | Test λ̄₁ as the ratio of the background at ρ and at 0 | The test itself | Fixed |
+| TT-2 | Review rule 5 (table bounds) | Eq. (26) columns j = 2, 3, the Δχ̄ < 0 clamp and the Z = 0 cutoff untested | Tests | R15-11 Table 9 ζ_R at 222 and 322 kg m⁻³; j = 3 continuity; subcooled λ₂ = 0 | Fixed |
+| N-1 | §3 2.1 Acceptance | Saturated states not checked at 16.5 MPa and the lowest pressure | Add both | The test itself | Fixed |
+| N-2 | Coding standards §5 (citations accurate) | The comment on the (p, T) state cited backward equations it does not use | Cite IF97 Eqs. (7), (15), (30) | — | Fixed |
+| N-3 | — (note) | The footnote-2 limit of 1e13 on ζ and c̄_p is reached by no test; no envelope state comes near the critical point | None: accepted as a note | — | Accepted |
+| R2-a | Coding standards §5 | The R2 header text claimed s > 5.85 kJ kg⁻¹ K⁻¹ for every region-2 state below 6.5467 MPa; false just above saturation between 6.52 and 6.5467 MPa | Parenthesis removed | — | Fixed |
+| R3-b | Coding standards §7 | The 10 mK tolerance of the 2b test had no §5 row | §5 row (IF97 Table 23) | The test itself | Fixed |
+| N-4 | Coding standards §7 | The margin comment of the 16.5 MPa saturation helper gave dp_sat/dT ≈ 2.3e5 Pa/K; Eq. (30) gives 2.03e5 | Comment: 2.0e5 Pa/K, margin about 12 times the round-off | — | Fixed |
+| N-5 | Coding standards §5 | The j = 3 test's name and comment called ζ_R continuous; Eq. (26) jumps 0.17% and 0.12% | Test renamed `ReferenceCompressibilityJumpAcrossTable6RangesIsSmall`; comment and §5 row state the jumps and what the 1% catches | — | Fixed |
+| N-6 | Coding standards §5; §3 2.1 Contract as amended | The envelope header's file comment still made every (p, h) state between h_f and h_g an error | Comment names the bounds h_f + δ_f, h_g − δ_g | `SaturationLineIsSinglePhaseOnBothSides` | Fixed |
