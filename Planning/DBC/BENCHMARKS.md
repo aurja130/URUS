@@ -134,10 +134,10 @@ Run in sub-milestone 1.6, with quadratic transverse leakage; the 3D cases only i
 **Tolerance:** Energy balance to round-off; enthalpy rise exact; pressure-drop terms to round-off; mesh refinement at the scheme's order.
 
 ## Water properties
-**Concepts:** `WaterProperties`
-**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run.
-**Reference:** The verification tables printed in the IAPWS-IF97 release (**not in Resources**).
-**Tolerance:** The digits printed in those tables.
+**Concepts:** `LiquidVapourEquations`, `BackwardTemperature`, `SaturationLine`, `TransportProperties`, `PropertyEnvelope`
+**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run. 2026-12-01, orchestrator: case set settled at the freeze of sub-milestone 2.1 (plan §3, §5); the releases obtained from iapws.org. Run on engine code as `tests/unit/th/if97_test.cpp` and `tests/unit/th/iapws_transport_test.cpp` (every value passes), with the envelope's round trips in `tests/unit/th/water_properties_test.cpp`. Not applicable: R12-08 Table 5 and the λ₂ and λ of R15-11 Table 5 (they use IAPWS-95 at the critical point), R15-11 Table 9 except its (∂ρ/∂p)_T at (ρ, T_R) row, which depends on ρ only (the rest is region 3, not built). After review, the same day: the Table 9 row, the subregion-2b band below the B2bc line and the saturation-line round trips added.
+**Reference:** IAPWS R7-97(2012) (IAPWS-IF97) Tables 5, 7, 15, 24, 35, 36 and the B2bc check point of its §6.3; IAPWS R12-08 Table 4; IAPWS R15-11 Table 4, the λ₀ and λ₁ columns of Table 5, Tables 7 and 8, and the (∂ρ/∂p)_T at (ρ, T_R) row of Table 9. Kept in `Resources/iapws/` (gitignored).
+**Tolerance:** Half a unit in the last printed place of each value, converted to SI with it. Round trips: T → h → T within 1e-8 K (the Newton stop test 1e-12 max(\|h\|, R T), at most 3.2e-6 J/kg in the envelope, over c_p of at least 1.8 kJ/(kg K) is below 2e-9 K), also on the saturation line; p → T_sat → p within 1e-12 relative. The continuity of R15-11 Eq. (26) across its column j = 3, which has no printed value: relative jump below 1% (the release's fit jumps 0.17% and 0.12%).
 
 ## Primary loop checks
 **Concepts:** `PrimaryLoop`, `LoopClosure`, `SteamGenerator`, `Pump`

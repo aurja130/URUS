@@ -22,6 +22,9 @@ add_library(nts_core STATIC
     nts/solve/eigenvalue.cpp
     nts/solve/inner_solve.cpp
     nts/solve/steady_state.cpp
+    nts/th/iapws_transport.cpp
+    nts/th/if97.cpp
+    nts/th/water_properties.cpp
     nts/xs/cross_section_model.cpp
 )
 target_include_directories(nts_core PUBLIC "${PROJECT_SOURCE_DIR}/src")

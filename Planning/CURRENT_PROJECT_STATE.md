@@ -11,7 +11,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7). DM1.1 (sizing closure) started 2026-12-01: the relaunch of the sizing campaign on banyan is prepared, not launched. The sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis is `dm1_sizing/SIZING_ANALYSIS.md`. The development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) is done: run on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01 (§3). Open: DM1.1–DM1.7. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
-| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). Next: 2.1 Water properties, in a new session; needs the IAPWS-IF97 release and the two IAPWS transport releases |
+| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01 (§1.2); 2.2 needs its Start items (§2) |
 | 3 Kinetics | — | Not started |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
@@ -34,6 +34,12 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.9 Safeguarded eigenvalue iteration | `milestone-1.9` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.9, departure D6): safeguarded Wielandt shift (default) and PARCS's rule as `wielandt_shift_rule`; eigenvalue bracket with a bound vector, proven on an M-matrix; positivity continuation; fundamental-mode check; output contract format version 2, additive |
 | 1.10 Eigenvalue bracket after a nodal update | `milestone-1.10` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.10; amendment of departure D6): under the safeguarded rule the bracket of Eq. (4.11) is taken on the rebuilt matrix right after each nodal update, proven with a bound vector and an estimate otherwise, and shifts the first step after the update; a nodal-update observer report; output contract format version 2, unchanged except the bracket after an outer limit or a positivity stop right after an update |
 | PostM1.10-x1 Stop on a non-positive eigenvalue and the short nodal update period | `milestone-1.10-x1` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 PostM1.10-x1): the eigenvalue stop (TM §4.4 [OURS]) replaces the abort under PARCS's rule, with exit status 3 and its own reason; the problem input contract says a short nodal update period can stop the solve not converged; output contract format version 2, additive reasons |
+
+### 1.2 Milestone 2 sub-milestones
+
+| Sub-milestone | Branch | State |
+|---|---|---|
+| 2.1 Water properties | `milestone-2.1` | Done 2026-12-01, merged into `milestone-2` (plan §3 2.1): IAPWS-IF97 regions 1, 2 and 4 with the backward equations, viscosity and thermal conductivity, the water property envelope; C++ only. Contract amended at review (the (p, h) phase bounds carry the Newton tolerance; p_sat(T) refused above T_sat(16.5 MPa)) |
 
 ## 2. Prerequisites
 
@@ -62,12 +68,12 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | P4: rod banks and rodded mixing in milestone 2 | Start | Done 2026-12-01: yes, scope 5 |
 | 2 | Decide | P5: validation limited to beginning of cycle | Start | Done 2026-12-01: yes; `VISION.md` §6 and §8 edited |
 | 2 | Decide | P8: recording the run time at every gate | Start | Done 2026-12-01: yes; target before milestone 6 |
-| 2 | Obtain | IAPWS-IF97 release with its verification tables, and the IAPWS viscosity and thermal-conductivity releases | Scope 1 | Open |
-| 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Open |
-| 2 | Obtain | Source of the McAdams friction factor (alternative: Rehme, Kolev §5.2); proposed in the draft plan | Scope 2 | Open |
-| 2 | Decide | Hydraulic or heated diameter in Dittus–Boelter; proposed in the draft plan | Scope 2 | Open |
+| 2 | Obtain | IAPWS-IF97 release with its verification tables, and the IAPWS viscosity and thermal-conductivity releases | Scope 1 | Done 2026-12-01: R7-97(2012), R12-08 and R15-11 from iapws.org, in `Resources/iapws/` |
+| 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Open; presented 2026-12-01 at the close of 2.1, due at the start of 2.2 |
+| 2 | Obtain | Source of the McAdams friction factor (alternative: Rehme, Kolev §5.2); proposed in the draft plan | Scope 2 | Open; presented 2026-12-01 at the close of 2.1, due at the start of 2.2 |
+| 2 | Decide | Hydraulic or heated diameter in Dittus–Boelter; proposed in the draft plan | Scope 2 | Open; presented 2026-12-01 at the close of 2.1, due at the start of 2.2 |
 | 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Open |
-| 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Open |
+| 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Open; presented 2026-12-01 at the close of 2.1, due at the start of 2.3 |
 | 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Open |
 | 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |
 | 2 | Run | Optional: single-assembly depletion runs for the burnup bias; proposed in the draft plan | Close | Open |
@@ -88,6 +94,15 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Sub-milestone 2.1 close, 2026-12-01: two reviewers found no blocker; their findings were fixed
+(ledger in plan §9) and both approved the corrected snapshot; their documentation notes were
+applied as specified. `python3 -m tools.ci.local_ci` passed all 14 steps in 940.3 s: toolchain
+to dbc 13.0 s; `dev-gcc` 87.0 s, `dev-clang` 78.4 s, `asan-ubsan-clang` 278.2 s and
+`tsan-clang` 330.8 s, each 1386 tests; `release-gcc` 17.9 s, 1390 tests with 1 disabled (the
+worker floating-point trap test); clang-tidy 135.0 s, no finding. The 30 water property tests:
+every IAPWS acceptance value within half a unit in its last printed place, T → h → T within
+1e-8 K, at most 2 Newton steps (plan §3 2.1). No earlier result changes.
 
 Sub-milestone PostM1.10-x1 close, 2026-12-01: one reviewer (numerics and output) approved with
 no blocker; its two non-blocking findings were fixed (plan §3 PostM1.10-x1, Measured at close).
