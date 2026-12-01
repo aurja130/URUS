@@ -524,9 +524,10 @@ restore positivity. (The unshifted redo added 2026-11-30 within 1.9.)
 
 **Where the guarantee holds.** For finite differences the matrix of §4.3 is an M-matrix, so
 (4.11) is a bound however early the inner solves stop, and it never changes, so the first outer
-iteration of the solve is the only unshifted one. Coupling corrections leave the column sums
-of the volume-integrated matrix unchanged, since the current leaving one node enters its
-neighbour; they break the M-matrix only by making an off-diagonal entry positive, at a
+iteration of the solve is the only one unshifted by the first case of (4.12). Coupling
+corrections leave the column sums of the volume-integrated matrix unchanged, since the current
+leaving one node enters its neighbour; they break the M-matrix only by making an off-diagonal
+entry positive, at a
 dominance-loss face (§6.2) or a boundary face with a negative coefficient. Without the M-matrix
 (sign test failed, or no bound vector found) the bracket is an estimate, not a bound: the
 uncorrected (4.11) right after a nodal update, the node-ratio estimate above after every other

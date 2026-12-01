@@ -42,8 +42,8 @@ struct ConvergenceState {
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
     // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration, or, when the
     // outer limit stopped the solve right after a nodal update, that of the rebuilt matrix (1.10);
-    // an iteration stopped by the positivity check keeps the one before. 0 and +inf when it gave
-    // none.
+    // an iteration stopped by the positivity check keeps the bracket held before it (right after
+    // a nodal update, that of the rebuilt matrix). 0 and +inf when it gave none.
     double eigenvalue_lower_bound = 0.0;
     double eigenvalue_upper_bound = std::numeric_limits<double>::infinity();
     // The shift rule is safeguarded, a bound vector w > 0 with M w ≥ 1 of the final matrix was
@@ -75,8 +75,10 @@ using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, 
 // `shifted_eigenvalue` is +inf for an unshifted iteration. The bounds are the bracket of the
 // iteration, 0 and +inf when it gave none. A report with `nodal_update` set is the one after a
 // nodal update: its bounds are the bracket on the rebuilt matrix, its `shifted_eigenvalue` is the
-// shift the next outer iteration uses, and its `iteration` is the outer iteration the update
-// followed. `bracket_proven`: the bracket comes from a bound vector (TM §4.7) and is defined.
+// shift the next outer iteration starts with (a step failing the positivity check is redone
+// unshifted; none follows at the outer limit), and its `iteration` and `k_eff` are those of the
+// outer iteration the update followed. `bracket_proven`: the bracket comes from a bound vector
+// (TM §4.7) and is defined.
 struct OuterIterationReport {
     std::int64_t iteration = 0;
     double shifted_eigenvalue = 0.0;

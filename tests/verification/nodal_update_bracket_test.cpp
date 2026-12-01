@@ -49,12 +49,28 @@ namespace {
     return solver.eigenvalues()[dominant].real();
 }
 
+// True when no off-diagonal entry of M is positive (M is a Z-matrix). The rebuilt matrices here
+// are then M-matrices whose bound vector the solver finds; a positive entry fails its M-matrix
+// test.
+[[nodiscard]] bool has_no_positive_off_diagonal(const CmfdSystem& system) {
+    const SparseMatrix& m = system.migration;
+    for (Eigen::Index row = 0; row < m.outerSize(); ++row) {
+        for (SparseMatrix::InnerIterator it(m, row); it; ++it) {
+            if (it.col() != row && it.value() > 0.0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 // TM Eqs. (4.11)-(4.12), 1.10: the hybrid kernel with the default nodal update period, as the
-// adjoint verification runs it. Each nodal report's bracket, taken on the rebuilt matrix, contains
-// that matrix's dominant eigenvalue wherever the bound vector proves it, and the report's shift is
-// what the next ordinary iteration uses.
+// adjoint verification runs it. Each nodal report follows the ordinary report of its outer
+// iteration with the same iteration number and k; its bracket, taken on the rebuilt matrix, is
+// proven exactly when that matrix has no positive off-diagonal entry, and then contains the
+// matrix's dominant eigenvalue; the report's shift is what the next ordinary iteration uses.
 TEST(NodalUpdateBracket, HybridBracketOnTheRebuiltMatrixContainsItsDominantEigenvalue) {
     std::int64_t proven_total = 0;
     for (const HeterogeneousGrid& grid : heterogeneous_grids()) {
@@ -85,7 +101,7 @@ TEST(NodalUpdateBracket, HybridBracketOnTheRebuiltMatrixContainsItsDominantEigen
 
         std::int64_t proven = 0;
         std::size_t call = 0;
-        for (std::size_t j = 0; j < reports.size(); ++j) {
+        for (std::size_t j = 1; j < reports.size(); ++j) {
             const OuterIterationReport& report = reports[j];
             if (!report.nodal_update) {
                 continue;
@@ -95,6 +111,11 @@ TEST(NodalUpdateBracket, HybridBracketOnTheRebuiltMatrixContainsItsDominantEigen
             ASSERT_LT(j + 1, reports.size());
             const OuterIterationReport& next = reports[j + 1];
             EXPECT_FALSE(next.nodal_update);
+            EXPECT_FALSE(reports[j - 1].nodal_update);
+            EXPECT_EQ(report.iteration, reports[j - 1].iteration);
+            EXPECT_EQ(report.k_eff, reports[j - 1].k_eff);
+            EXPECT_EQ(report.bracket_proven, has_no_positive_off_diagonal(matrix))
+                << "nodal update " << call;
             EXPECT_EQ(report.shifted_eigenvalue,
                       std::max(report.upper_bound, report.k_eff) + options.wielandt_shift);
             EXPECT_EQ(next.shifted_eigenvalue, report.shifted_eigenvalue);
@@ -102,7 +123,7 @@ TEST(NodalUpdateBracket, HybridBracketOnTheRebuiltMatrixContainsItsDominantEigen
                 continue;
             }
             ++proven;
-            // The dense eigenvalue of a matrix of a few hundred rows is accurate to about 1e-14
+            // The dense eigenvalue of a matrix of a few dozen rows is accurate to about 1e-14
             // relative; Eq. (4.11) is a bound in exact arithmetic, evaluated to round-off.
             const double k0 = dominant_eigenvalue(matrix);
             const double tolerance = 1.0e-12 * k0;
