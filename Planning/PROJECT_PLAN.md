@@ -136,6 +136,9 @@ bank worths against BEAVRS §3.2 and NUREG §3.3.1.
 **Prerequisites.** §5.4. Also DM1 closed before scope item 6 (boron axis, xenon data,
 reflectors, rodded compositions) and the DM2 node references before close.
 
+**State.** Started 2026-12-01; milestone 2 plan approved 2026-12-01 (`MILESTONE_2/MILESTONE_2_PLAN.md`,
+sub-milestones 2.1–2.8), its Proposals 1–5 open until their due points. 2.1 is next.
+
 ### Milestone 3 · Kinetics
 
 **Outcome.** Transients driven by rod and boron schedules with fuel and coolant feedback,
@@ -431,3 +434,4 @@ each one is due.
 | 2026-12-01 | The Captain's decisions on the reflector models for DM1: two radial models, flat face (also serving the positions that touch fuel only at a corner) and inner corner, with one full-core radial check at the nominal state; separate top and bottom models with B24 fuel and sensitivity runs with A16 and C31. The DM1 milestone plan is drafted (`MILESTONE_DM1/MILESTONE_DM1_PLAN.md`). |
 | 2026-12-01 | The Captain approved the DM1 milestone plan with its proposals: reflector states moderator temperature × density × boron (216 per model, fuel at 900 K); reflector models out to the vessel with a vacuum boundary and an outer-face albedo; reflector discontinuity factors by generalized equivalence theory on the reflector side; library contract format version 2; the run order relaunch, Doppler-weight runs, pilot, production, reflector models. DM1.1 started. |
 | 2026-12-01 | Milestone 2 started. The Captain's Start decisions (§5.4): P3 yes, P4 milestone 2, P5 yes with the edit of `VISION.md` §6 and §8, P8 yes (§6). TM §21 O12 amended for P3. |
+| 2026-12-01 | The Captain approved the milestone 2 plan (`MILESTONE_2/MILESTONE_2_PLAN.md`), sub-milestones 2.1–2.8, with its Proposals 1–5 left open, each decided by its due point (plan §1.2). Proposal 2, if adopted, changes the Prerequisites line of Milestone 2 above. |

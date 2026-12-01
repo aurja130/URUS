@@ -1,9 +1,9 @@
 # Milestone 2 Plan · Coupled steady state
 
-**Status.** Draft, 2026-12-01, for the Captain's approval. The Start decisions are hers
-(Project plan §6: P3, P4, P5, P8, decided 2026-12-01). The proposals of §1.2 stay open after
-the plan's approval; each is decided by its due point (§1.2). Each sub-milestone's contract
-freezes when its session starts (§4).
+**Status.** Approved by the Captain 2026-12-01. The Start decisions are hers (Project plan §6:
+P3, P4, P5, P8, decided 2026-12-01). The proposals of §1.2 stay open after the plan's approval;
+each is decided by its due point (§1.2). Each sub-milestone's contract freezes when its session
+starts (§4).
 
 **Outcome** (Project plan §3). BEAVRS at hot zero power and hot full power with fuel and
 coolant feedback, critical boron, equilibrium xenon and samarium, and rod banks, on the DM1
@@ -364,3 +364,4 @@ guard at every batch boundary.
 |---|---|
 | 2026-12-01 | First version, a draft with the Start decisions P3, P4, P5, P8 and Proposals 1–4 and the coupled convergence test (§1.2) for the Captain's approval. |
 | 2026-12-01 | §1.2 restructured at the Captain's request: Proposals 1–5 (the coupled convergence test is Proposal 5) stay open after approval, each with its due point and state. |
+| 2026-12-01 | Approved by the Captain, with Proposals 1–5 open. Branch `milestone-2` created from `main`; 2.1 starts in its own session. |
