@@ -4,7 +4,7 @@
 problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
-the Captain grants. DM1.1 started 2026-12-01.
+the Captain grants. DM1.1 started and closed 2026-12-01.
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -72,7 +72,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Category | Item | Due | Presented |
 |---|---|---|---|
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
-| Run | Machine time for the 8 confirmation runs (one round of about 35–60 min on banyan) | DM1.1 | Approved 2026-12-01 (option B); not launched |
+| Run | Machine time for the 8 confirmation runs (one round of about 35–60 min on banyan) | DM1.1 | Approved 2026-12-01 (option B); run 2026-12-01 (8 runs, 0 failed, 20–27 min each) |
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | With this plan |
 | Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | With this plan |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
@@ -266,6 +266,18 @@ and records it here; at its close, the nodes go to `implemented`.
   confirm with 8 confirmation runs: seeds 2 and 3 at the four points, one block after the
   relaunch priorities, launched with 8 runners and `--limit 1`. Their analysis judges the
   seed-only interval error against 50 pcm (the original runs were chosen for their error).
+- **Closed 2026-12-01.** The confirmation runs' seeds alone give −5 ± 18, +30 ± 18, +37 ± 20
+  and −10 ± 22 pcm at the four points (A16-AIC boron 750 ppm, C31-B4C boron 1250 ppm, A16-AIC
+  540 K, A16-B4C 560 K); the original runs were the outliers. With all runs at a point pooled,
+  none of the 59 measured intervals exceeds 50 pcm (about 1 expected from noise alone); worst
+  per axis at ρ ≥ 0.5: T_fuel 1200–2500 K −41 ± 20 predicted (A16-B4C), T_mod 500–550 K
+  +45 ± 19 measured (A16-AIC), ρ 0.5–0.6 +43 ± 6 predicted (C31-B4C), boron 975–1500 ppm
+  +38 ± 16 measured (C31-B4C). The production grid of §2.2 meets the acceptance (B5).
+  Rodded data fail below ρ 0.5 (+121 to +171 pcm at 0.35), confirming the 0.5 bound. Risk
+  outside the criterion: at the rodded off-nominal ρ curvature (factor 2.75 ± 1.06),
+  C31-B4C ρ 0.5–0.6 reaches about 120 pcm at 2500 ppm. Findings: SIZING_ANALYSIS §8.
+  `LatticeGeneration` stays `partial` (DM1.2 continues it); `BranchGrid` stays `partial`:
+  DM1.2 tests its fuel axis and DM1.5 builds the production grid in code.
 
 ### DM1.2 Doppler weight, fuel axis and second photon run
 
@@ -362,3 +374,4 @@ updated.
 |---|---|
 | 2026-12-01 | First draft, for the Captain's approval. |
 | 2026-12-01 | Approved by the Captain with the proposals of §1.2. §2.4 corrected: the campaign build is OpenMC 0.15.3 (conda-forge), not the laptop's 0.15.4-dev94. DM1.1 frozen; its launch uses `--limit 5` (120 runs). |
+| 2026-12-01 | DM1.1 closed: the 8 confirmation runs (the Captain's option B) show the four exceedances were noise; the production grid meets 50 pcm per axis at ρ ≥ 0.5. |
