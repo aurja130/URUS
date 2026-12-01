@@ -8,7 +8,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
 | Milestone | Branch | State |
 |---|---|---|
-| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9, both done (1.9 on 2026-12-01), and 1.10 (proposed 2026-12-01, the Captain's decision on N2 of the 1.9 review); milestone 2 starts after 1.10 |
+| 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review), all three done (1.10 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20: the sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis (`dm1_sizing/SIZING_ANALYSIS.md`) awaits the Captain's decisions on the grid, the statistics target, the compute and the relaunch. The run list now has 698 runs (moderator scan plus 550 and 650 K, density scan plus 0.35 g/cm³) in relaunch priority order. The development library (17,280 runs at 1e6 active histories with the library tallies, coarse tier of 4,800 first) is set up for the 192-core server, manual in `dm1_sizing/README.md`; not yet started. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | — | Not started |
@@ -32,7 +32,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1.7 Adjoint, BEAVRS on the present library, milestone gate | `milestone-1.7` | Done 2026-11-30; merged into `milestone-1` (output contract format version 2, additive: the adjoint flux, eigenvalue, convergence state and method added; the adjoint setting no longer rejected) |
 | 1.8 Parallel local CI | `milestone-1.8` (from `main`) | Done 2026-11-30; merged into `main` (plan §3 1.8): parallel test presets, fixed and declared test thread counts, unique temporary paths, `openmc` required (note N2); local CI 751.3 s instead of 2447.1 s |
 | 1.9 Safeguarded eigenvalue iteration | `milestone-1.9` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.9, departure D6): safeguarded Wielandt shift (default) and PARCS's rule as `wielandt_shift_rule`; eigenvalue bracket with a bound vector, proven on an M-matrix; positivity continuation; fundamental-mode check; output contract format version 2, additive |
-| 1.10 Eigenvalue bracket after a nodal update | — | Proposed 2026-12-01 (plan §3 1.10; amendment of departure D6): the bracket of Eq. (4.11) on the new matrix right after each nodal update, so the first step after an update is shifted where a bound vector exists; method approved by the Captain, not started |
+| 1.10 Eigenvalue bracket after a nodal update | `milestone-1.10` (from `main`) | Done 2026-12-01; merged into `main` (plan §3 1.10; amendment of departure D6): under the safeguarded rule the bracket of Eq. (4.11) is taken on the rebuilt matrix right after each nodal update, proven with a bound vector and an estimate otherwise, and shifts the first step after the update; a nodal-update observer report; output contract format version 2, unchanged except the bracket after an outer limit or a positivity stop right after an update |
 
 ## 2. Prerequisites
 
@@ -77,6 +77,46 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Sub-milestone 1.10 close, 2026-12-01, on snapshot `6b3014d`: the numerics reviewer approved
+`76a934f` and `6b3014d`; the output and tests reviewer requested changes on `76a934f` (B1, B2)
+and approved `6b3014d` (ledger in plan §9); after that only `Planning/` documents changed.
+`python3 -m tools.ci.local_ci` passed all 14 steps in 1284.7 s (the first run of the
+sub-milestone, on `76a934f`, 1301 s; from now on the local CI runs once per sub-milestone, at
+wrap-up, the Captain's decision of 2026-12-01).
+
+| Step | 1.10 local CI (s) | Result |
+|---|---|---|
+| toolchain to dbc (8 steps) | 20.2 | Pass; basedpyright 0 errors |
+| preset `dev-gcc` | 153.5 | 1353 of 1353 passed |
+| preset `dev-clang` | 127.4 | 1353 of 1353 passed |
+| preset `asan-ubsan-clang` | 431.9 | 1353 of 1353 passed |
+| preset `tsan-clang` | 436.3 | 1353 of 1353 passed |
+| preset `release-gcc` | 18.8 | 1356 of 1357 passed, 1 skipped (the worker floating-point trap test) |
+| clang-tidy | 96.5 | No finding |
+| **Total** | **1284.7** | |
+
+BEAVRS on the present library through `urus`, production tolerances (ε_k 5e-6, ε_L2 5e-5, ε_L∞
+5e-4, shift 0.04, inner iteration limit 5), `release-gcc`, 8 threads: every solve converged,
+no non-positive flux; eigenvalue, fields and convergence datasets byte-identical at 1, 2, 3 and
+8 threads for each run.
+
+| Run | k_eff | Outer / inner | δ_k | δ_L2 | δ_L∞ | Residual | Bracket | Proven |
+|---|---|---|---|---|---|---|---|---|
+| Hybrid, safeguarded, forward | 0.9921605679 | 45 / 87 | 7.990e-7 | 4.573e-5 | 1.931e-4 | 1.579e-6 | [0.9921539393, 0.9921628999] | no (715 dominance-loss faces) |
+| Hybrid, safeguarded, adjoint | 0.9921605344 | 33 / 63 | 3.77e-10 | 4.840e-5 | 9.263e-5 | 1.876e-6 | [0.9921569729, 0.9921635817] | no |
+| Hybrid, PARCS, forward | 0.9921605704 | 45 / 89 | 8.008e-7 | 4.472e-5 | 1.750e-4 | 1.534e-6 | [0.9921546419, 0.9921627755] | no |
+| Hybrid, PARCS, adjoint | 0.9921605369 | 31 / 61 | 3.97e-10 | 4.723e-5 | 8.789e-5 | 1.830e-6 | [0.9921571580, 0.9921635575] | no |
+| Finite differences, safeguarded, forward | 0.9975953268 | 52 / 102 | 8.2e-11 | 4.914e-5 | 8.664e-5 | 1.895e-6 | [0.9975919863, 0.9975982307] | yes |
+| Finite differences, safeguarded, adjoint | 0.9975953290 | 52 / 101 | 2.80e-10 | 4.940e-5 | 8.565e-5 | 1.904e-6 | [0.9975920352, 0.9975981918] | yes |
+| Finite differences, PARCS, forward | 0.9975953268 | 50 / 99 | 8.8e-11 | 4.611e-5 | 8.124e-5 | 1.778e-6 | [0.9975922026, 0.9975980435] | no |
+
+Hybrid: 10 nodal updates under both rules (last coupling-correction change 3.54e-5
+safeguarded, 3.41e-5 PARCS). Against the tight reference 0.9921596278, the safeguarded k is
++0.94e-6 (1.9: +3.51e-6) and PARCS's +0.94e-6; adjoint − forward −3.35e-8 under both rules.
+Finite differences: safeguarded bit-for-bit 1.9. `NodalUpdateBracket` (verification
+tolerances, converged): 56 of 155 nodal updates proven, every proven bracket containing the
+dense reference within 1e-12 (plan §3 1.10, "Measured at close").
 
 Sub-milestone 1.9 close, 2026-12-01, on snapshot `99bfa0a`: the numerics reviewer and the
 output and tests reviewer approved after two rounds and a one-hunk delta (ledger in plan §9);

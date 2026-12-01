@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <ostream>
+#include <string>
 #include <vector>
 
 namespace nts::test {
@@ -53,6 +54,23 @@ make_cross_sections(double d1_cm, double d2_cm, double absorption1_per_cm,
 // ε_L2 = 1e-11, ε_L∞ = 1e-10, ε_erf = 0.01, N_in = 5, outer limit 10000; other options at
 // their defaults.
 [[nodiscard]] SolverOptions verification_options();
+
+// A small heterogeneous problem with the cross sections of each node.
+struct HeterogeneousGrid {
+    std::string name;
+    ReactorDescription reactor;
+    std::vector<NodeCrossSections> xs;
+};
+
+// Fuel everywhere except the last x column, which is reflector.
+[[nodiscard]] HeterogeneousGrid make_heterogeneous_grid(std::string name,
+                                                        ReactorDescription reactor);
+
+// Three small heterogeneous problems on non-uniform meshes with excluded positions. Each
+// bounding-face kind (reflective, vacuum, zero flux, albedo) appears in every problem, and the
+// exterior faces of the excluded positions are zero flux, vacuum and albedo in turn. Face order:
+// x-, x+, y-, y+, z-, z+.
+[[nodiscard]] std::vector<HeterogeneousGrid> heterogeneous_grids();
 
 } // namespace nts::test
 

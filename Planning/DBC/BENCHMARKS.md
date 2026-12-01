@@ -67,6 +67,12 @@ Run in sub-milestone 1.6, with quadratic transverse leakage; the 3D cases only i
 **Reference:** The dominant eigenvalue of M⁻¹F of the same finite-difference problem, k = 1.181571934409857, and its harmonic 1.1148782200, from the reference script (ARPACK with a sparse LU of M, mode 0 refined by power iteration with the same LU); on the small grids the converged eigenvalue of the run itself.
 **Tolerance:** k within 1e-10 of the reference (verification tolerances, ε_k 1e-12); every bracket contains the reference within 1e-10 and the converged k within ε_k; zero non-positive flux entries forward and adjoint; exactly 1116 non-positive flux entries for the harmonic under PARCS's rule.
 
+## Eigenvalue bracket after a nodal update
+**Concepts:** `EigenvalueSolve`, `EsShift`, `EsBracket`, `EsNodalUpdate`
+**Comments:** 2026-12-01, orchestrator: run in the eigenvalue bracket after a nodal update sub-milestone as `tests/verification/nodal_update_bracket_test.cpp`. The three heterogeneous grids of the adjoint benchmark (zero-flux, vacuum and albedo exteriors), hybrid kernel, safeguarded rule, default nodal update period 5, verification tolerances (ε_k 1e-12, ε_L2 1e-11, ε_L∞ 1e-10). Each nodal update is reported with the iteration number and k of the outer iteration it follows, the bracket of the rebuilt matrix at the current flux and the shift the next outer iteration uses; that iteration takes it. The rebuilt matrices have 22, 22 and 34 rows. Measured: 53, 51 and 51 nodal updates with 0, 51 and 5 proven brackets; all three converged (223, 212 and 207 outer iterations, δ_k ≤ 3.4e-13, residual ≤ 2.3e-13).
+**Reference:** The dominant eigenvalue of M⁻¹F of each rebuilt matrix, by a dense LU and a dense eigenvalue solve in the test (real, Perron–Frobenius).
+**Tolerance:** Every proven bracket contains the reference within 1e-12 relative (TM Eq. (4.11) is a bound in exact arithmetic; the dense eigenvalue of a few dozen rows is accurate near 1e-14); a bracket is proven exactly when the rebuilt matrix has no positive off-diagonal entry; the shift equals max(k_hi, k) + δk exactly, and the next outer iteration uses it exactly; at least one proven bracket over the three grids.
+
 ## Xenon and samarium
 **Concepts:** `XenonSamarium`
 **Comments:** 2026-11-16, orchestrator: TM §19.1 row 6, equations checked (one step of 3e4 s, relative difference below 3e-13).

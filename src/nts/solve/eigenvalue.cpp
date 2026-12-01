@@ -250,23 +250,28 @@ bound_vector(const CmfdSystem& system, const SolverOptions& options, const Paral
     }
 }
 
-// TM Eq. (4.11): the residual-corrected Collatz–Wielandt bracket of the flux phi_new, with
-// z = Mφ', over the fission rows i (those of `fission_rows`):
+// TM Eq. (4.11): the bracket of the flux phi_new, with z = Mφ', over the fission rows i (those of
+// `fission_rows`):
 //   min_i (ψ'_i − ‖z_n⁺‖∞ (Fw)_i)/z_i ≤ k_0 ≤ max_i (ψ'_i + ‖z_n⁻‖∞ (Fw)_i)/z_i,
-// where z_n⁺ and z_n⁻ are the positive and negative parts of z on the other rows. A fission row
-// with z_i ≤ 0 is undefined. The lower bound is at least 0.
+// where z_n⁺ and z_n⁻ are the positive and negative parts of z on the other rows. With `f_w` (F w
+// of a bound vector w > 0 with M w ≥ 1) the correction terms are included and the bracket is a
+// bound. Without it (nullptr) they are dropped: min_i ψ'_i/z_i to max_i ψ'_i/z_i is an estimate,
+// not a bound (1.10). A fission row with z_i ≤ 0 or non-finite is undefined. The lower bound is at
+// least 0.
 [[nodiscard]] NodeBounds
-corrected_bounds(const SparseMatrix& migration, const Eigen::VectorXd& phi_new,
-                 const Eigen::VectorXd& psi_new, const std::vector<bool>& fission_rows,
-                 const Eigen::VectorXd& f_w, const Parallelism& parallelism) {
+fission_row_bounds(const SparseMatrix& migration, const Eigen::VectorXd& phi_new,
+                   const Eigen::VectorXd& psi_new, const std::vector<bool>& fission_rows,
+                   const Eigen::VectorXd* f_w, const Parallelism& parallelism) {
     Eigen::VectorXd z;
     parallel_multiply(migration, phi_new, z, parallelism);
     double positive_part = 0.0;
     double negative_part = 0.0;
-    for (Eigen::Index i = 0; i < z.size(); ++i) {
-        if (!fission_rows[static_cast<std::size_t>(i)]) {
-            positive_part = std::max(positive_part, z[i]);
-            negative_part = std::max(negative_part, -z[i]);
+    if (f_w != nullptr) {
+        for (Eigen::Index i = 0; i < z.size(); ++i) {
+            if (!fission_rows[static_cast<std::size_t>(i)]) {
+                positive_part = std::max(positive_part, z[i]);
+                negative_part = std::max(negative_part, -z[i]);
+            }
         }
     }
     NodeBounds bounds;
@@ -278,11 +283,13 @@ corrected_bounds(const SparseMatrix& migration, const Eigen::VectorXd& phi_new,
             ++bounds.undefined;
             continue;
         }
-        bounds.lowest = std::min(bounds.lowest, (psi_new[i] - (positive_part * f_w[i])) / z[i]);
-        bounds.highest = std::max(bounds.highest, (psi_new[i] + (negative_part * f_w[i])) / z[i]);
+        const double low = f_w == nullptr ? psi_new[i] : psi_new[i] - (positive_part * (*f_w)[i]);
+        const double high = f_w == nullptr ? psi_new[i] : psi_new[i] + (negative_part * (*f_w)[i]);
+        bounds.lowest = std::min(bounds.lowest, low / z[i]);
+        bounds.highest = std::max(bounds.highest, high / z[i]);
     }
-    if (!std::isfinite(positive_part) || !std::isfinite(negative_part) ||
-        !std::isfinite(bounds.highest)) {
+    if (!std::isfinite(bounds.highest) ||
+        (f_w != nullptr && (!std::isfinite(positive_part) || !std::isfinite(negative_part)))) {
         ++bounds.undefined;
     }
     bounds.lowest = std::max(bounds.lowest, 0.0);
@@ -303,8 +310,9 @@ struct WielandtShift {
         NTS_ASSERT(k_s > 0.0, "the shifted eigenvalue must be positive");
         return {.k_s = k_s, .inv_k_s = 1.0 / k_s};
     }
-    // TM Eq. (4.12): k_s = max(k_hi, k) + δk. k_hi is +inf until the bracket has a bound since the
-    // last matrix change, so the shift is then +inf: the unshifted power iteration, 1/k_s = 0.
+    // TM Eq. (4.12): k_s = max(k_hi, k) + δk. k_hi is +inf when the bracket held gives no bound
+    // (the first outer iteration of a solve, or an undefined bracket after a nodal update), so the
+    // shift is then +inf: the unshifted power iteration, 1/k_s = 0.
     const double k_s = std::max(k_hi, k) + delta_k;
     return {.k_s = k_s, .inv_k_s = std::isinf(k_s) ? 0.0 : 1.0 / k_s};
 }
@@ -400,8 +408,39 @@ iteration_bracket(const SparseMatrix& m, const Eigen::VectorXd& psi, const Eigen
                   const std::vector<bool>& fission_rows, const std::optional<Eigen::VectorXd>& f_w,
                   double inv_k, double inv_k_s, const Parallelism& parallelism) {
     const NodeBounds bounds =
-        f_w ? corrected_bounds(m, phi_new, psi_new, fission_rows, *f_w, parallelism)
+        f_w ? fission_row_bounds(m, phi_new, psi_new, fission_rows, &*f_w, parallelism)
             : node_bounds(psi, psi_new, fissile, inv_k, inv_k_s, parallelism);
+    if (bounds.undefined != 0) {
+        return {0.0, std::numeric_limits<double>::infinity()};
+    }
+    return {bounds.lowest, bounds.highest};
+}
+
+// TM §4.7: the bracket is proven when it is Eq. (4.11) with a bound vector and is defined.
+[[nodiscard]] bool bracket_is_proven(const std::optional<Eigen::VectorXd>& f_w, double bracket_hi) {
+    return f_w.has_value() && std::isfinite(bracket_hi);
+}
+
+// TM §4.7 at a nodal update: the M-matrix test and the bound vector restart on the rebuilt matrix
+// `active`, and, under the safeguarded rule, Eq. (4.11) is evaluated on it at the current flux φ
+// (1.10). F is unchanged by a nodal update, so ψ = Fφ serves the new matrix; the bound vector's
+// correction applies when it has one. Returns the bracket, 0 and +inf when it is undefined.
+[[nodiscard]] std::pair<double, double>
+bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
+                     const Eigen::VectorXd& psi, const std::vector<bool>& fission_rows,
+                     const SolverOptions& options, const Parallelism& parallelism, bool& m_matrix,
+                     Eigen::VectorXd& w, std::optional<Eigen::VectorXd>& f_w,
+                     std::int64_t& inner_iterations) {
+    m_matrix = has_no_positive_off_diagonal(active.migration);
+    f_w.reset();
+    if (options.wielandt_shift_rule != WielandtShiftRule::safeguarded) {
+        return {0.0, std::numeric_limits<double>::infinity()};
+    }
+    if (m_matrix) {
+        f_w = bound_vector(active, options, parallelism, w, inner_iterations);
+    }
+    const NodeBounds bounds = fission_row_bounds(active.migration, phi, psi, fission_rows,
+                                                 f_w ? &*f_w : nullptr, parallelism);
     if (bounds.undefined != 0) {
         return {0.0, std::numeric_limits<double>::infinity()};
     }
@@ -439,8 +478,9 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     std::int64_t since_update = 0;
     bool after_update = false;
     // TM §4.7: this outer iteration's bracket (Eq. (4.11)), the M-matrix test of the active
-    // matrix and, for the safeguarded rule, F w of its bound vector. All restart at the start and
-    // at each nodal update (matrix change).
+    // matrix and, for the safeguarded rule, F w of its bound vector. The M-matrix test and F w
+    // restart at each nodal update (matrix change); the bracket is evaluated on the new matrix
+    // there (1.10).
     double bracket_lo = 0.0;
     double bracket_hi = std::numeric_limits<double>::infinity();
     bool m_matrix = has_no_positive_off_diagonal(system.migration);
@@ -508,7 +548,8 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
                                           .shifted_eigenvalue = shift.k_s,
                                           .k_eff = k,
                                           .lower_bound = bracket_lo,
-                                          .upper_bound = bracket_hi});
+                                          .upper_bound = bracket_hi,
+                                          .bracket_proven = bracket_is_proven(f_w, bracket_hi)});
         }
 
         ++since_update;
@@ -528,16 +569,23 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
             active = &*rebuilt;
             since_update = 0;
             updated = true;
-            // A new matrix restarts the bracket, the M-matrix test and the bound vector (TM §4.7).
-            bracket_lo = 0.0;
-            bracket_hi = std::numeric_limits<double>::infinity();
-            m_matrix = has_no_positive_off_diagonal(active->migration);
-            f_w.reset();
-            if (safeguarded && m_matrix) {
-                f_w = bound_vector(*active, options, parallelism, w, conv.inner_iterations);
-            }
+            std::tie(bracket_lo, bracket_hi) =
+                bracket_after_update(*active, phi, psi_new, fission_rows, options, parallelism,
+                                     m_matrix, w, f_w, conv.inner_iterations);
         }
         after_update = updated;
+        if (updated && observer) {
+            const double next_shift =
+                wielandt_shift(options.wielandt_shift_rule, k, bracket_hi, options.wielandt_shift)
+                    .k_s;
+            observer(OuterIterationReport{.iteration = conv.outer_iterations,
+                                          .shifted_eigenvalue = next_shift,
+                                          .k_eff = k,
+                                          .lower_bound = bracket_lo,
+                                          .upper_bound = bracket_hi,
+                                          .nodal_update = true,
+                                          .bracket_proven = bracket_is_proven(f_w, bracket_hi)});
+        }
     }
 
     // Final residual ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ with λ = 1/k (TM §4.6), on the last system.
@@ -561,7 +609,7 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     conv.eigenvalue_lower_bound = bracket_lo;
     conv.eigenvalue_upper_bound = bracket_hi;
     conv.m_matrix = m_matrix;
-    conv.eigenvalue_bracket_proven = safeguarded && f_w.has_value() && std::isfinite(bracket_hi);
+    conv.eigenvalue_bracket_proven = safeguarded && bracket_is_proven(f_w, bracket_hi);
     conv.non_positive_flux_entries = non_positive_flux_entries(phi, parallelism);
     solution.final_system = std::move(rebuilt);
     solution.flux.assign(phi.data(), phi.data() + phi.size());

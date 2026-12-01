@@ -37,57 +37,6 @@
 namespace nts::test {
 namespace {
 
-struct Grid {
-    std::string name;
-    ReactorDescription reactor;
-    std::vector<NodeCrossSections> xs;
-};
-
-// Fuel everywhere except the last x column, which is reflector.
-[[nodiscard]] Grid make_grid(std::string name, ReactorDescription reactor) {
-    Grid grid{.name = std::move(name), .reactor = std::move(reactor), .xs = {}};
-    const std::size_t nx = grid.reactor.nx();
-    for (std::size_t node = 0; node < grid.reactor.node_count(); ++node) {
-        const std::size_t i = grid.reactor.node_positions[node] % nx;
-        grid.xs.push_back(i + 1 == nx ? example_reflector() : example_fuel());
-    }
-    return grid;
-}
-
-// Three small heterogeneous problems on non-uniform meshes with excluded positions. Each
-// bounding-face kind (reflective, vacuum, zero flux, albedo) appears in every problem, and the
-// exterior faces of the excluded positions are zero flux, vacuum and albedo in turn. Face order:
-// x-, x+, y-, y+, z-, z+.
-[[nodiscard]] std::vector<Grid> grids() {
-    std::vector<Grid> result;
-    // Position 11 = (x 2, y 1, z 1) excluded: an edge notch.
-    result.push_back(make_grid(
-        "zero_flux_exterior",
-        make_reactor({4.0, 8.0, 12.0}, {10.0, 14.0}, {10.0, 14.0},
-                     {boundary(BoundaryKind::reflective), boundary(BoundaryKind::vacuum),
-                      boundary(BoundaryKind::zero_flux), boundary(BoundaryKind::albedo, {0.3, 0.6}),
-                      boundary(BoundaryKind::vacuum), boundary(BoundaryKind::reflective)},
-                     boundary(BoundaryKind::zero_flux), {11})));
-    // Position 0 = (x 0, y 0, z 0) excluded: a corner.
-    result.push_back(make_grid(
-        "vacuum_exterior",
-        make_reactor({6.0, 3.0, 9.0}, {12.0, 5.0}, {7.0, 15.0},
-                     {boundary(BoundaryKind::vacuum), boundary(BoundaryKind::albedo, {0.5, 0.2}),
-                      boundary(BoundaryKind::reflective), boundary(BoundaryKind::zero_flux),
-                      boundary(BoundaryKind::albedo, {0.1, 0.4}), boundary(BoundaryKind::vacuum)},
-                     boundary(BoundaryKind::vacuum), {0})));
-    // Position 4 = (x 1, y 1, z 0) excluded: a hole with exterior faces on four sides and above.
-    result.push_back(make_grid(
-        "albedo_exterior",
-        make_reactor({5.0, 10.0, 7.0}, {4.0, 9.0, 6.0}, {8.0, 16.0},
-                     {boundary(BoundaryKind::zero_flux), boundary(BoundaryKind::reflective),
-                      boundary(BoundaryKind::albedo, {0.2, 0.7}), boundary(BoundaryKind::vacuum),
-                      boundary(BoundaryKind::reflective),
-                      boundary(BoundaryKind::albedo, {0.6, 0.3})},
-                     boundary(BoundaryKind::albedo, {0.4, 0.7}), {4})));
-    return result;
-}
-
 [[nodiscard]] std::vector<double> node_volumes(const ReactorDescription& reactor) {
     const std::size_t nx = reactor.nx();
     const std::size_t ny = reactor.ny();
@@ -109,7 +58,7 @@ struct Forward {
     CmfdSystem final_system;
 };
 
-[[nodiscard]] Forward solve_forward(const Grid& grid, const SolverOptions& options) {
+[[nodiscard]] Forward solve_forward(const HeterogeneousGrid& grid, const SolverOptions& options) {
     const Parallelism serial = Parallelism::serial();
     CmfdCoupling coupling = make_cmfd_coupling(grid.reactor, grid.xs);
     const CmfdSystem system = assemble_cmfd_system(grid.reactor, coupling, grid.xs, serial);
@@ -182,7 +131,8 @@ struct Oracle {
 // (eigenvalues of transposed matrices; the iteration converges k to 1e-12); both agree with the
 // dense oracle within 1e-10; every adjoint unknown is positive and matches the oracle within 1e-9
 // relative (fission source converged to 1e-10 in L∞).
-void expect_adjoint_matches_oracle(const Grid& grid, KernelChoice kernel, WielandtShiftRule rule) {
+void expect_adjoint_matches_oracle(const HeterogeneousGrid& grid, KernelChoice kernel,
+                                   WielandtShiftRule rule) {
     SCOPED_TRACE(grid.name);
     SolverOptions options = verification_options();
     options.kernel = kernel;
@@ -238,14 +188,14 @@ class AdjointVerification : public testing::TestWithParam<WielandtShiftRule> {};
 
 // Finite differences (D̂ = 0).
 TEST_P(AdjointVerification, FiniteDifferenceMatchesForwardEigenvalueAndDenseOracle) {
-    for (const Grid& grid : grids()) {
+    for (const HeterogeneousGrid& grid : heterogeneous_grids()) {
         expect_adjoint_matches_oracle(grid, KernelChoice::finite_difference, GetParam());
     }
 }
 
 // The hybrid kernel, on the system of its last nodal update (D̂ frozen); M is not symmetric.
 TEST_P(AdjointVerification, HybridMatchesForwardEigenvalueAndDenseOracleOnTheFinalSystem) {
-    for (const Grid& grid : grids()) {
+    for (const HeterogeneousGrid& grid : heterogeneous_grids()) {
         expect_adjoint_matches_oracle(grid, KernelChoice::hybrid, GetParam());
     }
 }
@@ -256,7 +206,7 @@ TEST_P(AdjointVerification, HybridMatchesForwardEigenvalueAndDenseOracleOnTheFin
 // makes φ*_1/φ_1 follow V^{±1}. Within 1e-9 relative per node.
 TEST_P(AdjointVerification, FastAdjointIsProportionalToFastForwardFluxOnANonUniformMesh) {
     const NodeCrossSections fuel = make_cross_sections(1.4, 0.4, 0.010, 0.08, 0.0, 0.006, 0.0);
-    Grid grid = make_grid(
+    HeterogeneousGrid grid = make_heterogeneous_grid(
         "self_adjoint",
         make_reactor({3.0, 12.0, 6.0}, {4.0, 9.0}, {5.0, 20.0},
                      {boundary(BoundaryKind::reflective), boundary(BoundaryKind::vacuum),
