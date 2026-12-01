@@ -54,7 +54,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 1 | Obtain | IAEA 2D and 3D PWR specifications, reference eigenvalues and assembly powers | Scope 5 | Done 2026-11-27: ANL-7416 Supplement 2 from IAEA INIS; references and tolerances set by the Captain (plan §5) |
 | DM1 | Decide | P2: reflector data, discontinuity factors, form functions and rodded data generated now | Start | Decided 2026-11-19: yes |
 | DM1 | Decide | O5: effective or physical delayed-neutron fractions | Start | Decided 2026-11-19: effective fractions tallied into the library |
-| DM1 | Run | Machine time for the sizing campaign | Scope 1 | Done 2026-11-20: 64 cores until 2026-11-23 10:00, used on adama (186 of 653 runs). Relaunch of 107 priority runs approved 2026-12-01 on banyan (24 runners with `--limit 5`: 120 runs, about 3.7 h); launch prepared, not yet launched |
+| DM1 | Run | Machine time for the sizing campaign | Scope 1 | Done 2026-11-20: 64 cores until 2026-11-23 10:00, used on adama (186 of 653 runs). Relaunch done 2026-12-01 on banyan (24 runners with `--limit 5`): 120 runs, 0 failed, median 33 min per run; copied to `DM1_sizing/sizing`, all 310 statepoints match their sha256 |
 | DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 | Open |
 | DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
 | DM1 | Run | Run list | Scope 3 | Open |
