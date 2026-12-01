@@ -1792,8 +1792,9 @@ cladding ($R_{ci}$ to $R_{co}$).
 ### 14.2 Heat source [OURS]
 
 The thermal power of node m is $P_T^m=V^mq_T^m$ with $q_T$ from (12.1). A fraction $\eta_c$
-is deposited directly in the coolant by gamma rays and neutron slowing down; the rest is
-released in the pellets of the $N_{fr}$ fuel rods of the node, uniformly over the pellet
+is deposited outside the pellets, in the coolant and the cladding, by gamma rays, the
+electrons they set moving, and neutron slowing down; it enters the coolant directly. The rest
+is released in the pellets of the $N_{fr}$ fuel rods of the node, uniformly over the pellet
 cross section:
 
 $$
@@ -1802,9 +1803,14 @@ Q_\gamma^m=\eta_c\,P_T^m .
 \tag{14.2}
 $$
 
-$\eta_c$ is an input of the order of 0.02 to 0.03. Neither reference document states its
-value [O10]. A radially uniform source is adequate for fresh fuel; the rim peaking of burnt
-fuel belongs with depletion.
+$\eta_c$ is an input. Neither reference document states its value [O10]. The DM1 sizing
+campaign's photon run (A16 at the nominal state, ENDF/B-VII.1) gives 0.038: 0.028 in the
+borated water and 0.010 in the Zircaloy, of the total heating. The cladding share is counted
+in $\eta_c$ because it leaves the pellet; at steady state it reaches the coolant through the
+cladding anyway, and putting it in the coolant directly keeps it out of the pellet
+temperatures (about 6 K at the centreline). (Changed 2026-12-01, the Captain's decision; was:
+deposited directly in the coolant, of the order of 0.02 to 0.03.) A radially uniform source
+is adequate for fresh fuel; the rim peaking of burnt fuel belongs with depletion.
 
 ### 14.3 Radial mesh [OURS]
 
@@ -2847,8 +2853,8 @@ are deferred, as their recommendations say.
 | O6 | Meaning of the boron knob in a transient | Uniform imposed concentration; injection with transport (§17.7) | **Adopted 2026-11-16:** injection, with uniform as the first step |
 | O7 | Transverse leakage beyond a non-reflective external face | Zero-leakage ghost node; flat extension | **Adopted 2026-11-16:** ghost node (used in §19.1 item 1) |
 | O8 | Threshold $\varepsilon_k$ of the ANM/NEM switch | Input; default to be fixed by a scan on IAEA 3D and BEAVRS | **Adopted 2026-11-16:** input, default 0.01 until the scan |
-| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1 |
-| O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run |
+| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data |
+| O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
 | O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻² |
 | O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4 |
 | O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 5 | **Deferred 2026-11-16** to stage 5; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
