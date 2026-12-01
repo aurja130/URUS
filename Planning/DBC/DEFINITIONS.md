@@ -102,6 +102,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |
 | cross flow | Lateral flow between neighbouring assemblies; optional. | TM §15.9 |
 | IAPWS-IF97 | The industrial formulation of water and steam properties the engine uses. | Vision §2.2; TM §16.1 |
+| water property envelope | The states at which the engine evaluates water properties: 273.15 K ≤ T ≤ 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa, liquid (IAPWS-IF97 region 1) or vapour (region 2); a state outside it, or a (p, h) state inside the two-phase dome, is an error that names the state. | TM §16.1; milestone 2 plan §3 2.1, 2026-12-01 |
+| backward equation | An IAPWS-IF97 equation that gives T directly from (p, h); it agrees with the basic equation only to its stated consistency, so the engine follows it with Newton steps on h(p, T). | IAPWS R7-97(2012) §5.2, §6.3; TM §16.1 |
+| critical enhancement | The part of the viscosity (μ₂) or thermal conductivity (λ₂) that grows near the critical point; the engine sets μ₂ = 1 and computes λ₂ by the industrial recipe of IAPWS R15-11 §3.1. | IAPWS R12-08 §3; R15-11 §3.1 |
 | closure correlation | An empirical relation that closes the balance equations: heat transfer, friction, drift-flux parameters, critical heat flux. | TM §16 |
 | heat transfer coefficient | The ratio of wall heat flux to the difference between wall and coolant temperature. | TM §16.3 |
 | DNB ratio | The ratio of the critical heat flux to the actual heat flux, reported as a margin and never fed back. **Open:** the critical heat flux correlation is chosen when fidelity work starts. | O13; TM §16.5 |

@@ -126,17 +126,53 @@ builds or changes; at contract freeze those nodes become `partial`.
 
 ### 2.1 Water properties
 
-**State.** Not started. Needs the IAPWS documents (§1.3).
+**State.** In progress since 2026-12-01 on `milestone-2.1`; contract frozen 2026-12-01. The
+three IAPWS releases were obtained from iapws.org on 2026-12-01: R7-97(2012) (IAPWS-IF97),
+R12-08 (viscosity) and R15-11 (thermal conductivity), kept in `Resources/iapws/`.
 
 **Builds.** `WaterProperties` (TM §16.1): IAPWS-IF97 regions 1 and 2 (ρ, h, c_p, T from
 (p, T)), the backward equations T(p, h) of regions 1 and 2, region 4 (T_sat(p), p_sat(T)),
 saturated liquid and vapour properties, viscosity and thermal conductivity. Range: up to
 16.5 MPa and 623.15 K (TM §16.1); outside, an error that names the state. After the backward
-equation, Newton steps on h(p, T) until |h(p, T) − h| ≤ 1e-12 |h|; TM §16.1 expects one step
-to suffice, and the test records how many are taken.
+equation, Newton steps on h(p, T) until |h(p, T) − h| ≤ 1e-12 max(|h|, R T); TM §16.1 expects
+one step to suffice, and the test records how many are taken.
+
+**Contract** (C++ only; no file format changes). Units Pa, K, J kg⁻¹, kg m⁻³, Pa s,
+W m⁻¹ K⁻¹.
+
+- Formulation (namespace `nts::th::if97`). Region 1, IF97 Eq. (7), and region 2, Eq. (15),
+  give v, ρ, h, u, s, c_p, c_v, w and (∂ρ/∂p)_T from (p, T) by the relations of IF97 Tables 3
+  and 12; the backward T(p, h) of region 1, Eq. (11), and of subregions 2a, 2b, 2c, Eqs.
+  (22)–(24), split at 4 MPa and by the B2bc equation, Eqs. (20) and (21); region 4, Eqs.
+  (30) and (31). These functions evaluate their equations wherever they are called, with no
+  range check, so that the verification tables are reproduced at their own states, several of
+  which lie outside the envelope (region 1 at 80 MPa, IF97 Table 5; region 2 at 700 K,
+  Table 15).
+- Transport (namespace `nts::th`). Viscosity: R12-08 Eq. (10) with μ₂ = 1 (§3, industrial
+  use). Thermal conductivity: R15-11 Eq. (15) with λ₂ by its §3.1 (industrial use): c_p, c_v
+  and (∂ρ/∂p)_T from IF97, ζ(T_R, ρ) from Eqs. (25) and (26), μ from the industrial viscosity,
+  and the bounds of its footnote 2.
+- The water property envelope (namespace `nts::th`, the `WaterProperties` node): 273.15 K ≤ T
+  ≤ 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa. A (p, T) state is liquid (region 1) when
+  p ≥ p_sat(T), else vapour (region 2). A (p, h) state is liquid for h ≤ h_f(p) and vapour for
+  h ≥ h_g(p), its T from the backward equation and Newton steps on h(p, T) of that region
+  until |h(p, T) − h| ≤ 1e-12 max(|h|, R T), at most 8 steps (an invariant check), the step
+  count returned with the state. Saturation at p: T_sat and the saturated liquid and vapour
+  states; p_sat(T). A state outside the envelope, a non-finite argument, and a (p, h) state
+  between h_f(p) and h_g(p) return an error (`std::expected`) whose message names the state;
+  the two-phase mixture is built by 2.2 (homogeneous equilibrium model) from the saturation
+  states. Viscosity and thermal conductivity of an envelope state.
+- The coefficient tables are copied into the source from the releases, each with its release,
+  table and equation; the IAPWS copyright notice of each release allows publication with
+  attribution.
+- Not built: regions 3 and 5, the metastable-vapour equation, the backward T(p, s), the B23
+  boundary (needed only above 623.15 K), surface tension (drift flux, milestone 5).
 
 **Acceptance.** Every value of the release's verification tables for regions 1, 2 and 4, the
-backward equations and the transport properties (§5); round trips T → h → T and
+backward equations and the transport properties (§5): IF97 Tables 5, 7, 15, 24, 35 and 36 and
+the B2bc check point of its §6.3; R12-08 Table 4; R15-11 Table 4, the λ₀ and λ₁ of its
+Table 5, Tables 7 and 8. Not applicable: R12-08 Table 5 and the λ₂ of R15-11 Table 5 (both use
+IAPWS-95 at the critical point) and R15-11 Table 9 (region 3). Round trips T → h → T and
 p → T_sat → p; out-of-range states rejected with a diagnostic; floating-point traps clean on
 all presets.
 
@@ -293,7 +329,9 @@ production ones; every result carries its convergence state.
 | Case | Reference | Tolerance | Justification |
 |---|---|---|---|
 | IAPWS-IF97 verification tables | The release's tables (regions 1, 2, 4, backward equations) and those of the transport releases | Every printed digit: half a unit in the last printed place | The tables are computed values rounded to 9 significant digits; a correct double-precision evaluation reproduces them |
-| Backward consistency | h(p, T(p, h)) | 1e-12 relative after the Newton steps | TM §16.1: energy balances close to round-off |
+| Backward consistency | h(p, T(p, h)) | 1e-12 max(\|h\|, R T) after the Newton steps | TM §16.1: energy balances close to round-off. The floor R T (h/(RT) = τγ_τ is IF97's own scale) keeps the test meaningful where h passes through zero near 273.15 K |
+| Round trip T → h → T | T(p, h(p, T)) over the envelope, liquid and vapour | 1e-8 K | The stop test bounds the error by 1e-12 × 3.2e6 J kg⁻¹ / c_p ≥ 1.9e3 J kg⁻¹ K⁻¹, 1.7e-9 K; Newton converges quadratically, so the observed error is round-off |
+| Round trip p → T_sat → p | p_sat(T_sat(p)) from p_sat(273.15 K) to 16.5 MPa | 1e-12 relative | Eqs. (30) and (31) solve the same quadratic (IF97 §8.1); only round-off remains |
 | Channel energy balance | Σ Q_k against W (h_out − h_in), per channel and core | 1e-12 relative | (15.8) is a telescoping sum; only round-off remains |
 | Enthalpy rise | h_out = h_in + P/W for any axial power shape | 1e-12 relative | Same |
 | Pressure-drop terms | Reference script: acceleration, gravity, friction and form loss of (15.9) evaluated independently on one channel | 1e-10 relative per term and in total | Same formulas, independent code; the margin covers the converged pressure sweep (1e-12) |
@@ -365,3 +403,4 @@ guard at every batch boundary.
 | 2026-12-01 | First version, a draft with the Start decisions P3, P4, P5, P8 and Proposals 1–4 and the coupled convergence test (§1.2) for the Captain's approval. |
 | 2026-12-01 | §1.2 restructured at the Captain's request: Proposals 1–5 (the coupled convergence test is Proposal 5) stay open after approval, each with its due point and state. |
 | 2026-12-01 | Approved by the Captain, with Proposals 1–5 open. Branch `milestone-2` created from `main`; 2.1 starts in its own session. |
+| 2026-12-01 | 2.1 started on `milestone-2.1` (from `milestone-2`); IAPWS releases obtained; contract frozen (§3 2.1). Freeze-time change: the Newton stop test on h(p, T) is 1e-12 max(\|h\|, R T) instead of 1e-12 \|h\|, which cannot be met where h is near zero at 273.15 K; two round-trip rows added to §5. `WaterProperties` and `CoreThermalHydraulics` partial. |

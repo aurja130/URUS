@@ -38,9 +38,9 @@ Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
-class Knobs,CoreThermalHydraulics,PrimaryLoop,Coupling planned
+class Knobs,PrimaryLoop,Coupling planned
 class Parallelism,ProblemInput,Neutronics,Results,Tooling implemented
-class NodalLibrary partial
+class NodalLibrary,CoreThermalHydraulics partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -49,7 +49,7 @@ class NodalLibrary partial
 | `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | planned |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | partial |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
-| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | planned |
+| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | partial |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | planned |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
@@ -333,7 +333,8 @@ WaterProperties["Water properties"] -->|properties| CoolantChannel
 Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChannel
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
-class FuelRod,CoolantChannel,FlowDistribution,CrossFlow,WaterProperties,Closures,BoronTransport planned
+class FuelRod,CoolantChannel,FlowDistribution,CrossFlow,Closures,BoronTransport planned
+class WaterProperties partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -342,7 +343,7 @@ class FuelRod,CoolantChannel,FlowDistribution,CrossFlow,WaterProperties,Closures
 | `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | planned |
 | `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | planned |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
-| `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | planned |
+| `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | partial |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | planned |
 | `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. | boron transport, boron | planned |
 
