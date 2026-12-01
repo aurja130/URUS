@@ -1,8 +1,9 @@
 # Milestone 2 Plan · Coupled steady state
 
 **Status.** Draft, 2026-12-01, for the Captain's approval. The Start decisions are hers
-(Project plan §6: P3, P4, P5, P8, decided 2026-12-01). The proposals of §1.2 are decided with
-the plan's approval. Each sub-milestone's contract freezes when its session starts (§4).
+(Project plan §6: P3, P4, P5, P8, decided 2026-12-01). The proposals of §1.2 stay open after
+the plan's approval; each is decided by its due point (§1.2). Each sub-milestone's contract
+freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). BEAVRS at hot zero power and hot full power with fuel and
 coolant feedback, critical boron, equilibrium xenon and samarium, and rod banks, on the DM1
@@ -15,7 +16,8 @@ power critical boron, 975 ppm with bank D at step 213, BEAVRS Table 21); equilib
 samarium; coupled steady state (verification, and BEAVRS hot zero power and hot full power
 with the power defect, NUREG §3.3); full-core OpenMC references at branch states (node powers
 and eigenvalue against DM2); fully inserted bank worths against BEAVRS §3.2 and NUREG §3.3.1.
-Every capability also runs on the second core (§1.2, Proposal 4). The BEAVRS hot full power
+From 2.4 on every capability also runs on the second core (Project plan §2 item 3; its form is
+Proposal 4, §1.2). The BEAVRS hot full power
 steady-state run time is recorded (P8).
 
 **Sub-milestones** (§3 gives each one's contract, acceptance and state):
@@ -46,15 +48,21 @@ node references (§1.3).
 | P5 | Validation at the beginning of cycle only: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps | 2.8 compares hot zero power critical boron, bank worths and isothermal temperature coefficients, and hot full power boron. The flux maps need the detector response (TM §13.7) and wait for milestone 5 |
 | P8 | Record the BEAVRS hot full power steady-state run time at every gate from milestone 2 on; the target is set before milestone 6 | The run record carries the wall time (2.4); the gate records it with machine, preset and thread count (§6) |
 
-### 1.2 Proposed in this plan, decided with its approval
+### 1.2 Proposed in this plan, decided by their due points
 
-| Item | Proposal | Alternative |
-|---|---|---|
-| Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm |
-| Proposal 2: build 2.6 and 2.7 before DM1 closes | Build and verify the critical boron search and equilibrium xenon and samarium on verification problems and on the development library (17,280 runs at 1e6, the full branch grid, the library tallies, no reflectors), once DM1.3 has written it under library contract version 2. Only the BEAVRS comparisons (2.8) wait for the production library and the reflector models. Project plan §3, Milestone 2 Prerequisites, changes from "DM1 closed before scope item 6" to "DM1.3 before 2.6 and 2.7 close; DM1 closed and the DM2 node references before 2.8", recorded in Project plan §7 | Keep the Project plan rule: 2.6 and 2.7 start only after DM1.7, which idles the engine work for the length of the production campaign (about 8.6 days of runs on banyan [INFERENCE], DM1 plan §2.5, plus DM1.4, DM1.6 and DM1.7) |
-| Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping |
-| Proposal 4: the second core of Project plan §2 item 3 | A core written for the purpose with `tools/inputs/`: 69 assembly positions in a 9 × 9 map with the corners excluded, a reflector ring, quarter symmetry, three axial zones with non-uniform node heights, two rod banks, a different power density, flow and bypass fraction, built from DM1 compositions (present library until DM1.3, development library after). It carries verification checks only (no reference solution): iteration-parameter independence, balances, symmetry, the boron and xenon consistency checks of §5 | The NEACRP rod-ejection benchmark's steady states, which have published critical boron and power distributions: the specification is a milestone 3 Close item not in `Resources/`; its derivative-form cross sections (PARCS Eq. (9.2)) are linear in √T_F, which a multilinear table in T_D reproduces only approximately |
-| Coupled convergence test | TM §18.2 tests (4.10) and the moderator density. This plan also tests the Doppler temperature, which the concept node `ConvergenceTest` already names, with the same relative test; TM §18.2 is amended at the 2.4 freeze | TM §18.2 as written, the Doppler temperature change only reported |
+Each proposal stays open until the Captain decides it. It is presented when the sub-milestone at
+its due point is planned and decided before that sub-milestone's contract freezes; an open
+proposal holds back only that sub-milestone. The rest of this plan is written as if each
+proposal is adopted; a different decision is recorded in §9 and the affected sections are
+rewritten in the same commit.
+
+| Item | Proposal | Alternative | Due | State |
+|---|---|---|---|---|
+| Proposal 5: coupled convergence test | TM §18.2 tests (4.10) and the moderator density. This plan also tests the Doppler temperature, which the concept node `ConvergenceTest` already names, with the same relative test; TM §18.2 is amended at the 2.4 freeze | TM §18.2 as written, the Doppler temperature change only reported | Start of 2.4 | Open |
+| Proposal 4: the second core of Project plan §2 item 3 | A core written for the purpose with `tools/inputs/`: 69 assembly positions in a 9 × 9 map with the corners excluded, a reflector ring, quarter symmetry, three axial zones with non-uniform node heights, two rod banks, a different power density, flow and bypass fraction, built from DM1 compositions (present library until DM1.3, development library after). It carries verification checks only (no reference solution): iteration-parameter independence, balances, symmetry, the boron and xenon consistency checks of §5 | The NEACRP rod-ejection benchmark's steady states, which have published critical boron and power distributions: the specification is a milestone 3 Close item not in `Resources/`; its derivative-form cross sections (PARCS Eq. (9.2)) are linear in √T_F, which a multilinear table in T_D reproduces only approximately | Start of 2.4 | Open |
+| Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping | Start of 2.5 | Open |
+| Proposal 2: build 2.6 and 2.7 before DM1 closes | Build and verify the critical boron search and equilibrium xenon and samarium on verification problems and on the development library (17,280 runs at 1e6, the full branch grid, the library tallies, no reflectors), once DM1.3 has written it under library contract version 2. Only the BEAVRS comparisons (2.8) wait for the production library and the reflector models. Project plan §3, Milestone 2 Prerequisites, changes from "DM1 closed before scope item 6" to "DM1.3 before 2.6 and 2.7 close; DM1 closed and the DM2 node references before 2.8", recorded in Project plan §7 | Keep the Project plan rule: 2.6 and 2.7 start only after DM1.7, which idles the engine work for the length of the production campaign (about 8.6 days of runs on banyan [INFERENCE], DM1 plan §2.5, plus DM1.4, DM1.6 and DM1.7) | Start of 2.6; moot if DM1 has closed by then | Open |
+| Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm | Start of 2.8; whether the bias is computed, when 2.7 closes, so that the depletion runs finish before 2.8 | Open |
 
 ### 1.3 Prerequisites and when they are presented
 
@@ -100,7 +108,8 @@ Unchanged from `CODING_STANDARDS.md` and milestone 1 plan §2. Additions:
 | Verification | 1e-12 | 1e-11 | 1e-10 | 1e-10 | 1e-8 ppm | 1e-9 K | 1e-12 | Every verification case of §5 |
 
 Justification. The first three are milestone 1's. TM §18.2 applies "the same relative test"
-to ρ_m, so it takes ε_L∞; T_D follows it (§1.2). ε_B: at hot zero power BEAVRS Table 22 gives
+to ρ_m, so it takes ε_L∞; T_D follows it (Proposal 5; if it is not adopted, T_D is reported, not
+tested). ε_B: at hot zero power BEAVRS Table 22 gives
 788 pcm for the 73 ppm between all rods out and bank D in, 10.8 pcm/ppm, so 0.05 ppm is
 0.5 pcm, the size of ε_k, and 1000 times below the 50 ppm acceptance of §5. Fuel rod: 1e-3 K
 moves k by about 3e-3 pcm at a Doppler coefficient of a few pcm per kelvin [INFERENCE]. The
@@ -181,7 +190,7 @@ order 2 with the Fink conductivity, heat to the coolant equal to the node power 
 **Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state: the bypass
 for radial reflector nodes, the channel inlet below the core, the channel outlet above it);
 `SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
-4); `ConvergenceTest` (§2.1, §1.2); the core energy balance in `BalanceChecks`. The
+4); `ConvergenceTest` (§2.1, Proposal 5); the core energy balance in `BalanceChecks`. The
 under-relaxation of node powers (Dem Eq. (6.26)) is available and off by default. Feedback can
 be switched off, in which case the node states are stated as in version 2.
 
@@ -227,7 +236,8 @@ that rod cusping is uncorrected (P4).
 
 ### 2.6 Critical boron
 
-**State.** Not started. Closes after DM1.3 (Proposal 2).
+**State.** Not started. Closes after DM1.3 if Proposal 2 is adopted; otherwise starts after DM1
+closes.
 
 **Builds.** `CriticalBoron` (TM §6.3): the secant step (6.1) at each nodal or thermal-hydraulic
 update, no outer iterations of its own; the second start point from an input boron-worth
@@ -241,7 +251,8 @@ hot zero power on the development library as a code-path exercise.
 
 ### 2.7 Equilibrium xenon and samarium
 
-**State.** Not started. Closes after DM1.3 (Proposal 2).
+**State.** Not started. Closes after DM1.3 if Proposal 2 is adopted; otherwise starts after DM1
+closes.
 
 **Builds.** `XenonSamarium`, equilibrium part (TM §10.1, §10.2, §10.4, §10.5): (10.3)
 re-evaluated at every nodal or thermal-hydraulic update, (10.9) on the absorption cross
@@ -337,7 +348,7 @@ guard at every batch boundary.
 
 | Risk | Consequence | Mitigation |
 |---|---|---|
-| DM1 production campaign or reflector models late | 2.8 waits | Proposal 2: 2.1–2.7 proceed on verification problems and the development library |
+| DM1 production campaign or reflector models late | 2.8 waits | Proposal 2, if adopted: 2.1–2.7 proceed on verification problems and the development library |
 | DM2 not started in time | The DM2 rows of §5 not run at the gate | DM2's Start items presented when 2.4 closes (§1.3) |
 | A source cannot be obtained (IAPWS, friction, MATPRO, loss coefficients, ANSI/ANS-19.6.1) | The sub-milestone that needs it stops, never a guessed value (Project plan §5) | Alternatives named in §1.3 (Rehme from Kolev; constant cladding conductivity in verification); reported with the item |
 | Burnup bias larger than the 40 ppm scale | Hot full power comparison inconclusive | The optional depletion runs compute it; until then the comparison is labelled indicative |
@@ -352,3 +363,4 @@ guard at every batch boundary.
 | Date | Change |
 |---|---|
 | 2026-12-01 | First version, a draft with the Start decisions P3, P4, P5, P8 and Proposals 1–4 and the coupled convergence test (§1.2) for the Captain's approval. |
+| 2026-12-01 | §1.2 restructured at the Captain's request: Proposals 1–5 (the coupled convergence test is Proposal 5) stay open after approval, each with its due point and state. |
