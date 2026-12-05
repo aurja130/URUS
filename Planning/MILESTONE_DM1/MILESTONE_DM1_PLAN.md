@@ -4,7 +4,7 @@
 problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
-the Captain grants. DM1.1 started and closed 2026-12-01.
+the Captain grants. DM1.1 started and closed 2026-12-01. DM1.2 started 2026-12-05.
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -73,8 +73,8 @@ DM1.3 and runs after DM1.5 on the same machine.
 |---|---|---|---|
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
 | Run | Machine time for the 8 confirmation runs (one round of about 35–60 min on banyan) | DM1.1 | Approved 2026-12-01 (option B); run 2026-12-01 (8 runs, 0 failed, 20–27 min each) |
-| Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | With this plan |
-| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | With this plan |
+| Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | Approved 2026-12-05; not launched |
+| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Approved 2026-12-05; done 2026-12-05: U-234, U-235, U-238 extracted (the fuel's uranium nuclides; BEAVRS fuel has no U-236) |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
 | Approve data | The decay-heat group constants (L8) | DM1.3 | Open |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Open |
@@ -286,6 +286,42 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** ω_D with its uncertainty, or ω_D against power; the 1200–2500 K interval
   error against 50 pcm; η_c at low density against 0.038. Each to the Captain as a decision
   when it changes an engine input or the grid.
+- **Contract frozen 2026-12-05.** Node `LatticeGeneration` `partial` (unchanged). `FuelRod`
+  stays `planned`: DM1.2 measures the value of ω_D that it will use, and builds none of it.
+- **Data.** Windowed multipole files of U-234, U-235 and U-238 join the nuclear-data pack
+  (sha256 in its manifest, listed in its `cross_sections.xml`); OpenMC reads them only in runs
+  that switch multipole on. Oxygen and the non-fuel nuclides keep pointwise data, so the
+  non-fuel part of every run equals the production model, and all multipole runs share one
+  moderator and cladding state. The production pin (§2.4) is unchanged: its files keep their
+  checksums.
+- **Pellet profile.** The steady discrete profile of TM §14.3–14.4 with ten equal-area rings,
+  the UO₂ conductivity of TM §14.7 with the porosity factor (porosity from the BEAVRS fuel
+  density and the UO₂ theoretical density 10.96 g/cm³), a uniform source, and the centreline
+  and surface temperatures of TM Eq. 14.9. The surface temperature at linear power q′ is
+  T_fs = 580 K + q′·R_out, with R_out the gap (5,700 W m⁻² K⁻¹), cladding (16.5 W m⁻¹ K⁻¹)
+  and wall (34,000 W m⁻² K⁻¹) resistances in series: assumptions of DM1.2 giving typical
+  fresh-fuel surface temperatures, not engine defaults (the cladding conductivity is O11).
+  ω_D is a ratio of temperature differences and moves by about 0.003 when T_fs moves by
+  200 K [INFERENCE: √T weighting of a linear-in-r² profile], below its resolution.
+- **Runs** (campaign `doppler`, 2e7 active histories each, as the sizing scans; every state
+  nominal except as stated):
+
+| # | Runs | Count | Purpose |
+|---|---|---|---|
+| 1 | A16 uniform fuel temperature, multipole: 294, 600, 900, 1200, 1500, 1800, 2100, 2500 K | 8 | Uniform curve for ω_D; the 1200–2500 K interval measured at 1500, 1800, 2100 K |
+| 2 | C31-20 uniform, multipole: 600, 900, 1200, 1500 K | 4 | Uniform curve for the C31-20 profile run |
+| 3 | Profile runs, multipole: A16 at centre-to-surface rises of 300, 600, 900 K; C31-20 at 600 K | 4 | ω_D and its dependence on power |
+| 4 | C31-20 at 0.5 g/cm³, photon transport, pointwise data | 1 | η_c at low density |
+| 5 | A16-B4C uniform, multipole: 1200, 1500, 1800, 2100, 2500 K | 5 | Proposed addition, the Captain's call at launch: measures the 1200–2500 K interval where DM1.1 predicted its worst error (−41 ± 20 pcm) |
+
+  The plan's "about 21" counted the data-temperature runs of the fuel-axis check apart from
+  the A16 uniform references; they are the same runs.
+- **Analysis.** T_eff of each profile run from a weighted fit k = a + b√T + cT to its
+  composition's uniform runs at 600–1500 K (piecewise-linear interpolation in √T as a
+  cross-check); ω_D = (T_eff − T_fs)/(T_cl − T_fs) (TM Eq. 14.10). The four agree when each
+  lies within 2σ of their weighted mean. Interval errors with the DM1.1 metric (relative error
+  of k_2g, noise from the k_2g spread ratio 0.80 of SIZING_ANALYSIS §8). η_c = 1 − fuel share
+  of the heating tally.
 
 ### DM1.3 Library contract version 2 and the lattice library writer
 
@@ -375,3 +411,4 @@ updated.
 | 2026-12-01 | First draft, for the Captain's approval. |
 | 2026-12-01 | Approved by the Captain with the proposals of §1.2. §2.4 corrected: the campaign build is OpenMC 0.15.3 (conda-forge), not the laptop's 0.15.4-dev94. DM1.1 frozen; its launch uses `--limit 5` (120 runs). |
 | 2026-12-01 | DM1.1 closed: the 8 confirmation runs (the Captain's option B) show the four exceedances were noise; the production grid meets 50 pcm per axis at ρ ≥ 0.5. |
+| 2026-12-05 | The Captain approved the DM1.2 prerequisites (windowed multipole extraction, machine time). DM1.2 frozen: 17 runs plus a proposed block of 5 A16-B4C runs; pellet surface temperatures from stated resistances. |
