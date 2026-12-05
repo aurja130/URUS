@@ -22,6 +22,9 @@ add_library(nts_core STATIC
     nts/solve/eigenvalue.cpp
     nts/solve/inner_solve.cpp
     nts/solve/steady_state.cpp
+    nts/th/closures.cpp
+    nts/th/coolant_channel.cpp
+    nts/th/flow_distribution.cpp
     nts/th/iapws_transport.cpp
     nts/th/if97.cpp
     nts/th/water_properties.cpp
