@@ -2217,15 +2217,22 @@ p. 119), which he states for $5000<\mathrm{Re}<200\,000$; for non-circular secti
 the equivalent diameter $4r_h$ (p. 123). The BEAVRS channel at full flow runs at about
 $\mathrm{Re}=4.5\times10^5$, where (9a) lies 2 % above Koo's smooth-tube law, McAdams
 Eq. (9), $f/4=0.00140+0.125\,\mathrm{Re}^{-0.32}$, fitted for $3000<\mathrm{Re}<3\times10^6$.
-Kolev §5.2 gives Rehme's bundle friction law as the
-alternative for rod bundles. Spacer-grid and nozzle loss coefficients $K_s$ are inputs;
+Kolev §5.2 gives Rehme's bundle friction law as the alternative for rod bundles. CTF, the
+subchannel code of VERA, offers the same form with $a=0.204$, $b=0.2$, citing McAdams' first
+edition of 1933 (CTF Theory Manual 4.4, Table 4), and VERA's default selects it; at
+$\mathrm{Re}=4.5\times10^5$ it gives $f=0.0151$ against 0.0136 from (9a), 11 % more. The
+BEAVRS input uses $a=0.204$ because the VERA loss coefficients below were used with it
+(decided 2026-12-05); the code default stays (9a). Spacer-grid and nozzle loss coefficients
+$K_s$ are inputs;
 BEAVRS specifies the grid geometry (BEAVRS §2.2.2) but no loss coefficients [O12]. Open
 sources found (2026-12-05): the public VERA Watts Bar Unit 1 inputs (CASL VERAin, progression
 problems 6 and 7) give 0.9070 for the Inconel end grids and 0.9065 for the Zircaloy mixing-vane
 grids, of undocumented provenance (the VERA specification CASL-U-2012-0131-004 gives the grid
 geometry only); the PSBT specification (NEA/NSC/DOC(2012)1, Table 18) gives 0.4, 0.7 and 1.0
 for simple, non-mixing-vane and mixing-vane spacers of its 5×5 test bundle. No open source
-gives assembly nozzle coefficients; VERA's PWR inputs leave them at their default 0.
+gives assembly nozzle coefficients; VERA's PWR inputs leave them at their default 0. The VERA
+values and nozzle coefficients of 0 are adopted for BEAVRS (approved 2026-12-05) and revisited
+if the results disagree with published data.
 
 Two-phase multiplier: homogeneous by default,
 $\Phi^2_{lo}=1+x\left(\rho_f/\rho_g-1\right)$, consistent with the equilibrium model; the
@@ -2240,7 +2247,7 @@ own 1930 coefficients (Winterton, Int. J. Heat Mass Transfer 41 (1998) 809). For
 McAdams recommends the equivalent diameter from the total wetted perimeter, his Eq. (24),
 over the heated-perimeter one, Eq. (23), which he calls Nusselt's conservative procedure
 (p. 200). At fixed mass flux $h_w\propto D^{-0.2}$, so the heated diameter, 12 % larger in
-BEAVRS, lowers $h_w$ by 2.3 %:
+BEAVRS, lowers $h_w$ by 2.4 %:
 
 $$
 h_w=0.023\,\mathrm{Re}^{0.8}\,\mathrm{Pr}^{0.4}\,\frac{k_l}{D_h} .
@@ -2248,7 +2255,8 @@ h_w=0.023\,\mathrm{Re}^{0.8}\,\mathrm{Pr}^{0.4}\,\frac{k_l}{D_h} .
 $$
 
 Nucleate boiling, Thom (Kolev Eq. (3.77)), with $p$ in Pa, $q''$ in W m⁻² and temperatures
-in K:
+in K, from data at 750–2000 psi, 5.17–13.79 MPa (Thom et al. 1965, as cited in CTF Theory
+Manual 4.4, §12.8):
 
 $$
 q''_w=1942\,\exp\!\left(\frac{p}{4.35\times10^{6}}\right)\left(T_w-T_\text{sat}\right)^2 .
@@ -2261,9 +2269,20 @@ between them marks the onset of nucleate boiling. The Chen correlation (Kolev §
 Eqs. (3.94)–(3.96)) is the stage-5 alternative that blends both mechanisms. In the fuel rod
 model the result enters as an effective $h_w=q''_w/(T_w-T_b)$ in (14.8). (16.1) is written
 with the hydraulic diameter, the usual convention; Kolev's Eq. (3.73) is printed with the
-heated diameter. The two differ by the ratio of heated to wetted perimeter, which the
-guide tubes make about 0.88 for the BEAVRS assembly; the choice is an input and is settled
-with the primary source.
+heated diameter, and RELAP5 uses the heated one (RELAP5/MOD3 code manual, NUREG/CR-5535
+Vol. 4, §4.2.3.1). The two differ by the ratio of heated to wetted perimeter, which the
+guide tubes make about 0.89 for the BEAVRS assembly; hydraulic, decided 2026-12-05. The
+SI constants of (16.2) differ between sources by 1.5–2 %: Kolev 1942 and $4.35\times10^6$ Pa,
+CTF Eq. (511) converted from British units 1971.6 and $4.3437\times10^6$ Pa, Collier 1949.
+
+**Ranges of the flow correlations.** The turbulent friction law (9a) is stated for
+$5000<\mathrm{Re}<2\times10^5$, (16.1) for $\mathrm{Re}>2100$ (McAdams p. 168), (16.2) for
+5.17–13.79 MPa; a BEAVRS channel runs at $\mathrm{Re}\approx4.5\times10^5$ and 15.5 MPa. These
+three are evaluated as written outside their ranges, as CTF (§12.6, §12.8) and RELAP5
+(§4.2.3.1) do, and every evaluation outside is counted per correlation and reported (decided
+2026-12-05). Material properties are clamped and counted instead (§14.7), and water states
+outside IAPWS-IF97 regions 1, 2 and 4 are errors (§16.1). Clamping (16.2) at 13.79 MPa would
+lower the boiling heat flux of BEAVRS by a third.
 
 ### 16.4 Subcooled boiling and drift-flux parameters
 
@@ -2874,7 +2893,7 @@ are deferred, as their recommendations say.
 | O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data |
 | O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
 | O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻². **Verified 2026-12-05:** MATPRO-11 Eq. (B-2.1) and NUREG/CR-5273 Vol. 4 Eq. (4.4-1) give 2.09×10⁻² |
-| O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4 |
+| O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4. **Core part approved 2026-12-05:** the VERA Watts Bar Unit 1 grid values (end 0.9070, mid 0.9065), nozzles 0, with the friction law $a=0.204$ VERA uses (§16.2); revisited if results disagree with published data |
 | O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 5 | **Deferred 2026-11-16** to stage 5; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
 | O14 | Distribution of the steam generator heat load over the tube cells | Conductance-weighted (17.7); uniform | **Adopted 2026-11-16:** (17.7) |
 
@@ -2952,8 +2971,9 @@ conductivity and surface tension releases (§16.1). Rowe, COBRA-IIIC, BNWL-1695 
 The Argonne Benchmark Problem Book, ANL-7416 Supplement 2, for the IAEA 2D and 3D PWR
 problems (§19.1, §19.2). Finnemann and Galati, NEACRP 3-D LWR core transient benchmark
 (§19.2). Langenbuch, Maurer and Werner for the LMW transient (§19.2). Homologous pump curves
-(§17.4). MATPRO, McAdams and the loss-coefficient sources were obtained on 2026-12-05 and are
-cited where used (§14.7, §16.2, §16.3).
+(§17.4). MATPRO, McAdams and the loss-coefficient sources were obtained on 2026-12-05, the CTF
+Theory Manual 4.4 and the RELAP5/MOD3 code manual (NUREG/CR-5535 Vol. 4) were added by the
+Captain the same day; all are cited where used (§14.7, §16.2, §16.3).
 
 **Property set of the NEACRP benchmark**, as used for published PARCS results, T in K:
 

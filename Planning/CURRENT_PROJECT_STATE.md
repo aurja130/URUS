@@ -69,10 +69,11 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | P5: validation limited to beginning of cycle | Start | Done 2026-12-01: yes; `VISION.md` §6 and §8 edited |
 | 2 | Decide | P8: recording the run time at every gate | Start | Done 2026-12-01: yes; target before milestone 6 |
 | 2 | Obtain | IAPWS-IF97 release with its verification tables, and the IAPWS viscosity and thermal-conductivity releases | Scope 1 | Done 2026-12-01: R7-97(2012), R12-08 and R15-11 from iapws.org, in `Resources/iapws/` |
-| 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Grids done 2026-12-05: VERA Watts Bar inputs (end 0.9070, mid 0.9065) and PSBT Table 18, in `Resources/th/`; nozzles open: no open source found, the Captain decides between 0 (VERA practice) and a value she obtains |
-| 2 | Obtain | Source of the McAdams friction factor (alternative: Rehme, Kolev §5.2); proposed in the draft plan | Scope 2 | Done 2026-12-05: McAdams, Heat Transmission, 2nd ed. 1942, Eq. (9a), in `Resources/th/`; valid to Re 2e5, BEAVRS runs at about 4.5e5 (TM §16.2) |
-| 2 | Decide | Hydraulic or heated diameter in Dittus–Boelter; proposed in the draft plan | Scope 2 | Open; material presented 2026-12-05 (TM §16.3), recommendation hydraulic |
-| 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Open |
+| 2 | Obtain | Source for spacer grid and nozzle loss coefficients | Scope 2 | Done 2026-12-05: grids from the VERA Watts Bar inputs (end 0.9070, mid 0.9065) and PSBT Table 18, in `Resources/th/`; no open source for nozzles, the Captain chose 0 (VERA practice) |
+| 2 | Obtain | Source of the McAdams friction factor (alternative: Rehme, Kolev §5.2); proposed in the draft plan | Scope 2 | Done 2026-12-05: McAdams, Heat Transmission, 2nd ed. 1942, Eq. (9a), in `Resources/th/`; valid to Re 2e5, BEAVRS runs at about 4.5e5 (TM §16.2). The BEAVRS input uses the CTF form a = 0.204 (decided 2026-12-05; plan §8.1 MC-2) |
+| 2 | Decide | Hydraulic or heated diameter in Dittus–Boelter; proposed in the draft plan | Scope 2 | Done 2026-12-05: hydraulic (TM §16.3; plan §8.1 MC-7) |
+| 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Done 2026-12-05: VERA values, nozzles 0, for now; revisited if results disagree with published data (plan §8.1 MC-1, MC-8) |
+| 2 | Decide | Flow correlations outside their range (raised 2026-12-05) | Scope 2 | Done 2026-12-05: evaluated as written and counted, as CTF and RELAP5 do (plan §2; §8.1 MC-3, MC-4) |
 | 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Done 2026-12-05: c₁ = 2.09e-2 confirmed, MATPRO-11 and NUREG/CR-5273 Vol. 4, in `Resources/th/` |
 | 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Open |
 | 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |

@@ -95,9 +95,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | enthalpy | Specific enthalpy of the coolant, the energy variable of channels and loop. | TM §15.2 |
 | flow distribution | The division of the core flow among the channels so that all have the same pressure drop. | TM §15.8 |
 | pressure drop | The pressure difference along a channel or a loop component from friction, form losses, gravity and acceleration. | TM §15.2, §16.2 |
-| form loss | The pressure loss of a local obstacle such as a spacer grid or a nozzle. Values for BEAVRS come from a generic referenced data set. | O12; TM §16.2 |
+| form loss | The pressure loss of a local obstacle such as a spacer grid or a nozzle. Values for BEAVRS: the grid coefficients of the VERA Watts Bar Unit 1 inputs, nozzles 0, revisited if results disagree with published data. (2026-12-05; before: "Values for BEAVRS come from a generic referenced data set.") | O12; TM §16.2; Captain, 2026-12-05 |
 | hydraulic diameter | D_h = 4A/P_w, four times the flow area over the wetted perimeter; the length in the friction and heat-transfer correlations. | TM §15.1 |
-| heated diameter | D_e = 4A/P_h, four times the flow area over the heated perimeter (the fuel rods only, not the guide tubes); 12 % larger than the hydraulic diameter in a BEAVRS assembly. The alternative length in Dittus–Boelter. | TM §16.3; McAdams (1942) p. 200 |
+| heated diameter | D_e = 4A/P_h, four times the flow area over the heated perimeter (the fuel rods only, not the guide tubes); 12 % larger than the hydraulic diameter in a BEAVRS assembly. Not used: Dittus–Boelter takes the hydraulic diameter (decided 2026-12-05; before: "The alternative length in Dittus–Boelter."). | TM §16.3; McAdams (1942) p. 200; Captain, 2026-12-05 |
 | loss coefficient | K, the pressure loss of a form loss divided by ½ρv²; one per spacer grid and per nozzle. | TM §16.2 |
 | bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel. | TM §15.1 |
 | onset of nucleate boiling | The point where the wall exceeds saturation enough for bubbles to form while the bulk coolant stays subcooled; the wall heat transfer switches from Dittus–Boelter to Thom there. | TM §16.3 |
@@ -111,6 +111,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | transport property | Viscosity or thermal conductivity of water or steam; the engine uses the IAPWS industrial formulations with density, heat capacities and compressibility from IAPWS-IF97. | IAPWS R12-08 §3; R15-11 §3; TM §16.1 |
 | closure correlation | An empirical relation that closes the balance equations: heat transfer, friction, drift-flux parameters, critical heat flux. | TM §16 |
 | heat transfer coefficient | The ratio of wall heat flux to the difference between wall and coolant temperature. | TM §16.3 |
+| out-of-range count | The number of evaluations of a flow correlation (friction, Dittus–Boelter, Thom) outside the range its source states, counted per correlation and reported with the result. These correlations are evaluated as written outside their range, not clamped. | Captain, 2026-12-05; TM §16.3; milestone 2 plan §2 |
+| model choice to revisit | A modelling choice no source settles, recorded with its alternative and its size at BEAVRS conditions, so that it is checked first if the results disagree with published data. | Captain, 2026-12-05; milestone 2 plan §8.1 |
 | DNB ratio | The ratio of the critical heat flux to the actual heat flux, reported as a margin and never fed back. **Open:** the critical heat flux correlation is chosen when fidelity work starts. | O13; TM §16.5 |
 | BWR | Boiling water reactor: the coolant boils in bulk inside the core, so void is the main feedback and control is by blades and recirculation flow. Not in scope; proposed for later, **Open:** decision P9. | Project plan §6 P9, 2026-11-26 |
 | critical power ratio | The BWR thermal margin: the assembly power at which dryout would begin, over the actual power; plays the role the DNB ratio plays for a PWR. | Project plan §6 P9, 2026-11-26 |
@@ -144,7 +146,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | convergence state | Iteration counts, final changes and residuals with their tolerances; every reported result carries it. | TM §18.4 |
 | production tolerances | The default iteration tolerances, PARCS's: ε_k 5e-6 on the eigenvalue change, ε_L2 5e-5 and ε_L∞ 5e-4 on the fission-source change; used whenever the settings give none. | TM §4.6; Problem input contract §7 |
 | verification tolerances | Iteration tolerances far tighter than the production ones (PARCS's defaults), used in benchmarks so that iteration error never passes for agreement. | Milestone 1 plan §2.1 |
-| run record | What a result is stamped with: convergence state, table clamp counts, methods used, the input. | TM §18.4 |
+| run record | What a result is stamped with: convergence state, table clamp counts, out-of-range counts, methods used, the input. (2026-12-05; before: without the out-of-range counts.) | TM §18.4; milestone 2 plan §2.1 |
 | output, output contract | The HDF5 file a run writes: the eigenvalue, the solution fields and the run record; its layout, units and versions are fixed by the output contract. | Vision §1; Output contract, 2026-11-26 |
 | exit status | The number a run ends with, saying what its output is: 0 a valid result, 1 a usage or write error, 2 a rejected input, 3 not converged, 4 converged with table clamps. Only 0, 3 and 4 write an output. | Output contract §2, 2026-11-26 |
 | residual | How far the converged flux and eigenvalue miss the coarse-mesh equations: ‖Mφ − λFφ‖₂ / ‖λFφ‖₂; reported in the convergence state, not used as a stopping test. | TM §4.6; Output contract §6, 2026-11-26 |

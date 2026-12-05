@@ -70,9 +70,9 @@ rewritten in the same commit.
 |---|---|---|---|
 | Obtain | IAPWS-IF97 release (IAPWS R7-97(2012)) with its verification tables, and the IAPWS releases on the viscosity (R12-08) and thermal conductivity (R15-11) of water, used for the Reynolds and Prandtl numbers (TM §16.1); freely downloadable from iapws.org [INFERENCE] | Start of 2.1 | With this plan |
 | Obtain | A source for spacer grid and nozzle loss coefficients (P3). Grids found 2026-12-05 (VERA Watts Bar inputs, PSBT Table 18; TM §16.2); no open source for nozzles | Start of 2.2 | At the close of 2.1 |
-| Obtain | The source of the McAdams turbulent friction factor a = 0.184, b = 0.2 (TM §16.2); otherwise the Captain chooses Rehme's bundle law from Kolev §5.2. Obtained 2026-12-05: McAdams (1942) Eq. (9a) | Start of 2.2 | At the close of 2.1 |
-| Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the diameters differ by 12 % in BEAVRS, the heat transfer coefficient by 2.3 %); recommendation: hydraulic, which McAdams (1942) p. 200 recommends | Start of 2.2 | At the close of 2.1 |
-| Approve data | The grid and nozzle loss coefficients with their sources (core part of O12) | Close of 2.2 | When assembled |
+| Obtain | The source of the McAdams turbulent friction factor a = 0.184, b = 0.2 (TM §16.2); otherwise the Captain chooses Rehme's bundle law from Kolev §5.2. Obtained 2026-12-05: McAdams (1942) Eq. (9a). The BEAVRS input uses a = 0.204, the CTF form VERA's grid values were used with (decided 2026-12-05, TM §16.2; §8.1) | Start of 2.2 | At the close of 2.1 |
+| Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the diameters differ by 12 % in BEAVRS, the heat transfer coefficient by 2.4 %); recommendation: hydraulic, which McAdams (1942) p. 200 recommends. Decided 2026-12-05: hydraulic | Start of 2.2 | At the close of 2.1 |
+| Approve data | The grid and nozzle loss coefficients with their sources (core part of O12). Approved 2026-12-05: the VERA Watts Bar Unit 1 values (end grids 0.9070, mid grids 0.9065), nozzles 0, for now; revisited if results disagree with published data (§8.1) | Close of 2.2 | When assembled |
 | Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11). Verified 2026-12-05 (TM §14.7) | Start of 2.3 | At the close of 2.1 |
 | Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4) | Close of 2.3 | When assembled |
 | DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | — |
@@ -93,9 +93,11 @@ Unchanged from `CODING_STANDARDS.md` and milestone 1 plan §2. Additions:
 - **Units.** Inside the thermal-hydraulic code: Pa, J kg⁻¹, kg s⁻¹, m, W m⁻¹, K. The engine's cm
   is converted at the field exchange (TM §18.1), and only there; each conversion is a named
   function with a unit test.
-- **Validity ranges.** Every correlation states its range; a value outside is clamped and
-  counted (TM §14.7), except water properties outside regions 1, 2 and 4, which are errors
-  (TM §16.1).
+- **Validity ranges.** Every correlation states its range. Material property correlations
+  outside their range are clamped and counted (TM §14.7). The flow correlations (friction,
+  Dittus–Boelter, Thom) are evaluated as written outside their range, and every evaluation
+  outside is counted per correlation and reported (decided 2026-12-05, TM §16.3, following
+  CTF and RELAP5). Water states outside regions 1, 2 and 4 are errors (TM §16.1).
 - **References.** Each verification reference is a committed script in `tools/references/`
   that shares no code with the engine, or a table copied from an obtained document with its
   section and table number.
@@ -117,7 +119,8 @@ channel tolerances are cheap (Newton on a bordered system, TM §15.8) and sit fa
 §5 tolerance. Verification values keep the milestone 1 rule: each tolerance in §5 is at least
 100 times the iteration error. Every result carries the convergence state of TM §18.4, with
 the Picard iteration count, the last change of each tested field, the boron change when the
-search is on, and the clamp counts of TM §7.2 and §14.7.
+search is on, the clamp counts of TM §7.2 and §14.7, and the out-of-range counts of the flow
+correlations (TM §16.3).
 
 ## 3. Sub-milestones
 
@@ -413,6 +416,23 @@ guard at every batch boundary.
 | Fuel or moderator states beyond the branch grid (centreline above 2500 K is not a T_D; T_D and ρ_m of BEAVRS sit inside the grid) | Clamps | Counted and reported (TM §7.2); `allow_table_clamps` must be set for a clamped run |
 | Present library only for code paths | No claim before 2.8 | Every pre-2.8 BEAVRS result is labelled a code-path exercise |
 
+### 8.1 Model choices to revisit
+
+The Captain asked (2026-12-05) that these choices be recorded, so that they are the first
+places to look if the simulated results disagree with published data. BEAVRS conditions: Re
+about 4.5e5 at full flow, 15.5 MPa.
+
+| Id | Choice | Alternative | Size at BEAVRS conditions | Source |
+|---|---|---|---|---|
+| MC-1 | Grid loss coefficients from the VERA Watts Bar Unit 1 inputs: end grids 0.9070, mid grids 0.9065 | PSBT Table 18 (1.0 for mixing-vane spacers of a 5×5 bundle); a vendor value | Provenance undocumented; sets the form part of the core pressure drop | TM §16.2, O12 |
+| MC-2 | Friction law a = 0.204, b = 0.2 in the BEAVRS input (CTF, VERA's default) | a = 0.184 (McAdams 1942 Eq. (9a), the code default); Koo's law | f 11 % above (9a) and 13 % above Koo at Re 4.5e5 | TM §16.2 |
+| MC-3 | Turbulent friction law evaluated beyond its range (Re 5000–2e5) | Koo's law, fitted to 3e6 | (9a) 2 % above Koo at Re 4.5e5 | TM §16.2, §16.3 |
+| MC-4 | Thom evaluated above its range (5.17–13.79 MPa) | Clamping at 13.79 MPa; Chen (stage 5) | Clamped, the boiling heat flux at a given wall superheat falls to 0.67 of its value, the superheat at a given flux rises 22 % | TM §16.3 |
+| MC-5 | Thom constants 1942 and 4.35e6 Pa (Kolev Eq. (3.77)) | CTF Eq. (511) in SI: 1971.6 and 4.3437e6 Pa; Collier 1949 | Constants 1.5–2 % apart, the wall superheat about 1 % | TM §16.3 |
+| MC-6 | No laminar floor on Dittus–Boelter | CTF: max(DB, 7.86 k/D_h); RELAP5: max(DB, 4.36 k/D, free convection) | None at BEAVRS flow; matters at low flow (milestones 3 and 4) | TM §16.3 |
+| MC-7 | Hydraulic diameter in Dittus–Boelter | Heated diameter (RELAP5, Kolev Eq. (3.73)) | Heated diameter 12 % larger, h_w 2.4 % lower | TM §16.3 |
+| MC-8 | Nozzle loss coefficients 0 | A vendor or published value | Raises the core pressure drop only; identical nozzles leave the flow split of a core of one assembly type unchanged [INFERENCE] | TM §16.2, O12 |
+
 ## 9. Changes
 
 | Date | Change |
@@ -423,6 +443,7 @@ guard at every batch boundary.
 | 2026-12-01 | 2.1 started on `milestone-2.1` (from `milestone-2`); IAPWS releases obtained; contract frozen (§3 2.1). Freeze-time change: the Newton stop test on h(p, T) is 1e-12 max(\|h\|, R T) instead of 1e-12 \|h\|, which cannot be met where h is near zero at 273.15 K; two round-trip rows added to §5. `WaterProperties` and `CoreThermalHydraulics` partial. |
 | 2026-12-01 | 2.1 review (two reviewers, one verified snapshot): no blocker; the findings and their corrections are in the 2.1 review ledger below. Contract amended: the (p, h) phase bounds carry the Newton tolerance (WP-2); p_sat(T) is refused above T_sat(16.5 MPa) (WP-1). Three §5 rows added: the (∂ρ/∂p)_T central difference, the Eq. (26) column j = 3 continuity and the subregion 2b backward equation below the B2bc line. Re-review of the corrected snapshot: both reviewers approve; their four documentation notes were applied as they specified them (comments, a test name, a §5 row), a mechanical change with no review of its own. |
 | 2026-12-01 | 2.1 closed: local CI passed (14 steps, 940.3 s), State recorded in §3 2.1; merged into `milestone-2`. `WaterProperties` and its five L3 nodes implemented; `CoreThermalHydraulics` implemented by the status rule (its highest child) until 2.2's freeze marks it partial again. The prerequisites due at the start of 2.2 and 2.3 presented (§1.3). |
+| 2026-12-05 | The 2.2 Start items settled by the Captain: Dittus–Boelter with the hydraulic diameter; the VERA grid loss coefficients and nozzles 0 approved for now; the BEAVRS input to use friction a = 0.204 (set at 2.4); the flow correlations evaluated as written outside their range and counted (§2, replacing clamping for them). The choices to look at first if results disagree with published data recorded in §8.1. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
