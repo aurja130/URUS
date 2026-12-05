@@ -19,6 +19,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <expected>
 #include <format>
 #include <fstream>
@@ -35,6 +36,15 @@ namespace nts::test {
 namespace {
 
 namespace th = nts::th;
+
+// Returns the value of an optional that the caller has already checked with ASSERT_TRUE. The
+// explicit check keeps clang-tidy's unchecked-optional-access rule satisfied; abort is unreachable.
+template <class T> [[nodiscard]] const T& checked(const std::optional<T>& opt) {
+    if (!opt.has_value()) {
+        std::abort();
+    }
+    return *opt;
+}
 
 // Tolerances fixed by the plan (§5). Relative to the reference value.
 constexpr double channel_tolerance = 1e-10;  // solve: terms, totals, pressures, flow split
@@ -366,12 +376,12 @@ void expect_flow_split(const Reference& ref, const std::string& split,
                     split + " mass balance");
     if (bypass_name) {
         ASSERT_TRUE(result.bypass.has_value());
+        const th::ChannelSolution& bypass = checked(result.bypass);
         expect_relative(result.bypass_mass_flow_kg_per_s,
                         ref.scalar(split, "bypass_mass_flow_kg_per_s"), channel_tolerance,
                         split + " bypass flow");
-        expect_relative(result.bypass->pressure_drop_pa,
-                        ref.scalar(split, "bypass_pressure_drop_pa"), channel_tolerance,
-                        split + " bypass pressure drop");
+        expect_relative(bypass.pressure_drop_pa, ref.scalar(split, "bypass_pressure_drop_pa"),
+                        channel_tolerance, split + " bypass pressure drop");
     }
 }
 

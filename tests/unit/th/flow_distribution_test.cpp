@@ -9,14 +9,25 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace nts::th {
 namespace {
+
+// Returns the value of an optional that the caller has already checked with ASSERT_TRUE. The
+// explicit check keeps clang-tidy's unchecked-optional-access rule satisfied; abort is unreachable.
+template <class T> [[nodiscard]] const T& checked(const std::optional<T>& opt) {
+    if (!opt.has_value()) {
+        std::abort();
+    }
+    return *opt;
+}
 
 constexpr double outlet_pressure_pa = 15.5e6;
 constexpr double inlet_enthalpy_j_per_kg = 1.1e6;
@@ -96,7 +107,7 @@ TEST(FlowDistributionTest, CoreFlowIsConservedAndBypassIsExact) {
     core.bypass_heat = ChannelHeat{};
     core.bypass_fraction = bypass_fraction;
 
-    auto result = distribute_flow(core, tight_options());
+    const auto result = distribute_flow(core, tight_options());
     ASSERT_TRUE(result.has_value()) << result.error().message;
 
     double flow_sum_kg_per_s = 0.0;
@@ -119,8 +130,9 @@ TEST(FlowDistributionTest, CoreFlowIsConservedAndBypassIsExact) {
         }
     }
     ASSERT_TRUE(result->bypass.has_value());
+    const ChannelSolution& bypass = checked(result->bypass);
     absorbed_w += result->bypass_mass_flow_kg_per_s *
-                  (result->bypass->edge_enthalpy_j_per_kg.back() - core.inlet_enthalpy_j_per_kg);
+                  (bypass.edge_enthalpy_j_per_kg.back() - core.inlet_enthalpy_j_per_kg);
     EXPECT_NEAR(absorbed_w, heat_w, 1.0e-12 * heat_w);
 }
 
@@ -138,7 +150,7 @@ TEST(FlowDistributionTest, DefaultBypassGeometryIsRejected) {
 }
 
 TEST(FlowDistributionTest, EqualPressureDropHoldsAtVerificationTolerance) {
-    CoreChannels core = three_heated_channels(300.0);
+    const CoreChannels core = three_heated_channels(300.0);
 
     auto result = distribute_flow(core, tight_options());
     ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -156,7 +168,7 @@ TEST(FlowDistributionTest, EqualPressureDropHoldsAtVerificationTolerance) {
 TEST(FlowDistributionTest, IdenticalChannelsCarryEqualFlows) {
     const ChannelDescription channel = make_channel(0.215, cells_per_channel, cell_height_m);
     const ChannelHeat heat = uniform_wall_heat(cells_per_channel, 5.0e5);
-    CoreChannels core = make_core({channel, channel, channel}, {heat, heat, heat}, 300.0);
+    const CoreChannels core = make_core({channel, channel, channel}, {heat, heat, heat}, 300.0);
 
     auto result = distribute_flow(core, tight_options());
     ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -180,7 +192,7 @@ TEST(FlowDistributionTest, FormLossesOnlyFlowsFollowInverseSqrtOfLossCoefficient
     }
     const double area_m2 = channels[0].geometry.flow_area_m2;
     const double mass_flux_kg_per_m2_s = 1.0e4;
-    CoreChannels core = make_core(channels, heat, 3.0 * mass_flux_kg_per_m2_s * area_m2);
+    const CoreChannels core = make_core(channels, heat, 3.0 * mass_flux_kg_per_m2_s * area_m2);
 
     auto result = distribute_flow(core);
     ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -195,7 +207,7 @@ TEST(FlowDistributionTest, FormLossesOnlyFlowsFollowInverseSqrtOfLossCoefficient
 }
 
 TEST(FlowDistributionTest, HotterChannelTakesLessFlowAtEqualPressureDrop) {
-    CoreChannels core = three_heated_channels(300.0);
+    const CoreChannels core = three_heated_channels(300.0);
 
     auto result = distribute_flow(core, tight_options());
     ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -210,11 +222,11 @@ TEST(FlowDistributionTest, BypassPressureDropIsReportedNotEqualised) {
     core.bypass = make_channel(0.215, cells_per_channel, cell_height_m);
     core.bypass_fraction = 0.05;
 
-    auto result = distribute_flow(core, tight_options());
+    const auto result = distribute_flow(core, tight_options());
     ASSERT_TRUE(result.has_value()) << result.error().message;
 
     ASSERT_TRUE(result->bypass.has_value());
-    const double bypass_pressure_drop_pa = result->bypass->pressure_drop_pa;
+    const double bypass_pressure_drop_pa = checked(result->bypass).pressure_drop_pa;
     // The bypass carries 5 % of the core flow, so its pressure drop is far from Δp_c.
     EXPECT_GT(std::abs(bypass_pressure_drop_pa - result->core_pressure_drop_pa),
               1.0e-3 * result->core_pressure_drop_pa);
@@ -228,7 +240,7 @@ TEST(FlowDistributionTest, UniformSplitIsProportionalToFlowArea) {
         channels.push_back(make_channel(pitch_m, cells_per_channel, cell_height_m));
         heat.push_back(uniform_wall_heat(cells_per_channel, 5.0e5));
     }
-    CoreChannels core = make_core(channels, heat, 300.0);
+    const CoreChannels core = make_core(channels, heat, 300.0);
     FlowDistributionOptions options;
     options.split = InletFlowSplit::uniform_mass_flux;
 
@@ -255,7 +267,7 @@ TEST(FlowDistributionTest, UniformSplitIsProportionalToFlowArea) {
 }
 
 TEST(FlowDistributionTest, OneIterationIsNotConvergedForANontrivialSplit) {
-    CoreChannels core = three_heated_channels(300.0);
+    const CoreChannels core = three_heated_channels(300.0);
     FlowDistributionOptions options;
     options.max_iterations = 1;
 
@@ -324,7 +336,7 @@ TEST(FlowDistributionTest, InvalidInputsAreRejected) {
 TEST(FlowDistributionTest, ChannelErrorIsPrefixedWithItsIndex) {
     const ChannelDescription channel = make_channel(0.215, cells_per_channel, cell_height_m);
     // Channel 1 gets a heat vector of the wrong length: its solve is invalid_input.
-    CoreChannels core = make_core(
+    const CoreChannels core = make_core(
         {channel, channel},
         {uniform_wall_heat(cells_per_channel, 5.0e5), uniform_wall_heat(3, 5.0e5)}, 200.0);
 

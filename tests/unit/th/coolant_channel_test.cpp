@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+#include "nts/th/closures.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/water_properties.hpp"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -95,7 +95,7 @@ double exact_mean_enthalpy_j_per_kg(std::size_t k, std::size_t cells, double tot
     const double mean_cosine_integral =
         (height_m / (pi * dz_m)) *
         (std::sin(pi * z_hi_m / height_m) - std::sin(pi * z_lo_m / height_m));
-    return inlet_j_per_kg + (total_w / (2.0 * mass_flow_kg_per_s)) * (1.0 - mean_cosine_integral);
+    return inlet_j_per_kg + ((total_w / (2.0 * mass_flow_kg_per_s)) * (1.0 - mean_cosine_integral));
 }
 
 ChannelSolution solve_ok(const ChannelDescription& description, const ChannelHeat& heat,
@@ -142,12 +142,13 @@ TEST(CoolantChannelGeometry, MatchesTmFormulas) {
     const auto geometry = channel_geometry(beavrs_lattice());
     ASSERT_TRUE(geometry.has_value());
     const double pi = std::numbers::pi;
-    const double rods = static_cast<double>(beavrs_rod_count);
-    const double tubes = static_cast<double>(beavrs_tube_count);
-    const double area_m2 = beavrs_pitch_m * beavrs_pitch_m -
-                           pi * (rods * beavrs_rod_radius_m * beavrs_rod_radius_m +
-                                 tubes * beavrs_tube_radius_m * beavrs_tube_radius_m);
-    const double wetted_m = 2.0 * pi * (rods * beavrs_rod_radius_m + tubes * beavrs_tube_radius_m);
+    const auto rods = static_cast<double>(beavrs_rod_count);
+    const auto tubes = static_cast<double>(beavrs_tube_count);
+    const double area_m2 = (beavrs_pitch_m * beavrs_pitch_m) -
+                           (pi * ((rods * beavrs_rod_radius_m * beavrs_rod_radius_m) +
+                                  (tubes * beavrs_tube_radius_m * beavrs_tube_radius_m)));
+    const double wetted_m =
+        2.0 * pi * ((rods * beavrs_rod_radius_m) + (tubes * beavrs_tube_radius_m));
     const double heated_m = 2.0 * pi * rods * beavrs_rod_radius_m;
     expect_relative(geometry->flow_area_m2, area_m2, 1e-14);
     expect_relative(geometry->wetted_perimeter_m, wetted_m, 1e-14);
