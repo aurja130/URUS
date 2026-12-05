@@ -74,7 +74,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
 | Run | Machine time for the 8 confirmation runs (one round of about 35–60 min on banyan) | DM1.1 | Approved 2026-12-01 (option B); run 2026-12-01 (8 runs, 0 failed, 20–27 min each) |
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | Approved 2026-12-05; not launched |
-| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Approved 2026-12-05; done 2026-12-05: U-234, U-235, U-238 extracted (the fuel's uranium nuclides; BEAVRS fuel has no U-236) |
+| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Approved 2026-12-05; done 2026-12-05: U-234, U-235, U-236, U-238 extracted (the fuel's uranium nuclides) |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
 | Approve data | The decay-heat group constants (L8) | DM1.3 | Open |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Open |
@@ -288,7 +288,7 @@ and records it here; at its close, the nodes go to `implemented`.
   when it changes an engine input or the grid.
 - **Contract frozen 2026-12-05.** Node `LatticeGeneration` `partial` (unchanged). `FuelRod`
   stays `planned`: DM1.2 measures the value of ω_D that it will use, and builds none of it.
-- **Data.** Windowed multipole files of U-234, U-235 and U-238 join the nuclear-data pack
+- **Data.** Windowed multipole files of U-234, U-235, U-236 and U-238 join the nuclear-data pack
   (sha256 in its manifest, listed in its `cross_sections.xml`); OpenMC reads them only in runs
   that switch multipole on. Oxygen and the non-fuel nuclides keep pointwise data, so the
   non-fuel part of every run equals the production model, and all multipole runs share one
