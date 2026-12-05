@@ -39,8 +39,8 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class Knobs,PrimaryLoop,Coupling planned
-class Parallelism,ProblemInput,Neutronics,Results,Tooling,CoreThermalHydraulics implemented
-class NodalLibrary partial
+class Parallelism,ProblemInput,Neutronics,Results,Tooling implemented
+class NodalLibrary,CoreThermalHydraulics partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -49,7 +49,7 @@ class NodalLibrary partial
 | `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | planned |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | partial |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
-| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
+| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | partial |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | planned |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
@@ -333,19 +333,47 @@ WaterProperties["Water properties"] -->|properties| CoolantChannel
 Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChannel
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
-class FuelRod,CoolantChannel,FlowDistribution,CrossFlow,Closures,BoronTransport planned
+class FuelRod,CrossFlow,BoronTransport planned
+class CoolantChannel,FlowDistribution,Closures partial
 class WaterProperties implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | planned |
-| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | planned |
-| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | planned |
+| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | partial |
+| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | partial |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
-| `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | planned |
+| `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | partial |
 | `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. | boron transport, boron | planned |
+
+#### L3 · Coolant channel (`CoolantChannel`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+ChannelGeometry["Channel geometry"] -->|"flow area, heated perimeter"| EnthalpyMarch["Enthalpy march"]
+ChannelGeometry -->|"hydraulic diameter, loss coefficients"| PressureSweep["Pressure sweep"]
+EnthalpyMarch -->|edge enthalpies| NodeCoolantState["Node coolant state"]
+PressureSweep -->|cell pressures| NodeCoolantState
+NodeCoolantState -->|"density, viscosity"| PressureSweep
+EquilibriumTwoPhase["Equilibrium two-phase state"] -->|saturated mixture| NodeCoolantState
+ChannelTransient["Channel transient"] -.->|replaces the steady march| EnthalpyMarch
+class ChannelGeometry,EnthalpyMarch,PressureSweep,NodeCoolantState,EquilibriumTwoPhase partial
+class ChannelTransient planned
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `ChannelGeometry` | Flow area, wetted and heated perimeter and hydraulic diameter of an assembly's channel from its pitch, rod and tube radii and counts; the axial cells, and the spacer grids placed in the cells that hold them. | coolant channel, hydraulic diameter, form loss | partial |
+| `EnthalpyMarch` | The steady energy balance marched upward from the inlet enthalpy, cell by cell, with the heat each cell receives from the wall and directly. | enthalpy march, enthalpy | partial |
+| `PressureSweep` | The steady momentum balance integrated downward from the outlet pressure: acceleration, gravity, friction and form loss of every cell, and the inlet and outlet losses, repeated until the pressures stop changing. | pressure sweep, pressure drop | partial |
+| `NodeCoolantState` | The coolant state a node receives, taken at the mean of its cell's inlet and outlet enthalpy, with its temperature, density, the wall temperature and the boiling regime at the wall. | node coolant state, moderator density, onset of nucleate boiling | partial |
+| `EquilibriumTwoPhase` | The saturated mixture of a cell whose bulk enthalpy lies between the saturated liquid and vapour: quality, homogeneous density and void; a cell beyond saturated vapour stops the solve. | homogeneous equilibrium model, saturation | partial |
+| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | planned |
 
 #### L3 · Water properties (`WaterProperties`)
 ```mermaid
@@ -383,13 +411,14 @@ WallFriction["Friction and form losses"]
 DriftFluxParameters["Drift-flux parameters"]
 DnbMonitor["DNB monitor"]
 WallHeatTransfer -->|wall heat flux| DnbMonitor
-class WallHeatTransfer,WallFriction,DriftFluxParameters,DnbMonitor planned
+class DriftFluxParameters,DnbMonitor planned
+class WallHeatTransfer,WallFriction partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow. | heat transfer coefficient | planned |
-| `WallFriction` | Wall friction and the form losses of grids and nozzles. | pressure drop, form loss | planned |
+| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow. | heat transfer coefficient, onset of nucleate boiling, out-of-range count | partial |
+| `WallFriction` | Wall friction and the form losses of grids and nozzles. | pressure drop, form loss, out-of-range count | partial |
 | `DriftFluxParameters` | The distribution parameter and drift velocity of the drift-flux model; no slip until a correlation valid at PWR pressure is chosen. | drift-flux model | planned |
 | `DnbMonitor` | The ratio of critical to actual heat flux, reported as a margin; it does not change the solution. | DNB ratio | planned |
 

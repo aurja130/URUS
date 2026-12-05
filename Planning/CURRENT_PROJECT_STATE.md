@@ -40,6 +40,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Sub-milestone | Branch | State |
 |---|---|---|
 | 2.1 Water properties | `milestone-2.1` | Done 2026-12-01, merged into `milestone-2` (plan §3 2.1): IAPWS-IF97 regions 1, 2 and 4 with the backward equations, viscosity and thermal conductivity, the water property envelope; C++ only. Contract amended at review (the (p, h) phase bounds carry the Newton tolerance; p_sat(T) refused above T_sat(16.5 MPa)) |
+| 2.2 Coolant channels and closures | `milestone-2.2` | Started 2026-12-05; contract frozen (plan §3 2.2): steady single-phase channel with the equilibrium two-phase fallback, flow distribution with bypass, friction, form losses, Dittus–Boelter and Thom with out-of-range counts; C++ only |
 
 ## 2. Prerequisites
 

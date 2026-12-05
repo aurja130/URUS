@@ -195,7 +195,8 @@ all presets.
 
 ### 2.2 Coolant channels and closures
 
-**State.** Not started. Needs the 2.2 items of §1.3.
+**State.** Started 2026-12-05 on `milestone-2.2`; contract frozen 2026-12-05. The 2.2 items
+of §1.3 settled the same day (§9).
 
 **Builds.**
 
@@ -217,9 +218,92 @@ all presets.
 
 Interfaces are C++ only in 2.2; the problem input gains the channel description in 2.4.
 
-**Acceptance.** The channel cases of §5: energy balance, enthalpy rise against P/W, the
-pressure-drop terms against a reference script, the analytic flow split, the axial order of
-the node moderator temperature, the closures against hand values.
+**Contract** (C++ only; no file format changes). Namespace `nts::th`, SI units in every name
+(Pa, J kg⁻¹, kg s⁻¹, m, W, K). Input and data errors return `std::expected<…, ChannelError>`
+with a kind (`invalid_input`, `water_state`, `dryout`, `flow_reversal`, `not_converged`) and a
+message naming the channel, the cell and the state; invariants use `NTS_ASSERT`.
+
+- Closures (`WallFriction`, `WallHeatTransfer`). Each function evaluates one relation of
+  TM §16.2–§16.3 and returns its value with an out-of-range flag; the caller counts.
+  - Friction law, an input with defaults a = 0.184, b = 0.2 and the turbulent range
+    5000 ≤ Re ≤ 2e5 (McAdams Eq. (9a)): f = max(64/Re, a Re^−b) for Re > 0; flagged when the
+    turbulent term is the larger and Re lies outside the range. The laminar term is not flagged.
+  - Homogeneous multiplier Φ²_lo = 1 + x (ρ_f/ρ_g − 1) (TM §16.2).
+  - Dittus–Boelter (16.1) from Re, Pr, k and D_h; flagged for Re ≤ 2100 (McAdams p. 168).
+  - Thom (16.2): C(p) = 1942 exp(p/4.35e6) W m⁻² K⁻², q'' = C(p) (T_w − T_sat)² for
+    T_w > T_sat, else 0; flagged outside 750–2000 psi, 5 171 067.97–13 789 514.59 Pa
+    (1 psi = 6894.757293168 Pa).
+  - Wall temperature from q'' ≥ 0, T_b, T_sat, p and the Dittus–Boelter inputs: T_c = T_b +
+    q''/h_DB; T_w = T_c when T_c ≤ T_sat, else T_w = min(T_c, T_sat + √(q''/C(p))). Returned:
+    T_w, h_DB, the effective h = q''/(T_w − T_b) (h_DB at q'' = 0), whether the boiling
+    temperature is the lower (nucleate boiling, past the onset), and the two flags (Thom's only
+    when evaluated, T_c > T_sat).
+  - Onset heat flux for subcooling ΔT_sub = T_sat − T_b ≥ 0: the root of T_c = T_sat +
+    √(q''/C), q''_ONB = s², s = (h_DB/2)[C^−1/2 + (C⁻¹ + 4 ΔT_sub/h_DB)^1/2].
+- Channel geometry (`ChannelGeometry`): from the assembly pitch, the fuel rod count and outer
+  radius and the tube count and outer radius, A = pitch² − π(N_fr r_fr² + N_t r_t²),
+  P_w = 2π(N_fr r_fr + N_t r_t), P_h = 2π N_fr r_fr, D_h = 4A/P_w; a geometry may also be given
+  directly (the bypass). A ≤ 0 or a non-finite or negative dimension is an error.
+- Channel description: geometry, cell heights bottom to top (each > 0), the bottom elevation,
+  grids (elevation, loss coefficient ≥ 0), inlet and outlet loss coefficients, the friction
+  law. A grid belongs to the cell with z_{k−1/2} ≤ z_s < z_{k+1/2}, the top edge to the top
+  cell [OURS]; a grid outside the channel is an error. Heat per cell: wall heat and direct
+  heat in W, each ≥ 0, empty meaning zero; wall heat needs P_h > 0.
+- Steady channel solve (`CoolantChannel`, TM §15.4, §15.6), given the inlet enthalpy, the
+  outlet (upper plenum) pressure and the mass flow W > 0 (W ≤ 0: `flow_reversal`).
+  - `EnthalpyMarch`: (15.8) upward, h_{1/2} = h_in, Q_k = wall + direct heat; the edge
+    enthalpies do not depend on pressure.
+  - `PressureSweep`: cell pressure p_k = ½(p_{k−1/2} + p_{k+1/2}); every state of sweep m is
+    evaluated at the pressures of sweep m − 1 (sweep 1 at the outlet pressure everywhere);
+    p_{K+1/2} = p_out + K_out G² v⁺_{K+1/2}/2, then (15.9) downward, then the lower plenum
+    pressure p_{1/2} + K_in G² v⁺_{1/2}/2, with v⁺ = 1/ρ⁺ at the edge state, G = W/A,
+    g = 9.80665 m s⁻² (standard gravity), friction and form loss with Φ²_lo/ρ̄_f = v̄, the
+    homogeneous specific volume of the cell state, and Re = G D_h/μ (μ of the liquid, saturated
+    in a two-phase cell). Repeated until the largest change of the K + 2 pressures is at most
+    ε_p |p_in − p_out| (ε_p of §2.1, an option, default 1e-10); a sweep cap (default 50)
+    returns `not_converged` with the last change. Returned states and terms are those of the
+    last sweep.
+  - `NodeCoolantState` (15.13): h̄_k = ½(h_{k−1/2} + h_{k+1/2}) at p_k gives T, ρ, μ, k, c_p,
+    Re, Pr, f, the wall heat flux q''_k = Q_wall,k/(P_h Δz_k), the wall temperature and its
+    regime.
+  - `EquilibriumTwoPhase` (TM §15.3): a state between the phase bounds of 2.1 is saturated at
+    its pressure, x = (h − h_f)/(h_g − h_f), 1/ρ = x/ρ_g + (1 − x)/ρ_f (which is ρ⁺ and ρ_m
+    with C₀ = 1, V_gj = 0), α = (x/ρ_g) ρ, T = T_sat; such cells are flagged and counted. A
+    vapour state (h ≥ h_g − δ_g) is `dryout`, outside TM §15.10; any other refused water state
+    is `water_state` with 2.1's message.
+  - Solution: edge enthalpies and pressures, the plenum pressures and inlet and outlet losses,
+    per cell the state, the four terms of (15.9) and the wall result; the channel pressure
+    drop; sweeps and last change; out-of-range counts per correlation (cells of the returned
+    state); two-phase and nucleate-boiling cell counts.
+- Flow distribution (`FlowDistribution`, TM §15.8): channels with their heat, an optional
+  bypass (description and heat, default unheated) with a fixed fraction f_b ∈ [0, 1) of the
+  core flow, the core flow, inlet enthalpy and outlet pressure, all shared.
+  - Equal pressure drop (default): unknowns W_i and Δp_c; start W_i ∝ A_i. Each iteration
+    solves every channel, d_i = [Δp_i(W_i(1 + δ)) − Δp_i(W_i)]/(δ W_i) with δ = 1e-6 (an
+    option), r_i = Δp_i − Δp_c, s = (1 − f_b) W_core − Σ W_i, ΔΔp_c = (s + Σ r_i/d_i)/Σ(1/d_i),
+    ΔW_i = (ΔΔp_c − r_i)/d_i. Stops when max |ΔW_i|/W_i ≤ ε_W (§2.1, an option, default
+    1e-10), then solves every channel at the final flows; an iteration cap (default 50)
+    returns `not_converged`; W_i ≤ 0 returns `flow_reversal`; d_i ≤ 0 returns `not_converged`
+    (a falling pressure-drop curve, outside the model).
+  - Uniform inlet mass flux option: W_i ∝ A_i, no iteration.
+  - Solution: W_i, each channel's solution, the bypass flow and solution, Δp_c (the flow-weighted
+    mean of Δp_i for the uniform option), iterations, the last relative flow change and the
+    spread max_i |Δp_i − Δp_c|/Δp_c.
+- Files: `src/nts/th/closures.{hpp,cpp}`, `coolant_channel.{hpp,cpp}`,
+  `flow_distribution.{hpp,cpp}`; tests `tests/unit/th/{closures,coolant_channel,
+  flow_distribution}_test.cpp`; the reference script `tools/references/coolant_channel.py`
+  (its own IAPWS-IF97 region 1, backward T(p, h) and R12-08 viscosity, no engine code) writing
+  `tests/verification/coolant_channel_reference.csv`, read by
+  `tests/verification/coolant_channel_test.cpp`.
+- Not built: the transient channel (milestone 3), subcooled boiling and drift flux
+  (milestone 5), cross flow, the DNB monitor, boron transport.
+
+**Acceptance.** The channel cases of §5 at the verification tolerances: energy balance and
+enthalpy rise against P/W; the pressure-drop terms against the reference script; the flow
+split against the reference script, identical channels, and W ∝ K^−1/2 as a plausibility
+check; the axial order of the node moderator temperature; the closures against hand values,
+with their range flags at the range bounds; the two-phase cells, the dryout and flow-reversal
+errors and the sweep and iteration caps exercised.
 
 ### 2.3 Steady fuel rod
 
@@ -354,10 +438,12 @@ production ones; every result carries its convergence state.
 | Subregion 2b backward equation below the B2bc line | T₂b(p, h(p, T)) at 4.1, 4.3, 4.5 MPa, T_sat + 1 K to 800 K | 10 mK | IF97 Table 23: the tolerated \|ΔT\| of Eq. (23); the release's maximum over its test states is 9.6 mK. The envelope's T(p, h) adds Newton steps to 1e-12 |
 | Channel energy balance | Σ Q_k against W (h_out − h_in), per channel and core | 1e-12 relative | (15.8) is a telescoping sum; only round-off remains |
 | Enthalpy rise | h_out = h_in + P/W for any axial power shape | 1e-12 relative | Same |
-| Pressure-drop terms | Reference script: acceleration, gravity, friction and form loss of (15.9) evaluated independently on one channel | 1e-10 relative per term and in total | Same formulas, independent code; the margin covers the converged pressure sweep (1e-12) |
-| Flow split | Channels with form losses only, isothermal, equal height: W_i ∝ K_i^(−1/2); with friction, the scipy root of (15.15) at 1e-14 | 1e-10 relative per channel | 100 times the verification flow-split tolerance |
-| Node moderator temperature, axial refinement | Cosine power shape, 4 to 32 cells, the exact T at the exact cell-mean enthalpy | Observed order 2 ± 0.1 | TM §15.6: the box scheme is second order |
-| Closures | Dittus–Boelter (16.1) and Thom (16.2) at stated states, by hand in the reference script | 1e-12 relative; the onset of nucleate boiling at the predicted heat flux within 1e-10 | Closed forms |
+| Pressure-drop terms | Reference script: acceleration, gravity, friction and form loss of (15.9), the inlet and outlet losses, the edge pressures and the cell states, evaluated independently on one heated channel (BEAVRS lattice, non-uniform cells, a grid on a cell edge) | 1e-10 relative per term and in total | Same formulas, independent code; the margin covers the converged pressure sweep (1e-12) |
+| Flow split | The reference script's root of (15.15) at 1e-14 (scipy), four channels with different loss coefficients, isothermal and heated | 1e-10 relative per channel flow and in Δp_c | 100 times the verification flow-split tolerance |
+| Flow split, identical channels | Equal flows | 1e-14 relative | Identical channels go through identical arithmetic; only the sum's round-off remains |
+| Flow split, form losses only | W_i ∝ K_i^(−1/2): isothermal, one cell 1 mm high, total loss coefficients 2 to 10 | 1e-3 relative (plausibility, not verification) | Changed at the 2.2 freeze from 1e-10: the density changes with the pressure, Δρ/ρ about 1e-4 between channels, and friction, f Δz/D_h ≈ 1e-3 against K ≥ 2, shifts the ratio by up to 3e-4, so the law holds only to that order |
+| Node moderator temperature, axial refinement | Cosine power shape, 4 to 32 cells, the exact T at the exact cell-mean enthalpy, error in the cell-height-weighted root mean square over cells | Observed order 2 ± 0.1 | TM §15.6: the box scheme is second order. Changed at the 2.2 freeze from an unstated norm: in the maximum norm the cell nearest the end moves towards the end as the mesh is refined, and the order from 4 to 8 cells is 1.90 for the enthalpy alone; in the root mean square it is 1.98 |
+| Closures | Friction factor, Dittus–Boelter (16.1), Thom (16.2), the wall temperature and the onset heat flux at stated states, by hand in the reference script; range flags just inside and outside each range bound | 1e-12 relative; the onset of nucleate boiling at the predicted heat flux within 1e-10; flags exact | Closed forms |
 | Fuel rod, constant conductivity | Closed form, Kolev Eqs. (2.6), (2.18), (2.31), (2.35); TM §19.1 row 5 | Centreline, surface and average temperature within 1e-9 K for 1, 2, 5, 10 rings | The discretization is exact for constant k (TM §19.1 row 5); 1e-9 K is the rod tolerance |
 | Fuel rod, Fink conductivity | Conductivity integral (Kirchhoff transform) solved at 1e-13 in the reference script | Observed order 2 ± 0.1 over 5, 10, 20, 40 rings; centreline error ≤ 0.01 K at 20 rings | TM §19.1 row 5: 0.0075 K at 20 rings, order 2 |
 | Fuel rod heat balance | q'_w against the node power (TM §14.5) | 1e-12 relative | Steady state: an identity up to round-off |
@@ -444,6 +530,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-01 | 2.1 review (two reviewers, one verified snapshot): no blocker; the findings and their corrections are in the 2.1 review ledger below. Contract amended: the (p, h) phase bounds carry the Newton tolerance (WP-2); p_sat(T) is refused above T_sat(16.5 MPa) (WP-1). Three §5 rows added: the (∂ρ/∂p)_T central difference, the Eq. (26) column j = 3 continuity and the subregion 2b backward equation below the B2bc line. Re-review of the corrected snapshot: both reviewers approve; their four documentation notes were applied as they specified them (comments, a test name, a §5 row), a mechanical change with no review of its own. |
 | 2026-12-01 | 2.1 closed: local CI passed (14 steps, 940.3 s), State recorded in §3 2.1; merged into `milestone-2`. `WaterProperties` and its five L3 nodes implemented; `CoreThermalHydraulics` implemented by the status rule (its highest child) until 2.2's freeze marks it partial again. The prerequisites due at the start of 2.2 and 2.3 presented (§1.3). |
 | 2026-12-05 | The 2.2 Start items settled by the Captain: Dittus–Boelter with the hydraulic diameter; the VERA grid loss coefficients and nozzles 0 approved for now; the BEAVRS input to use friction a = 0.204 (set at 2.4); the flow correlations evaluated as written outside their range and counted (§2, replacing clamping for them). The choices to look at first if results disagree with published data recorded in §8.1. |
+| 2026-12-05 | 2.2 started on `milestone-2.2` (from `milestone-2`); contract frozen (§3 2.2). Freeze-time changes to §5: the flow split is verified against the reference script's root of (15.15) for isothermal and heated channels and by identical channels; W ∝ K^−1/2 becomes a 1e-3 plausibility check (the density changes with pressure by about 1e-4, friction adds up to 3e-4); the node moderator temperature order is measured in the cell-height-weighted root mean square (the maximum norm gives 1.90 from 4 to 8 cells); the closures row adds the friction factor, the wall temperature and the range flags. `CoolantChannel` gains an L3 diagram (five nodes partial, the channel transient planned); `CoolantChannel`, `FlowDistribution`, `Closures`, `WallHeatTransfer`, `WallFriction` and `CoreThermalHydraulics` partial. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
