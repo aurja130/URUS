@@ -97,6 +97,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | pressure drop | The pressure difference along a channel or a loop component from friction, form losses, gravity and acceleration. | TM §15.2, §16.2 |
 | form loss | The pressure loss of a local obstacle such as a spacer grid or a nozzle. Values for BEAVRS come from a generic referenced data set. | O12; TM §16.2 |
 | hydraulic diameter | D_h = 4A/P_w, four times the flow area over the wetted perimeter; the length in the friction and heat-transfer correlations. | TM §15.1 |
+| heated diameter | D_e = 4A/P_h, four times the flow area over the heated perimeter (the fuel rods only, not the guide tubes); 12 % larger than the hydraulic diameter in a BEAVRS assembly. The alternative length in Dittus–Boelter. | TM §16.3; McAdams (1942) p. 200 |
+| loss coefficient | K, the pressure loss of a form loss divided by ½ρv²; one per spacer grid and per nozzle. | TM §16.2 |
 | bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel. | TM §15.1 |
 | onset of nucleate boiling | The point where the wall exceeds saturation enough for bubbles to form while the bulk coolant stays subcooled; the wall heat transfer switches from Dittus–Boelter to Thom there. | TM §16.3 |
 | homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |

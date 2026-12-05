@@ -1927,13 +1927,14 @@ Properties are selectable correlations of temperature. Defaults, all from `Resou
 | UO₂ conductivity | $k=\left(6.8337\times10^{-2}+1.6693\times10^{-4}T+3.1886\times10^{-8}T^2\right)^{-1}+1.2783\times10^{-1}\,T\,\exp\!\left[-1.1608/(8.6144\times10^{-5}T)\right]$ W m⁻¹ K⁻¹, T < 2670 K, times the porosity factor $1-2.5\,P$ | Kolev Eqs. (17.2.34), (17.2.36); Fink et al. (1981) |
 | UO₂ specific heat | Reymann model with the UO₂ constants of the table | Kolev Eq. (17.2.6), Table 17.2.1 |
 | Zircaloy volumetric heat capacity | $\rho c_p=1.673\times10^{6}+721.6\,T$ J m⁻³ K⁻¹, 300 < T < 1090 K | Kolev §17.5.1.1; Kelly et al. (1981) |
-| Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | Kolev §17.5.1.6; Kelly et al. (1981) |
+| Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | MATPRO-11 (NUREG/CR-0497, 1979) §B-2.1.1 Eq. (B-2.1); Kolev §17.5.1.6 (misprinted $c_1$); Kelly et al. (1981) |
 
 Kolev prints $c_1=9.09\times10^{-2}$ in the zircaloy conductivity. That gives 58 W m⁻¹ K⁻¹ at
 600 K, three times Kolev's own value for zirconium at that temperature (Eq. (17.5.23): about
-19). The MATPRO value is $c_1=2.09\times10^{-2}$ **(not in Resources; verify before coding)**,
-which gives 16.5 W m⁻¹ K⁻¹. The cladding conductivity is not coded until this coefficient is
-confirmed from the primary source [O11]. Each correlation carries its validity range; a
+19). The MATPRO value is $c_1=2.09\times10^{-2}$, which gives 16.5 W m⁻¹ K⁻¹; it is confirmed in
+MATPRO-11 (NUREG/CR-0497, 1979, §B-2.1.1, Eq. (B-2.1)) and in the SCDAP/RELAP5/MOD2 MATPRO
+(NUREG/CR-5273 Vol. 4, 1990, §4.4.1, Eq. (4.4-1)), both stating the fit for T < 2098 K on
+data up to about 1800 K with a standard deviation of 1.01 W m⁻¹ K⁻¹ [O11]. Each correlation carries its validity range; a
 temperature outside it is clamped and counted, as in §7.2. Pellet density and porosity are
 inputs (BEAVRS §2.4 gives the fuel densities). Appendix D lists the property set of the
 NEACRP benchmarks, needed to reproduce published PARCS results.
@@ -2210,10 +2211,21 @@ close to round-off.
 
 Single-phase Darcy friction factor: $f=64/\mathrm{Re}$ in laminar flow and
 $f=a\,\mathrm{Re}^{-b}$ in turbulent flow, the larger of the two, with
-$\mathrm{Re}=GD_h/\mu$. The defaults $a=0.184$, $b=0.2$ (McAdams) are standard but **not in
-Resources; verify before coding**. Kolev §5.2 gives Rehme's bundle friction law as the
+$\mathrm{Re}=GD_h/\mu$. The defaults $a=0.184$, $b=0.2$ are four times McAdams' Fanning factor
+$0.046\,\mathrm{Re}^{-0.2}$ (McAdams, *Heat Transmission*, 2nd ed., 1942, Ch. V, Eq. (9a),
+p. 119), which he states for $5000<\mathrm{Re}<200\,000$; for non-circular sections he uses
+the equivalent diameter $4r_h$ (p. 123). The BEAVRS channel at full flow runs at about
+$\mathrm{Re}=4.5\times10^5$, where (9a) lies 2 % above Koo's smooth-tube law, McAdams
+Eq. (9), $f/4=0.00140+0.125\,\mathrm{Re}^{-0.32}$, fitted for $3000<\mathrm{Re}<3\times10^6$.
+Kolev §5.2 gives Rehme's bundle friction law as the
 alternative for rod bundles. Spacer-grid and nozzle loss coefficients $K_s$ are inputs;
-BEAVRS specifies the grid geometry (BEAVRS §2.2.2) but no loss coefficients [O12].
+BEAVRS specifies the grid geometry (BEAVRS §2.2.2) but no loss coefficients [O12]. Open
+sources found (2026-12-05): the public VERA Watts Bar Unit 1 inputs (CASL VERAin, progression
+problems 6 and 7) give 0.9070 for the Inconel end grids and 0.9065 for the Zircaloy mixing-vane
+grids, of undocumented provenance (the VERA specification CASL-U-2012-0131-004 gives the grid
+geometry only); the PSBT specification (NEA/NSC/DOC(2012)1, Table 18) gives 0.4, 0.7 and 1.0
+for simple, non-mixing-vane and mixing-vane spacers of its 5×5 test bundle. No open source
+gives assembly nozzle coefficients; VERA's PWR inputs leave them at their default 0.
 
 Two-phase multiplier: homogeneous by default,
 $\Phi^2_{lo}=1+x\left(\rho_f/\rho_g-1\right)$, consistent with the equilibrium model; the
@@ -2222,7 +2234,13 @@ options.
 
 ### 16.3 Wall heat transfer
 
-Single-phase forced convection, Dittus–Boelter (Kolev Eq. (3.73)):
+Single-phase forced convection, Dittus–Boelter (Kolev Eq. (3.73)). The form with 0.023 and
+$\mathrm{Pr}^{0.4}$ is McAdams' (1942, Ch. VII, Eq. (4c), p. 168), not Dittus and Boelter's
+own 1930 coefficients (Winterton, Int. J. Heat Mass Transfer 41 (1998) 809). For annuli
+McAdams recommends the equivalent diameter from the total wetted perimeter, his Eq. (24),
+over the heated-perimeter one, Eq. (23), which he calls Nusselt's conservative procedure
+(p. 200). At fixed mass flux $h_w\propto D^{-0.2}$, so the heated diameter, 12 % larger in
+BEAVRS, lowers $h_w$ by 2.3 %:
 
 $$
 h_w=0.023\,\mathrm{Re}^{0.8}\,\mathrm{Pr}^{0.4}\,\frac{k_l}{D_h} .
@@ -2855,7 +2873,7 @@ are deferred, as their recommendations say.
 | O8 | Threshold $\varepsilon_k$ of the ANM/NEM switch | Input; default to be fixed by a scan on IAEA 3D and BEAVRS | **Adopted 2026-11-16:** input, default 0.01 until the scan |
 | O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data |
 | O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
-| O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻² |
+| O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻². **Verified 2026-12-05:** MATPRO-11 Eq. (B-2.1) and NUREG/CR-5273 Vol. 4 Eq. (4.4-1) give 2.09×10⁻² |
 | O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4 |
 | O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 5 | **Deferred 2026-11-16** to stage 5; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
 | O14 | Distribution of the steam generator heat load over the tube cells | Conductance-weighted (17.7); uniform | **Adopted 2026-11-16:** (17.7) |
@@ -2933,8 +2951,9 @@ coded without the primary source in hand.
 conductivity and surface tension releases (§16.1). Rowe, COBRA-IIIC, BNWL-1695 (§15.9).
 The Argonne Benchmark Problem Book, ANL-7416 Supplement 2, for the IAEA 2D and 3D PWR
 problems (§19.1, §19.2). Finnemann and Galati, NEACRP 3-D LWR core transient benchmark
-(§19.2). Langenbuch, Maurer and Werner for the LMW transient (§19.2). MATPRO for the
-zircaloy properties (§14.7). Homologous pump curves (§17.4).
+(§19.2). Langenbuch, Maurer and Werner for the LMW transient (§19.2). Homologous pump curves
+(§17.4). MATPRO, McAdams and the loss-coefficient sources were obtained on 2026-12-05 and are
+cited where used (§14.7, §16.2, §16.3).
 
 **Property set of the NEACRP benchmark**, as used for published PARCS results, T in K:
 

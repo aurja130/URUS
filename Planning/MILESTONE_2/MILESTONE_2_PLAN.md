@@ -69,11 +69,11 @@ rewritten in the same commit.
 | Category | Item | Due | Presented |
 |---|---|---|---|
 | Obtain | IAPWS-IF97 release (IAPWS R7-97(2012)) with its verification tables, and the IAPWS releases on the viscosity (R12-08) and thermal conductivity (R15-11) of water, used for the Reynolds and Prandtl numbers (TM §16.1); freely downloadable from iapws.org [INFERENCE] | Start of 2.1 | With this plan |
-| Obtain | A source for spacer grid and nozzle loss coefficients (P3) | Start of 2.2 | At the close of 2.1 |
-| Obtain | The source of the McAdams turbulent friction factor a = 0.184, b = 0.2 (TM §16.2, not in `Resources/`); otherwise the Captain chooses Rehme's bundle law from Kolev §5.2 | Start of 2.2 | At the close of 2.1 |
-| Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the two differ by about 12 % in BEAVRS's diameter); recommendation: hydraulic, the usual convention, unless the primary source says otherwise | Start of 2.2 | At the close of 2.1 |
+| Obtain | A source for spacer grid and nozzle loss coefficients (P3). Grids found 2026-12-05 (VERA Watts Bar inputs, PSBT Table 18; TM §16.2); no open source for nozzles | Start of 2.2 | At the close of 2.1 |
+| Obtain | The source of the McAdams turbulent friction factor a = 0.184, b = 0.2 (TM §16.2); otherwise the Captain chooses Rehme's bundle law from Kolev §5.2. Obtained 2026-12-05: McAdams (1942) Eq. (9a) | Start of 2.2 | At the close of 2.1 |
+| Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the diameters differ by 12 % in BEAVRS, the heat transfer coefficient by 2.3 %); recommendation: hydraulic, which McAdams (1942) p. 200 recommends | Start of 2.2 | At the close of 2.1 |
 | Approve data | The grid and nozzle loss coefficients with their sources (core part of O12) | Close of 2.2 | When assembled |
-| Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11) | Start of 2.3 | At the close of 2.1 |
+| Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11). Verified 2026-12-05 (TM §14.7) | Start of 2.3 | At the close of 2.1 |
 | Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4) | Close of 2.3 | When assembled |
 | DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | — |
 | DM1 | DM1.3: the development library under contract version 2, with the boron axis, Σ_f (L3) and the xenon and samarium data (L7); its own prerequisite, the fission yields (DM1 plan §1.3), is DM1's | Close of 2.6 and 2.7 (Proposal 2) | — |
