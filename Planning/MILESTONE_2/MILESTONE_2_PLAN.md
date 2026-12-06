@@ -370,7 +370,9 @@ message naming the quantity, the ring and the value; invariants use `NTS_ASSERT`
   - Iteration m = 1, 2, …: the conductivities of every ring and h_gap at the temperatures of
     iterate m − 1 (property clamps flagged), the conductances (14.5)–(14.8), the tridiagonal
     system (14.4) at steady state solved directly. Stops when max_i |T_i^m − T_i^{m−1}| ≤ ε_T;
-    the cap returns `not_converged` with the last change.
+    the cap returns `not_converged` with the last change. The gas-gap model of iterate m takes
+    T_fs and T_ci derived (14.9) from iterate m − 1 with the conductances of solve m − 1; at
+    m = 1, the start temperatures of the outermost pellet ring and the innermost cladding ring.
   - Derived from the temperatures and conductances of the last solve (TM (14.9), (14.10)):
     T_cl (the heat leaving ring 1 is K_{3/2}(T_1 − T_2), or q′_gap when N_f = 1), T_fs, the
     cladding inner surface T_ci = T_{c,1} + q′_gap ln(r_{c,1}/R_ci)/(2π k_{c,1}) [OURS],
