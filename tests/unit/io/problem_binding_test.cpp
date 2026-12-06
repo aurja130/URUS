@@ -72,7 +72,7 @@ TEST_F(ProblemTest, RejectsALibraryFileThatDoesNotExist) {
     EXPECT_TRUE(diagnostics.front().message.contains("does not exist"));
 }
 
-// §9 item 7: with the library unreadable, the types and lengths are still checked.
+// §10 item 7: with the library unreadable, the types and lengths are still checked.
 TEST_F(ProblemTest, ChecksTheCompositionListsWhileTheLibraryIsUnreadable) {
     problem().groups["reactor"].groups["library"].attributes["path"] = std::string("nowhere.h5");
     problem().groups["reactor"].groups["compositions"].datasets["extra"] = integer_scalar(1);
@@ -87,7 +87,7 @@ TEST_F(ProblemTest, ChecksTheCompositionListsWhileTheLibraryIsUnreadable) {
                                "does not match library_set's"));
 }
 
-// §9 item 7: resolution is skipped when the library cannot be read; the name is not reported.
+// §10 item 7: resolution is skipped when the library cannot be read; the name is not reported.
 TEST_F(ProblemTest, RejectsADefectiveLibraryAndDoesNotCheckCompositions) {
     library().format_version = 3;
     problem().groups["reactor"].groups["compositions"].datasets["library_composition"].strings[0] =
@@ -139,7 +139,7 @@ INSTANTIATE_TEST_SUITE_P(Datasets, InputCompositionDatasetTest,
                          testing::Values("library_set", "library_composition"));
 
 // K >= 1 (§5). An empty list is the only failure reported: K is then unknown, so the map's
-// upper bound and the length of library_composition are not checked against it (§9).
+// upper bound and the length of library_composition are not checked against it (§10).
 TEST_F(ProblemTest, RejectsAnEmptyListOfInputCompositions) {
     problem().groups["reactor"].groups["compositions"].datasets["library_set"] = string_array({});
     expect_one(rejected(), "/reactor/compositions/library_set", "no input composition is listed");
@@ -248,7 +248,7 @@ TEST_F(ProblemTest, AcceptsAnInvalidEntryOfAnUnusedComposition) {
     accepted();
 }
 
-// §5, §9 item 7: the used reflector is checked though the fuel does not resolve.
+// §5, §10 item 7: the used reflector is checked though the fuel does not resolve.
 TEST_F(ProblemTest, ChecksAUsedResolvedCompositionWhileAnotherIsUnresolved) {
     FixtureSet& set = library().sets.front();
     set.valid[(reflector * set.state_count()) + state_0] = 0;

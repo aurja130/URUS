@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Aurora Jahan
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
-"""Round-trip and raw-layout tests for the problem input (format version 2)."""
+"""Round-trip and raw-layout tests for the problem input (format version 3)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ NODE_FIELDS = (
     "moderator_temperature_k",
     "boron_ppm",
 )
-SETTINGS_KEYS = {
+SOLVER_KEYS = {
     "kernel",
     "kernel_switch_threshold",
     "transverse_leakage",
@@ -45,6 +45,21 @@ SETTINGS_KEYS = {
     "nodal_update_period",
     "coupling_relaxation",
     "adjoint",
+}
+COUPLING_KEYS = {
+    "feedback",
+    "field_tolerance",
+    "fuel_rod_tolerance",
+    "channel_tolerance",
+    "initial_power_shape",
+    "power_relaxation",
+    "inlet_flow_split",
+    "friction_coefficient",
+    "friction_exponent",
+    "direct_heating_fraction",
+    "doppler_weight",
+    "pellet_rings",
+    "clad_rings",
 }
 VACUUM = pi.BoundaryCondition(pi.BoundaryKind.VACUUM)
 LIBRARY = pi.LibraryBinding(
@@ -75,6 +90,24 @@ SOLVER_OPTION_CASES: list[tuple[str, object]] = [
     ("nodal_update_period", 2),
     ("adjoint", False),
     ("adjoint", True),
+]
+COUPLING_OPTION_CASES: list[tuple[str, object]] = [
+    ("feedback", False),
+    ("feedback", True),
+    ("field_tolerance", 1.0e-3),
+    ("fuel_rod_tolerance", 2.0e-3),
+    ("channel_tolerance", 1.0e-9),
+    ("initial_power_shape", pi.InitialPowerShape.COSINE),
+    ("initial_power_shape", pi.InitialPowerShape.FLAT),
+    ("power_relaxation", 0.7),
+    ("inlet_flow_split", pi.InletFlowSplit.EQUAL_PRESSURE_DROP),
+    ("inlet_flow_split", pi.InletFlowSplit.UNIFORM_MASS_FLUX),
+    ("friction_coefficient", 0.2),
+    ("friction_exponent", 0.25),
+    ("direct_heating_fraction", 0.03),
+    ("doppler_weight", 0.5),
+    ("pellet_rings", 10),
+    ("clad_rings", 3),
 ]
 # Every subset of the four documents may be linked; the rest are written in place.
 LINKED_CASES: list[tuple[pi.DocumentKind, ...]] = [
@@ -134,11 +167,22 @@ def _scalar_state() -> pi.OperatingState:
     )
 
 
+def _feedback_state() -> pi.OperatingState:
+    """The feedback-1 form: no node temperatures or density; a pressure, inlet and core flow."""
+    return pi.OperatingState(
+        thermal_power_w=3.0e9,
+        boron_ppm=600.0,
+        system_pressure_pa=15.5e6,
+        inlet_temperature_k=560.0,
+        core_flow_kg_s=1.8e4,
+    )
+
+
 def _problem(reactor: pi.ReactorDescription) -> pi.ProblemInput:
-    """A problem input with the reactor and initial state documents only."""
+    """A problem input with the reactor and operating state documents only."""
     return pi.ProblemInput(
         reactor=pi.ReactorDocument(reactor=reactor, library=LIBRARY),
-        initial_state=pi.InitialStateDocument(operating_state=_scalar_state()),
+        operating_state=pi.OperatingStateDocument(operating_state=_scalar_state()),
     )
 
 
@@ -147,11 +191,84 @@ def _minimal_problem() -> pi.ProblemInput:
 
 
 def _with_state(problem: pi.ProblemInput, state: pi.OperatingState) -> pi.ProblemInput:
-    return dataclasses.replace(problem, initial_state=pi.InitialStateDocument(state))
+    return dataclasses.replace(problem, operating_state=pi.OperatingStateDocument(state))
 
 
 def _with_settings(problem: pi.ProblemInput, settings: pi.SettingsDocument) -> pi.ProblemInput:
     return dataclasses.replace(problem, settings=settings)
+
+
+def _assembly_types() -> tuple[pi.AssemblyType, ...]:
+    """A fink/gas assembly with the model-dependent members set, and a constant one without."""
+    fink_gas = pi.AssemblyType(
+        fuel_rod_count=264,
+        guide_tube_count=24,
+        guide_tube_outer_radius_m=0.00613,
+        pellet_radius_m=0.00410,
+        clad_inner_radius_m=0.00418,
+        clad_outer_radius_m=0.00475,
+        grid_elevation_m=(0.1, 0.6, 1.1),
+        grid_loss_coefficient=(0.5, 0.6, 0.7),
+        inlet_loss_coefficient=0.3,
+        outlet_loss_coefficient=0.4,
+        fuel_conductivity_model=pi.FuelConductivityModel.FINK,
+        fuel_density_kg_m3=10_400.0,
+        clad_conductivity_model=pi.CladConductivityModel.MATPRO,
+        gap_model=pi.GapModel.GAS,
+        gap_width_m=8.0e-5,
+        gap_gas_mole_fractions=(0.0, 0.0, 0.0, 1.0, 0.0),
+        fuel_emissivity=0.8,
+        clad_emissivity=0.8,
+    )
+    constant = pi.AssemblyType(
+        fuel_rod_count=0,
+        guide_tube_count=0,
+        guide_tube_outer_radius_m=0.00613,
+        pellet_radius_m=0.00410,
+        clad_inner_radius_m=0.00418,
+        clad_outer_radius_m=0.00475,
+        grid_elevation_m=(),
+        grid_loss_coefficient=(),
+        inlet_loss_coefficient=0.0,
+        outlet_loss_coefficient=0.0,
+        fuel_conductivity_model=pi.FuelConductivityModel.CONSTANT,
+        fuel_conductivity=3.0,
+        clad_conductivity_model=pi.CladConductivityModel.CONSTANT,
+        clad_conductivity=21.0,
+        gap_model=pi.GapModel.CONSTANT,
+        gap_conductance=5000.0,
+    )
+    return (fink_gas, constant)
+
+
+def _thermal_hydraulics() -> pi.ThermalHydraulics:
+    return pi.ThermalHydraulics(
+        channel_map=np.array([[0, 0, 1, 1], [0, 0, 1, 1], [2, 2, 1, 1]], dtype=np.int64),
+        first_heated_layer=1,
+        last_heated_layer=2,
+        bypass_fraction=0.02,
+        bypass_flow_area_m2=1.0e-3,
+        bypass_wetted_perimeter_m=0.25,
+        assembly_types=_assembly_types(),
+    )
+
+
+def _coupling_options() -> pi.CouplingOptions:
+    return pi.CouplingOptions(
+        feedback=True,
+        field_tolerance=1.0e-3,
+        fuel_rod_tolerance=2.0e-3,
+        channel_tolerance=1.0e-9,
+        initial_power_shape=pi.InitialPowerShape.FLAT,
+        power_relaxation=0.7,
+        inlet_flow_split=pi.InletFlowSplit.UNIFORM_MASS_FLUX,
+        friction_coefficient=0.2,
+        friction_exponent=0.25,
+        direct_heating_fraction=0.03,
+        doppler_weight=0.5,
+        pellet_rings=10,
+        clad_rings=3,
+    )
 
 
 def _full_problem() -> pi.ProblemInput:
@@ -172,7 +289,7 @@ def _full_problem() -> pi.ProblemInput:
     )
     return pi.ProblemInput(
         reactor=pi.ReactorDocument(reactor=reactor, library=LIBRARY),
-        initial_state=pi.InitialStateDocument(
+        operating_state=pi.OperatingStateDocument(
             operating_state=pi.OperatingState(
                 thermal_power_w=3.0e9,
                 doppler_temperature_k=doppler,
@@ -201,6 +318,19 @@ def _full_problem() -> pi.ProblemInput:
             ),
             allow_table_clamps=True,
         ),
+    )
+
+
+def _coupled_problem() -> pi.ProblemInput:
+    """Feedback on: the feedback-1 operating state, the thermal-hydraulic description and
+    every coupling option."""
+    full = _full_problem()
+    reactor = dataclasses.replace(full.reactor, thermal_hydraulics=_thermal_hydraulics())
+    return pi.ProblemInput(
+        reactor=reactor,
+        operating_state=pi.OperatingStateDocument(_feedback_state()),
+        control_signals=pi.ControlSignalsDocument(),
+        settings=pi.SettingsDocument(coupling_options=_coupling_options()),
     )
 
 
@@ -240,6 +370,34 @@ def _assert_node_same(actual: pi.NodeValue, expected: pi.NodeValue) -> None:
         assert actual == expected
 
 
+def _assert_optional_node_same(
+    actual: pi.NodeValue | None,
+    expected: pi.NodeValue | None,
+) -> None:
+    if expected is None:
+        assert actual is None
+    else:
+        assert actual is not None
+        _assert_node_same(actual, expected)
+
+
+def _assert_thermal_same(
+    actual: pi.ThermalHydraulics | None,
+    expected: pi.ThermalHydraulics | None,
+) -> None:
+    if expected is None:
+        assert actual is None
+        return
+    assert actual is not None
+    assert_array_equal(actual.channel_map, expected.channel_map, strict=True)
+    assert actual.first_heated_layer == expected.first_heated_layer
+    assert actual.last_heated_layer == expected.last_heated_layer
+    assert actual.bypass_fraction == expected.bypass_fraction
+    assert actual.bypass_flow_area_m2 == expected.bypass_flow_area_m2
+    assert actual.bypass_wetted_perimeter_m == expected.bypass_wetted_perimeter_m
+    assert actual.assembly_types == expected.assembly_types
+
+
 def _assert_same(actual: pi.ProblemInput, expected: pi.ProblemInput) -> None:
     """Compare field by field: `==` is ambiguous for the NumPy-valued fields."""
     got, want = actual.reactor.reactor, expected.reactor.reactor
@@ -249,13 +407,17 @@ def _assert_same(actual: pi.ProblemInput, expected: pi.ProblemInput) -> None:
     assert_array_equal(got.composition_map, want.composition_map, strict=True)
     assert _faces(got) == _faces(want)
     assert actual.reactor.library == expected.reactor.library
-    state = actual.initial_state.operating_state
-    want_state = expected.initial_state.operating_state
+    _assert_thermal_same(actual.reactor.thermal_hydraulics, expected.reactor.thermal_hydraulics)
+    state = actual.operating_state.operating_state
+    want_state = expected.operating_state.operating_state
     assert state.thermal_power_w == want_state.thermal_power_w
-    _assert_node_same(state.doppler_temperature_k, want_state.doppler_temperature_k)
-    _assert_node_same(state.moderator_density_kg_m3, want_state.moderator_density_kg_m3)
-    _assert_node_same(state.moderator_temperature_k, want_state.moderator_temperature_k)
+    _assert_optional_node_same(state.doppler_temperature_k, want_state.doppler_temperature_k)
+    _assert_optional_node_same(state.moderator_density_kg_m3, want_state.moderator_density_kg_m3)
+    _assert_optional_node_same(state.moderator_temperature_k, want_state.moderator_temperature_k)
     _assert_node_same(state.boron_ppm, want_state.boron_ppm)
+    assert state.system_pressure_pa == want_state.system_pressure_pa
+    assert state.inlet_temperature_k == want_state.inlet_temperature_k
+    assert state.core_flow_kg_s == want_state.core_flow_kg_s
     assert actual.control_signals == expected.control_signals
     assert actual.settings == expected.settings
 
@@ -353,9 +515,163 @@ def test_each_solver_option_round_trips_alone(
     _assert_same(_round_trip(tmp_path, expected), expected)
 
 
+@pytest.mark.parametrize(("option_name", "value"), COUPLING_OPTION_CASES)
+def test_each_coupling_option_round_trips_alone(
+    tmp_path: Path,
+    option_name: str,
+    value: object,
+) -> None:
+    options = dataclasses.replace(pi.CouplingOptions(), **{option_name: value})
+    expected = _with_settings(_minimal_problem(), pi.SettingsDocument(coupling_options=options))
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
 def test_full_problem_round_trips(tmp_path: Path) -> None:
     expected = _full_problem()
     _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+def test_feedback_one_problem_round_trips(tmp_path: Path) -> None:
+    expected = _coupled_problem()
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+def test_feedback_one_operating_state_writes_exactly_its_members(tmp_path: Path) -> None:
+    expected = _with_state(_minimal_problem(), _feedback_state())
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(expected, path)
+    with h5py.File(str(path), "r") as file:
+        state = _group(file, "operating_state")
+        assert set(state.keys()) == {
+            "thermal_power",
+            "boron",
+            "system_pressure",
+            "inlet_temperature",
+            "core_flow",
+        }
+        _check_node_dataset(state, "thermal_power", (), "W")
+        _check_node_dataset(state, "boron", (), "ppm")
+        _check_node_dataset(state, "system_pressure", (), "Pa")
+        _check_node_dataset(state, "inlet_temperature", (), "K")
+        _check_node_dataset(state, "core_flow", (), "kg s^-1")
+    _assert_same(pi.read_problem_input(path), expected)
+
+
+def test_thermal_hydraulics_raw_layout_matches_contract_section_6(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_coupled_problem(), path)
+    with h5py.File(str(path), "r") as file:
+        group = _group(_group(file, "reactor"), "thermal_hydraulics")
+        assert set(group.keys()) == {
+            "channel_map",
+            "first_heated_layer",
+            "last_heated_layer",
+            "bypass_fraction",
+            "bypass_flow_area",
+            "bypass_wetted_perimeter",
+            "assembly_types",
+        }
+        assert _dataset(group, "channel_map").dtype.kind == "i"
+        assert _dataset(group, "channel_map").shape == (3, 4)
+        assert _dataset(group, "first_heated_layer").dtype.kind == "i"
+        _check_node_dataset(group, "bypass_fraction", (), "1")
+        _check_node_dataset(group, "bypass_flow_area", (), "m^2")
+        _check_node_dataset(group, "bypass_wetted_perimeter", (), "m")
+        types = _group(group, "assembly_types")
+        assert set(types.keys()) == {"0", "1"}
+
+        fink_gas = _group(types, "0")
+        assert set(fink_gas.keys()) == {
+            "fuel_rod_count",
+            "guide_tube_count",
+            "guide_tube_outer_radius",
+            "pellet_radius",
+            "clad_inner_radius",
+            "clad_outer_radius",
+            "grid_elevation",
+            "grid_loss_coefficient",
+            "inlet_loss_coefficient",
+            "outlet_loss_coefficient",
+            "fuel_conductivity_model",
+            "fuel_density",
+            "clad_conductivity_model",
+            "gap_model",
+            "gap_width",
+            "gap_gas_mole_fractions",
+            "fuel_emissivity",
+            "clad_emissivity",
+        }
+        assert _dataset(fink_gas, "fuel_rod_count").dtype.kind == "i"
+        _check_node_dataset(fink_gas, "guide_tube_outer_radius", (), "m")
+        _check_node_dataset(fink_gas, "grid_elevation", (3,), "m")
+        _check_node_dataset(fink_gas, "grid_loss_coefficient", (3,), "1")
+        _check_node_dataset(fink_gas, "fuel_density", (), "kg m^-3")
+        _check_node_dataset(fink_gas, "gap_gas_mole_fractions", (5,), "1")
+        assert _text(_dataset(fink_gas, "fuel_conductivity_model")[()]) == "fink"
+        assert _text(_dataset(fink_gas, "gap_model")[()]) == "gas"
+
+        constant = _group(types, "1")
+        assert set(constant.keys()) == {
+            "fuel_rod_count",
+            "guide_tube_count",
+            "guide_tube_outer_radius",
+            "pellet_radius",
+            "clad_inner_radius",
+            "clad_outer_radius",
+            "grid_elevation",
+            "grid_loss_coefficient",
+            "inlet_loss_coefficient",
+            "outlet_loss_coefficient",
+            "fuel_conductivity_model",
+            "fuel_conductivity",
+            "clad_conductivity_model",
+            "clad_conductivity",
+            "gap_model",
+            "gap_conductance",
+        }
+        _check_node_dataset(constant, "grid_elevation", (0,), "m")
+        _check_node_dataset(constant, "gap_conductance", (), "W m^-2 K^-1")
+        _check_node_dataset(constant, "fuel_conductivity", (), "W m^-1 K^-1")
+
+
+def test_coupling_options_are_stored_with_their_types_and_units(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_coupled_problem(), path)
+    with h5py.File(str(path), "r") as file:
+        settings = _group(file, "settings")
+        assert set(settings.keys()) == COUPLING_KEYS
+        assert _dataset(settings, "feedback").dtype.kind == "i"
+        assert _scalar(_dataset(settings, "feedback")) == 1
+        assert _dataset(settings, "pellet_rings").dtype.kind == "i"
+        assert _dataset(settings, "clad_rings").dtype.kind == "i"
+        for name in (
+            "field_tolerance",
+            "fuel_rod_tolerance",
+            "channel_tolerance",
+            "power_relaxation",
+            "friction_coefficient",
+            "friction_exponent",
+            "direct_heating_fraction",
+            "doppler_weight",
+        ):
+            dataset = _dataset(settings, name)
+            assert dataset.dtype == np.float64
+            assert dataset.shape == ()
+            assert "units" not in dataset.attrs
+        assert _text(_dataset(settings, "initial_power_shape")[()]) == "flat"
+        assert _text(_dataset(settings, "inlet_flow_split")[()]) == "uniform_mass_flux"
+
+
+def test_feedback_outside_zero_or_one_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    settings = pi.SettingsDocument(coupling_options=pi.CouplingOptions(feedback=True))
+    pi.write_problem_input(_with_settings(_minimal_problem(), settings), path)
+    with h5py.File(str(path), "r+") as file:
+        group = _group(file, "settings")
+        del group["feedback"]
+        group.create_dataset("feedback", data=np.asarray(2, dtype=np.int64))
+    with pytest.raises(ValueError, match="feedback must be 0 or 1"):
+        pi.read_problem_input(path)
 
 
 def test_transverse_leakage_is_written_only_when_given(tmp_path: Path) -> None:
@@ -379,6 +695,7 @@ def test_minimal_problem_round_trips_with_absent_optional_documents(tmp_path: Pa
     actual = _round_trip(tmp_path, expected)
     _assert_same(actual, expected)
     assert actual.reactor.reactor.exterior is None
+    assert actual.reactor.thermal_hydraulics is None
     assert actual.control_signals is None
     assert actual.settings is None
 
@@ -429,16 +746,16 @@ def test_composition_map_is_stored_as_z_y_x_with_x_fastest(tmp_path: Path) -> No
         assert_array_equal(np.asarray(stored[()]), composition_map)
 
 
-def test_raw_layout_matches_format_version_2(tmp_path: Path) -> None:
+def test_raw_layout_matches_format_version_3(tmp_path: Path) -> None:
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_full_problem(), path)
     with h5py.File(str(path), "r") as file:
-        assert _attr(file, "format_version") == 2
-        assert set(file.keys()) == {"reactor", "initial_state", "control_signals", "settings"}
+        assert _attr(file, "format_version") == 3
+        assert set(file.keys()) == {"reactor", "operating_state", "control_signals", "settings"}
 
         reactor = _group(file, "reactor")
         assert _attr(reactor, "document") == "reactor"
-        assert _attr(reactor, "format_version") == 2
+        assert _attr(reactor, "format_version") == 3
         assert set(reactor.keys()) == {
             "geometry",
             "boundary_conditions",
@@ -482,25 +799,25 @@ def test_raw_layout_matches_format_version_2(tmp_path: Path) -> None:
             assert strings.shape == (2,)
             assert [_text(value) for value in strings[()]] == expected_values
 
-        initial = _group(file, "initial_state")
-        assert _attr(initial, "document") == "initial_state"
-        assert _attr(initial, "format_version") == 2
-        assert _attr(initial, "source") == "stated"
-        _check_node_dataset(initial, "thermal_power", (), "W")
-        _check_node_dataset(initial, "doppler_temperature", SHAPE, "K")
-        _check_node_dataset(initial, "moderator_density", (), "kg m^-3")
-        _check_node_dataset(initial, "moderator_temperature", SHAPE, "K")
-        _check_node_dataset(initial, "boron", (), "ppm")
+        operating = _group(file, "operating_state")
+        assert _attr(operating, "document") == "operating_state"
+        assert _attr(operating, "format_version") == 3
+        assert _attr(operating, "source") == "stated"
+        _check_node_dataset(operating, "thermal_power", (), "W")
+        _check_node_dataset(operating, "doppler_temperature", SHAPE, "K")
+        _check_node_dataset(operating, "moderator_density", (), "kg m^-3")
+        _check_node_dataset(operating, "moderator_temperature", SHAPE, "K")
+        _check_node_dataset(operating, "boron", (), "ppm")
 
         control = _group(file, "control_signals")
         assert _attr(control, "document") == "control_signals"
-        assert _attr(control, "format_version") == 2
+        assert _attr(control, "format_version") == 3
         assert set(control.keys()) == set()
 
         settings = _group(file, "settings")
         assert _attr(settings, "document") == "settings"
-        assert _attr(settings, "format_version") == 2
-        assert set(settings.keys()) == {*SETTINGS_KEYS, "allow_table_clamps"}
+        assert _attr(settings, "format_version") == 3
+        assert set(settings.keys()) == {*SOLVER_KEYS, "allow_table_clamps"}
         assert _text(_dataset(settings, "kernel")[()]) == "nem"
         assert _text(_dataset(settings, "transverse_leakage")[()]) == "flat"
         assert _text(_dataset(settings, "wielandt_shift_rule")[()]) == "parcs"
@@ -531,7 +848,7 @@ def test_int_and_float32_inputs_are_stored_as_float64(tmp_path: Path) -> None:
     )
     problem = pi.ProblemInput(
         reactor=pi.ReactorDocument(reactor=reactor, library=LIBRARY),
-        initial_state=pi.InitialStateDocument(operating_state=state),
+        operating_state=pi.OperatingStateDocument(operating_state=state),
         settings=pi.SettingsDocument(solver_options=pi.SolverOptions(coupling_relaxation=1)),
     )
     path = tmp_path / "problem.h5"
@@ -543,7 +860,7 @@ def test_int_and_float32_inputs_are_stored_as_float64(tmp_path: Path) -> None:
         faces = _group(_group(file, "reactor"), "boundary_conditions")
         albedo = _dataset(_group(faces, "x_minus"), "albedo")
         assert albedo.dtype == np.dtype(np.float64)
-        initial = _group(file, "initial_state")
+        operating = _group(file, "operating_state")
         for name in (
             "thermal_power",
             "doppler_temperature",
@@ -551,12 +868,12 @@ def test_int_and_float32_inputs_are_stored_as_float64(tmp_path: Path) -> None:
             "moderator_temperature",
             "boron",
         ):
-            assert _dataset(initial, name).dtype == np.dtype(np.float64)
+            assert _dataset(operating, name).dtype == np.dtype(np.float64)
         coupling = _dataset(_group(file, "settings"), "coupling_relaxation")
         assert coupling.dtype == np.dtype(np.float64)
     twin = dataclasses.replace(
         problem,
-        initial_state=pi.InitialStateDocument(
+        operating_state=pi.OperatingStateDocument(
             operating_state=dataclasses.replace(state, doppler_temperature_k=_field(900.0)),
         ),
     )
@@ -567,16 +884,16 @@ def test_full_problem_stores_each_value_under_its_contract_name(tmp_path: Path) 
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_full_problem(), path)
     with h5py.File(str(path), "r") as file:
-        initial = _group(file, "initial_state")
+        operating = _group(file, "operating_state")
         doppler = _field(900.0)
-        doppler[0, 0, 0] = np.nan  # excluded position: not read, may be NaN (contract §6)
-        stored_doppler = np.asarray(_dataset(initial, "doppler_temperature")[()])
+        doppler[0, 0, 0] = np.nan  # excluded position: not read, may be NaN (contract §7)
+        stored_doppler = np.asarray(_dataset(operating, "doppler_temperature")[()])
         assert_array_equal(stored_doppler, doppler, strict=True)
-        stored_moderator = np.asarray(_dataset(initial, "moderator_temperature")[()])
+        stored_moderator = np.asarray(_dataset(operating, "moderator_temperature")[()])
         assert_array_equal(stored_moderator, _field(580.0), strict=True)
-        assert _scalar(_dataset(initial, "moderator_density")) == 740.0
-        assert _scalar(_dataset(initial, "boron")) == 600.0
-        assert _scalar(_dataset(initial, "thermal_power")) == 3.0e9
+        assert _scalar(_dataset(operating, "moderator_density")) == 740.0
+        assert _scalar(_dataset(operating, "boron")) == 600.0
+        assert _scalar(_dataset(operating, "thermal_power")) == 3.0e9
 
         faces = _group(_group(file, "reactor"), "boundary_conditions")
         kinds = {
@@ -633,9 +950,9 @@ def test_group_members_and_attributes_match_contract(tmp_path: Path) -> None:
         assert set(library.keys()) == set()
         compositions = _group(reactor, "compositions")
         assert set(compositions.keys()) == {"library_set", "library_composition"}
-        initial = _group(file, "initial_state")
-        assert set(initial.attrs.keys()) == {"document", "format_version", "source"}
-        assert set(initial.keys()) == {
+        operating = _group(file, "operating_state")
+        assert set(operating.attrs.keys()) == {"document", "format_version", "source"}
+        assert set(operating.keys()) == {
             "thermal_power",
             "doppler_temperature",
             "moderator_density",
@@ -661,7 +978,9 @@ def test_unset_optional_members_are_omitted(tmp_path: Path) -> None:
     with h5py.File(str(path), "r") as file:
         assert "settings" not in file
         assert "control_signals" not in file
-        faces = _group(_group(file, "reactor"), "boundary_conditions")
+        reactor = _group(file, "reactor")
+        assert "thermal_hydraulics" not in reactor
+        faces = _group(reactor, "boundary_conditions")
         assert "exterior" not in faces
         assert "albedo" not in _group(faces, "x_minus")
 
@@ -675,7 +994,7 @@ def test_missing_format_version_is_rejected(tmp_path: Path) -> None:
         pi.read_problem_input(path)
 
 
-@pytest.mark.parametrize("version", [0, 1, 3])
+@pytest.mark.parametrize("version", [0, 1, 2, 4])
 def test_unsupported_format_version_is_rejected(tmp_path: Path, version: int) -> None:
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_minimal_problem(), path)
@@ -685,12 +1004,12 @@ def test_unsupported_format_version_is_rejected(tmp_path: Path, version: int) ->
         pi.read_problem_input(path)
 
 
-@pytest.mark.parametrize("version", [1, 3])
+@pytest.mark.parametrize("version", [1, 2])
 def test_document_format_version_is_rejected(tmp_path: Path, version: int) -> None:
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_minimal_problem(), path)
     with h5py.File(str(path), "r+") as file:
-        _group(file, "initial_state").attrs["format_version"] = version
+        _group(file, "operating_state").attrs["format_version"] = version
     with pytest.raises(ValueError, match="format_version"):
         pi.read_problem_input(path)
 
@@ -721,7 +1040,7 @@ def test_wrong_kind_in_a_linked_document_file_is_rejected(tmp_path: Path) -> Non
         pi.read_problem_input(path)
 
 
-@pytest.mark.parametrize("name", ["reactor", "initial_state"])
+@pytest.mark.parametrize("name", ["reactor", "operating_state"])
 def test_missing_required_document_is_rejected(tmp_path: Path, name: str) -> None:
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_minimal_problem(), path)
@@ -758,7 +1077,7 @@ def test_linked_and_mixed_forms_read_the_same_problem(
     tmp_path: Path,
     linked: tuple[pi.DocumentKind, ...],
 ) -> None:
-    expected = _full_problem()
+    expected = _coupled_problem()
     path = tmp_path / "problem.h5"
     files = _document_files(tmp_path / "documents", linked)
     pi.write_problem_input(expected, path, document_files=files)
@@ -780,10 +1099,10 @@ def test_linked_document_files_hold_each_document_at_their_root(tmp_path: Path) 
     for kind, document_file in files.items():
         with h5py.File(str(document_file), "r") as file:
             assert _attr(file, "document") == kind.value
-            assert _attr(file, "format_version") == 2
+            assert _attr(file, "format_version") == 3
     with h5py.File(str(files[pi.DocumentKind.REACTOR]), "r") as file:
         assert set(file.keys()) == {"geometry", "boundary_conditions", "library", "compositions"}
-    with h5py.File(str(files[pi.DocumentKind.INITIAL_STATE]), "r") as file:
+    with h5py.File(str(files[pi.DocumentKind.OPERATING_STATE]), "r") as file:
         assert _attr(file, "source") == "stated"
         assert "thermal_power" in file
     with h5py.File(str(files[pi.DocumentKind.SETTINGS]), "r") as file:
@@ -804,35 +1123,35 @@ def test_one_reactor_document_serves_two_problem_inputs(tmp_path: Path) -> None:
     for case, state in (("cold", cold), ("hot", hot)):
         folder = tmp_path / case
         folder.mkdir()
-        state_file = folder / "initial_state.h5"
-        pi.write_document(pi.InitialStateDocument(operating_state=state), state_file)
+        state_file = folder / "operating_state.h5"
+        pi.write_document(pi.OperatingStateDocument(operating_state=state), state_file)
         problem_path = folder / "problem.h5"
         pi.link_problem_input(
             problem_path,
             {
                 pi.DocumentKind.REACTOR: reactor_file,
-                pi.DocumentKind.INITIAL_STATE: state_file,
+                pi.DocumentKind.OPERATING_STATE: state_file,
             },
         )
         with h5py.File(str(problem_path), "r") as file:
             assert _external_link(file, "reactor").filename == "../shared/reactor.h5"
         actual = pi.read_problem_input(problem_path)
-        assert actual.initial_state.operating_state.thermal_power_w == state.thermal_power_w
+        assert actual.operating_state.operating_state.thermal_power_w == state.thermal_power_w
         _assert_same(
             actual,
             pi.ProblemInput(
                 reactor=full.reactor,
-                initial_state=pi.InitialStateDocument(operating_state=state),
+                operating_state=pi.OperatingStateDocument(operating_state=state),
             ),
         )
 
 
 def test_write_document_writes_the_document_at_the_file_root(tmp_path: Path) -> None:
-    path = tmp_path / "initial_state.h5"
-    pi.write_document(_full_problem().initial_state, path)
+    path = tmp_path / "operating_state.h5"
+    pi.write_document(_full_problem().operating_state, path)
     with h5py.File(str(path), "r") as file:
-        assert _attr(file, "document") == "initial_state"
-        assert _attr(file, "format_version") == 2
+        assert _attr(file, "document") == "operating_state"
+        assert _attr(file, "format_version") == 3
         assert _attr(file, "source") == "stated"
         assert set(file.keys()) == {
             "thermal_power",
@@ -936,7 +1255,7 @@ def test_document_root_without_its_document_attribute_is_rejected(tmp_path: Path
     path = tmp_path / "problem.h5"
     pi.write_problem_input(_minimal_problem(), path)
     with h5py.File(str(path), "r+") as file:
-        del _group(file, "initial_state").attrs["document"]
+        del _group(file, "operating_state").attrs["document"]
     with pytest.raises(ValueError):
         pi.read_problem_input(path)
 

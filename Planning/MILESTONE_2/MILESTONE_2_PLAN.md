@@ -417,35 +417,146 @@ iteration cap exercised.
 
 ### 2.4 Coupled steady state
 
-**State.** Not started.
+**State.** Done 2026-12-06 on `milestone-2.4`, merged into `milestone-2`; contract frozen
+2026-12-06 (Proposals 4 and 5 adopted the same day), clarified at review: the heated length's
+top is z_b plus each heated layer's height in m in layer order (B1, problem input contract §6,
+format version 3 kept). Measured at close (dev-gcc, §2.1 verification tolerances on the
+verification core: ε_k 1e-12, L2 1e-11, L∞ 1e-10, fields 1e-10, rods 1e-9 K, channel 1e-12):
+zero power k 0.973280072752 (297 outer iterations, 66 nodal updates, 66 coupled passes,
+residual 3.0e-13); hybrid base k 0.961696528470 (291, 65, 65, 3.2e-13); finite differences
+k 0.982122852699 (62 outer iterations, 13 passes, 1.9e-14); second core at verification
+tolerances k 1.039922927902 (318, 64, 64, 3.4e-13), mirror symmetric within 1e-10; every §5
+coupled row within its tolerance; 1, 2, 4 and 8 threads bit-identical in every convergence-state
+member. Second core at production tolerances (ε_k 5e-6, L2 5e-5, L∞ 5e-4, fields 5e-4, rods
+1e-3 K): k 1.039924624460 in 9 passes, energy balance within 1e-12. BEAVRS on the present
+library, hybrid kernel, production tolerances: HZP k 0.9970101514 (47 outer iterations, 10
+nodal updates, 10 passes; moderator density change 1.393e-6, Doppler temperature change
+9.009e-6, residual 1.733e-6); HFP with power relaxation 0.5 [OURS] k 0.9861137911 (50, 13, 13;
+1.560e-5, 3.162e-4, residual 2.945e-7); power defect 1108.3 pcm; no table clamps; no two-phase
+cell; the friction law outside
+its range in all 3298 cells, Thom in 695 and nucleate boiling in 407 at HFP (code-path runs, not
+validation: the library is the development library). Feedback off (§5 row): all thirteen
+end-to-end cases written as version 3 with `feedback` 0 bit-identical with `5c6d678` from
+version 2 inputs in k, fluxes, powers and convergence state, `run_record/provenance` aside; the
+two Wielandt-shift cases exit 2 in both. Gates: two reviewers approved `acd6465` (ledger in §9);
+`python3 -m tools.ci.local_ci` passed all 14 steps in 1844.9 s, every preset with floating-point
+traps on in its Debug builds.
 
-**Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state: the bypass
-for radial reflector nodes, the channel inlet below the core, the channel outlet above it);
+**Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state);
 `SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
-4); `ConvergenceTest` (§2.1, Proposal 5); the core energy balance in `BalanceChecks`. The
+4; step 6 is the adjoint at the coupled state, the initial values of §11.4 are milestone 3);
+`ConvergenceTest` (§2.1, Proposal 5); the core energy balance in `BalanceChecks`. The
 under-relaxation of node powers (Dem Eq. (6.26)) is available and off by default. Feedback can
-be switched off, in which case the node states are stated as in version 2.
+be switched off, in which case the node states are stated as in version 2 and every result is
+bit-for-bit that of the engine before 2.4.
 
-**Contract.**
+**Contract.** The file formats are frozen in the contracts; the engine interfaces below.
+Neutronic quantities stay in cm; the thermal-hydraulic code stays in SI; the conversion
+happens only in the field exchange, through named functions with unit tests
+(`metres_from_centimetres`, `square_metres_from_square_centimetres`, …).
 
-- Problem input format version 3 (`docs/contracts/problem_input.md`), replacing version 2;
-  every input writer and test input is migrated in the same commit. The reactor document gains
-  the channels (geometry per assembly type, grid elevations and loss coefficients, inlet and
-  outlet losses, bypass fraction), the fuel rod (radii, rods per assembly, materials, gap
-  model, η_c, ω_D) and the map from assembly positions to channel types. The initial state
-  document becomes the operating state: thermal power, system pressure, core inlet
-  temperature, core flow, boron, and, with feedback off, the stated node states. Settings gain
-  the tolerances of §2.1, the initial power shape (flat or cosine), the under-relaxation, and
-  the feedback switch.
-- Output format version 3 (`docs/contracts/output.md`): per node T_D, fuel centreline and
-  surface temperature, cladding surface temperature, T_m, ρ_m, C_B; per channel inlet flow,
-  outlet enthalpy and pressure drop; the core pressure drop; the energy balance; the coupled
-  convergence state (§2.1); the wall time of the solve (P8).
-- Library contract: the engine reads versions 1 and 2 (version 2 from DM1.3).
+- Problem input format version 3 (`docs/contracts/problem_input.md`, written at this freeze),
+  replacing version 2; every input writer and test input is migrated in the same commit. The
+  `initial_state` document becomes `operating_state`; the setting `feedback` (default 0)
+  selects stated node states (version-2 behaviour) or the coupled solve; the reactor gains the
+  optional `thermal_hydraulics` group (channel map, heated layers, bypass, assembly types with
+  the lattice, grids, losses and fuel rod); the operating state with `feedback` 1 gives the
+  system pressure, inlet temperature, core flow and inlet boron; the coupling options join the
+  settings with the defaults of §2.1, η_c = 0.038, ω = 0.42, N_f = 20, N_c = 4 [OURS], a cosine
+  start, relaxation off and the equal-pressure-drop split. The engine types: `ProblemInput`
+  gains `std::optional<ThermalHydraulicDescription> thermal_hydraulics` (SI, the members of
+  contract §6 with the porosity derived from the density by `th::porosity_from_density`) and
+  `CouplingOptions coupling_options` (contract §8, `bool feedback`); `OperatingState` gains
+  `std::optional<CoreConditions> core_conditions` (pressure Pa, inlet temperature K, core flow
+  kg s⁻¹, boron ppm), present exactly when `feedback` is 1, and keeps `node_states`, filled with
+  the stated states when `feedback` is 0 and empty otherwise. `InputDocument::initial_state`
+  becomes `operating_state`.
+- Field exchange (`nts::couple`, TM §18.1). `make_core_layout(const Problem&)` derives once,
+  from a validated problem: per channel its position, its `th::ChannelDescription` (pitch from
+  the node width, cells the heated layers, bottom elevation z_b, the type's grids and losses,
+  the friction law of the settings) and its assembly type; the bypass description; per node its
+  role (heated: channel and cell; axial reflector below or above a channel; radial reflector
+  at a layer); per assembly type the `th::FuelRodDescription` with the settings' ring counts.
+  `solve_thermal_hydraulics(problem, layout, node_power_w, previous, parallelism)` takes P_T = P_f per node
+  (steady state, TM (12.1) with no decay heat), splits each heated node's power by
+  `split_node_power` (TM (14.2)) into wall heat (1 − η_c)P_T and direct heat η_c P_T of its
+  cell, runs `distribute_flow` once, then `solve_fuel_rod` per heated node with T_b the cell
+  temperature, h_w the cell wall result's effective coefficient and the previous pass's ring
+  temperatures as the start (one pass is exact at steady state, TM §18.2 step 3.3). Node
+  states: heated nodes T_m, ρ_m of their cell (15.13) and T_D of their rod (14.10); reflector
+  nodes the states of TM §18.1 with T_D = T_m; every node C_B = the inlet boron. A sub-solve
+  error is a `ThermalHydraulicFailure` naming the channel or node and the sub-solve's message
+  (exit status 5). `initial_node_power(problem, layout, shape)`: flat P ∝ V^m over the heated
+  nodes; cosine P ∝ V^m (1/h_k) ∫ cos(π (z − z_mid)/H) dz over the node's height, H the heated
+  length and z_mid its centre; both scaled to P_th, zero at reflector nodes.
+- Steady coupled solve (`solve_coupled_steady_state`, TM §18.2). Step 1: the thermal
+  hydraulics at the initial power shape, the cross sections by
+  `evaluate_cross_sections(problem, node_states)` (a new overload; the existing one becomes a
+  call of it with the stated states), D̂ = 0, k = 1. The eigenvalue hook, used with every kernel
+  when `feedback` is 1, runs at each nodal-update point, in order: the nodal update when the
+  kernel is nodal (`update_coupling_corrections` with the current cross sections); the node
+  powers of the current flux normalized to P_th (TM §3.3), then relaxed, P ← ω P_new +
+  (1 − ω) P_old (Dem Eq. (6.26)); the thermal hydraulics; the field changes
+  δ_ρ = max_m |Δρ_m|/ρ_m,new and δ_TD = max_m |ΔT_D|/T_D,new over all nodes; the cross sections
+  at the new states; D̃ from `make_cmfd_coupling` with the current D̂ kept; reassembly.
+  Converged when (4.10) holds at the outer iteration directly after a coupled pass whose two
+  field changes were ≤ `field_tolerance`; otherwise the tests passing trigger a further pass.
+  Changes to the eigenvalue iteration: `NodalUpdate` gains `fields_converged` and whether D̂
+  was updated (so `nodal_updates` stays 0 for finite differences); `ConvergenceState` gains the
+  coupled passes, the last δ_ρ and δ_TD and `largest_coupling_correction_ratio`;
+  the bracket after an update recomputes ψ = Fφ with the new F (bit-identical when F is
+  unchanged); the fissile node set must not change (asserted). A node-power helper is exported
+  from `steady_state.hpp` for reuse. With `feedback` 0 no code path changes: results are
+  bit-for-bit those of commit `5c6d678`. Rejected before the solve (exit 2, output contract
+  §6): a reflector node with κΣ_f > 0 at its initial state. Table clamps of computed states
+  are clamped and counted (TM §7.2) whatever `allow_table_clamps`; a converged result with a
+  clamp at its final state exits 4.
+- Output format version 3 (`docs/contracts/output.md`, written at this freeze): the node
+  states always; T_cl, T_fs, T_co per node, the channel group (positions, inlet flows, outlet
+  enthalpies, pressure drops, core pressure drop, bypass flow, inlet enthalpy, energy balance)
+  and `run_record/coupled_convergence/` with `feedback` 1; `largest_coupling_correction_ratio`;
+  every setting under `options/`; `methods/coupling`; `provenance/solve_wall_time` (P8); exit
+  status 5.
+- Library contract unchanged: the engine reads versions 1 and 2.
+- Data (Proposal 4). A subset option of `external/BEAVRS_minimal/library_writer.py` writes,
+  from the DM1 development library (format 2, set `beavrs_assemblies`, axes T_D 4, ρ_m 8, T_m 6,
+  C_B 6 points), the cross sections of the compositions the second core needs plus one made-up
+  reflector composition, constant over the states and labelled made up in its provenance (the
+  IAEA two-dimensional PWR benchmark reflector: D₁ 2.0, D₂ 0.3 cm, Σ_a1 1e-6, Σ_a2 0.01, Σ₁₂
+  0.04 cm⁻¹, νΣ_f 0; amended 2026-12-06, was Σ_a1 0, which the library contract refuses since
+  Σ_a must be positive; the fast removal changes by 2.5e-5 relative), committed in the
+  submodule as `second_core_library.hdf5` (≤ 5 MB), then
+  the pointer updated here. `tools/inputs/` writes the second core (69 fuel positions of a 9 × 9
+  map with three positions excluded at each corner, a reflector ring, quarter-symmetric, a
+  bottom and a top reflector layer, heated layers of non-uniform heights in three axial zones,
+  two rod-bank compositions placed for 2.5, its own power, flow and bypass) and a small
+  verification core on the same library (3 × 3 fuel positions, a reflector ring, a bottom and
+  a top reflector layer and four heated layers of non-uniform heights). The BEAVRS input
+  writer gains the thermal-hydraulic description and the two operating states of the
+  code-path runs: 15 × 15 × 17 nodes, all layers heated, 193 channels, 5 % bypass (spec
+  "Performance" table and Source 7; the bypass flow area and wetted perimeter are [OURS]
+  placeholders, since this model has no reflector node and no node takes the bypass state),
+  2250 psia, 61.5e6 kg h⁻¹, 975 ppm (the present library's only boron); hot zero power 25 MWth
+  at 560 °F (Table 21), hot full power 3411 MWth at 561.6 °F (Table 25, the 100 % rows); the
+  grids inside the heated length; friction a = 0.204.
+- Files: `src/nts/io/problem.{hpp,cpp}` and `problem_thermal_hydraulics.cpp`;
+  `src/nts/xs/cross_section_model.{hpp,cpp}`; `src/nts/solve/{eigenvalue,steady_state}.{hpp,cpp}`;
+  `src/nts/couple/{field_exchange,coupled_steady_state}.{hpp,cpp}`;
+  `src/nts/io/output.{hpp,cpp}`; `app/urus.cpp`; `tools/inputs/{problem_input,cases,beavrs}.py`,
+  `tools/inputs/second_core.py` and their tests; tests
+  `tests/unit/couple/{field_exchange,coupled_steady_state}_test.cpp`,
+  `tests/unit/io/problem_thermal_hydraulics_test.cpp`,
+  `tests/verification/coupled_steady_state_test.cpp`, `tests/end_to_end/second_core_test.cpp`,
+  and the BEAVRS and `urus` end-to-end tests extended.
+- Not built: the loop initialization (milestone 4), the transient initial values (milestone
+  3), rods (2.5), critical boron (2.6), xenon and samarium (2.7), cross flow (option, later).
 
-**Acceptance.** The coupled cases of §5 on verification problems and the second core; BEAVRS at
-hot zero power and hot full power on the present library as a code-path exercise (boron
-fixed at 975 ppm, clamps reported).
+**Acceptance.** The coupled cases of §5 at the verification tolerances on the verification
+core and, for symmetry, on the second core; the second core converges at the production
+tolerances with its convergence state recorded; BEAVRS at hot zero power and hot full power on
+the present library as a code-path exercise (boron fixed at 975 ppm, production tolerances,
+clamps and out-of-range counts reported); every problem input error of contract §10 items 8–10
+exercised; exit status 5 exercised.
 
 ### 2.5 Rod banks
 
@@ -545,10 +656,14 @@ production ones; every result carries its convergence state.
 | Gas-gap model | Reference script: λ of helium and of a helium–xenon mixture (Mason–Saxena) and h_gap at stated temperatures, including T_fs = T_ci; the rod's fixed point with constant conductivities for helium, helium–xenon and xenon fills, a scalar root in T_fs at 1e-13 | Hand values 1e-12 relative; fixed point 1e-7 K | Added at the 2.3 freeze. Closed forms; the fixed point is 100 times the rod tolerance, since the iteration stops on the change, not the error. Xenon fill added at the 2.3 review (FR-P1): the lagged gap conductance cycled on it |
 | Fuel rod heat balance | q′_w against q′ (TM §14.5); N_fr h_z q′ + Q_γ against P_T | 1e-12 relative | Steady state: an identity up to round-off, since both sides of every face use the same conductance |
 | Fuel materials | UO₂ and Zircaloy conductivities, porosity from density for the three BEAVRS fuels, by hand in the reference script; flags just inside and outside 300, 1800 and 2670 K | 1e-12 relative; flags exact | Added at the 2.3 freeze. Closed forms |
-| Zero-power limit | Fixed-state eigenvalue solve at the inlet state (milestone 1 engine) | 1e-10 in k; 1e-9 relative per node flux | At negligible power the thermal state is the inlet state; 100 × ε_k |
-| Coupled state independent of iteration | The same problem with N_upd 2, 5, 10, relaxation off and 0.5, flat and cosine start | 1e-10 in k; 1e-8 relative in node power, T_D, ρ_m | Fixed point unchanged (TM §18.2); 100 × the verification tolerances |
-| Core energy balance | Σ node thermal power against Σ channel heat plus bypass heat | 1e-12 relative | TM §14.5 and (15.8) |
-| Mirror symmetry, second core | The mirrored solution | 1e-10 relative per node field; 1e-10 in k | As milestone 1 |
+| Zero-power limit | Verification core at P_th = 1e-6 W: every node's T_D against its T_m, every heated cell's T_m against T(p_cell, h_in); then k and node flux against a fixed-state solve (`feedback` 0) with the coupled run's node states stated | T_D − T_m and T_m − T(p_cell, h_in) within 1e-9 K; 1e-10 in k; 1e-9 relative per node flux | At 1e-6 W the rod's temperature rise is about 2e-11 K and the coolant's enthalpy rise about 1e-8 J kg⁻¹, so the thermal state is the inlet state at the local pressure. Changed at the 2.4 freeze from "the inlet state": ρ varies by about 1.5e-4 relative with the cell pressure, so a uniform inlet state is not the zero-power state. 100 × ε_k |
+| Consistency at power | The verification core at power, converged at the verification tolerances: a fixed-state solve with the coupled run's output node states stated | 1e-10 in k; 1e-8 relative per node flux | Added at the 2.4 freeze: the returned states belong to the returned flux. The fields are converged to 1e-10 relative, which moves the cross sections, so k, by about that much; 100 × ε_k |
+| Coupled state independent of iteration | The verification core with N_upd 2, 5, 10, relaxation off and 0.5, flat and cosine start, the hybrid and the finite-difference kernels each against its own runs | 1e-10 in k; 1e-8 relative in node power, T_D, ρ_m | Fixed point unchanged (TM §18.2); 100 × the verification tolerances |
+| Core energy balance | Σ node thermal power against Σ channel heat plus bypass heat (output `energy_balance`), verification core, second core and both BEAVRS states | 1e-12 relative | TM §14.5 and (15.8): the cells receive (1 − η_c)P_T + η_c P_T, and (15.8) telescopes |
+| Mirror symmetry, second core | The mirrored solution, verification tolerances | 1e-10 relative per node field (power, T_D, T_m, ρ_m, rod temperatures) and per channel flow; 1e-10 in k | As milestone 1 |
+| Feedback off | The end-to-end problems of milestone 1 (IAEA 3D finite difference and hybrid, BEAVRS on the present library) written as version 3 with `feedback` 0, against the outputs of the engine at `5c6d678` from version 2 inputs | Bit-identical k, fluxes, powers and convergence state | Added at the 2.4 freeze: no code path of a stated-state run changes. Checked once on the closing snapshot, recorded in the State |
+| Thread count, coupled | The verification core with `feedback` 1 at 1, 2, 4 and 8 threads | Bit-identical k, fields, channel results and convergence state | Added at the 2.4 freeze: coding standards §6, deterministic reductions |
+| Reflector states and initial shapes | The field exchange on a hand layout: axial reflector nodes below and above, radial reflector nodes with and without a bypass; the flat and cosine shapes against their closed forms | States equal (bit for bit) to the edge or cell state the rule names; shapes 1e-14 relative, their sums P_th within 1e-14 | Added at the 2.4 freeze: copies, and closed-form integrals of a cosine |
 | Rodded fraction | (8.1) by hand: tip on a node boundary, inside a node, two zones in one node, withdrawn above the core | Exact (1e-15 absolute) | Arithmetic on the input elevations |
 | Rodded mixing limits | ζ = 0 and 1 against the unrodded and rodded compositions; flat flux at half insertion against half ΔΣ (TM Appendix C item 5) | 1e-14 relative | One multiply-add per entry |
 | Fully inserted bank | The same core with the rodded composition in the map | Bit-identical k and fluxes | Same cross sections, same solve |
@@ -638,6 +753,10 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | 2.3 re-review of `4a5e504`: both approved, with FR-P5/FR-T11 (the gas-gap bisection did not end above 2¹⁹ K) and FR-P6 fixed in `73805f5`, which both approved. 2.3 closed: local CI passed (14 steps, 1381.4 s), State recorded in §3 2.3; merged into `milestone-2`. `FuelRod` and its six steady L3 nodes implemented; `CoreThermalHydraulics` implemented by the parent rule (its remaining children are planned, none partial); `RodTransient` stays planned. |
 | 2026-12-06 | Proposal 5 adopted by the Captain: the coupled convergence test also tests the Doppler temperature with the relative test of §2.1 (a departure from PARCS §10.1, rationale in TM §18.2 at the 2.4 freeze). Proposal 4 still open. |
 | 2026-12-06 | Proposal 4 adopted by the Captain with the data source of §1.2: a committed subset of the DM1 development library and a made-up reflector until DM1.6 closes, then a production-library subset and the DM1.6 reflectors. |
+| 2026-12-06 | 2.4 started on `milestone-2.4` (from `milestone-2`); contract frozen (§3 2.4): problem input and output contracts format version 3; TM §18 amended (reflector-node states, one rod pass per coupled pass, the Doppler test, the relaxation formula, the adjoint as step 6). Freeze-time changes to §5: the zero-power row compares against the coupled run's own node states at 1e-6 W, not the inlet state; rows added for consistency at power, feedback off, thread count and the reflector states and initial shapes; the second-core library is committed in the submodule (`second_core_library.hdf5`), not in `tests/data/`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest` and `Coupling`; `ReactorDescription`, `OperatingState`, `SolverOptions`, `InputValidation`, `InputWriter`, `InputDocuments` and `ProblemInput`; `FieldOutput`, `RunRecord`, `BalanceChecks` and `Results` partial. `CoreThermalHydraulics` stays implemented: 2.4 builds none of its children. |
+| 2026-12-06 | 2.4 implementation-time changes. §3 2.4: the made-up reflector's Σ_a1 is 1e-6 cm⁻¹, not 0 (the library contract requires Σ_a > 0). The verification core's heated layers are 25, 35, 30 and 30 cm: with a 45 cm layer among 30 cm ones the nodal iteration of the hybrid, NEM and ANM kernels diverges on it already with feedback off (fission source not positive after 60–90 outer iterations, 190 dominance-loss faces; finite differences converge; a 40 cm layer converges in 788 outer iterations, uniform fuel or equal layers converge), so the case stays inside what the milestone-1 nodal iteration solves; the observation goes to the Captain at the 2.4 report. The BEAVRS coupled problems set power relaxation 0.5 [OURS]: without relaxation hot full power oscillates (after 200 passes the moderator density changes by 8 % and the Doppler temperature by 24 % per pass); with 0.5 it converges in 13 passes. §5 zero-power row: the core energy balance is not checked at 1e-6 W, where the coolant heat is round-off (about 1e-7 W). |
+| 2026-12-06 | 2.4 review round 1 (two reviewers, snapshot `be42565`): both request changes (blockers B1, T-1); findings and corrections in the 2.4 review ledger below. Problem input contract §6 clarified, format version 3 kept: z_t adds each heated layer's height in metres in layer order, the edges of the channel's cells (B1). The second-core library's made-up reflector carries inv_v1 5e-8 and inv_v2 2.5e-6 s cm⁻¹ [OURS] (not read by a steady solve); the library was regenerated from the committed writer so its `generator_commit` names `f60949c` (it named `c062778…-dirty`), every dataset unchanged. |
+| 2026-12-06 | 2.4 re-review of `acd6465`: both approved, no new blocker; two text slips noted and fixed (TESTS row 25 cited §10 item 8 for item 9; a verification-test comment cited problem input contract §7 for the settings, now §8). 2.4 closed: local CI passed (14 steps, 1844.9 s), State recorded in §3 2.4; merged into `milestone-2`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest`, the nine coupled-pass steps they need (`ScStart` … `ScFinish`; `ScXenon`, `ScBoron`, `ScLoopInit` stay planned) and `BalanceChecks`, `FieldOutput`, `RunRecord`, the problem-input nodes, `LatticeGeneration`, `CrossSectionModel`, `EigenvalueSolve` and its four changed steps, `CoolantChannel` and `NodeCoolantState` implemented; `Coupling` implemented by the parent rule (`TransientStep`, `TimeStepControl` planned). |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -692,3 +811,20 @@ about 4.5e5 at full flow, 15.5 MPa.
 | FR-P5/FR-T11 | §3 2.3 Contract (every call returns a solution or an error); AGENTS (convergence state) | Re-review of `4a5e504`, both reviewers: the gas-gap bisection stops only at width ≤ 1e-10 K; above 2¹⁹ K adjacent doubles are 1.16e-10 K or more apart, the midpoint rounds to an end and the loop never ends (h_w = 0.5 W m⁻² K⁻¹, or T_b = 6e5 K). New, from the FR-P1 correction | The bisection also stops when the midpoint is not strictly inside the bracket; contract and CODE.md say "or adjacent doubles" | `FuelRodTest.GasGapRootEndsWhereDoublesAreCoarserThanItsWidth` | Fixed |
 | FR-P6 | §3 2.3 Contract (message names the value) | The mole-fraction sum was printed with 9 digits: a sum 1 + 1e-11 read "sum to 1" | 17 digits | `FuelMaterialsTest.GasMixtureRejectsInvalidMoleFractions` (sum 1 + 1e-11) | Fixed |
 | FR-T12 | — (note) | The Mason–Saxena pytest never compared the hand number; the pure-Xe unit film balance holds by construction of `gap_state` (its value is convergence and bisections; the Xe check is `gasrod_xe_f3_c2`) | Hand value 0.10969027 asserted at 1e-7; the unit test kept for convergence | `test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value` | Fixed |
+
+**2.4 review ledger** (first review of `be42565`, all new; none a scope expansion).
+
+| Id | Rule | Evidence | Correction | Regression test | Status |
+|---|---|---|---|---|---|
+| B1 | Problem input contract §6 (heated length), §10 (a valid input does not fail the run); output contract §2 status 5 | The reader summed the layer widths in cm and converted once; the channel adds each cell height in m. Layers 10, 35 cm and a grid at 0.45 m passed validation, the channel's top was 0.44999999999999996 m and the run exited 5 | The reader forms z_t as the channel does, z_b plus each heated layer's height in m in layer order; contract §6 states the order | `CoupledSteadyStateTest.GridAtTheTopOfTheHeatedLengthLiesInTheChannel` (layers 10, 25, 30, 15 cm: the channel-sum top starts, the once-converted top is refused; fails on the old reader) | Fixed |
+| T-1 | §3 2.4 Acceptance (contract §10 items 8–10 exercised) | Layer order, grid-array lengths and shape, no assembly type, unknown models, channel-map range, fuel density range, mole fractions not finite, guide-tube count and the feedback-1 inlet temperature and core flow had no test | Two tables, one case per rule broken alone, location, entry and message asserted | `ThermalHydraulicsTest.RejectsEachInvalidThermalHydraulicMember`, `ThermalHydraulicsTest.RejectsEachInvalidOperatingStateMember` | Fixed |
+| T-2 | §5 Coupled state independent of iteration | Period 5 and the cosine start are the base run's defaults, so two variants compared the base with itself | Variants period 2, 10, relaxation 0.5 and the flat start; the comment names the base's defaults | `StateIndependentOfIterationHybrid`, `StateIndependentOfIterationFiniteDifference` | Fixed |
+| T-3 | — (note) | The layout test did not check the cell of a radial reflector node in a heated layer | Asserted cell k − first | `FieldExchangeTest.LayoutGivesRolesChannelsAndRods` | Fixed |
+| T-4 | §5 Thread count, coupled (bit-identical convergence state) | Only k, flux, power, the channel results and four counters were compared | Every convergence-state member compared bit for bit | `CoupledSteadyStateVerification.ThreadCountDoesNotChangeTheResult` | Fixed |
+| T-5 | — (note) | The BEAVRS relaxation 0.5 of §9 was not asserted | Asserted | `test_coupled_settings_turn_the_feedback_on_with_the_friction_law` | Fixed |
+| T-6 | Output contract §2 status 5 (the failure names the position) | The unit failure tests checked only the prefix | The channel position asserted | `CoupledSteadyStateTest.ThermalHydraulicFailureAtTheStartIsReturned`, `…InAPassIsReturned` | Fixed |
+| T-7 | AGENTS (provenance) | The subset library's `generator_commit` named `c062778…-dirty` | Regenerated from the committed writer (`f60949c`), every dataset unchanged (h5diff: only that attribute); submodule `045d069` | — | Fixed |
+| T-8 | — (note) | The made-up reflector's inv_v1 and inv_v2 were not recorded | §9 row of the review | — | Fixed |
+| T-9 | §5 rows (BENCHMARKS agrees with the plan) | The BENCHMARKS tolerance line gave 1e-12 and 1e-10 where §5 and the test use 1e-10 and 1e-8, and named the verification core "the second-core map" | Tolerance and comment rewritten from §5 | — | Fixed |
+| T-10 | — (note) | A test comment said the grids sit at 0.15 m steps | Comment states 0.15 m, then 0.6 m apart | — | Fixed |
+| N1 | — (note) | With `feedback` 1, a Wielandt shift below the floor and a start that fails the thermal hydraulics exit 5, not 2: the settings check runs after the start, which needs the cross sections | None: two independent errors in one input; output §2 does not order them and the run still stops without output naming a real error. Revisit if the solvability check is split | — | Accepted |

@@ -560,4 +560,17 @@ std::expected<ChannelSolution, ChannelError> solve_channel(const ChannelDescript
                                options.max_sweeps, last_change_pa)});
 }
 
+std::expected<CoolantState, ChannelError> coolant_state(double pressure_pa,
+                                                        double enthalpy_j_per_kg) {
+    const Site site{.is_cell = false, .index = 0, .elevation_m = 0.0};
+    auto evaluated = evaluate_state(pressure_pa, enthalpy_j_per_kg, site);
+    if (!evaluated) {
+        return std::unexpected(evaluated.error());
+    }
+    return CoolantState{.temperature_k = evaluated->temperature_k,
+                        .density_kg_per_m3 = evaluated->density_kg_per_m3,
+                        .quality = evaluated->quality,
+                        .two_phase = evaluated->two_phase};
+}
+
 } // namespace nts::th

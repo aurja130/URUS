@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The steady coupled solve (TM §18.2 steps 1–4 and 6): a Picard iteration of node powers and
+// node states nested in the outer iteration, the coupled pass riding on the nodal update.
+
+#include "nts/common/diagnostic.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/couple/field_exchange.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
+
+#include <expected>
+#include <span>
+#include <vector>
+
+namespace nts::couple {
+
+// TM §18.2 step 1: the layout, the initial node powers (the setting initial_power_shape), the
+// thermal hydraulics at them and the cross sections at the resulting node states.
+struct CoupledStart {
+    CoreLayout layout;
+    std::vector<double> node_power_w;
+    ThermalHydraulicState thermal_hydraulics;
+    CrossSectionField cross_sections;
+};
+
+// Preconditions: the problem passed load_problem with the setting feedback 1.
+[[nodiscard]] std::expected<CoupledStart, ThermalHydraulicFailure>
+start_coupled_steady_state(const Problem& problem, const Parallelism& parallelism);
+
+// TM §18.1: one diagnostic naming the problem input at "cross sections" and the first reflector
+// node (position (i, j, k)) with κΣ_f1 + κΣ_f2 > 0, and the number of such nodes; empty when none
+// (output contract §6, exit status 2).
+[[nodiscard]] Diagnostics
+check_reflector_fission(const Problem& problem, const CoreLayout& layout,
+                        std::span<const NodeCrossSections> cross_sections);
+
+struct CoupledSteadyState {
+    // k_eff, the flux and node powers scaled to the thermal power with the final cross sections,
+    // the eigenvalue convergence state (with the coupled-pass members) and the adjoint at the
+    // coupled state when the setting adjoint is 1 and the solve converged.
+    SteadyState steady;
+    // The cross sections of the last coupled pass (the final ones), with their clamps.
+    CrossSectionField cross_sections;
+    // The thermal hydraulics of the last coupled pass (the start's when no pass ran).
+    ThermalHydraulicState thermal_hydraulics;
+};
+
+// TM §18.2 steps 2–4 and 6 from `start`. With every kernel the eigenvalue hook runs at each
+// nodal-update point (TM §6.1): the nodal update when the kernel is nodal; the node powers of the
+// current flux normalized to the thermal power, relaxed P ← ω P_new + (1 − ω) P_old (Dem
+// Eq. (6.26), ω the setting power_relaxation); solve_thermal_hydraulics from the previous pass;
+// δ_ρ = max_m |Δρ_m|/ρ_m,new and δ_TD = max_m |ΔT_D|/T_D,new over all nodes; the cross sections
+// at the new node states; D̃ from make_cmfd_coupling with the current D̂ kept; reassembly.
+// Converged when TM Eq. (4.10) holds at the outer iteration directly after a coupled pass whose
+// two field changes were ≤ field_tolerance. A sub-solve failure stops the solve and is returned.
+// The result is bit-for-bit the same for every thread count.
+// Preconditions: start made for `problem`; check_solvable and check_reflector_fission empty for
+// start.cross_sections.
+[[nodiscard]] std::expected<CoupledSteadyState, ThermalHydraulicFailure>
+solve_coupled_steady_state(const Problem& problem, CoupledStart start,
+                           const Parallelism& parallelism);
+
+} // namespace nts::couple

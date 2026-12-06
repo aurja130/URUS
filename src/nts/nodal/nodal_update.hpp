@@ -27,6 +27,10 @@ struct NodalUpdateRecord {
     std::int64_t dominance_loss_faces = 0; // face-group pairs with |D̂_g| > D̃_g after this update,
                                            // interior face once
     double largest_change = 0.0;           // max |D̂_applied − D̂_old| over all face-groups
+    double largest_coupling_correction_ratio = 0.0; // max |D̂_g| / D̃_g after this update over the
+                                                    // face-group pairs of the dominance count with
+                                                    // D̃_g > 0 (TM §18.4, output contract
+                                                    // convergence/)
 };
 
 // The neighbour of a node along one direction on one side, as TM Eq. (5.5) uses it: ℓ̄± per

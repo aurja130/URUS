@@ -40,6 +40,13 @@ struct ConvergenceState {
     double fission_source_linf_change = 0.0; // δ_L∞, over nodes with νΣ_f > 0
     double residual = 0.0; // ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ at the returned flux and eigenvalue, λ = 1/k
     double coupling_correction_change = 0.0; // largest D̂ change of the last nodal update
+    // max |D̂_g| / D̃_g of the last D̂ update (TM §18.4); 0 when there was none
+    double largest_coupling_correction_ratio = 0.0;
+    std::int64_t coupled_passes = 0; // coupled passes (TM §18.2 step 3) run by the hook
+    // δ_ρ and δ_TD of the last coupled pass (TM §18.2 step 4)
+    double moderator_density_change = 0.0;
+    double doppler_temperature_change = 0.0;
+    bool fields_converged = false; // both field changes of the last pass within tolerance
     // TM Eq. (4.11): the eigenvalue bracket of the last completed outer iteration, or, when the
     // outer limit stopped the solve right after a nodal update, that of the rebuilt matrix (1.10);
     // an iteration stopped by the positivity check keeps the bracket held before it (right after
@@ -64,15 +71,29 @@ struct ConvergenceState {
     bool eigenvalue_not_positive = false;
 };
 
-// The result of a nodal update (TM §6.1 step 4–5): the record and the CMFD system rebuilt with
-// the new D̂.
+// One coupled pass (TM §18.2 step 3) reported by the hook: the field changes of TM §18.2 step 4.
+struct CoupledPassRecord {
+    double moderator_density_change = 0.0;   // δ_ρ = max_m |Δρ_m| / ρ_m,new
+    double doppler_temperature_change = 0.0; // δ_TD = max_m |ΔT_D| / T_D,new
+    bool fields_converged = false;           // both ≤ field_tolerance
+};
+
+// The result of a nodal update (TM §6.1 step 4–5) and of a coupled pass (TM §18.2 step 3): the
+// record and the CMFD system rebuilt with the new D̂ (and the cross sections of the pass). The
+// system is ignored when `stop` is set.
 struct NodalUpdate {
     NodalUpdateRecord record;
     CmfdSystem system;
+    // false: no D̂ update (finite differences in a coupled solve); `record` is then ignored.
+    bool coupling_corrections_updated = true;
+    std::optional<CoupledPassRecord> coupled_pass = std::nullopt; // when the hook ran a pass
+    bool stop = false; // the hook failed: the solve ends not converged
 };
 
 // Performs the nodal update for the flux (unknown_index layout, sign normalised) and eigenvalue
-// k_eff of the current outer iteration, and returns the rebuilt system.
+// k_eff of the current outer iteration, and returns its result: the update of D̂ and, in a coupled
+// solve, the coupled pass (TM §18.2 step 3) with the rebuilt system. Called at each nodal-update
+// point of solve_eigenvalue (TM §6.1); a result with `stop` ends the solve.
 using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, double k_eff)>;
 
 // What one outer iteration reports to an observer (tests of TM Eqs. (4.11)-(4.12)).
@@ -120,11 +141,16 @@ struct EigenvalueSolution {
 // (converged) or after options.outer_iteration_limit iterations (not converged).
 //
 // With `nodal_update` (nodal kernels, TM §6.1): after each outer iteration, if the tests hold
-// and the previous iteration was a nodal update, the solve is converged. If the tests hold
-// otherwise, or if nodal_update_period outer iterations have passed since the start or the last
-// update, a nodal update is performed and the system is rebuilt from it. The outer iteration
-// limit counts all iterations; reaching it ends the solve not converged, also right after an
-// update. The residual uses the last system, returned as final_system.
+// and the previous iteration was a nodal update whose coupled pass, if it ran one, had its fields
+// converged, the solve is converged. If the tests hold otherwise, or if nodal_update_period outer
+// iterations have passed since the start or the last update, the hook is called. Its result
+// updates the counts and the correction change when coupling_corrections_updated, records a
+// coupled pass when one is present (its fields_converged decide the next convergence test; the
+// fissile node set must not change, and the bracket is evaluated on the pass's F at the current
+// flux), and rebuilds the system; `stop` ends the solve not converged, with the system and the
+// rebuilt matrix left as they were. The outer iteration limit counts all iterations; reaching it
+// ends the solve not converged, also right after an update. The residual uses the last system,
+// returned as final_system.
 // Products with M and F run in row blocks and every inner product, norm and largest change is a
 // deterministic reduction (vector_block_size entries per block) on `parallelism`'s threads; the
 // solution and convergence state are bit-for-bit the same for every thread count.

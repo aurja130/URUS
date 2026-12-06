@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace nts {
@@ -235,10 +236,10 @@ InterpolatedComposition interpolate_composition(const CompositionSet& set, std::
     return result;
 }
 
-CrossSectionField evaluate_cross_sections(const Problem& problem) {
+CrossSectionField evaluate_cross_sections(const Problem& problem,
+                                          std::span<const NodeState> node_states) {
     const ReactorDescription& reactor = problem.input.reactor;
-    const std::vector<NodeState>& states = problem.input.operating_state.node_states;
-    NTS_ASSERT(states.size() == reactor.node_count(), "there is one node state per node");
+    NTS_ASSERT(node_states.size() == reactor.node_count(), "there is one node state per node");
 
     CrossSectionField field;
     field.nodes.reserve(reactor.node_count());
@@ -252,12 +253,16 @@ CrossSectionField evaluate_cross_sections(const Problem& problem) {
         NTS_ASSERT(bound.set < problem.library.composition_sets.size(),
                    "the set is in the library");
         const InterpolatedComposition interpolated = interpolate_composition(
-            problem.library.composition_sets[bound.set], bound.composition, states[node]);
+            problem.library.composition_sets[bound.set], bound.composition, node_states[node]);
         field.nodes.push_back(interpolated.cross_sections);
         field.clamps.push_back(interpolated.clamps);
         count_clamps(interpolated.clamps, field.clamp_counts);
     }
     return field;
+}
+
+CrossSectionField evaluate_cross_sections(const Problem& problem) {
+    return evaluate_cross_sections(problem, problem.input.operating_state.node_states);
 }
 
 } // namespace nts

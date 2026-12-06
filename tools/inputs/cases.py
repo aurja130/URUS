@@ -120,7 +120,7 @@ def _problem(
 ) -> pi.ProblemInput:
     return pi.ProblemInput(
         reactor=reactor,
-        initial_state=pi.InitialStateDocument(operating_state=state),
+        operating_state=pi.OperatingStateDocument(operating_state=state),
         settings=settings,
     )
 
@@ -137,7 +137,7 @@ def _linked(library: Path) -> Case:
     settings = pi.SettingsDocument(solver_options=_FINITE_DIFFERENCE)
     return Case(
         _problem(_reactor(library), _state(), settings),
-        linked=(pi.DocumentKind.INITIAL_STATE, pi.DocumentKind.SETTINGS),
+        linked=(pi.DocumentKind.OPERATING_STATE, pi.DocumentKind.SETTINGS),
     )
 
 
@@ -281,7 +281,7 @@ def _wielandt_shift(library: Path) -> Case:
     return Case(_problem(_reactor(library), _state(), settings))
 
 
-# The production tolerances (PARCS defaults, problem input contract §7) and the shift of the
+# The production tolerances (PARCS defaults, problem input contract §8) and the shift of the
 # harmonic cases: the PARCS rule with this shift converges to a higher harmonic on the large grid.
 HARMONIC_WIELANDT_SHIFT: Final = 0.01
 PRODUCTION_EIGENVALUE_TOLERANCE: Final = 5e-6

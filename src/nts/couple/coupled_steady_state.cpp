@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/couple/coupled_steady_state.hpp"
+
+#include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/diagnostic.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/couple/field_exchange.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
+#include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <expected>
+#include <format>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace nts::couple {
+
+std::expected<CoupledStart, ThermalHydraulicFailure>
+start_coupled_steady_state(const Problem& problem, const Parallelism& parallelism) {
+    CoreLayout layout = make_core_layout(problem);
+    std::vector<double> node_power_w =
+        initial_node_power(problem, layout, problem.input.coupling_options.initial_power_shape);
+    std::expected<ThermalHydraulicState, ThermalHydraulicFailure> thermal =
+        solve_thermal_hydraulics(problem, layout, node_power_w, nullptr, parallelism);
+    if (!thermal.has_value()) {
+        return std::unexpected(std::move(thermal.error()));
+    }
+    CrossSectionField cross_sections = evaluate_cross_sections(problem, thermal->node_states);
+    return CoupledStart{.layout = std::move(layout),
+                        .node_power_w = std::move(node_power_w),
+                        .thermal_hydraulics = std::move(*thermal),
+                        .cross_sections = std::move(cross_sections)};
+}
+
+Diagnostics check_reflector_fission(const Problem& problem, const CoreLayout& layout,
+                                    std::span<const NodeCrossSections> cross_sections) {
+    Diagnostics diagnostics;
+    std::size_t count = 0;
+    std::size_t first = no_index;
+    for (std::size_t node = 0; node < cross_sections.size(); ++node) {
+        if (layout.nodes[node].role == NodeRole::heated) {
+            continue;
+        }
+        const NodeCrossSections& xs = cross_sections[node];
+        if (xs.kappa_fission_j_per_cm[0] + xs.kappa_fission_j_per_cm[1] > 0.0) {
+            if (count == 0) {
+                first = node;
+            }
+            ++count;
+        }
+    }
+    if (count > 0) {
+        const ReactorDescription& reactor = problem.input.reactor;
+        const std::size_t position = reactor.node_positions[first];
+        const std::size_t nx = reactor.nx();
+        const std::size_t ny = reactor.ny();
+        diagnostics.push_back(Diagnostic{
+            .file = problem.input.file.string(),
+            .location = "cross sections",
+            .entry = {},
+            .message =
+                std::format("reflector node ({}, {}, {}) has κΣ_f > 0 at its initial "
+                            "state, so its power would reach no channel (TM §18.1); "
+                            "{} such node(s) in all",
+                            position % nx, (position / nx) % ny, position / (nx * ny), count),
+        });
+    }
+    return diagnostics;
+}
+
+std::expected<CoupledSteadyState, ThermalHydraulicFailure>
+solve_coupled_steady_state(const Problem& problem, CoupledStart start,
+                           const Parallelism& parallelism) {
+    const ReactorDescription& reactor = problem.input.reactor;
+    const SolverOptions& options = problem.input.solver_options;
+    const CouplingOptions& coupling_options = problem.input.coupling_options;
+    const double thermal_power_w = problem.input.operating_state.thermal_power_w;
+    const double omega = coupling_options.power_relaxation;
+    const double field_tolerance = coupling_options.field_tolerance;
+
+    CoreLayout layout = std::move(start.layout);
+    std::vector<double> node_power_w = std::move(start.node_power_w);
+    ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
+    CrossSectionField cross_sections = std::move(start.cross_sections);
+    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
+    const CmfdSystem initial_system =
+        assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+    std::optional<ThermalHydraulicFailure> failure;
+
+    // TM §18.2: each nodal-update point runs steps 1 to 4 and 6 of the coupled pass: the
+    // coupling corrections, the node powers from the flux, the thermal-hydraulic solve, and
+    // the cross sections and D̃ at the new states. The field test follows the pass.
+    const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff) {
+        NodalUpdate update;
+        if (options.kernel == KernelChoice::finite_difference) {
+            update.coupling_corrections_updated = false;
+        } else {
+            update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
+                                                        flux, k_eff, coupling, parallelism);
+        }
+        // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed.
+        const NodePowers powers =
+            node_powers(reactor, cross_sections.nodes, flux, thermal_power_w, parallelism);
+        for (std::size_t node = 0; node < node_power_w.size(); ++node) {
+            node_power_w[node] =
+                (omega * powers.power_w[node]) + ((1.0 - omega) * node_power_w[node]);
+        }
+        // TM §18.2 step 2: the thermal-hydraulic solve from the previous state.
+        std::expected<ThermalHydraulicState, ThermalHydraulicFailure> next =
+            solve_thermal_hydraulics(problem, layout, node_power_w, &thermal, parallelism);
+        if (!next.has_value()) {
+            failure = std::move(next.error());
+            update.stop = true;
+            return update;
+        }
+        // TM §18.2 step 4: the relative change of the moderator density and the Doppler
+        // temperature, over all nodes, against the new values.
+        double moderator_change = 0.0;
+        double doppler_change = 0.0;
+        for (std::size_t node = 0; node < node_power_w.size(); ++node) {
+            const NodeState& before = thermal.node_states[node];
+            const NodeState& after = next->node_states[node];
+            moderator_change = std::max(moderator_change, std::abs(after.moderator_density_kg_m3 -
+                                                                   before.moderator_density_kg_m3) /
+                                                              after.moderator_density_kg_m3);
+            doppler_change = std::max(doppler_change, std::abs(after.doppler_temperature_k -
+                                                               before.doppler_temperature_k) /
+                                                          after.doppler_temperature_k);
+        }
+        thermal = std::move(*next);
+        // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
+        // current D̂ kept.
+        cross_sections = evaluate_cross_sections(problem, thermal.node_states);
+        CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
+        rebuilt.d_hat = std::move(coupling.d_hat);
+        coupling = std::move(rebuilt);
+        update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        update.coupled_pass = CoupledPassRecord{
+            .moderator_density_change = moderator_change,
+            .doppler_temperature_change = doppler_change,
+            .fields_converged =
+                moderator_change <= field_tolerance && doppler_change <= field_tolerance,
+        };
+        return update;
+    };
+
+    EigenvalueSolution eigen = solve_eigenvalue(initial_system, options, parallelism, hook);
+    if (failure.has_value()) {
+        return std::unexpected(std::move(*failure));
+    }
+    SteadyState steady =
+        finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, initial_system,
+                            std::move(eigen), parallelism);
+    return CoupledSteadyState{
+        .steady = std::move(steady),
+        .cross_sections = std::move(cross_sections),
+        .thermal_hydraulics = std::move(thermal),
+    };
+}
+
+} // namespace nts::couple

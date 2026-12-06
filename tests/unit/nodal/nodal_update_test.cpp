@@ -271,6 +271,33 @@ TEST(NodalUpdate, DominanceLossCountsFaceGroupPairs) {
     EXPECT_DOUBLE_EQ(record.largest_change, want_largest);
 }
 
+// TM §18.4: the largest coupling-correction ratio is the maximum of |D̂_g| / D̃_g over the
+// face-group pairs of the dominance count, after the update; pairs with D̃_g = 0 are left out.
+TEST(NodalUpdate, LargestCouplingCorrectionRatioIsTheMaxOverDominanceFaces) {
+    Line line = two_node_line({1.0, 0.4, 0.6, 0.2});
+    const NodalUpdateRecord record = update(line, nodal_options(1.0), 1.05);
+
+    double want_largest_ratio = 0.0;
+    for (std::size_t node = 0; node < line.reactor.node_count(); ++node) {
+        for (std::size_t face = 0; face < face_count; ++face) {
+            const bool plus = (face % 2) == 1;
+            if (line.coupling.faces[node][face].neighbour >= 0 && !plus) {
+                continue; // interior face, counted from its plus side
+            }
+            for (std::size_t group = 0; group < energy_group_count; ++group) {
+                const std::size_t slot = face_slot(node, static_cast<Face>(face), group);
+                if (line.coupling.d_tilde[slot] > 0.0) {
+                    want_largest_ratio =
+                        std::max(want_largest_ratio,
+                                 std::abs(line.coupling.d_hat[slot]) / line.coupling.d_tilde[slot]);
+                }
+            }
+        }
+    }
+    ASSERT_GT(want_largest_ratio, 0.0);
+    EXPECT_EQ(record.largest_coupling_correction_ratio, want_largest_ratio);
+}
+
 // The nodal responses depend on the node width along the direction only: a line along y or z
 // of the same nodes gives the same corrections on its own axis.
 TEST(NodalUpdate, OneDimensionalLinesAlongYAndZGiveTheSameCorrections) {

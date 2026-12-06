@@ -339,14 +339,22 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
         [](double a, double b) { return std::max(a, b); });
 }
 
-// |D̂_g| > D̃_g per face-group pair after the update. An interior face is visited from its plus
-// side only and counts once per group; a boundary face counts once per group from its own side.
-[[nodiscard]] std::int64_t count_dominance_loss(const CmfdCoupling& coupling,
-                                                const Parallelism& parallelism) {
+// The dominance summary after an update (TM §18.4): the face-group pairs with |D̂_g| > D̃_g
+// (loss_faces) and the largest |D̂_g| / D̃_g over the pairs with D̃_g > 0 (largest_ratio). An
+// interior face is visited from its plus side only and counts once per group; a boundary face
+// counts once per group from its own side. A pair with D̃_g = 0 has no ratio and is not counted
+// in largest_ratio.
+struct DominanceSummary {
+    std::int64_t loss_faces = 0;
+    double largest_ratio = 0.0;
+};
+
+[[nodiscard]] DominanceSummary summarize_dominance(const CmfdCoupling& coupling,
+                                                   const Parallelism& parallelism) {
     return reduce_blocks(
-        parallelism, coupling.node_count, node_block_size, std::int64_t{0},
+        parallelism, coupling.node_count, node_block_size, DominanceSummary{},
         [&coupling](BlockRange range) {
-            std::int64_t count = 0;
+            DominanceSummary summary;
             for (std::size_t node = range.begin; node < range.end; ++node) {
                 for (std::size_t face_index = 0; face_index < face_count; ++face_index) {
                     const bool plus = (face_index % faces_per_axis) == 1;
@@ -356,15 +364,24 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
                     for (std::size_t group = 0; group < energy_group_count; ++group) {
                         const std::size_t slot =
                             face_slot(node, static_cast<Face>(face_index), group);
-                        if (std::abs(coupling.d_hat[slot]) > coupling.d_tilde[slot]) {
-                            ++count;
+                        const double d_hat_abs = std::abs(coupling.d_hat[slot]);
+                        const double d_tilde = coupling.d_tilde[slot];
+                        if (d_hat_abs > d_tilde) {
+                            ++summary.loss_faces;
+                        }
+                        if (d_tilde > 0.0) {
+                            summary.largest_ratio =
+                                std::max(summary.largest_ratio, d_hat_abs / d_tilde);
                         }
                     }
                 }
             }
-            return count;
+            return summary;
         },
-        [](std::int64_t a, std::int64_t b) { return a + b; });
+        [](DominanceSummary a, const DominanceSummary& b) {
+            return DominanceSummary{.loss_faces = a.loss_faces + b.loss_faces,
+                                    .largest_ratio = std::max(a.largest_ratio, b.largest_ratio)};
+        });
 }
 
 } // namespace
@@ -442,7 +459,9 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     record.skipped_face_updates = candidates.skipped;
     record.largest_change =
         apply_candidates(candidates, options.coupling_relaxation, coupling, parallelism);
-    record.dominance_loss_faces = count_dominance_loss(coupling, parallelism);
+    const DominanceSummary dominance = summarize_dominance(coupling, parallelism);
+    record.dominance_loss_faces = dominance.loss_faces;
+    record.largest_coupling_correction_ratio = dominance.largest_ratio;
     return record;
 }
 

@@ -10,10 +10,13 @@ add_library(nts_core STATIC
     nts/common/invariant.cpp
     nts/common/parallel.cpp
     nts/common/sha256.cpp
+    nts/couple/coupled_steady_state.cpp
+    nts/couple/field_exchange.cpp
     nts/io/hdf5_reading.cpp
     nts/io/nodal_library.cpp
     nts/io/output.cpp
     nts/io/problem.cpp
+    nts/io/problem_thermal_hydraulics.cpp
     nts/nodal/interface_solve.cpp
     nts/nodal/nodal_update.cpp
     nts/nodal/node_response.cpp

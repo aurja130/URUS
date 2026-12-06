@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Aurora Jahan
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
-"""Problem input files, format version 2 (docs/contracts/problem_input.md).
+"""Problem input files, format version 3 (docs/contracts/problem_input.md).
 
-A problem input holds four documents (`DocumentKind`): the reactor, the initial state, the
+A problem input holds four documents (`DocumentKind`): the reactor, the operating state, the
 control signals and the settings. Each document is written in place in the problem input, or
 in a document file of its own that the problem input links to, so that one reactor can serve
-many initial states and settings.
+many operating states and settings.
 
 - `write_problem_input` writes a whole problem input; `document_files` names the documents to
   write to their own files.
@@ -15,11 +15,12 @@ many initial states and settings.
 - `read_problem_input` reads either form, resolving links against the problem input's directory.
 
 The writers do not validate: the engine (src/nts/io/problem.hpp) reads and checks every file
-and is the authority.
+and is the authority. A member that is None is not written, so a document can be written in
+any combination of members, including combinations the engine rejects.
 
-Node-state fields and the composition map are NumPy arrays, so `==` on
-`ProblemInput` or `ReactorDescription` is ambiguous. Compare those fields with
-`numpy.testing`.
+Node-state fields, the composition map and the thermal-hydraulic arrays are NumPy arrays, so
+`==` on `ProblemInput`, `ReactorDescription` or `ThermalHydraulics` is ambiguous. Compare those
+fields with `numpy.testing`.
 """
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
-FORMAT_VERSION = 2  # contract section 2
-INITIAL_STATE_SOURCE = "stated"  # contract section 6
+FORMAT_VERSION = 3  # contract §2
+OPERATING_STATE_SOURCE = "stated"  # contract §7
 
 type NodeValue = float | NDArray[np.float64]
 
@@ -46,13 +47,13 @@ class DocumentKind(StrEnum):
     """The input documents, named by their members of the problem input root (contract §2)."""
 
     REACTOR = "reactor"
-    INITIAL_STATE = "initial_state"
+    OPERATING_STATE = "operating_state"
     CONTROL_SIGNALS = "control_signals"
     SETTINGS = "settings"
 
 
 class BoundaryKind(StrEnum):
-    """Kind of a face condition (contract section 4)."""
+    """Kind of a face condition (contract §4)."""
 
     REFLECTIVE = "reflective"
     VACUUM = "vacuum"
@@ -61,7 +62,7 @@ class BoundaryKind(StrEnum):
 
 
 class KernelChoice(StrEnum):
-    """Nodal kernel of the solver options (contract section 7)."""
+    """Nodal kernel of the solver options (contract §8)."""
 
     FINITE_DIFFERENCE = "finite_difference"
     NEM = "nem"
@@ -83,6 +84,41 @@ class WielandtShiftRule(StrEnum):
     PARCS = "parcs"
 
 
+class InitialPowerShape(StrEnum):
+    """Initial power shape of the coupling options (contract §8)."""
+
+    COSINE = "cosine"
+    FLAT = "flat"
+
+
+class InletFlowSplit(StrEnum):
+    """Split of the core inlet flow among the channels of the coupling options (contract §8)."""
+
+    EQUAL_PRESSURE_DROP = "equal_pressure_drop"
+    UNIFORM_MASS_FLUX = "uniform_mass_flux"
+
+
+class FuelConductivityModel(StrEnum):
+    """Fuel thermal conductivity model of an assembly type (contract §6)."""
+
+    FINK = "fink"
+    CONSTANT = "constant"
+
+
+class CladConductivityModel(StrEnum):
+    """Cladding thermal conductivity model of an assembly type (contract §6)."""
+
+    MATPRO = "matpro"
+    CONSTANT = "constant"
+
+
+class GapModel(StrEnum):
+    """Pellet-cladding gap model of an assembly type (contract §6)."""
+
+    CONSTANT = "constant"
+    GAS = "gas"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -93,7 +129,7 @@ class BoundaryCondition:
 
 @dataclass(frozen=True)
 class ReactorDescription:
-    """Geometry, composition map and face conditions (contract sections 3 and 4).
+    """Geometry, composition map and face conditions (contract §3 and §4).
 
     `composition_map[k, j, i]` is the input composition at x index i, y index j and
     z index k, or -1 for an excluded position. `exterior` is required by the engine
@@ -115,7 +151,7 @@ class ReactorDescription:
 
 @dataclass(frozen=True)
 class InputComposition:
-    """Input composition: a composition of a library set (contract section 5)."""
+    """Input composition: a composition of a library set (contract §5)."""
 
     library_set: str
     library_composition: str
@@ -123,7 +159,7 @@ class InputComposition:
 
 @dataclass(frozen=True)
 class LibraryBinding:
-    """Nodal library file and the input compositions the map indexes (contract section 5).
+    """Nodal library file and the input compositions the map indexes (contract §5).
 
     `library_file` is written as given. The engine resolves a relative path against the
     directory of the file that holds the reactor document (the problem input, or the reactor's
@@ -134,20 +170,78 @@ class LibraryBinding:
     compositions: tuple[InputComposition, ...]
 
 
+@dataclass(frozen=True, kw_only=True)
+class AssemblyType:
+    """One assembly type of the thermal-hydraulic description (contract §6), in SI units.
+
+    The model-dependent members are None when the contract's model does not take them, and
+    are then not written. `grid_elevation_m` and `grid_loss_coefficient` may be empty.
+    """
+
+    fuel_rod_count: int
+    guide_tube_count: int
+    guide_tube_outer_radius_m: float
+    pellet_radius_m: float
+    clad_inner_radius_m: float
+    clad_outer_radius_m: float
+    grid_elevation_m: tuple[float, ...]
+    grid_loss_coefficient: tuple[float, ...]
+    inlet_loss_coefficient: float
+    outlet_loss_coefficient: float
+    fuel_conductivity_model: FuelConductivityModel
+    fuel_conductivity: float | None = None  # W m^-1 K^-1
+    fuel_density_kg_m3: float | None = None  # kg m^-3
+    clad_conductivity_model: CladConductivityModel
+    clad_conductivity: float | None = None  # W m^-1 K^-1
+    gap_model: GapModel
+    gap_conductance: float | None = None  # W m^-2 K^-1
+    gap_width_m: float | None = None  # m
+    gap_gas_mole_fractions: tuple[float, ...] | None = None  # five values, 1
+    fuel_emissivity: float | None = None  # 1
+    clad_emissivity: float | None = None  # 1
+
+
+@dataclass(frozen=True)
+class ThermalHydraulics:
+    """The thermal-hydraulic description of the reactor (contract §6), in SI units.
+
+    `channel_map[j, i]` is the coolant channel index at x index i and y index j; the channel
+    count and the assembly types are the engine's to check. `assembly_types[t]` is written to
+    `assembly_types/<t>`.
+    """
+
+    channel_map: NDArray[np.int64]
+    first_heated_layer: int
+    last_heated_layer: int
+    bypass_fraction: float  # 1
+    bypass_flow_area_m2: float | None = None  # m^2
+    bypass_wetted_perimeter_m: float | None = None  # m
+    assembly_types: tuple[AssemblyType, ...] = ()
+
+
 @dataclass(frozen=True)
 class OperatingState:
-    """Node states (contract section 6). A float applies to every node; an array is [z][y][x]."""
+    """Node states of the operating state document (contract §7). An array is [z][y][x].
 
-    thermal_power_w: float
-    doppler_temperature_k: NodeValue
-    moderator_density_kg_m3: NodeValue
-    moderator_temperature_k: NodeValue
-    boron_ppm: NodeValue
+    `thermal_power_w` and `boron_ppm` are always stated. The feedback-0 members (doppler,
+    moderator density and temperature) are stated when the coupling is off and are rejected when
+    it is on; the feedback-1 members (system pressure, inlet temperature, core flow) are the
+    reverse. None members are not written.
+    """
+
+    thermal_power_w: float  # W
+    boron_ppm: NodeValue  # ppm
+    doppler_temperature_k: NodeValue | None = None  # K, feedback 0
+    moderator_density_kg_m3: NodeValue | None = None  # kg m^-3, feedback 0
+    moderator_temperature_k: NodeValue | None = None  # K, feedback 0
+    system_pressure_pa: float | None = None  # Pa, feedback 1
+    inlet_temperature_k: float | None = None  # K, feedback 1
+    core_flow_kg_s: float | None = None  # kg s^-1, feedback 1
 
 
 @dataclass(frozen=True)
 class SolverOptions:
-    """Solver options (contract section 7). None members are not written: the default applies."""
+    """Solver options (contract §8). None members are not written: the default applies."""
 
     kernel: KernelChoice | None = None
     kernel_switch_threshold: float | None = None
@@ -166,47 +260,68 @@ class SolverOptions:
 
 
 @dataclass(frozen=True)
+class CouplingOptions:
+    """Coupling options (contract §8). None members are not written: the default applies."""
+
+    feedback: bool | None = None  # written as the integer 0 or 1
+    field_tolerance: float | None = None
+    fuel_rod_tolerance: float | None = None
+    channel_tolerance: float | None = None
+    initial_power_shape: InitialPowerShape | None = None
+    power_relaxation: float | None = None
+    inlet_flow_split: InletFlowSplit | None = None
+    friction_coefficient: float | None = None
+    friction_exponent: float | None = None
+    direct_heating_fraction: float | None = None
+    doppler_weight: float | None = None
+    pellet_rings: int | None = None
+    clad_rings: int | None = None
+
+
+@dataclass(frozen=True)
 class ReactorDocument:
-    """The reactor document: geometry, boundary conditions, library and compositions (§3-§5)."""
+    """The reactor document: geometry, boundary conditions, library, compositions (§3-§6)."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.REACTOR
     reactor: ReactorDescription
     library: LibraryBinding
+    thermal_hydraulics: ThermalHydraulics | None = None
 
 
 @dataclass(frozen=True)
-class InitialStateDocument:
-    """The initial state document (contract §6), written with `source` = `stated`."""
+class OperatingStateDocument:
+    """The operating state document (contract §7), written with `source` = `stated`."""
 
-    kind: ClassVar[DocumentKind] = DocumentKind.INITIAL_STATE
+    kind: ClassVar[DocumentKind] = DocumentKind.OPERATING_STATE
     operating_state: OperatingState
 
 
 @dataclass(frozen=True)
 class ControlSignalsDocument:
-    """The control signals document (contract §8). Format version 2 writes it empty."""
+    """The control signals document (contract §9). Format version 3 writes it empty."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
 
 
 @dataclass(frozen=True)
 class SettingsDocument:
-    """The settings document (contract §7). A None `allow_table_clamps` is not written."""
+    """The settings document (contract §8). A None `allow_table_clamps` is not written."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.SETTINGS
     solver_options: SolverOptions = field(default_factory=SolverOptions)
+    coupling_options: CouplingOptions = field(default_factory=CouplingOptions)
     allow_table_clamps: bool | None = None
 
 
-type Document = ReactorDocument | InitialStateDocument | ControlSignalsDocument | SettingsDocument
+type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
 
 
 @dataclass(frozen=True)
 class ProblemInput:
-    """A whole problem input, format version 2. A None optional document is not written."""
+    """A whole problem input, format version 3. A None optional document is not written."""
 
     reactor: ReactorDocument
-    initial_state: InitialStateDocument
+    operating_state: OperatingStateDocument
     control_signals: ControlSignalsDocument | None = None
     settings: SettingsDocument | None = None
 
@@ -235,6 +350,8 @@ class _Group(Protocol):
     def __getitem__(self, name: str, /) -> object: ...
 
     def __setitem__(self, name: str, value: object, /) -> None: ...
+
+    def keys(self) -> Iterable[str]: ...
 
     def get(self, name: str, /, *, getlink: bool) -> object: ...
 
@@ -320,16 +437,13 @@ def read_problem_input(path: Path) -> ProblemInput:
         root = cast(_Group, raw)
         _check_format_version(root)
         reactor = _open_required(root, path, DocumentKind.REACTOR, files)
-        initial_state = _open_required(root, path, DocumentKind.INITIAL_STATE, files)
+        operating_state = _open_required(root, path, DocumentKind.OPERATING_STATE, files)
         control_signals = _open_document(root, path, DocumentKind.CONTROL_SIGNALS, files)
         settings = _open_document(root, path, DocumentKind.SETTINGS, files)
         return ProblemInput(
-            reactor=ReactorDocument(
-                reactor=_read_reactor(reactor),
-                library=_read_library(reactor),
-            ),
-            initial_state=InitialStateDocument(
-                operating_state=_read_operating_state(initial_state),
+            reactor=_read_reactor_document(reactor),
+            operating_state=OperatingStateDocument(
+                operating_state=_read_operating_state(operating_state),
             ),
             control_signals=None if control_signals is None else ControlSignalsDocument(),
             settings=None if settings is None else _read_settings(settings),
@@ -338,7 +452,7 @@ def read_problem_input(path: Path) -> ProblemInput:
 
 def _present_documents(problem: ProblemInput) -> dict[DocumentKind, Document]:
     """The documents `problem` has, in the order of the problem input's root."""
-    parts = (problem.reactor, problem.initial_state, problem.control_signals, problem.settings)
+    parts = (problem.reactor, problem.operating_state, problem.control_signals, problem.settings)
     documents: dict[DocumentKind, Document] = {
         document.kind: document for document in parts if document is not None
     }
@@ -379,8 +493,10 @@ def _fill_document(root: _Group, document: Document) -> None:
             _write_geometry(root, document.reactor)
             _write_boundary_conditions(root, document.reactor)
             _write_library(root, document.library)
-        case InitialStateDocument():
-            root.attrs["source"] = INITIAL_STATE_SOURCE
+            if document.thermal_hydraulics is not None:
+                _write_thermal_hydraulics(root, document.thermal_hydraulics)
+        case OperatingStateDocument():
+            root.attrs["source"] = OPERATING_STATE_SOURCE
             _write_operating_state(root, document.operating_state)
         case SettingsDocument():
             _write_settings(root, document)
@@ -411,6 +527,18 @@ def _put_float(
 ) -> None:
     """Write a float64 scalar or array."""
     _put(group, name, np.asarray(value, dtype=np.float64), units=units)
+
+
+def _put_float_if(
+    group: _Group,
+    name: str,
+    value: NodeValue | None,
+    *,
+    units: str | None = None,
+) -> None:
+    """Write a float64 scalar or array when `value` is given; a None value is not written."""
+    if value is not None:
+        _put_float(group, name, value, units=units)
 
 
 def _write_geometry(root: _Group, reactor: ReactorDescription) -> None:
@@ -458,12 +586,83 @@ def _write_library(root: _Group, binding: LibraryBinding) -> None:
     )
 
 
+def _write_thermal_hydraulics(root: _Group, hydraulics: ThermalHydraulics) -> None:
+    group = root.create_group("thermal_hydraulics")
+    _put(group, "channel_map", np.asarray(hydraulics.channel_map, dtype=np.int64))
+    _put(group, "first_heated_layer", np.asarray(hydraulics.first_heated_layer, dtype=np.int64))
+    _put(group, "last_heated_layer", np.asarray(hydraulics.last_heated_layer, dtype=np.int64))
+    _put_float(group, "bypass_fraction", hydraulics.bypass_fraction, units="1")
+    _put_float_if(group, "bypass_flow_area", hydraulics.bypass_flow_area_m2, units="m^2")
+    _put_float_if(
+        group,
+        "bypass_wetted_perimeter",
+        hydraulics.bypass_wetted_perimeter_m,
+        units="m",
+    )
+    types = group.create_group("assembly_types")
+    for index, assembly in enumerate(hydraulics.assembly_types):
+        _write_assembly_type(types.create_group(str(index)), assembly)
+
+
+def _write_assembly_type(group: _Group, assembly: AssemblyType) -> None:
+    _put(group, "fuel_rod_count", np.asarray(assembly.fuel_rod_count, dtype=np.int64))
+    _put(group, "guide_tube_count", np.asarray(assembly.guide_tube_count, dtype=np.int64))
+    _put_float(group, "guide_tube_outer_radius", assembly.guide_tube_outer_radius_m, units="m")
+    _put_float(group, "pellet_radius", assembly.pellet_radius_m, units="m")
+    _put_float(group, "clad_inner_radius", assembly.clad_inner_radius_m, units="m")
+    _put_float(group, "clad_outer_radius", assembly.clad_outer_radius_m, units="m")
+    _put(
+        group,
+        "grid_elevation",
+        np.asarray(assembly.grid_elevation_m, dtype=np.float64),
+        units="m",
+    )
+    _put(
+        group,
+        "grid_loss_coefficient",
+        np.asarray(assembly.grid_loss_coefficient, dtype=np.float64),
+        units="1",
+    )
+    _put_float(group, "inlet_loss_coefficient", assembly.inlet_loss_coefficient, units="1")
+    _put_float(group, "outlet_loss_coefficient", assembly.outlet_loss_coefficient, units="1")
+    _put(
+        group,
+        "fuel_conductivity_model",
+        assembly.fuel_conductivity_model.value,
+        dtype=h5py.string_dtype(),
+    )
+    _put_float_if(group, "fuel_conductivity", assembly.fuel_conductivity, units="W m^-1 K^-1")
+    _put_float_if(group, "fuel_density", assembly.fuel_density_kg_m3, units="kg m^-3")
+    _put(
+        group,
+        "clad_conductivity_model",
+        assembly.clad_conductivity_model.value,
+        dtype=h5py.string_dtype(),
+    )
+    _put_float_if(group, "clad_conductivity", assembly.clad_conductivity, units="W m^-1 K^-1")
+    _put(group, "gap_model", assembly.gap_model.value, dtype=h5py.string_dtype())
+    _put_float_if(group, "gap_conductance", assembly.gap_conductance, units="W m^-2 K^-1")
+    _put_float_if(group, "gap_width", assembly.gap_width_m, units="m")
+    if assembly.gap_gas_mole_fractions is not None:
+        _put(
+            group,
+            "gap_gas_mole_fractions",
+            np.asarray(assembly.gap_gas_mole_fractions, dtype=np.float64),
+            units="1",
+        )
+    _put_float_if(group, "fuel_emissivity", assembly.fuel_emissivity, units="1")
+    _put_float_if(group, "clad_emissivity", assembly.clad_emissivity, units="1")
+
+
 def _write_operating_state(root: _Group, state: OperatingState) -> None:
     _put_float(root, "thermal_power", state.thermal_power_w, units="W")
-    _put_float(root, "doppler_temperature", state.doppler_temperature_k, units="K")
-    _put_float(root, "moderator_density", state.moderator_density_kg_m3, units="kg m^-3")
-    _put_float(root, "moderator_temperature", state.moderator_temperature_k, units="K")
     _put_float(root, "boron", state.boron_ppm, units="ppm")
+    _put_float_if(root, "doppler_temperature", state.doppler_temperature_k, units="K")
+    _put_float_if(root, "moderator_density", state.moderator_density_kg_m3, units="kg m^-3")
+    _put_float_if(root, "moderator_temperature", state.moderator_temperature_k, units="K")
+    _put_float_if(root, "system_pressure", state.system_pressure_pa, units="Pa")
+    _put_float_if(root, "inlet_temperature", state.inlet_temperature_k, units="K")
+    _put_float_if(root, "core_flow", state.core_flow_kg_s, units="kg s^-1")
 
 
 def _write_settings(root: _Group, settings: SettingsDocument) -> None:
@@ -501,12 +700,42 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
             _put(root, name, np.asarray(limit, dtype=np.int64))
     if options.adjoint is not None:
         _put(root, "adjoint", np.asarray(options.adjoint, dtype=np.int64))
+    _write_coupling_options(root, settings.coupling_options)
     if settings.allow_table_clamps is not None:
         _put(
             root,
             "allow_table_clamps",
             np.asarray(settings.allow_table_clamps, dtype=np.int64),
         )
+
+
+def _write_coupling_options(root: _Group, options: CouplingOptions) -> None:
+    if options.feedback is not None:
+        _put(root, "feedback", np.asarray(options.feedback, dtype=np.int64))
+    for name, tolerance in (
+        ("field_tolerance", options.field_tolerance),
+        ("fuel_rod_tolerance", options.fuel_rod_tolerance),
+        ("channel_tolerance", options.channel_tolerance),
+        ("power_relaxation", options.power_relaxation),
+        ("friction_coefficient", options.friction_coefficient),
+        ("friction_exponent", options.friction_exponent),
+        ("direct_heating_fraction", options.direct_heating_fraction),
+        ("doppler_weight", options.doppler_weight),
+    ):
+        if tolerance is not None:
+            _put_float(root, name, tolerance)
+    for name, rings in (("pellet_rings", options.pellet_rings), ("clad_rings", options.clad_rings)):
+        if rings is not None:
+            _put(root, name, np.asarray(rings, dtype=np.int64))
+    if options.initial_power_shape is not None:
+        _put(
+            root,
+            "initial_power_shape",
+            options.initial_power_shape.value,
+            dtype=h5py.string_dtype(),
+        )
+    if options.inlet_flow_split is not None:
+        _put(root, "inlet_flow_split", options.inlet_flow_split.value, dtype=h5py.string_dtype())
 
 
 def _check_format_version(root: _Group) -> None:
@@ -518,7 +747,7 @@ def _check_format_version(root: _Group) -> None:
 
 
 def _check_document(root: _Group, kind: DocumentKind) -> None:
-    """The document attribute names `kind`, and the document's format version is 2."""
+    """The document attribute names `kind`, and the document's format version is 3."""
     if "document" not in root.attrs:
         raise ValueError(f"{kind.value}: document attribute is missing")
     name = _text(root.attrs["document"])
@@ -615,9 +844,11 @@ def _node_value(group: _Group, name: str) -> NodeValue:
     return values
 
 
-def _widths(geometry: _Group, name: str) -> tuple[float, ...]:
-    values = np.asarray(_dataset(geometry, name)[()], dtype=np.float64)
-    return tuple(float(width) for width in values)
+def _float_tuple(group: _Group, name: str) -> tuple[float, ...]:
+    values = np.asarray(_dataset(group, name)[()], dtype=np.float64)
+    if values.ndim != 1:
+        raise ValueError(f"{name} must be a one-dimensional array")
+    return tuple(float(value) for value in values)
 
 
 def _face(faces: _Group, name: str) -> BoundaryCondition:
@@ -631,13 +862,22 @@ def _face(faces: _Group, name: str) -> BoundaryCondition:
     return BoundaryCondition(kind=kind, albedo=(float(albedo[0]), float(albedo[1])))
 
 
+def _read_reactor_document(root: _Group) -> ReactorDocument:
+    thermal = _group(root, "thermal_hydraulics") if "thermal_hydraulics" in root else None
+    return ReactorDocument(
+        reactor=_read_reactor(root),
+        library=_read_library(root),
+        thermal_hydraulics=None if thermal is None else _read_thermal_hydraulics(thermal),
+    )
+
+
 def _read_reactor(root: _Group) -> ReactorDescription:
     geometry = _group(root, "geometry")
     faces = _group(root, "boundary_conditions")
     return ReactorDescription(
-        width_x_cm=_widths(geometry, "width_x"),
-        width_y_cm=_widths(geometry, "width_y"),
-        width_z_cm=_widths(geometry, "width_z"),
+        width_x_cm=_float_tuple(geometry, "width_x"),
+        width_y_cm=_float_tuple(geometry, "width_y"),
+        width_z_cm=_float_tuple(geometry, "width_z"),
         composition_map=np.asarray(_dataset(geometry, "composition_map")[()], dtype=np.int64),
         x_minus=_face(faces, "x_minus"),
         x_plus=_face(faces, "x_plus"),
@@ -663,14 +903,71 @@ def _read_library(root: _Group) -> LibraryBinding:
     )
 
 
+def _read_thermal_hydraulics(group: _Group) -> ThermalHydraulics:
+    types = _group(group, "assembly_types")
+    count = len(tuple(types.keys()))
+    return ThermalHydraulics(
+        channel_map=np.asarray(_dataset(group, "channel_map")[()], dtype=np.int64),
+        first_heated_layer=_int_scalar(group, "first_heated_layer"),
+        last_heated_layer=_int_scalar(group, "last_heated_layer"),
+        bypass_fraction=_float_scalar(group, "bypass_fraction"),
+        bypass_flow_area_m2=_optional_float(group, "bypass_flow_area"),
+        bypass_wetted_perimeter_m=_optional_float(group, "bypass_wetted_perimeter"),
+        assembly_types=tuple(
+            _read_assembly_type(_group(types, str(index))) for index in range(count)
+        ),
+    )
+
+
+def _read_assembly_type(group: _Group) -> AssemblyType:
+    return AssemblyType(
+        fuel_rod_count=_int_scalar(group, "fuel_rod_count"),
+        guide_tube_count=_int_scalar(group, "guide_tube_count"),
+        guide_tube_outer_radius_m=_float_scalar(group, "guide_tube_outer_radius"),
+        pellet_radius_m=_float_scalar(group, "pellet_radius"),
+        clad_inner_radius_m=_float_scalar(group, "clad_inner_radius"),
+        clad_outer_radius_m=_float_scalar(group, "clad_outer_radius"),
+        grid_elevation_m=_float_tuple(group, "grid_elevation"),
+        grid_loss_coefficient=_float_tuple(group, "grid_loss_coefficient"),
+        inlet_loss_coefficient=_float_scalar(group, "inlet_loss_coefficient"),
+        outlet_loss_coefficient=_float_scalar(group, "outlet_loss_coefficient"),
+        fuel_conductivity_model=FuelConductivityModel(
+            _text(_dataset(group, "fuel_conductivity_model")[()])
+        ),
+        fuel_conductivity=_optional_float(group, "fuel_conductivity"),
+        fuel_density_kg_m3=_optional_float(group, "fuel_density"),
+        clad_conductivity_model=CladConductivityModel(
+            _text(_dataset(group, "clad_conductivity_model")[()])
+        ),
+        clad_conductivity=_optional_float(group, "clad_conductivity"),
+        gap_model=GapModel(_text(_dataset(group, "gap_model")[()])),
+        gap_conductance=_optional_float(group, "gap_conductance"),
+        gap_width_m=_optional_float(group, "gap_width"),
+        gap_gas_mole_fractions=(
+            _float_tuple(group, "gap_gas_mole_fractions")
+            if "gap_gas_mole_fractions" in group
+            else None
+        ),
+        fuel_emissivity=_optional_float(group, "fuel_emissivity"),
+        clad_emissivity=_optional_float(group, "clad_emissivity"),
+    )
+
+
 def _read_operating_state(root: _Group) -> OperatingState:
     return OperatingState(
         thermal_power_w=_float_scalar(root, "thermal_power"),
-        doppler_temperature_k=_node_value(root, "doppler_temperature"),
-        moderator_density_kg_m3=_node_value(root, "moderator_density"),
-        moderator_temperature_k=_node_value(root, "moderator_temperature"),
         boron_ppm=_node_value(root, "boron"),
+        doppler_temperature_k=_optional_node_value(root, "doppler_temperature"),
+        moderator_density_kg_m3=_optional_node_value(root, "moderator_density"),
+        moderator_temperature_k=_optional_node_value(root, "moderator_temperature"),
+        system_pressure_pa=_optional_float(root, "system_pressure"),
+        inlet_temperature_k=_optional_float(root, "inlet_temperature"),
+        core_flow_kg_s=_optional_float(root, "core_flow"),
     )
+
+
+def _optional_node_value(group: _Group, name: str) -> NodeValue | None:
+    return _node_value(group, name) if name in group else None
 
 
 def _optional_float(group: _Group, name: str) -> float | None:
@@ -716,8 +1013,27 @@ def _read_solver_options(group: _Group) -> SolverOptions:
     )
 
 
+def _read_coupling_options(group: _Group) -> CouplingOptions:
+    return CouplingOptions(
+        feedback=_optional_flag(group, "feedback"),
+        field_tolerance=_optional_float(group, "field_tolerance"),
+        fuel_rod_tolerance=_optional_float(group, "fuel_rod_tolerance"),
+        channel_tolerance=_optional_float(group, "channel_tolerance"),
+        initial_power_shape=_optional_enum(group, "initial_power_shape", InitialPowerShape),
+        power_relaxation=_optional_float(group, "power_relaxation"),
+        inlet_flow_split=_optional_enum(group, "inlet_flow_split", InletFlowSplit),
+        friction_coefficient=_optional_float(group, "friction_coefficient"),
+        friction_exponent=_optional_float(group, "friction_exponent"),
+        direct_heating_fraction=_optional_float(group, "direct_heating_fraction"),
+        doppler_weight=_optional_float(group, "doppler_weight"),
+        pellet_rings=_optional_int(group, "pellet_rings"),
+        clad_rings=_optional_int(group, "clad_rings"),
+    )
+
+
 def _read_settings(group: _Group) -> SettingsDocument:
     return SettingsDocument(
         solver_options=_read_solver_options(group),
+        coupling_options=_read_coupling_options(group),
         allow_table_clamps=_optional_flag(group, "allow_table_clamps"),
     )

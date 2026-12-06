@@ -6,15 +6,20 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
+#include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/th/coolant_channel.hpp"
+#include "nts/th/flow_distribution.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <H5Cpp.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -39,6 +44,12 @@ constexpr std::string_view power_units = "W";
 constexpr std::string_view power_density_units = "W cm^-3";
 constexpr std::string_view dimensionless_units = "1";
 constexpr std::string_view time_units = "s";
+constexpr std::string_view temperature_units = "K";
+constexpr std::string_view density_units = "kg m^-3";
+constexpr std::string_view boron_units = "ppm";
+constexpr std::string_view mass_flow_units = "kg s^-1";
+constexpr std::string_view enthalpy_units = "J kg^-1";
+constexpr std::string_view pressure_units = "Pa";
 
 // Output contract §6, methods/.
 // TM Eqs. (4.8)-(4.12) with the safeguarded rule; (4.8)-(4.9) with the parcs rule.
@@ -54,6 +65,10 @@ std::string_view eigenvalue_iteration_method(WielandtShiftRule rule) {
 }
 constexpr std::string_view linear_solver_method = "BiCGSTAB (PARCS §3.2.1)";
 constexpr std::string_view preconditioner_method = "BILU3D (PARCS §3.2.3-3.2.6)";
+// Output contract §6, methods/coupling.
+constexpr std::string_view stated_coupling_method = "stated node states";
+constexpr std::string_view picard_coupling_method =
+    "Picard iteration of node powers and node states (TM §18.2)";
 // TM Eq. (9.1) and §4.7 (D6): the transposed system is solved with the forward rule's shift; the
 // parcs rule keeps the present string.
 std::string_view adjoint_iteration_method(WielandtShiftRule rule) {
@@ -183,10 +198,48 @@ std::vector<double> scatter_flux(const ReactorDescription& reactor, std::span<co
     return scattered;
 }
 
+// Output contract §5: one value per node scattered to the positions of the reactor, excluded
+// positions NaN.
+std::vector<double> scatter_node_values(const ReactorDescription& reactor,
+                                        std::span<const double> values) {
+    constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+    NTS_ASSERT(values.size() == reactor.node_count(),
+               "scatter_node_values: values do not match the reactor's nodes");
+    std::vector<double> scattered(reactor.position_count(), not_a_number);
+    for (std::size_t node = 0; node < values.size(); ++node) {
+        scattered[reactor.node_positions[node]] = values[node];
+    }
+    return scattered;
+}
+
+// Output contract §5: the node states the final cross sections were evaluated at.
+void write_node_states(const H5::Group& group, const ReactorDescription& reactor,
+                       std::span<const NodeState> node_states) {
+    std::vector<double> doppler;
+    std::vector<double> density;
+    std::vector<double> moderator;
+    std::vector<double> boron;
+    for (const NodeState& node : node_states) {
+        doppler.push_back(node.doppler_temperature_k);
+        density.push_back(node.moderator_density_kg_m3);
+        moderator.push_back(node.moderator_temperature_k);
+        boron.push_back(node.boron_ppm);
+    }
+    const std::vector<hsize_t> dims = position_dims(reactor);
+    write_double_array(group, "doppler_temperature", scatter_node_values(reactor, doppler), dims,
+                       temperature_units);
+    write_double_array(group, "moderator_temperature", scatter_node_values(reactor, moderator),
+                       dims, temperature_units);
+    write_double_array(group, "moderator_density", scatter_node_values(reactor, density), dims,
+                       density_units);
+    write_double_array(group, "boron", scatter_node_values(reactor, boron), dims, boron_units);
+}
+
 // Output contract §5: node values scattered to positions, excluded positions NaN; the adjoint flux
 // when an adjoint was solved.
 void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
-                  const SteadyState& state) {
+                  const SteadyState& state, std::span<const NodeState> node_states,
+                  const std::optional<ThermalHydraulicOutput>& thermal_hydraulics) {
     constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
     const std::size_t positions = reactor.position_count();
     const std::size_t nodes = reactor.node_count();
@@ -213,11 +266,25 @@ void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
         write_double_array(group, "adjoint_flux", scatter_flux(reactor, state.adjoint->flux),
                            flux_dims, dimensionless_units);
     }
+    write_node_states(group, reactor, node_states);
+    if (thermal_hydraulics) {
+        const couple::ThermalHydraulicState& rods = thermal_hydraulics->state;
+        write_double_array(group, "fuel_centreline_temperature",
+                           scatter_node_values(reactor, rods.centreline_temperature_k),
+                           position_dims(reactor), temperature_units);
+        write_double_array(group, "fuel_surface_temperature",
+                           scatter_node_values(reactor, rods.fuel_surface_temperature_k),
+                           position_dims(reactor), temperature_units);
+        write_double_array(group, "clad_surface_temperature",
+                           scatter_node_values(reactor, rods.clad_surface_temperature_k),
+                           position_dims(reactor), temperature_units);
+    }
 }
 
 // Output contract §6, convergence/ and adjoint_convergence/: `name` is the name of the group.
 void write_convergence(const H5::Group& run_record, const std::string& name,
-                       const ConvergenceState& convergence) {
+                       const ConvergenceState& convergence,
+                       double largest_coupling_correction_ratio) {
     const H5::Group group = run_record.createGroup(name);
     write_scalar_int(group, "converged", convergence.converged ? 1 : 0);
     write_scalar_int(group, "outer_iterations", convergence.outer_iterations);
@@ -234,6 +301,8 @@ void write_convergence(const H5::Group& run_record, const std::string& name,
     write_scalar_double(group, "residual", convergence.residual, dimensionless_units);
     write_scalar_double(group, "coupling_correction_change", convergence.coupling_correction_change,
                         dimensionless_units);
+    write_scalar_double(group, "largest_coupling_correction_ratio",
+                        largest_coupling_correction_ratio, dimensionless_units);
     write_scalar_double(group, "eigenvalue_lower_bound", convergence.eigenvalue_lower_bound,
                         dimensionless_units);
     write_scalar_double(group, "eigenvalue_upper_bound", convergence.eigenvalue_upper_bound,
@@ -257,7 +326,7 @@ void write_table_clamps(const H5::Group& run_record, const ClampCounts& clamp_co
     write_int_array(group, "counts", counts, dims);
 }
 
-// Output contract §6, options/: every setting as used, names of problem input contract §7.
+// Output contract §6, options/: every setting as used, names of problem input contract §8.
 void write_options(const H5::Group& run_record, const RunRecord& record) {
     const H5::Group group = run_record.createGroup("options");
     const SolverOptions& options = record.options;
@@ -279,6 +348,22 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_double(group, "coupling_relaxation", options.coupling_relaxation);
     write_scalar_int(group, "adjoint", options.adjoint ? 1 : 0);
     write_scalar_int(group, "allow_table_clamps", record.allow_table_clamps ? 1 : 0);
+    const CouplingOptions& coupling = record.coupling_options;
+    write_scalar_int(group, "feedback", coupling.feedback ? 1 : 0);
+    write_scalar_double(group, "field_tolerance", coupling.field_tolerance);
+    write_scalar_double(group, "fuel_rod_tolerance", coupling.fuel_rod_tolerance_k);
+    write_scalar_double(group, "channel_tolerance", coupling.channel_tolerance);
+    write_scalar_string(group, "initial_power_shape",
+                        initial_power_shape_name(coupling.initial_power_shape));
+    write_scalar_double(group, "power_relaxation", coupling.power_relaxation);
+    write_scalar_string(group, "inlet_flow_split",
+                        inlet_flow_split_name(coupling.inlet_flow_split));
+    write_scalar_double(group, "friction_coefficient", coupling.friction_coefficient);
+    write_scalar_double(group, "friction_exponent", coupling.friction_exponent);
+    write_scalar_double(group, "direct_heating_fraction", coupling.direct_heating_fraction);
+    write_scalar_double(group, "doppler_weight", coupling.doppler_weight);
+    write_scalar_int(group, "pellet_rings", coupling.pellet_rings);
+    write_scalar_int(group, "clad_rings", coupling.clad_rings);
 }
 
 // Output contract §6, methods/; adjoint_iteration is present exactly when an adjoint was solved.
@@ -292,6 +377,13 @@ void write_methods(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method(rule));
     write_scalar_string(group, "linear_solver", linear_solver_method);
     write_scalar_string(group, "preconditioner", preconditioner_method);
+    write_scalar_string(group, "coupling",
+                        record.coupling_options.feedback ? picard_coupling_method
+                                                         : stated_coupling_method);
+    if (record.coupling_options.feedback) {
+        write_scalar_string(group, "inlet_flow_split",
+                            inlet_flow_split_name(record.coupling_options.inlet_flow_split));
+    }
     if (record.adjoint_convergence) {
         write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method(rule));
     }
@@ -317,20 +409,123 @@ void write_provenance(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_string(group, "build_preset", record.build.build_preset);
     write_scalar_string(group, "build_type", record.build.build_type);
     write_scalar_double(group, "wall_time", record.wall_time_s, time_units);
+    write_scalar_double(group, "solve_wall_time", record.solve_wall_time_s, time_units);
     write_scalar_int(group, "threads", static_cast<std::int64_t>(record.threads));
 }
 
+// Output contract §5, thermal_hydraulics/: the channel results of the last coupled pass, the
+// channels in position order.
+void write_thermal_hydraulics(const H5::H5File& file, const ReactorDescription& reactor,
+                              const ThermalHydraulicOutput& output) {
+    const couple::CoreLayout& layout = output.layout;
+    const couple::ThermalHydraulicState& state = output.state;
+    const th::FlowDistributionSolution& flow = state.flow;
+    const std::size_t channels = layout.channel_positions.size();
+    NTS_ASSERT(flow.channels.size() == channels && flow.mass_flow_kg_per_s.size() == channels,
+               "write_thermal_hydraulics: channel results do not match the layout");
+
+    std::vector<std::int64_t> positions;
+    std::vector<double> inlet_flow;
+    std::vector<double> outlet_enthalpy;
+    std::vector<double> pressure_drop;
+    for (std::size_t channel = 0; channel < channels; ++channel) {
+        const std::size_t position = layout.channel_positions[channel];
+        positions.push_back(static_cast<std::int64_t>(position % reactor.nx()));
+        positions.push_back(static_cast<std::int64_t>(position / reactor.nx()));
+        inlet_flow.push_back(flow.mass_flow_kg_per_s[channel]);
+        outlet_enthalpy.push_back(flow.channels[channel].edge_enthalpy_j_per_kg.back());
+        pressure_drop.push_back(flow.channels[channel].pressure_drop_pa);
+    }
+    const std::vector<hsize_t> channel_dims{static_cast<hsize_t>(channels)};
+    const H5::Group group = file.createGroup("thermal_hydraulics");
+    write_int_array(group, "channel_position", positions, {static_cast<hsize_t>(channels), 2});
+    write_double_array(group, "channel_inlet_flow", inlet_flow, channel_dims, mass_flow_units);
+    write_double_array(group, "channel_outlet_enthalpy", outlet_enthalpy, channel_dims,
+                       enthalpy_units);
+    write_double_array(group, "channel_pressure_drop", pressure_drop, channel_dims, pressure_units);
+    write_scalar_double(group, "core_pressure_drop", flow.core_pressure_drop_pa, pressure_units);
+    write_scalar_double(group, "bypass_flow", flow.bypass_mass_flow_kg_per_s, mass_flow_units);
+    write_scalar_double(group, "inlet_enthalpy", state.inlet_enthalpy_j_per_kg, enthalpy_units);
+    const H5::Group balance = group.createGroup("energy_balance");
+    write_scalar_double(balance, "node_power", state.node_power_w, power_units);
+    write_scalar_double(balance, "coolant_heat", state.coolant_heat_w, power_units);
+    write_scalar_double(balance, "relative_imbalance",
+                        (state.coolant_heat_w - state.node_power_w) / state.node_power_w,
+                        dimensionless_units);
+}
+
+// Output contract §6, coupled_convergence/ (feedback 1): the coupled fields of the forward
+// convergence state, and the last pass's aggregates over the channels and the bypass.
+void write_coupled_convergence(const H5::Group& run_record, const ConvergenceState& convergence,
+                               const couple::ThermalHydraulicState& state) {
+    const H5::Group group = run_record.createGroup("coupled_convergence");
+    const th::FlowDistributionSolution& flow = state.flow;
+    std::int64_t sweeps = 0;
+    double pressure_change = 0.0;
+    std::int64_t friction = 0;
+    std::int64_t dittus_boelter = 0;
+    std::int64_t thom = 0;
+    std::int64_t two_phase = 0;
+    std::int64_t nucleate_boiling = 0;
+    const auto tally = [&](const th::ChannelSolution& channel) {
+        sweeps = std::max(sweeps, static_cast<std::int64_t>(channel.sweeps));
+        pressure_change = std::max(pressure_change, std::abs(channel.last_pressure_change_pa));
+        friction += channel.out_of_range.friction;
+        dittus_boelter += channel.out_of_range.dittus_boelter;
+        thom += channel.out_of_range.thom;
+        two_phase += channel.two_phase_cells;
+        nucleate_boiling += channel.nucleate_boiling_cells;
+    };
+    for (const th::ChannelSolution& channel : flow.channels) {
+        tally(channel);
+    }
+    if (flow.bypass) {
+        tally(*flow.bypass);
+    }
+    write_scalar_int(group, "coupled_passes", convergence.coupled_passes);
+    write_scalar_double(group, "moderator_density_change", convergence.moderator_density_change,
+                        dimensionless_units);
+    write_scalar_double(group, "doppler_temperature_change", convergence.doppler_temperature_change,
+                        dimensionless_units);
+    write_scalar_int(group, "fields_converged", convergence.fields_converged ? 1 : 0);
+    write_scalar_int(group, "flow_iterations", flow.iterations);
+    write_scalar_double(group, "flow_change", flow.last_relative_flow_change, dimensionless_units);
+    write_scalar_double(group, "pressure_drop_spread", flow.pressure_drop_spread,
+                        dimensionless_units);
+    write_scalar_int(group, "channel_sweeps", sweeps);
+    write_scalar_double(group, "channel_pressure_change", pressure_change, pressure_units);
+    write_scalar_int(group, "fuel_rod_iterations",
+                     static_cast<std::int64_t>(state.fuel_rod_iterations));
+    write_scalar_double(group, "fuel_rod_temperature_change", state.fuel_rod_temperature_change_k,
+                        temperature_units);
+    write_scalar_int(group, "uo2_clamped_rings",
+                     static_cast<std::int64_t>(state.uo2_clamped_rings));
+    write_scalar_int(group, "zircaloy_clamped_rings",
+                     static_cast<std::int64_t>(state.zircaloy_clamped_rings));
+    write_scalar_int(group, "friction_out_of_range", friction);
+    write_scalar_int(group, "dittus_boelter_out_of_range", dittus_boelter);
+    write_scalar_int(group, "thom_out_of_range", thom);
+    write_scalar_int(group, "two_phase_cells", two_phase);
+    write_scalar_int(group, "nucleate_boiling_cells", nucleate_boiling);
+}
+
 // Output contract §6.
-void write_run_record(const H5::H5File& file, const RunRecord& record) {
+void write_run_record(const H5::H5File& file, const RunRecord& record,
+                      const std::optional<ThermalHydraulicOutput>& thermal_hydraulics) {
     const H5::Group group = file.createGroup("run_record");
     const RunClassification& classification = record.classification;
     write_int_attribute(group, "valid", classification.valid ? 1 : 0);
     write_int_attribute(group, "exit_status",
                         static_cast<std::int64_t>(classification.exit_status));
     write_string_attribute(group, "reason", classification.reason);
-    write_convergence(group, "convergence", record.convergence);
+    write_convergence(group, "convergence", record.convergence,
+                      record.convergence.largest_coupling_correction_ratio);
     if (record.adjoint_convergence) {
-        write_convergence(group, "adjoint_convergence", *record.adjoint_convergence);
+        // The adjoint solve does no nodal update: its coupling corrections are frozen (§6).
+        write_convergence(group, "adjoint_convergence", *record.adjoint_convergence, 0.0);
+    }
+    if (thermal_hydraulics) {
+        write_coupled_convergence(group, record.convergence, thermal_hydraulics->state);
     }
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
@@ -434,9 +629,11 @@ RunClassification classify_run(const ConvergenceState& convergence,
     return {.exit_status = ExitStatus::valid, .valid = true, .reason = "converged"};
 }
 
-std::expected<void, std::string> write_output(const std::filesystem::path& file,
-                                              const ReactorDescription& reactor,
-                                              const SteadyState& state, const RunRecord& record) {
+std::expected<void, std::string>
+write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
+             const SteadyState& state, std::span<const NodeState> node_states,
+             const RunRecord& record,
+             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics) {
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
     NTS_ASSERT(state.power_w.size() == reactor.node_count() &&
@@ -444,6 +641,10 @@ std::expected<void, std::string> write_output(const std::filesystem::path& file,
                "write_output: node arrays do not match the reactor");
     NTS_ASSERT(state.adjoint.has_value() == record.adjoint_convergence.has_value(),
                "write_output: the adjoint solve and the record's adjoint convergence disagree");
+    NTS_ASSERT(node_states.size() == reactor.node_count(),
+               "write_output: node states do not match the reactor");
+    NTS_ASSERT(thermal_hydraulics.has_value() == record.coupling_options.feedback,
+               "write_output: the thermal-hydraulic results and the feedback setting disagree");
     const ExitStatus status = record.classification.exit_status;
     NTS_ASSERT(status == ExitStatus::valid || status == ExitStatus::not_converged ||
                    status == ExitStatus::clamped,
@@ -467,8 +668,11 @@ std::expected<void, std::string> write_output(const std::filesystem::path& file,
         H5::H5File output(temporary.string(), H5F_ACC_TRUNC);
         write_int_attribute(output, "format_version", output_format_version);
         write_eigenvalue(output, state);
-        write_fields(output, reactor, state);
-        write_run_record(output, record);
+        write_fields(output, reactor, state, node_states, thermal_hydraulics);
+        if (thermal_hydraulics) {
+            write_thermal_hydraulics(output, reactor, *thermal_hydraulics);
+        }
+        write_run_record(output, record, thermal_hydraulics);
         output.close();
         std::filesystem::rename(temporary, file);
     } catch (const H5::Exception& exception) {
