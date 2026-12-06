@@ -2656,7 +2656,15 @@ One channel per assembly with the neutronic axial mesh makes the mapping one to 
 weighting coefficients of the kind Dem §6.3 discusses are needed. Reflector nodes have no
 fuel rod. Their coolant state is that of the bypass channel at the same elevation for
 radial reflector nodes, the channel inlet state for the bottom reflector and the channel
-outlet state for the top reflector.
+outlet state for the top reflector. In detail [OURS] (milestone 2 plan §3 2.4): a node of a
+channel position below the heated layers takes the channel's inlet edge state
+$(p_{1/2},h_{1/2})$, one above them its outlet edge state; a node of a position without a
+channel takes the bypass cell of its layer, or the bypass inlet or outlet edge state below or
+above the heated layers; without a bypass it takes the inlet enthalpy at the system pressure.
+A node without a rod has $T_D=T_m$, the temperature its moderator and structure are at. Its
+$C_B$ is the inlet boron at steady state, as (15.14) carries it unchanged. A reflector node
+with fission power would deposit heat no channel receives, so a problem with $\kappa\Sigma_f>0$
+at a reflector node is rejected.
 
 ### 18.2 Steady state [PARCS]
 
@@ -2669,21 +2677,33 @@ iteration nested in the outer iteration (`VISION.md` §2.3; Dem §6.4.b):
 3. Every $N_\text{upd}$ outer iterations, and again when all tests pass:
    1. nodal update (§6.1 step 4), including the rod three-node problems (§8.3);
    2. normalize the flux to the input power (§3.3); node powers;
-   3. channels with flow distribution (§15.4, §15.8), then fuel rods (§14); two or three
-      passes, because $h_w$ depends on the coolant state and the fuel temperatures do not
-      affect the steady coolant state (§14.5);
+   3. channels with flow distribution (§15.4, §15.8), then fuel rods (§14). One pass is
+      exact at steady state: the fuel temperatures do not affect the steady coolant state
+      (§14.5), the rod's wall heat equals $(1-\eta_c)P_T$ whatever $h_w$ is, so the
+      channels see their final heat on the first pass, and the rods then take the final
+      $T_b$ and $h_w$. (Changed 2026-12-06, milestone 2 plan §3 2.4; was: two or three
+      passes, because $h_w$ depends on the coolant state.)
    4. equilibrium xenon and samarium (§10.2), if selected;
    5. critical boron step (§6.3), if selected;
    6. cross sections (§7.4) and $\tilde D$ (4.2), (4.4); reassemble.
 4. Converged when (4.10) holds together with the same relative test on $\rho_m$ and, if
-   the search is active, the boron tests of §6.3.
+   the search is active, the boron tests of §6.3. [OURS, Proposal 5, approved 2026-12-06]
+   The same relative test is also applied to $T_D$: PARCS §10.1 tests $\rho_m$ only, but
+   $T_D$ converges more slowly than $\rho_m$ under power changes (the fuel's temperature
+   rise per unit power is tens of times the coolant's), and a converged $\rho_m$ with an
+   unconverged $T_D$ would report a Doppler state that does not belong to the returned flux.
+   The test is taken on the change produced by the last coupled pass, max over nodes of
+   $|\Delta x|/x_\text{new}$, and holds at the outer iteration directly after a pass whose
+   field changes were within the tolerance.
 5. Loop initialization (§17.6): with the converged core pressure drop and outlet state,
    fill the loop volumes, set $Q_\text{SG}(0)$ from (17.8) and the pump speed from (17.5)
    at $dW_p/dt=0$.
-6. Adjoint solution (§9.1) and the initial values of §11.4.
+6. Adjoint solution (§9.1) and the initial values of §11.4. Milestone 2 builds the adjoint
+   at the coupled state; the initial values of §11.4 belong with the transient, milestone 3.
 
-An under-relaxation of the node powers passed to step 3.3 (Dem Eq. (6.26)) is available
-and off by default; PARCS's description has none.
+An under-relaxation of the node powers passed to step 3.3 (Dem Eq. (6.26),
+$u^{n+1}\leftarrow\omega u^{n+1}+(1-\omega)u^n$, applied to the node powers normalized to the
+input power) is available and off by default; PARCS's description has none.
 
 ### 18.3 A transient time step [PARCS, DEPARTURE D1]
 
@@ -2744,9 +2764,12 @@ advances only the fuel rods, and loop and channels are advanced once after step 
 ### 18.4 What every result states
 
 Following the ground rule on convergence states: iteration counts (outer, inner, nodal
-updates, coupled passes), the final values of every tested quantity against its tolerance,
-the final residual, the clamp counts of §7.2 and §14.7, the largest $|\hat D|/\tilde D$, and
-in a transient the smallest and largest step with the number of rejected steps.
+updates, coupled passes, and the largest sweep and iteration counts of the channels, the flow
+split and the fuel rods), the final values of every tested quantity against its tolerance,
+the final residual, the clamp counts of §7.2 and §14.7, the counts of cells outside the
+ranges of the friction and heat-transfer correlations (§16.2, §16.3), the largest
+$|\hat D|/\tilde D$, and in a transient the smallest and largest step with the number of
+rejected steps.
 
 ### 18.5 Time-step control [OURS]
 

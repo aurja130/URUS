@@ -1,13 +1,14 @@
-# Problem input contract · format version 2
+# Problem input contract · format version 3
 
 The layout, units and validation rules of the problem input: the HDF5 file a run is started
 from (Vision §1). It holds four **input documents**, each with one responsibility: the
-**reactor**, the **initial state**, the **control signals** and the **settings**. A document
+**reactor**, the **operating state**, the **control signals** and the **settings**. A document
 is written inside the problem input or in a **document file** of its own that the problem
-input links to, so one reactor serves many initial states and settings. Version 1 (one file,
-written in sub-milestone 1.3) is no longer read; version 2 was frozen at the start of
-sub-milestone 1.3a (milestone 1 plan §3). Later milestones add rods, channels, the loop and
-the knob schedules as additive changes (§10). Terms: `Planning/DBC/DEFINITIONS.md`.
+input links to, so one reactor serves many operating states and settings. Version 1 (one file,
+written in sub-milestone 1.3) and version 2 (frozen at the start of sub-milestone 1.3a,
+milestone 1 plan §3) are no longer read; version 3 was frozen at the start of sub-milestone
+2.4 (milestone 2 plan §3 2.4). Later milestones add rods, the loop and the knob schedules as
+additive changes (§11). Terms: `Planning/DBC/DEFINITIONS.md`.
 
 The Python problem input writer in `tools/inputs/` writes it and does not validate; the
 engine reads and validates it (`src/nts/io/problem.hpp`) and is the authority.
@@ -16,9 +17,12 @@ engine reads and validates it (`src/nts/io/problem.hpp`) and is the authority.
 
 - **Units.** Every float64 dataset of a physical quantity carries a string attribute `units`
   with exactly the value tabled below; the engine rejects any other string. The units are the
-  engine's internal units (cm, K, kg m⁻³, ppm, W), so the engine converts nothing. A
-  dimensionless physical quantity has `units` = `1`. Settings (§7) are pure numbers and carry
-  no `units`.
+  internal units of the engine part that uses the quantity, so the engine converts nothing on
+  reading: the neutronic quantities in cm, K, kg m⁻³, ppm and W; the thermal-hydraulic ones
+  (§6 and the thermal-hydraulic members of §7) in SI (m, m², Pa, kg s⁻¹, K, W m⁻¹ K⁻¹,
+  W m⁻² K⁻¹, kg m⁻³). The one conversion between them, cm to m, happens at the field exchange
+  (TM §18.1). A dimensionless physical quantity has `units` = `1`. Settings (§8) are pure
+  numbers and carry no `units`.
 - **Types.** Floating-point datasets are IEEE 754 binary64 (`float64`). Integer datasets and
   attributes are any HDF5 integer type; the engine reads them as signed 64-bit and checks
   their range. Strings, datasets and attributes, are variable-length UTF-8 (h5py's `str`); the
@@ -46,13 +50,13 @@ The root of the problem input:
 
 | Member | Kind | Value |
 |---|---|---|
-| `format_version` | integer attribute | `2` |
-| `reactor` | document, required | §3–§5 |
-| `initial_state` | document, required | §6 |
-| `control_signals` | document, optional | §8 |
-| `settings` | document, optional; absent means every setting at its default | §7 |
+| `format_version` | integer attribute | `3` |
+| `reactor` | document, required | §3–§6 |
+| `operating_state` | document, required | §7 |
+| `control_signals` | document, optional | §9 |
+| `settings` | document, optional; absent means every setting at its default | §8 |
 
-When `format_version` is missing, not an integer or not 2, nothing else is checked: every
+When `format_version` is missing, not an integer or not 3, nothing else is checked: every
 other rule depends on the layout it names.
 
 A document member is either
@@ -68,15 +72,16 @@ document file, carries:
 
 | Attribute | Value |
 |---|---|
-| `document` | string, the member name it is read as: `reactor`, `initial_state`, `control_signals` or `settings` |
-| `format_version` | integer, `2` |
+| `document` | string, the member name it is read as: `reactor`, `operating_state`, `control_signals` or `settings` |
+| `format_version` | integer, `3` |
 
 A document whose `document` or `format_version` is missing or wrong is not read further.
 
 ## 3. Reactor: geometry
 
 The reactor document holds the groups `geometry` (§3), `boundary_conditions` (§4), `library`
-and `compositions` (§5), all required, and nothing else.
+and `compositions` (§5), all required, the group `thermal_hydraulics` (§6), optional, and
+nothing else.
 
 `/geometry/`:
 
@@ -135,34 +140,107 @@ when some node is made of it. Every input composition must resolve; a used one m
 every entry valid (library contract §4, per composition in use). An unused one is not checked
 for validity.
 
-## 6. Initial state
+## 6. Reactor: thermal-hydraulic description
 
-The initial state document's root carries the string attribute `source`, which says where the
-state comes from. Version 2 accepts only `stated`: the state is the datasets below. (Starting
-from an earlier run's output is a later, additive value.) Its datasets:
+`/thermal_hydraulics/` describes the coolant channels and fuel rods of the core (TM §14,
+§15). It is required when the setting `feedback` is 1 (§8); when `feedback` is 0 it may be
+present, is validated, and is unused. One **channel** per channel position, on the neutronic
+axial mesh (TM §18.1):
 
-| Dataset | Symbol (TM §2) | Shape | Units | Rule |
-|---|---|---|---|---|
-| `thermal_power` | P_th (TM §3.3) | scalar | `W` | finite, > 0 |
-| `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 |
-| `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 |
-| `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 |
-| `boron` | C_B | scalar or `[nz][ny][nx]` | `ppm` | finite, ≥ 0 |
+| Dataset | Type and shape | Units | Rule |
+|---|---|---|---|
+| `channel_map` | integer `[ny][nx]` | — | every value −1 (no channel) or an assembly type index 0 … T − 1; at least one value ≥ 0 |
+| `first_heated_layer`, `last_heated_layer` | integer scalars | — | 0 ≤ first ≤ last < nz |
+| `bypass_fraction` | float64 scalar | `1` | finite, 0 ≤ f_b < 1: the fraction of the core flow through the bypass (TM §15.8) |
+| `bypass_flow_area` | float64 scalar | `m^2` | finite, > 0; required when f_b > 0, rejected when f_b = 0 |
+| `bypass_wetted_perimeter` | float64 scalar | `m` | finite, > 0; required and rejected as `bypass_flow_area` |
+| `assembly_types` | group | — | T ≥ 1 groups named `0`, `1`, … `T−1` (decimal, no leading zeros), and nothing else |
 
-All five are required. The four node-state fields give the **node state** each node's cross
-sections are interpolated at (TM §7.1). A scalar applies to every node. An array has the
-shape of the reactor's map; the values at excluded positions are not read and may be anything
-(NaN included); the rule applies at every node. The bounds match the state-axis bounds of the
-library contract §3.1.
+A **channel position** (i, j) is one whose `channel_map[j][i]` ≥ 0. The **heated layers** are
+k = first … last; the **heated length** runs from z_b, the sum of `width_z` below the first
+heated layer, to z_t = z_b plus the widths of the heated layers, z measured from the `z_minus`
+bounding face, converted to m. A node at a channel position in a heated layer is a **heated
+node**: it holds the fuel rods of its assembly and is cell k − first of its channel. Every
+other node is a **reflector node**: a radial reflector node when its position holds no
+channel, an axial reflector node below or above the heated layers of a channel position.
+Rules on the geometry: at every channel position every heated layer is a node (not
+excluded), and the node is square, |`width_x[i]` − `width_y[j]`| ≤ 1e-12 `width_x[i]`; the
+assembly pitch of the channel is that width, converted to m. The bypass is one unheated
+channel over the heated length, with the heated layers as cells, no grids and no inlet or
+outlet loss (TM §15.8).
 
-**Library coverage.** Every node state lies within the tables of its composition: on each
-state axis the node's composition set has, the value is at least the axis's first point and
-at most its last (library contract §3.1). A field is not checked against an axis the set does
-not have. A value outside is an input error unless the setting `allow_table_clamps` is 1
-(§7); then the cross-section model clamps it to the nearest end point and counts it
-(TM §7.2).
+`/thermal_hydraulics/assembly_types/<t>/`, one group per assembly type: the lattice and the
+average fuel rod of every assembly of that type (TM §14.1, §15.2).
 
-## 7. Settings
+| Dataset | Type and shape | Units | Rule |
+|---|---|---|---|
+| `fuel_rod_count` | integer scalar | — | N_fr ≥ 1 |
+| `guide_tube_count` | integer scalar | — | ≥ 0 |
+| `guide_tube_outer_radius` | float64 scalar | `m` | finite, > 0 |
+| `pellet_radius`, `clad_inner_radius`, `clad_outer_radius` | float64 scalars | `m` | finite, 0 < R_f ≤ R_ci < R_co |
+| `grid_elevation` | float64 `[G]`, G ≥ 0 | `m` | each finite and within the heated length, z_b ≤ z ≤ z_t |
+| `grid_loss_coefficient` | float64 `[G]` | `1` | each finite, ≥ 0; the same length as `grid_elevation` |
+| `inlet_loss_coefficient`, `outlet_loss_coefficient` | float64 scalars | `1` | finite, ≥ 0 |
+| `fuel_conductivity_model` | string scalar | — | `fink` (Kolev Eq. (17.2.34) with the porosity factor, TM §14.7) or `constant` |
+| `fuel_conductivity` | float64 scalar | `W m^-1 K^-1` | finite, > 0; required with `constant`, rejected with `fink` |
+| `fuel_density` | float64 scalar | `kg m^-3` | finite, in (0.6 ρ_TD, ρ_TD] with ρ_TD = 10 971.14 kg m⁻³ (TM §14.7); the porosity is 1 − ρ/ρ_TD; required with `fink`, rejected with `constant` |
+| `clad_conductivity_model` | string scalar | — | `matpro` (MATPRO-11 Eq. (B-2.1), TM §14.7) or `constant` |
+| `clad_conductivity` | float64 scalar | `W m^-1 K^-1` | finite, > 0; required with `constant`, rejected with `matpro` |
+| `gap_model` | string scalar | — | `constant` or `gas` (TM §14.8) |
+| `gap_conductance` | float64 scalar | `W m^-2 K^-1` | finite, > 0; required with `constant`, rejected with `gas` |
+| `gap_width` | float64 scalar | `m` | finite, > 0; required with `gas`, rejected with `constant` |
+| `gap_gas_mole_fractions` | float64 `[5]` | `1` | helium, argon, nitrogen, xenon, krypton; each finite, ≥ 0, summing to 1 within 1e-12; required and rejected as `gap_width` |
+| `fuel_emissivity`, `clad_emissivity` | float64 scalars | `1` | finite, 0 < ε ≤ 1; required and rejected as `gap_width` |
+
+The channel flow area A = p² − N_fr π R_co² − N_gt π R_gt², with p the assembly pitch of every
+channel position of the type, must be > 0 (TM §15.2); the hydraulic diameter is 4A over the
+wetted perimeter of all rods and tubes, the heated perimeter that of the fuel rods. Every
+assembly type is used by some channel position; an unused type is an error.
+
+## 7. Operating state
+
+The operating state document's root carries the string attribute `source`, which says where
+the state comes from. Version 3 accepts only `stated`: the state is the datasets below.
+(Starting from an earlier run's output is a later, additive value.) Which datasets it holds
+depends on the setting `feedback` (§8):
+
+| Dataset | Symbol (TM §2) | Shape | Units | Rule | `feedback` 0 | `feedback` 1 |
+|---|---|---|---|---|---|---|
+| `thermal_power` | P_th (TM §3.3) | scalar | `W` | finite, > 0 | required | required |
+| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1 | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
+| `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
+| `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
+| `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
+| `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 16.5e6 (TM §16.1) | rejected | required |
+| `inlet_temperature` | T_in, core inlet | scalar | `K` | finite, ≥ 273.15 and below T_sat(p) | rejected | required |
+| `core_flow` | W_core, core mass flow including the bypass | scalar | `kg s^-1` | finite, > 0 | rejected | required |
+
+A member the table marks rejected is an error naming the `feedback` setting, so that a value
+that would be unused is never given silently.
+
+**`feedback` 0: stated node states.** The four node-state fields give the **node state** each
+node's cross sections are interpolated at (TM §7.1). A scalar applies to every node. An array
+has the shape of the reactor's map; the values at excluded positions are not read and may be
+anything (NaN included); the rule applies at every node. The bounds match the state-axis
+bounds of the library contract §3.1.
+
+**`feedback` 1: coupled node states.** The node states are computed by the steady coupled
+solve (TM §18.2): T_D from the fuel rods, ρ_m and T_m from the channels, C_B equal to `boron`
+at every node (at steady state (15.14) carries the inlet boron unchanged), with the reflector
+rules of TM §18.1. The inlet enthalpy is h(p, T_in) of IAPWS-IF97 region 1: the inlet
+temperature is taken at the system pressure [OURS: the core pressure drop of about 0.2 MPa
+moves h by v(1 − βT)Δp, about 200 J kg⁻¹ or 0.04 K].
+
+**Library coverage.** Every stated node state lies within the tables of its composition: on
+each state axis the node's composition set has, the value is at least the axis's first point
+and at most its last (library contract §3.1). A field is not checked against an axis the set
+does not have. A value outside is an input error unless the setting `allow_table_clamps` is 1
+(§8); then the cross-section model clamps it to the nearest end point and counts it
+(TM §7.2). With `feedback` 1 only `boron` is stated and checked; the computed T_D, ρ_m and T_m
+are clamped and counted whatever the setting, and a converged result with a clamp in its
+final state is reported as clamped (output contract §2).
+
+## 8. Settings
 
 The settings document is optional, and so is each member; an absent member takes its
 default. Every member is a scalar dataset.
@@ -183,9 +261,23 @@ default. Every member is a scalar dataset.
 | `nodal_update_period` | N_upd of TM §6.1; a short period can stop the solve not converged (see below) | integer | ≥ 1 | 5 | [OURS] |
 | `coupling_relaxation` | ω_D of TM §6.2 | float64 | finite, 0 < ω ≤ 1 | 1 | TM §6.2 |
 | `adjoint` | — | integer | 0 (off) or 1 (on) | 0 | — |
-| `allow_table_clamps` | — | integer | 0 (a node state outside its tables is an input error) or 1 (clamped and counted) | 0 | [OURS] (§6) |
+| `allow_table_clamps` | — | integer | 0 (a stated node state outside its tables is an input error) or 1 (clamped and counted) | 0 | [OURS] (§7) |
+| `feedback` | — | integer | 0 (node states stated, §7) or 1 (computed by the steady coupled solve, TM §18.2) | 0 | — (version 2 behaviour) |
+| `field_tolerance` | ε_F, the relative L∞ change of ρ_m and of T_D between coupled passes (TM §18.2 step 4) | float64 | finite, > 0 | 5e-4 | milestone 2 plan §2.1 |
+| `fuel_rod_tolerance` | ε_T, the largest ring temperature change of the rod iteration (TM §14.4) | float64 | finite, > 0 | 1e-3 | milestone 2 plan §2.1 |
+| `channel_tolerance` | the relative stop test of the channel pressure sweep and of the flow split (TM §15.8) | float64 | finite, > 0 | 1e-10 | milestone 2 plan §2.1 |
+| `initial_power_shape` | — | string | `cosine` or `flat` (TM §18.2 step 1) | `cosine` | [OURS] |
+| `power_relaxation` | ω_P, the under-relaxation of node powers (Dem Eq. (6.26)) | float64 | finite, 0 < ω ≤ 1; 1 is off | 1 | TM §18.2 |
+| `inlet_flow_split` | — | string | `equal_pressure_drop` (TM (15.15)) or `uniform_mass_flux` (W_i ∝ A_i, no iteration) | `equal_pressure_drop` | TM §15.8 |
+| `friction_coefficient` | a of f = a Re^−b (TM §16.2) | float64 | finite, > 0 | 0.184 | McAdams (milestone 2 plan §3 2.2) |
+| `friction_exponent` | b | float64 | finite, ≥ 0 | 0.2 | McAdams |
+| `direct_heating_fraction` | η_c of TM (14.2) | float64 | finite, 0 ≤ η < 1 | 0.038 | O10, TM §14.2 |
+| `doppler_weight` | ω of TM Eq. (14.10) | float64 | finite, 0 ≤ ω ≤ 1 | 0.42 | DM1.2, TM §14.6 |
+| `pellet_rings` | N_f of TM §14.3 | integer | ≥ 1 | 20 | [OURS] |
+| `clad_rings` | N_c of TM §14.3 | integer | ≥ 1 | 4 | [OURS] |
 
-The first fourteen are the **solver options**. The two ε_k are different quantities: the
+The first fourteen are the **solver options**; `feedback` and the twelve after it are the
+**coupling options**, read only when `feedback` is 1. The two ε_k are different quantities: the
 kernel switch threshold compares k∞ with k_eff in a node; the eigenvalue tolerance bounds the
 change of k_eff between outer iterations. The tolerance defaults are PARCS's production
 values (milestone 1 plan §2.1); verification runs set the tighter ones explicitly. PARCS
@@ -201,14 +293,26 @@ stays non-positive (TM §4.7; periods 1 and 2 on two of the verification grids),
 that a run never extrapolates its tables silently; a clamped state is a modelling choice the
 input must state.
 
-## 8. Control signals
+The coupling options' tolerance defaults are the production values of milestone 2 plan
+§2.1; verification runs set the verification values explicitly. With `feedback` 1 the
+coupled pass (TM §18.2 step 3) rides on the nodal update: it runs every N_upd outer
+iterations and again when the tests pass, with every kernel; under `finite_difference` it is
+a coupled pass without a nodal update. The fixed point does not depend on N_upd,
+`power_relaxation` or `initial_power_shape` (TM §18.2), only the path. The sub-solves' own
+iteration caps (50 pressure sweeps per channel, 50 flow-split iterations, 50 rod iterations)
+are not settings; reaching one stops the run (output contract §2). Ring counts: at the
+defaults the discretization errors of T_cl and T_ci are 0.0065 K and 7.6e-4 K at 17.6 kW m⁻¹
+with BEAVRS radii (milestone 2 plan §5, fuel rod rows); 0.42 × 0.0065 K of T_D moves k by
+about 1e-3 pcm at a Doppler coefficient of a few pcm per kelvin [INFERENCE].
 
-The control signals document will hold the knob schedules (milestones 3 and 4). Version 2
+## 9. Control signals
+
+The control signals document will hold the knob schedules (milestones 3 and 4). Version 3
 accepts only an empty one: a document with no members.
 
-## 9. Validation and diagnostics
+## 10. Validation and diagnostics
 
-The engine checks every rule of §1–§8 before it solves anything, collects every failure and
+The engine checks every rule of §1–§9 before it solves anything, collects every failure and
 reports them together. A diagnostic reads `<file>: <dataset or attribute>: <entry>: <message>`
 (library contract §5); the entry part is left out with its separator where none applies. The
 file is the file that holds the object: the problem input, a document file, or the library
@@ -216,9 +320,10 @@ for the library's own problems. The location is the object's path inside that fi
 problem input a document's members are under `/<document>/`, in a document file under `/`. An
 attribute is written `<object>@<name>`, the root `/` as `/@<name>`. Entries are written:
 
-- a position: `position (i, j, k)`;
+- a position: `position (i, j, k)`; a channel position: `position (i, j)`;
 - an element of a 1-D dataset: `index <n>`, plus ` group <g>` for an albedo (g = 1, 2);
-- an input composition: `input composition <c> ('<set>', '<composition>')`.
+- an input composition: `input composition <c> ('<set>', '<composition>')`;
+- an assembly type: `assembly type <t>`, written before the element entry of its datasets.
 
 At most 20 entry diagnostics are listed per dataset, then one diagnostic giving the number
 not listed. The rules checked, in this order, all of them on every run:
@@ -237,21 +342,27 @@ not listed. The rules checked, in this order, all of them on every run:
    used one. Resolution and validity are skipped when the library could not be read; types,
    lengths and unknown members are still checked. An unresolved composition is not checked
    for validity; every used one that resolves is, whatever happens to the others.
-8. Initial state (§6): `source`; the five datasets, at every node.
-9. Settings (§7).
-10. Control signals (§8): its members are its root's, reported at item 3.
-11. Library coverage (§6), unless `allow_table_clamps` is 1: per node-state field, at every
-    node whose composition resolves, each value outside an axis of its set, naming the node
-    position, the axis, the side and the end point. Skipped when the library, the map or that
-    field is unusable.
+8. Settings (§8).
+9. Thermal-hydraulic description (§6): missing when `feedback` is 1; when present, types,
+   shapes, units, values, the model-dependent members, the geometry rules, the flow area and
+   the grid elevations, and unused assembly types. Checks that need the widths or the map
+   are skipped when those are unusable.
+10. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
+    node-state array; a dataset `feedback` rejects; the inlet temperature against T_sat(p)
+    only when the pressure is valid.
+11. Control signals (§9): its members are its root's, reported at item 3.
+12. Library coverage (§7), unless `allow_table_clamps` is 1: per stated node-state field, at
+    every node whose composition resolves, each value outside an axis of its set, naming the
+    node position, the axis, the side and the end point. Skipped when the library, the map or
+    that field is unusable.
 
 Shape checks that need the map dimensions are skipped when the widths are unusable, and
 per-node checks when the map is; the failures that caused the skip are reported. An
-`allow_table_clamps` that breaks its rule is reported and counts as 0.
+`allow_table_clamps` or a `feedback` that breaks its rule is reported and counts as 0.
 
-## 10. Changes and versions
+## 11. Changes and versions
 
-Additive changes keep format version 2: a new optional group or dataset, a new setting, a new
+Additive changes keep format version 3: a new optional group or dataset, a new setting, a new
 boundary `kind`, a new value of `source`. A new setting's default may select a changed engine
 method, so an earlier input then gives a different result, provided the input keeps its
 meaning, the output records the method used under `methods/`, and a value of the setting
@@ -274,3 +385,4 @@ changes and of the problem input.
 | 2026-11-30 | Additive, format version 2 kept: the setting `wielandt_shift_rule` (§7), `safeguarded` (default) or `parcs`. The default changes the engine's eigenvalue method (TM §4.7, departure D6): the outer iteration takes the safeguarded shift of TM Eq. (4.12) and a positivity continuation, where the engine before sub-milestone 1.9 took k + δk every iteration; `parcs` reproduces that earlier method bit for bit. The method used is recorded in the output's `methods/eigenvalue_iteration` and `options/wielandt_shift_rule`. |
 | 2026-12-01 | Format version 2 kept, no new setting: the method of `safeguarded` (§7) changes with nodal kernels. After each nodal update the eigenvalue bracket is evaluated on the rebuilt matrix, proven with a bound vector and an estimate otherwise, and the first outer iteration after the update is shifted by it instead of unshifted (TM §4.7, Eq. (4.12)); the first iteration of a solve stays unshifted. Nodal results change within the convergence tolerances (TM §4.6); finite-difference results and `parcs` are unchanged bit for bit (milestone 1 plan §3 1.10). |
 | 2026-12-01 | Text only, format version 2 kept: §7 states that a short `nodal_update_period` can stop the solve not converged where the coupling corrections are large (milestone 1 plan §3 PostM1.10-x1). No input changes meaning. |
+| 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): the `initial_state` document becomes the `operating_state` document (§7), whose members depend on the new setting `feedback`: with 0 the node states are stated as in version 2; with 1 the system pressure, inlet temperature, core flow and inlet boron are given and the node states are computed by the steady coupled solve (TM §18.2); the reactor gains the optional `thermal_hydraulics` group (§6); the coupling options join the settings (§8); validation reads the settings before the thermal-hydraulic description and the operating state (§10); sections from §6 on are renumbered. Version 2 is no longer read: every input writer and test input is migrated in the same commit. |
