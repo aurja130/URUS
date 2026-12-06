@@ -102,7 +102,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Done 2026-12-06: radii 0.39218, 0.40005, 0.45720 cm; pellet densities 10.31341, 10.29748, 10.30166 g/cm³ (porosity 0.0600, 0.0614, 0.0610 against 10.97 g/cm³); gap conductance 1e4 W m⁻² K⁻¹, the PARCS default, MC-9 (milestone 2 plan §1.3, §8.1) |
 | 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |
 | 2 | Run | Optional: single-assembly depletion runs for the burnup bias; proposed in the draft plan | Close | Open |
-| 2 | Decide | Plan Proposal 5: the coupled convergence test also tests the Doppler temperature | Start of 2.4 | Open |
+| 2 | Decide | Plan Proposal 5: the coupled convergence test also tests the Doppler temperature | Start of 2.4 | Done 2026-12-06: adopted |
 | 2 | Decide | Plan Proposal 4: the second core | Start of 2.4 | Open |
 | 2 | Decide | Plan Proposal 3: source of the flux-weighting factor | Start of 2.5 | Open |
 | 2 | Decide | Plan Proposal 2: build 2.6 and 2.7 before DM1 closes | Start of 2.6 | Open |
