@@ -25,6 +25,8 @@ add_library(nts_core STATIC
     nts/th/closures.cpp
     nts/th/coolant_channel.cpp
     nts/th/flow_distribution.cpp
+    nts/th/fuel_materials.cpp
+    nts/th/fuel_rod.cpp
     nts/th/iapws_transport.cpp
     nts/th/if97.cpp
     nts/th/water_properties.cpp

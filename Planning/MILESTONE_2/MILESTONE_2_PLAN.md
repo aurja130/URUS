@@ -74,7 +74,7 @@ rewritten in the same commit.
 | Decide | Hydraulic or heated diameter in Dittus–Boelter (TM §16.3; the diameters differ by 12 % in BEAVRS, the heat transfer coefficient by 2.4 %); recommendation: hydraulic, which McAdams (1942) p. 200 recommends. Decided 2026-12-05: hydraulic | Start of 2.2 | At the close of 2.1 |
 | Approve data | The grid and nozzle loss coefficients with their sources (core part of O12). Approved 2026-12-05: the VERA Watts Bar Unit 1 values (end grids 0.9070, mid grids 0.9065), nozzles 0, for now; revisited if results disagree with published data (§8.1) | Close of 2.2 | When assembled |
 | Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11). Verified 2026-12-05 (TM §14.7) | Start of 2.3 | At the close of 2.1 |
-| Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4) | Close of 2.3 | When assembled |
+| Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4). Approved 2026-12-06: radii 0.39218, 0.40005, 0.45720 cm (BEAVRS Fig. 2, Sources 8–10); 264 fuel rods per assembly; pellet densities 10.31341, 10.29748, 10.30166 g/cm³ for 1.6, 2.4, 3.1 % (Tables 4–6), porosity 0.0600, 0.0614, 0.0610 against the theoretical density 10.97 g/cm³ (Kolev Eq. (17.2.30) at 293.15 K); gap conductance 1e4 W m⁻² K⁻¹, recorded as MC-9 (§8.1) | Close of 2.3 | When assembled |
 | DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | Done 2026-12-06: ω_D = 0.42 (DM1 plan §6 DM1.2) |
 | DM1 | DM1.3: the development library under contract version 2, with the boron axis, Σ_f (L3) and the xenon and samarium data (L7); its own prerequisite, the fission yields (DM1 plan §1.3), is DM1's | Close of 2.6 and 2.7 (Proposal 2) | — |
 | DM1 | DM1 closed: the production library and the reflector models | Start of 2.8 | — |
@@ -317,8 +317,19 @@ errors and the sweep and iteration caps exercised.
 
 ### 2.3 Steady fuel rod
 
-**State.** Not started. Needs MATPRO (§1.3) for the default cladding conductivity; the
-constant-conductivity option does not.
+**State.** Done 2026-12-06 on `milestone-2.3`, merged into `milestone-2`; contract frozen
+2026-12-06, amended at review: the gas-gap conductance of every iterate is the gas-gap root
+(FR-P1), its bisection ending at 1e-10 K or adjacent doubles (FR-P5); unset ring counts, rod
+count and node height are input errors (FR-T6). MATPRO verified 2026-12-05, ω_D = 0.42 set
+2026-12-06, the BEAVRS fuel rod data approved 2026-12-06 (§1.3). Measured at close against the
+reference script (§5), ε_T = 1e-9 K: constant rods within 1e-9 K in 2 iterations (last change
+0); Fink T_cl errors 0.1033, 0.0258, 0.00645, 0.00161 K over N_f 5–40, orders 2.0006, 2.0001,
+2.0000 (11 iterations, last change ≤ 9.7e-10 K); MATPRO T_ci errors 3.01e-3 to 4.73e-5 K over
+N_c 2–16, orders 1.995, 1.999, 2.000 (6 iterations, last change ≤ 4.6e-10 K); He, He–Xe and Xe
+gas rods within 7e-12 K in 2 iterations (last change 0; 42, 43, 46 bisections); hand values and
+the power split within 1e-12; the reference table regenerates byte-identically. Gates: two
+reviewers approved `73805f5` (ledger in §9); `python3 -m tools.ci.local_ci` passed all 14
+steps in 1381.4 s, every preset with floating-point traps on in its Debug builds.
 
 **Builds.** `FuelRod`, steady (TM §14.1–§14.4, §14.6–§14.8): the radial mesh in r², the heat
 source split with η_c = 0.038 (O10, TM §14.2), the conduction equations with temperature-
@@ -327,8 +338,82 @@ default and the gas-gap model of TM §14.8 as an option, the material correlatio
 with a constant-property option per material and clamp counting outside their ranges, the
 Doppler temperature (14.10) with ω_D from the input, default 0.42 (DM1.2, TM §14.6).
 
-**Acceptance.** The fuel rod cases of §5: closed form with constant conductivity, observed
-order 2 with the Fink conductivity, heat to the coolant equal to the node power (TM §14.5).
+**Contract** (C++ only; no file format changes). Namespace `nts::th`, SI units in every name
+(m, W, W m⁻¹, W m⁻³, W m⁻² K⁻¹, W m⁻¹ K⁻¹, K, kg m⁻³). Input errors and the iteration cap
+return `std::expected<…, FuelRodError>` with a kind (`invalid_input`, `not_converged`) and a
+message naming the quantity, the ring and the value; invariants use `NTS_ASSERT`.
+
+- Material properties (`FuelMaterialProperties`, TM §14.7). Each function returns its value
+  and a flag; a temperature outside the range is replaced by the nearest bound and flagged
+  (a property clamp); the caller counts.
+  - UO₂ conductivity: Kolev Eq. (17.2.34) times 1 − 2.5 P (Eq. (17.2.36)), valid for
+    T ≤ 2670 K; above, evaluated at 2670 K and flagged (Kolev's Eq. (17.2.35) is not used).
+    Porosity P ∈ [0, 0.4), else `invalid_input`.
+  - Porosity from the pellet density: P = 1 − ρ/ρ_TD with ρ_TD = 10 970 kg m⁻³ ×
+    (c₁ + c₂T + c₃T² + c₄T³) at T = 293.15 K (Kolev Eq. (17.2.30)), 10 971.14 kg m⁻³; a
+    density outside (0.6 ρ_TD, ρ_TD] is `invalid_input`.
+  - Zircaloy conductivity: MATPRO-11 Eq. (B-2.1) with c₁ = 2.09e-2, valid for
+    300 ≤ T ≤ 1800 K; outside, evaluated at the bound and flagged.
+  - Constant option per material: k > 0, never flagged.
+  - Heat capacities are not built (transient, milestone 3).
+- Gap conductance (`GapConductance`, TM §14.8), referred to the pellet surface.
+  - Constant (default): h_gap > 0 from the input; no default in C++ (the problem input sets it
+    in 2.4; BEAVRS 1e4 W m⁻² K⁻¹, MC-9).
+  - Gas-gap model (option): h_gap = λ_mix(T_g)/δ_eff + σ (T_fs² + T_ci²)(T_fs + T_ci) /
+    (1/ε_f + 1/ε_c − 1), the radiation term of Kolev §2.1 item (e) written without the
+    division by T_fs − T_ci; T_g = ½(T_fs + T_ci) [OURS]; σ = 5.670374419e-8 W m⁻² K⁻⁴
+    (CODATA 2018; Kolev prints 5.7e-8); ε_f, ε_c ∈ (0, 1], defaults 0.8 and 0.9 (item (e));
+    δ_eff > 0 from the input (no thermal expansion, gap closure or burnup, TM §14.8).
+    λ_i = λ₀ᵢ T_g^{mᵢ} for helium, argon, nitrogen, xenon and krypton (Kolev Table 2.5), λ_mix
+    by Mason and Saxena (Kolev §2.1 item (g); the j of the printed first bracket read as k);
+    mole fractions ≥ 0 summing to 1 within 1e-12, else `invalid_input`. Not flagged (Table
+    2.5 states no range).
+- Rod description (`RodMesh`, TM §14.3): R_f > 0, R_ci ≥ R_f, R_co > R_ci, N_f ≥ 1 pellet
+  rings and N_c ≥ 1 cladding rings, each of equal area (14.3), cladding nodes at r_j = √s_j.
+- Heat source (`PelletHeatSource`, TM (14.2)): from the node thermal power P_T ≥ 0, η_c ∈ [0, 1)
+  (default 0.038), N_fr ≥ 1 and h_z > 0: the pellet linear power per rod
+  q′ = (1 − η_c) P_T/(N_fr h_z) and the direct heat Q_γ = η_c P_T; uniform q‴ = q′/(π R_f²).
+- Steady solve (`SteadyConduction`, TM (14.4)–(14.8), §14.5): given the rod description, the
+  materials, the gap, q′ ≥ 0, the bulk temperature T_b > 0 and the wall heat transfer
+  coefficient h_w > 0 (in 2.4 the effective coefficient of 2.2's wall result), the tolerance
+  ε_T > 0 (default 1e-3 K, §2.1), an iteration cap (default 50) and optional start
+  temperatures (N_f + N_c values, each finite and > 0; default T_b everywhere).
+  - Iteration m = 1, 2, …: the conductivities of every ring at the temperatures of iterate
+    m − 1 (property clamps flagged), h_gap (constant, or the gas-gap root below), the conductances (14.5)–(14.8), the tridiagonal
+    system (14.4) at steady state solved directly. Stops when max_i |T_i^m − T_i^{m−1}| ≤ ε_T;
+    the cap returns `not_converged` with the last change. The gas-gap model in iterate m
+    [OURS]: the gap carries q′ at steady state, so T_ci follows from the wall and cladding
+    conductances alone (14.9); h_gap is then the root in T_fs of
+    g(T_fs) = (T_fs − T_ci) h_gap(T_fs, T_ci) − q′/(2π R_f), bracketed by [T_ci, T_ci +
+    q′/(2π R_f h_gap(T_ci, T_ci))] with the upper end doubled away from T_ci until g ≥ 0, solved
+    by bisection to a bracket width ≤ 1e-10 K or adjacent doubles (FR-P5); the bisection count of the last iterate is
+    reported. Amended 2026-12-06 at the 2.3 review (FR-P1); before, h_gap of iterate m used T_fs
+    and T_ci of iterate m − 1, which cycles for xenon- or krypton-rich fills (pure Xe at
+    17.6 kW m⁻¹ alternates between h_gap 238 and 2804 W m⁻² K⁻¹).
+  - Derived from the temperatures and conductances of the last solve (TM (14.9), (14.10)):
+    T_cl (the heat leaving ring 1 is K_{3/2}(T_1 − T_2), or q′_gap when N_f = 1), T_fs, the
+    cladding inner surface T_ci = T_{c,1} + q′_gap ln(r_{c,1}/R_ci)/(2π k_{c,1}) [OURS],
+    T_co = T_b + q″_w/h_w, T̄_f, T_D = ω_D T_cl + (1 − ω_D) T_fs with ω_D ∈ [0, 1] (default
+    0.42); q′_gap, q′_w = K_w(T_{c,N_c} − T_b), q″_w = q′_w/(2π R_co), the h_gap used.
+  - Solution: the ring temperatures, the derived values, iterations and the last change, and
+    per correlation (UO₂, Zircaloy) the number of rings clamped in the last solve's properties.
+- Files: `src/nts/th/fuel_materials.{hpp,cpp}` (conductivities, porosity, gas conductivities),
+  `src/nts/th/fuel_rod.{hpp,cpp}` (mesh, heat source, gap, steady solve); tests
+  `tests/unit/th/{fuel_materials,fuel_rod}_test.cpp`; the reference script
+  `tools/references/fuel_rod.py` (closed forms, the Kirchhoff transform, the gas-gap fixed
+  point and hand values with its own correlations, no engine code), its pytest in
+  `tools/references/tests/`, writing `tests/verification/fuel_rod_reference.csv`, read by
+  `tests/verification/fuel_rod_test.cpp`.
+- Not built: the transient rod and heat capacities (milestone 3), thermal expansion, gap
+  closure and burnup effects (out of scope, TM §14.8), a radial power profile, the coupling of
+  rods to channels (2.4).
+
+**Acceptance.** The fuel rod cases of §5 at the verification tolerances: closed form with
+constant conductivity; observed order 2 with the Fink conductivity in the pellet rings and
+with the MATPRO conductivity in the cladding rings; the gas-gap model against hand values and
+its fixed point; heat to the coolant equal to the node power (TM §14.5); the material functions
+against hand values with their clamp flags at the range bounds; the input errors and the
+iteration cap exercised.
 
 ### 2.4 Coupled steady state
 
@@ -454,9 +539,12 @@ production ones; every result carries its convergence state.
 | Flow split, form losses only | W_i ∝ K_i^(−1/2): isothermal, one cell 1 mm high, total loss coefficients 2 to 10 | 1e-3 relative (plausibility, not verification) | Changed at the 2.2 freeze from 1e-10: the density changes with the pressure, Δρ/ρ about 1e-4 between channels, and friction, f Δz/D_h ≈ 1e-3 against K ≥ 2, shifts the ratio by up to 3e-4, so the law holds only to that order |
 | Node moderator temperature, axial refinement | Cosine power shape, 4 to 32 cells, the exact T at the exact cell-mean enthalpy, error in the cell-height-weighted root mean square over cells | Observed order 2 ± 0.1 | TM §15.6: the box scheme is second order. Changed at the 2.2 freeze from an unstated norm: in the maximum norm the cell nearest the end moves towards the end as the mesh is refined, and the order from 4 to 8 cells is 1.90 for the enthalpy alone; in the root mean square it is 1.98 |
 | Closures | Friction factor, Dittus–Boelter (16.1), Thom (16.2), the wall temperature and the onset heat flux at stated states, by hand in the reference script; range flags just inside and outside each range bound | 1e-12 relative; the onset of nucleate boiling at the predicted heat flux within 1e-10; flags exact | Closed forms |
-| Fuel rod, constant conductivity | Closed form, Kolev Eqs. (2.6), (2.18), (2.31), (2.35); TM §19.1 row 5 | Centreline, surface and average temperature within 1e-9 K for 1, 2, 5, 10 rings | The discretization is exact for constant k (TM §19.1 row 5); 1e-9 K is the rod tolerance |
-| Fuel rod, Fink conductivity | Conductivity integral (Kirchhoff transform) solved at 1e-13 in the reference script | Observed order 2 ± 0.1 over 5, 10, 20, 40 rings; centreline error ≤ 0.01 K at 20 rings | TM §19.1 row 5: 0.0075 K at 20 rings, order 2 |
-| Fuel rod heat balance | q'_w against the node power (TM §14.5) | 1e-12 relative | Steady state: an identity up to round-off |
+| Fuel rod, constant conductivity | Closed form, Kolev Eqs. (2.6), (2.18), (2.31), (2.35); TM §19.1 row 5 | T_cl, T_fs, T_ci, T̄_f and T_D within 1e-9 K for N_f = 1, 2, 5, 10 and N_c = 1, 3 | The discretization is exact for constant k (TM §19.1 row 5); 1e-9 K is the rod tolerance, and with constant properties the second iterate repeats the first |
+| Fuel rod, Fink conductivity | Conductivity integral (Kirchhoff transform) solved at 1e-13 in the reference script; zero porosity; constant cladding conductivity and gap conductance, whose parts are exact | Observed order 2 ± 0.1 of the T_cl error over N_f = 5, 10, 20, 40; T_cl error ≤ 0.01 K at 20 rings; T_fs within 1e-9 K | TM §19.1 row 5: 0.0075 K at 20 rings, order 2. Freeze-time prototype at 17.6 kW m⁻¹, BEAVRS radii, P = 0: 0.103, 0.0258, 0.0065, 0.0016 K, orders 2.0006, 2.0001, 2.0000; T_fs within 3e-12 K. Zero porosity stated at the 2.3 verification: a reference table built with the BEAVRS porosity 0.0600 lowers k by 15 % and gives 0.181, 0.0453, 0.0113, 0.0028 K (order 2; engine and prototype agree to 4e-12 K), above the bound the prototype justified. The porosity factor is checked by the fuel materials row |
+| Fuel rod, MATPRO cladding | Kirchhoff transform over the cladding in the reference script; constant pellet conductivity | Observed order 2 ± 0.1 of the T_ci error over N_c = 2, 4, 8, 16 | Added at the 2.3 freeze: the log form (14.6) with ring conductivities is second order [INFERENCE]; prototype: 3.0e-3, 7.6e-4, 1.9e-4, 4.7e-5 K, orders 1.995, 1.999, 2.000 |
+| Gas-gap model | Reference script: λ of helium and of a helium–xenon mixture (Mason–Saxena) and h_gap at stated temperatures, including T_fs = T_ci; the rod's fixed point with constant conductivities for helium, helium–xenon and xenon fills, a scalar root in T_fs at 1e-13 | Hand values 1e-12 relative; fixed point 1e-7 K | Added at the 2.3 freeze. Closed forms; the fixed point is 100 times the rod tolerance, since the iteration stops on the change, not the error. Xenon fill added at the 2.3 review (FR-P1): the lagged gap conductance cycled on it |
+| Fuel rod heat balance | q′_w against q′ (TM §14.5); N_fr h_z q′ + Q_γ against P_T | 1e-12 relative | Steady state: an identity up to round-off, since both sides of every face use the same conductance |
+| Fuel materials | UO₂ and Zircaloy conductivities, porosity from density for the three BEAVRS fuels, by hand in the reference script; flags just inside and outside 300, 1800 and 2670 K | 1e-12 relative; flags exact | Added at the 2.3 freeze. Closed forms |
 | Zero-power limit | Fixed-state eigenvalue solve at the inlet state (milestone 1 engine) | 1e-10 in k; 1e-9 relative per node flux | At negligible power the thermal state is the inlet state; 100 × ε_k |
 | Coupled state independent of iteration | The same problem with N_upd 2, 5, 10, relaxation off and 0.5, flat and cosine start | 1e-10 in k; 1e-8 relative in node power, T_D, ρ_m | Fixed point unchanged (TM §18.2); 100 × the verification tolerances |
 | Core energy balance | Σ node thermal power against Σ channel heat plus bypass heat | 1e-12 relative | TM §14.5 and (15.8) |
@@ -528,6 +616,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | MC-6 | No laminar floor on Dittus–Boelter | CTF: max(DB, 7.86 k/D_h); RELAP5: max(DB, 4.36 k/D, free convection) | None at BEAVRS flow; matters at low flow (milestones 3 and 4) | TM §16.3 |
 | MC-7 | Hydraulic diameter in Dittus–Boelter | Heated diameter (RELAP5, Kolev Eq. (3.73)) | Heated diameter 12 % larger, h_w 2.4 % lower | TM §16.3 |
 | MC-8 | Nozzle loss coefficients 0 | A vendor or published value | Raises the core pressure drop only; identical nozzles leave the flow split of a core of one assembly type unchanged [INFERENCE] | TM §16.2, O12 |
+| MC-9 | Gap conductance 1e4 W m⁻² K⁻¹, constant (NUREG Table 2-10, marked "(default)": the PARCS default, not a BEAVRS value) | The gas-gap model of TM §14.8: an open helium gap of 78.7 µm (BEAVRS Fig. 2) gives 3.1e3–3.8e3 W m⁻² K⁻¹ (Kolev Table 2.5 helium at 600–800 K), before thermal expansion | Gap drop 71 K at the BEAVRS average pellet linear power 17.6 kW m⁻¹, about 200 K with the open gap; the Doppler temperature moves by over 100 K, roughly 200–300 pcm [INFERENCE] | TM §14.8; NUREG Table 2-10 |
 
 ## 9. Changes
 
@@ -544,6 +633,9 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | 2.2 review (two reviewers, one verified snapshot): one approval, one request for changes (blockers F1, F2); findings and corrections in the 2.2 review ledger below. §5 flow-split row amended: the reference root stops at 1e-13, not 1e-14 (CC-3/F6). No contract change. Re-review of the corrected snapshot: both reviewers approve, no new findings. |
 | 2026-12-06 | 2.2 closed: merged into `milestone-2`. `CoolantChannel`, `FlowDistribution`, five of the six L3 nodes under `CoolantChannel`, `WallHeatTransfer` and `WallFriction` implemented; `Closures` and `CoreThermalHydraulics` implemented by the parent rule (their remaining children are planned, none partial); `ChannelTransient`, `DriftFluxParameters` and `DnbMonitor` stay planned. |
 | 2026-12-06 | DM1.2 closed: the Doppler weight default ω_D = 0.42 for 2.3 (§1.3, §3 2.3). The branch grid of the production library gains the fuel node 1800 K; no change to this plan's scope. |
+| 2026-12-06 | The BEAVRS fuel rod data approved by the Captain (§1.3), the gap conductance recorded as MC-9 (§8.1). 2.3 started on `milestone-2.3` (from `milestone-2`); contract frozen (§3 2.3). Freeze-time changes to §5: the constant-conductivity row adds T_ci, T_D and N_c; the Fink row fixes the cladding and gap to constant parts so the pellet order is measured alone; rows added for the MATPRO cladding order, the gas-gap model and the material functions; the heat balance row adds the power split. A Python prototype of (14.3)–(14.9) confirmed the orders before the freeze. `FuelRod` gains an L3 diagram (six nodes partial, the rod transient planned); `FuelRod` and `CoreThermalHydraulics` partial. |
+| 2026-12-06 | 2.3 review (two reviewers, snapshot `e9a288c`): one approval, one request for changes (blocker FR-T1); findings and corrections in the 2.3 review ledger below. Contract amended (FR-P1): the gas-gap conductance of an iterate is the gas-gap root with T_ci from the wall and cladding, not the model at the previous iterate, which cycled for xenon- or krypton-rich fills; TM §14.8 gains the rationale. §5 gas-gap row gains the xenon rod. Unset ring counts, rod count and node height are now input errors (FR-T6). |
+| 2026-12-06 | 2.3 re-review of `4a5e504`: both approved, with FR-P5/FR-T11 (the gas-gap bisection did not end above 2¹⁹ K) and FR-P6 fixed in `73805f5`, which both approved. 2.3 closed: local CI passed (14 steps, 1381.4 s), State recorded in §3 2.3; merged into `milestone-2`. `FuelRod` and its six steady L3 nodes implemented; `CoreThermalHydraulics` implemented by the parent rule (its remaining children are planned, none partial); `RodTransient` stays planned. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -578,3 +670,23 @@ about 4.5e5 at full flow, 15.5 MPa.
 | CC-3/F6 | §5 flow-split row ("1e-14 (scipy)") | The reference Newton is not scipy and stops at 1e-13; at 1e-14 it does not converge (round-off of Δp, tried) | §5 row amended to the method used; the reference's Δp spread asserted at 1e-12 | `test_flow_split_balances_mass_and_channel_drops` | Fixed |
 | N-1 | — (note) | `distribute_flow` paths `flow_reversal` and d ≤ 0 `not_converged` reached by no test | None | — | Accepted |
 | CI-1 | Coding standards (clang-tidy warnings as errors) | The local CI's clang-tidy step, run on the approved snapshot, failed on the three 2.2 test files: non-const locals, missing parentheses, include-cleaner, optional access after `ASSERT_TRUE` | Mechanical: `const`, parentheses, includes, and the existing `checked()` test helper; no assertion or tolerance changed, so no re-review (AGENTS: mechanical changes skip review) | The clang-tidy step | Fixed |
+
+**2.3 review ledger** (first review and re-review of `4a5e504`, all new; FR-P5/FR-T11 from the FR-P1 correction; none a scope expansion).
+
+| Id | Rule | Evidence | Correction | Regression test | Status |
+|---|---|---|---|---|---|
+| FR-T1/FR-P2 | §3 2.3 Contract (message naming the quantity, the ring and the value) | Every `invalid_input` message was a fixed string: a NaN start temperature named neither the ring nor NaN, porosity 0.45 was not quoted | Every message formats the quantity, the value and, for the start profile, the ring | `FuelRodTest.SolveRejectsInputsOutsideTheContractWithTheOffendingValue`, `MeshRejectsGeometryAndRingCountsWithTheOffendingValue`, `GasGapRejectsInvalidWidthAndEmissivitiesWithTheOffendingValue`, `NodePowerRejectsValuesOutsideTheContract`; `FuelMaterialsTest.UO2RejectsPorosityOutsideItsRange`, `DensityOutsideTheValidRangeIsRejected`, `GasMixtureRejectsInvalidMoleFractions` | Fixed |
+| FR-T2 | §3 2.3 Acceptance (the input errors exercised) | Start-profile values, cladding k ≤ 0, NaN and Inf inputs, R_co ≤ R_ci, N_c = 0, h_z ≤ 0, η_c < 0, ε = 0, NaN mole fractions and densities reached by no test; kinds unchecked | Table-driven tests of every rejection branch asserting kind and message | As FR-T1 | Fixed |
+| FR-T3 | §3 2.3 Contract (rings clamped per correlation) | Clamp tests asserted ≥ 1 or clamped every ring: a count of N_f or "any → 1" passed | Count equal to the rings outside the range and strictly between 0 and N; a partly clamped cladding case | `FuelRodTest.FinkFuelAboveItsRangeIsClampedAndCounted`, `PartlyClampedCladdingCountsOnlyTheRingsBelowItsRange` | Fixed |
+| FR-T4 | §3 2.3 Contract (cladding nodes at r_j = √s_j) | No test read the cladding node radii; constant-k cases cannot see them | r_j² equal to the ring's mid-area | `FuelRodTest.CladNodeRadiusIsTheMidAreaRadiusOfItsRing` | Fixed |
+| FR-T5 | DBC accuracy; tests must be able to fail | `test_constant_rod_is_independent_of_ring_count` compared a continuum reference that never reads the ring counts | Test deleted; engine ring independence is the `const_f*_c*` family | — | Fixed |
+| FR-T6 | Repo convention: unset physical inputs fail (no C++ default for h_gap) | `NodePower` defaulted N_fr = 1 and h_z = 1 m, `FuelRodDescription` N_f = N_c = 1: an omitted input gave a result | Defaults 0, so an omission is `invalid_input` | `FuelRodTest.NodePowerRejectsValuesOutsideTheContract` (unset rod count and height) | Fixed |
+| FR-T7/FR-P3/FR-T8 | Source attribution; Coding standards §5 | `[OURS]` on choices the contract fixes (emissivities, iteration defaults, start profile, m = 1 gap); the Mason–Saxena comment still called the form unresolved; gas gap and σ cited TM §14.7 | Contract clauses and MATPRO Eq. (13.2-7), Kolev §2.1 item (g) cited; TM §14.8 | — (comments) | Fixed |
+| FR-T9 | §5 Fuel rod heat balance row | N_fr h_z q′ + Q_γ against P_T checked in one unit case only; BENCHMARKS Tolerance omitted it | Asserted at 1e-12 in every `split_` case; BENCHMARKS Tolerance completed | `FuelRodReference.NodePowerSplitMatchesReference` | Fixed |
+| FR-T10 | — (note) | The Mason–Saxena mixture compared two transcriptions of one formula | Hand-worked He 0.7/Xe 0.3 at 700 K: 0.10969027 W m⁻¹ K⁻¹ | `test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value` | Fixed |
+| FR-P1 | §3 2.3 Builds (the gas-gap model as an option); review rule 5 (first and later iterations, full power) | h_gap lagged one iterate: the T_fs update contracts only while ΔT_gap ∂h/∂T_fs < h. Pure Xe at 17.6 kW m⁻¹ cycled between h 238 and 2804 W m⁻² K⁻¹; pure Kr, Ar at 30 kW m⁻¹ and He 0.3/Xe 0.7 failed to converge | Contract amended: T_ci from wall and cladding (the gap carries q′), h_gap from the bisected root of (T_fs − T_ci) h − q′/(2π R_f); the bisection count reported | `FuelRodReference.GasGapRodsMatchTheReference` (`gasrod_xe_f3_c2`), `FuelRodTest.PureXenonGapConvergesWithTheSteadyFilmBalance`, `FinkAndMatproWithArgonConvergeFromTheDefaultOptions` | Fixed |
+| FR-P1-b | — (note) | A single Fink ring at 80–100 kW m⁻¹ oscillates (k rises with T above about 1800 K) | None: far above any BEAVRS linear power; the cap returns `not_converged` | — | Accepted |
+| FR-P4 | §5 Gas-gap model row (fixed point) | The reference bracketed the gap root by a fixed 1000 K; pure Xe has ΔT_gap 1169 K and the root failed | Bracket from T_ci with the upper end doubled until the sign changes | `test_gas_gap_fixed_point_residual_is_tiny` (He–Xe, Xe) | Fixed |
+| FR-P5/FR-T11 | §3 2.3 Contract (every call returns a solution or an error); AGENTS (convergence state) | Re-review of `4a5e504`, both reviewers: the gas-gap bisection stops only at width ≤ 1e-10 K; above 2¹⁹ K adjacent doubles are 1.16e-10 K or more apart, the midpoint rounds to an end and the loop never ends (h_w = 0.5 W m⁻² K⁻¹, or T_b = 6e5 K). New, from the FR-P1 correction | The bisection also stops when the midpoint is not strictly inside the bracket; contract and CODE.md say "or adjacent doubles" | `FuelRodTest.GasGapRootEndsWhereDoublesAreCoarserThanItsWidth` | Fixed |
+| FR-P6 | §3 2.3 Contract (message names the value) | The mole-fraction sum was printed with 9 digits: a sum 1 + 1e-11 read "sum to 1" | 17 digits | `FuelMaterialsTest.GasMixtureRejectsInvalidMoleFractions` (sum 1 + 1e-11) | Fixed |
+| FR-T12 | — (note) | The Mason–Saxena pytest never compared the hand number; the pure-Xe unit film balance holds by construction of `gap_state` (its value is convergence and bisections; the Xe check is `gasrod_xe_f3_c2`) | Hand value 0.10969027 asserted at 1e-7; the unit test kept for convergence | `test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value` | Fixed |
