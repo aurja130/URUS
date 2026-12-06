@@ -5,7 +5,7 @@ problems found during the work are corrected through §11. The scope-1 decisions
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
 the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
-2026-12-06, its contract frozen (§6), and done 2026-12-07 with one decision open (§6 DM1.3).
+2026-12-06, its contract frozen (§6), and done 2026-12-06 with one decision open (§6 DM1.3).
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -332,7 +332,7 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** On the development library (17,280 runs at 1e6 active histories): C1
   through the engine's reader; C2 (§7); C3, no invalid entry in any assembly composition; the
   §4.2 checks in the writer's report.
-- **Done 2026-12-07** (nodes `implemented`; TM §7.5, §19.3; BENCHMARKS "Development lattice
+- **Done 2026-12-06** (nodes `implemented`; TM §7.5, §19.3; BENCHMARKS "Development lattice
   library"). Reader and writer each reviewed and approved after fixes (reader B1–B3, M1–M5;
   writer B1–B2, M1–M4; the later report-only changes reviewed and approved). Contract §8
   records five clarifications (1-based groups in diagnostics, Σ21 an upper bound, groups 7 and
@@ -438,4 +438,4 @@ updated.
 | 2026-12-06 | §1.3: the Captain chose ANSI/ANS-5.1-1979 with its 23 groups per isotope for L8, and the ENDF/B-VII.1 fission-yield and decay files for L7, with U-235 yields at 0.0253 eV and U-238 yields at 500 keV; the L7 files obtained. |
 | 2026-12-06 | §1.3: the ANSI/ANS-5.1-1979 group constants were found in Schrock 1979 and JAERI-M 8998, and the transcription checked against Schrock's Table 2; the L8 constants proposed to the Captain. |
 | 2026-12-06 | L8 approved by the Captain: equilibrium start, no capture correction (§1.1, §1.3). DM1.3 started; its contract frozen (§6), library contract version 2 written (§4.1 summarises it; `albedo` moved to DM1.6 as an additive change); §4.2 L8 check made precise. |
-| 2026-12-07 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |
+| 2026-12-06 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |

@@ -2869,7 +2869,7 @@ also zero, become NaN) plus two corner entries that (3.5) makes slightly negativ
 one standard deviation of zero. All 227 invalid entries lie in the 32 corner positions; none
 is in a fuel node.
 
-**Lattice library (DM1.3, 2026-12-07).** The library writer turns a campaign of
+**Lattice library (DM1.3, 2026-12-06).** The library writer turns a campaign of
 single-assembly lattice runs into a library of contract format version 2 (contract §7.5),
 which the engine reads beside version 1. It carries L1 (side factors, the mean over the four
 side strips, the same on every face), L3, L4 and L5 (boron, moderator temperature and density
