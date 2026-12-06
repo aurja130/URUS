@@ -12,6 +12,7 @@ add_executable(nts_verification_tests
     cross_section_interpolation_test.cpp
     bare_homogeneous_test.cpp
     cmfd_properties_test.cpp
+    coolant_channel_test.cpp
     nodal_slab_test.cpp
     iaea_test.cpp
     adjoint_test.cpp
@@ -23,6 +24,7 @@ target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}
 target_compile_definitions(nts_verification_tests PRIVATE
     NTS_BARE_HOMOGENEOUS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/bare_homogeneous_reference.csv"
     NTS_NODAL_SLAB_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/nodal_slab_reference.csv"
+    NTS_COOLANT_CHANNEL_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/coolant_channel_reference.csv"
     NTS_IAEA_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/iaea_reference.csv"
     NTS_IAEA_REGION_MAP="${PROJECT_SOURCE_DIR}/tests/verification/iaea_region_map.csv"
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"

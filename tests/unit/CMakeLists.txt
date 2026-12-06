@@ -32,6 +32,9 @@ add_executable(nts_unit_tests
     solve/inner_solve_test.cpp
     solve/steady_state_test.cpp
     solve/thread_invariance_test.cpp
+    th/closures_test.cpp
+    th/coolant_channel_test.cpp
+    th/flow_distribution_test.cpp
     th/iapws_transport_test.cpp
     th/if97_test.cpp
     th/water_properties_test.cpp

@@ -11,7 +11,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7). DM1.1 (sizing closure) started 2026-12-01: the relaunch of the sizing campaign on banyan is prepared, not launched. The sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis is `dm1_sizing/SIZING_ANALYSIS.md`. The development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) is done: run on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01 (§3). Open: DM1.1–DM1.7. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
-| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01 (§1.2); 2.2 needs its Start items (§2) |
+| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06 (§1.2); 2.3 Steady fuel rod next, which needs the BEAVRS fuel rod data approved (§2) |
 | 3 Kinetics | — | Not started |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
@@ -40,6 +40,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Sub-milestone | Branch | State |
 |---|---|---|
 | 2.1 Water properties | `milestone-2.1` | Done 2026-12-01, merged into `milestone-2` (plan §3 2.1): IAPWS-IF97 regions 1, 2 and 4 with the backward equations, viscosity and thermal conductivity, the water property envelope; C++ only. Contract amended at review (the (p, h) phase bounds carry the Newton tolerance; p_sat(T) refused above T_sat(16.5 MPa)) |
+| 2.2 Coolant channels and closures | `milestone-2.2` | Done 2026-12-06, merged into `milestone-2` (plan §3 2.2): steady single-phase channel with the equilibrium two-phase fallback, flow distribution with bypass, friction, form losses, Dittus–Boelter and Thom with out-of-range counts; C++ only. Contract unchanged at review; the reference flow split stops at a residual of 1e-13 (plan §5, CC-3/F6) |
 
 ## 2. Prerequisites
 
@@ -95,6 +96,18 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Sub-milestone 2.2 close, 2026-12-06: the first review found blockers F1 and F2 (one reviewer
+approved, one requested changes); all findings were fixed (ledger in plan §9) and both reviewers
+approved the corrected snapshot. The local CI's clang-tidy step then failed on lint in the 2.2
+tests (CI-1), corrected mechanically. `python3 -m tools.ci.local_ci` passed all 14 steps in
+1346.1 s: toolchain to dbc 22.0 s; `dev-gcc` 131.7 s, `dev-clang` 113.2 s, `asan-ubsan-clang`
+414.2 s and `tsan-clang` 481.9 s, each 1454 tests passed; `release-gcc` 28.8 s, 1457 passed with
+1 disabled (the worker floating-point trap test); clang-tidy 154.4 s, no finding. The coolant
+channel benchmark against the reference script: case A converged in 4 sweeps, B1 and B2 in 4
+Newton iterations each (last relative flow change at most 1.80e-13); largest relative difference
+7.84e-13 against a tolerance of 1e-10, closures within 1e-12 (plan §3 2.2). No earlier result
+changes.
 
 Sub-milestone 2.1 close, 2026-12-01: two reviewers found no blocker; their findings were fixed
 (ledger in plan §9) and both approved the corrected snapshot; their documentation notes were

@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/th/flow_distribution.hpp"
+
+#include "nts/th/coolant_channel.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <expected>
+#include <format>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nts::th {
+namespace {
+
+ChannelError invalid_input(std::string message) {
+    return ChannelError{.kind = ChannelErrorKind::invalid_input, .message = std::move(message)};
+}
+
+bool is_finite_positive(double x) {
+    return std::isfinite(x) && x > 0.0;
+}
+
+std::optional<ChannelError> validate(const CoreChannels& core,
+                                     const FlowDistributionOptions& options) {
+    if (core.channels.empty()) {
+        return invalid_input("at least one channel is required");
+    }
+    if (core.heat.size() != core.channels.size()) {
+        return invalid_input(
+            std::format("{} heat entries for {} channels", core.heat.size(), core.channels.size()));
+    }
+    for (std::size_t i = 0; i < core.channels.size(); ++i) {
+        const double area_m2 = core.channels[i].geometry.flow_area_m2;
+        if (!is_finite_positive(area_m2)) {
+            return invalid_input(
+                std::format("channel {}: flow area must be finite and positive", i));
+        }
+    }
+    const double fraction = core.bypass_fraction;
+    if (!std::isfinite(fraction) || fraction < 0.0 || fraction >= 1.0) {
+        return invalid_input(std::format("bypass fraction {} is not in [0, 1)", fraction));
+    }
+    if (fraction > 0.0 && !core.bypass) {
+        return invalid_input("a bypass fraction above zero needs a bypass channel");
+    }
+    if (!is_finite_positive(core.core_mass_flow_kg_per_s)) {
+        return invalid_input(std::format("core mass flow {} kg/s must be finite and positive",
+                                         core.core_mass_flow_kg_per_s));
+    }
+    if (!is_finite_positive(options.flow_tolerance)) {
+        return invalid_input("flow tolerance must be finite and positive");
+    }
+    if (options.max_iterations < 1) {
+        return invalid_input("max iterations must be at least 1");
+    }
+    if (!is_finite_positive(options.derivative_step)) {
+        return invalid_input("derivative step must be finite and positive");
+    }
+    return std::nullopt;
+}
+
+// Prefixes the message with the channel label; the kind is unchanged.
+ChannelError with_label(const ChannelError& error, const std::string& label) {
+    return ChannelError{.kind = error.kind, .message = std::format("{}: {}", label, error.message)};
+}
+
+// One core channel at one mass flow; the index selects the description and heat of the core.
+std::expected<ChannelSolution, ChannelError> solve_core_channel(const CoreChannels& core,
+                                                                const ChannelOptions& options,
+                                                                std::size_t index,
+                                                                double mass_flow_kg_per_s) {
+    const ChannelBoundary boundary{
+        .inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+        .outlet_pressure_pa = core.outlet_pressure_pa,
+        .mass_flow_kg_per_s = mass_flow_kg_per_s,
+    };
+    auto solved = solve_channel(core.channels[index], core.heat[index], boundary, options);
+    if (!solved) {
+        return std::unexpected(with_label(solved.error(), std::format("channel {}", index)));
+    }
+    return solved;
+}
+
+// Every core channel at its own mass flow, in index order.
+std::expected<std::vector<ChannelSolution>, ChannelError>
+solve_core_channels(const CoreChannels& core, const ChannelOptions& options,
+                    const std::vector<double>& mass_flows_kg_per_s) {
+    std::vector<ChannelSolution> solutions;
+    solutions.reserve(mass_flows_kg_per_s.size());
+    for (std::size_t i = 0; i < mass_flows_kg_per_s.size(); ++i) {
+        auto solved = solve_core_channel(core, options, i, mass_flows_kg_per_s[i]);
+        if (!solved) {
+            return std::unexpected(std::move(solved.error()));
+        }
+        solutions.push_back(std::move(*solved));
+    }
+    return solutions;
+}
+
+// max_i |Δp_i − Δp_c| / |Δp_c| over the core channel solutions.
+double pressure_drop_spread(const std::vector<ChannelSolution>& solutions,
+                            double core_pressure_drop_pa) {
+    double spread = 0.0;
+    for (const ChannelSolution& solution : solutions) {
+        const double relative = std::abs(solution.pressure_drop_pa - core_pressure_drop_pa) /
+                                std::abs(core_pressure_drop_pa);
+        spread = std::max(spread, relative);
+    }
+    return spread;
+}
+
+// W_i = W A_i / ΣA: the area-weighted split of the core flow W, the initial flows of the
+// equal-pressure-drop iteration and the whole of the uniform option.
+std::vector<double> area_weighted_flows(const CoreChannels& core, double flow_kg_per_s) {
+    double area_sum_m2 = 0.0;
+    for (const ChannelDescription& channel : core.channels) {
+        area_sum_m2 += channel.geometry.flow_area_m2;
+    }
+    std::vector<double> flows;
+    flows.reserve(core.channels.size());
+    for (const ChannelDescription& channel : core.channels) {
+        flows.push_back(flow_kg_per_s * (channel.geometry.flow_area_m2 / area_sum_m2));
+    }
+    return flows;
+}
+
+// Δp_c = Σ W_i Δp_i / Σ W_i, the flow-weighted mean of the channel pressure drops.
+double flow_weighted_pressure_drop(const std::vector<double>& mass_flows_kg_per_s,
+                                   const std::vector<ChannelSolution>& solutions) {
+    double weighted_sum_pa_kg_per_s = 0.0;
+    double flow_sum_kg_per_s = 0.0;
+    for (std::size_t i = 0; i < solutions.size(); ++i) {
+        weighted_sum_pa_kg_per_s += mass_flows_kg_per_s[i] * solutions[i].pressure_drop_pa;
+        flow_sum_kg_per_s += mass_flows_kg_per_s[i];
+    }
+    return weighted_sum_pa_kg_per_s / flow_sum_kg_per_s;
+}
+
+// Uniform inlet flow: W_i ∝ A_i, one solve per channel, no iteration.
+std::expected<FlowDistributionSolution, ChannelError>
+distribute_uniform(const CoreChannels& core, const ChannelOptions& channel_options,
+                   double core_flow_kg_per_s) {
+    std::vector<double> flows = area_weighted_flows(core, core_flow_kg_per_s);
+    auto solved = solve_core_channels(core, channel_options, flows);
+    if (!solved) {
+        return std::unexpected(std::move(solved.error()));
+    }
+    FlowDistributionSolution result;
+    result.core_pressure_drop_pa = flow_weighted_pressure_drop(flows, *solved);
+    result.pressure_drop_spread = pressure_drop_spread(*solved, result.core_pressure_drop_pa);
+    result.mass_flow_kg_per_s = std::move(flows);
+    result.channels = std::move(*solved);
+    return result;
+}
+
+// Equal pressure drop (TM Eq. (15.15)): Newton on Δp_i(W_i) = Δp_c and Σ W_i = W_core, with the
+// derivatives dΔp_i/dW_i by forward differences. On entry `flows` are the initial flows; the
+// channel solutions are always those at `flows`.
+std::expected<FlowDistributionSolution, ChannelError>
+distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionOptions& options,
+                               double core_flow_kg_per_s, std::vector<double> flows) {
+    const std::size_t count = flows.size();
+    auto initial = solve_core_channels(core, options.channel, flows);
+    if (!initial) {
+        return std::unexpected(std::move(initial.error()));
+    }
+    std::vector<ChannelSolution> solutions = std::move(*initial);
+    double core_pressure_drop_pa = flow_weighted_pressure_drop(flows, solutions);
+
+    int iterations = 0;
+    double last_relative_change = 0.0;
+    for (;;) {
+        ++iterations;
+
+        // d_i = [Δp_i(W_i (1 + δ)) − Δp_i(W_i)] / (δ W_i) and r_i = Δp_i − Δp_c.
+        std::vector<double> derivative_pa_s_per_kg(count);
+        std::vector<double> residual_pa(count);
+        double sum_inverse_derivative = 0.0;
+        double sum_residual_over_derivative = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double perturbed_flow_kg_per_s = flows[i] * (1.0 + options.derivative_step);
+            auto perturbed = solve_core_channel(core, options.channel, i, perturbed_flow_kg_per_s);
+            if (!perturbed) {
+                return std::unexpected(std::move(perturbed.error()));
+            }
+            const double derivative =
+                (perturbed->pressure_drop_pa - solutions[i].pressure_drop_pa) /
+                (options.derivative_step * flows[i]);
+            if (!(derivative > 0.0)) {
+                return std::unexpected(ChannelError{
+                    .kind = ChannelErrorKind::not_converged,
+                    .message = std::format("channel {}: pressure drop does not rise with flow "
+                                           "(dΔp/dW = {:.6g} Pa s kg⁻¹) at iteration {}",
+                                           i, derivative, iterations),
+                });
+            }
+            derivative_pa_s_per_kg[i] = derivative;
+            residual_pa[i] = solutions[i].pressure_drop_pa - core_pressure_drop_pa;
+            sum_inverse_derivative += 1.0 / derivative;
+            sum_residual_over_derivative += residual_pa[i] / derivative;
+        }
+
+        // ΔΔp_c = (s + Σ r_i/d_i) / Σ(1/d_i), s = W_core − Σ W_i; ΔW_i = (ΔΔp_c − r_i)/d_i.
+        double flow_sum_kg_per_s = 0.0;
+        for (const double flow : flows) {
+            flow_sum_kg_per_s += flow;
+        }
+        const double flow_surplus_kg_per_s = core_flow_kg_per_s - flow_sum_kg_per_s;
+        const double pressure_step_pa =
+            (flow_surplus_kg_per_s + sum_residual_over_derivative) / sum_inverse_derivative;
+
+        std::vector<double> next_flows(count);
+        double largest_relative_change = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double flow_step_kg_per_s =
+                (pressure_step_pa - residual_pa[i]) / derivative_pa_s_per_kg[i];
+            next_flows[i] = flows[i] + flow_step_kg_per_s;
+            if (!(next_flows[i] > 0.0)) {
+                return std::unexpected(ChannelError{
+                    .kind = ChannelErrorKind::flow_reversal,
+                    .message = std::format("channel {}: mass flow {:.6g} kg/s is not positive "
+                                           "at iteration {}",
+                                           i, next_flows[i], iterations),
+                });
+            }
+            largest_relative_change =
+                std::max(largest_relative_change, std::abs(flow_step_kg_per_s) / flows[i]);
+        }
+
+        flows = std::move(next_flows);
+        core_pressure_drop_pa += pressure_step_pa;
+        last_relative_change = largest_relative_change;
+        if (last_relative_change <= options.flow_tolerance) {
+            break;
+        }
+        if (iterations >= options.max_iterations) {
+            return std::unexpected(ChannelError{
+                .kind = ChannelErrorKind::not_converged,
+                .message = std::format("equal-pressure-drop flow split not converged after {} "
+                                       "iterations; last relative flow change {:.6g}",
+                                       iterations, last_relative_change),
+            });
+        }
+        auto resolved = solve_core_channels(core, options.channel, flows);
+        if (!resolved) {
+            return std::unexpected(std::move(resolved.error()));
+        }
+        solutions = std::move(*resolved);
+    }
+
+    // Final solves at the converged flows, so that the returned solutions match them.
+    auto final_solutions = solve_core_channels(core, options.channel, flows);
+    if (!final_solutions) {
+        return std::unexpected(std::move(final_solutions.error()));
+    }
+    FlowDistributionSolution result;
+    result.core_pressure_drop_pa = core_pressure_drop_pa;
+    result.iterations = iterations;
+    result.last_relative_flow_change = last_relative_change;
+    result.pressure_drop_spread = pressure_drop_spread(*final_solutions, core_pressure_drop_pa);
+    result.mass_flow_kg_per_s = std::move(flows);
+    result.channels = std::move(*final_solutions);
+    return result;
+}
+
+} // namespace
+
+std::expected<FlowDistributionSolution, ChannelError>
+distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options) {
+    if (auto error = validate(core, options)) {
+        return std::unexpected(std::move(*error));
+    }
+
+    const double core_flow_kg_per_s = (1.0 - core.bypass_fraction) * core.core_mass_flow_kg_per_s;
+    std::optional<ChannelSolution> bypass;
+    double bypass_flow_kg_per_s = 0.0;
+    if (core.bypass && core.bypass_fraction > 0.0) {
+        bypass_flow_kg_per_s = core.bypass_fraction * core.core_mass_flow_kg_per_s;
+        const ChannelBoundary boundary{
+            .inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+            .outlet_pressure_pa = core.outlet_pressure_pa,
+            .mass_flow_kg_per_s = bypass_flow_kg_per_s,
+        };
+        auto solved = solve_channel(*core.bypass, core.bypass_heat, boundary, options.channel);
+        if (!solved) {
+            return std::unexpected(with_label(solved.error(), "bypass"));
+        }
+        bypass = std::move(*solved);
+    }
+
+    auto split =
+        options.split == InletFlowSplit::uniform_mass_flux
+            ? distribute_uniform(core, options.channel, core_flow_kg_per_s)
+            : distribute_equal_pressure_drop(core, options, core_flow_kg_per_s,
+                                             area_weighted_flows(core, core_flow_kg_per_s));
+    if (!split) {
+        return std::unexpected(std::move(split.error()));
+    }
+    split->bypass_mass_flow_kg_per_s = bypass_flow_kg_per_s;
+    split->bypass = std::move(bypass);
+    return split;
+}
+
+} // namespace nts::th
