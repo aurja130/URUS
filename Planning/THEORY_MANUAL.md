@@ -1942,7 +1942,9 @@ that heat is $q'''_1A_1$ and the expression is Kolev's Eq. (2.5); for a flat pro
 gives $T_{cl}=T_1$. Writing it with the source $q'''_1$ instead would add a term
 proportional to the instantaneous power to the Doppler temperature in a transient (critique
 `02-thermal-hydraulics-loop-coupling.md`, T-1). With $N_f=1$ the heat leaving is
-$q'_\text{gap}$.
+$q'_\text{gap}$. The cladding inner surface temperature, needed by the gas-gap model of §14.8,
+continues the profile of the first cladding ring in the same way [OURS]:
+$T_{ci}=T_{c,1}+q'_\text{gap}\ln(r_{c,1}/R_{ci})/(2\pi k_{c,1})$.
 
 ### 14.5 Time integration [OURS]
 
@@ -1990,8 +1992,11 @@ Kolev prints $c_1=9.09\times10^{-2}$ in the zircaloy conductivity. That gives 58
 MATPRO-11 (NUREG/CR-0497, 1979, §B-2.1.1, Eq. (B-2.1)) and in the SCDAP/RELAP5/MOD2 MATPRO
 (NUREG/CR-5273 Vol. 4, 1990, §4.4.1, Eq. (4.4-1)), both stating the fit for T < 2098 K on
 data up to about 1800 K with a standard deviation of 1.01 W m⁻¹ K⁻¹ [O11]. Each correlation carries its validity range; a
-temperature outside it is clamped and counted, as in §7.2. Pellet density and porosity are
-inputs (BEAVRS §2.4 gives the fuel densities). Appendix D lists the property set of the
+temperature outside it is evaluated at the nearest bound and counted (a property clamp; §7.2
+clamps the same way). Pellet density is an input (BEAVRS §2.4 gives the fuel densities); the
+porosity is $P=1-\rho/\rho_\text{TD}$ with the theoretical density of Kolev Eq. (17.2.30) at
+293.15 K, $\rho_\text{TD}=10\,971$ kg m⁻³. For the BEAVRS fuels of 1.6, 2.4 and 3.1 % this gives
+$P=0.0600$, $0.0614$, $0.0610$ (milestone 2 plan §1.3). Appendix D lists the property set of the
 NEACRP benchmarks, needed to reproduce published PARCS results.
 
 ### 14.8 Gap conductance
@@ -2000,8 +2005,17 @@ Default: a constant $h_\text{gap}$ from input. Optional model (Kolev §2.1, item
 conduction through the fill gas over an effective gap width plus radiation between the two
 surfaces,
 $h_\text{gap}=k_\text{gas}/\delta_\text{eff}+\sigma\left(T_{fs}^4-T_{ci}^4\right)/\left[\left(1/\varepsilon_f+1/\varepsilon_c-1\right)\left(T_{fs}-T_{ci}\right)\right]$,
-with the gas-mixture conductivity of Kolev's item (g). Gap closure, fission-gas release and
-the other burnup effects on the gap (Dem §5.6) are out of scope.
+with the gas-mixture conductivity of Kolev's item (g): the pure-gas conductivities
+$\lambda_i=\lambda_{0,i}T_g^{m_i}$ of Kolev Table 2.5 for helium, argon, nitrogen, xenon and
+krypton, combined by Mason and Saxena. The radiation term is evaluated as
+$\sigma(T_{fs}^2+T_{ci}^2)(T_{fs}+T_{ci})/(1/\varepsilon_f+1/\varepsilon_c-1)$, which is the
+same quantity without the division by $T_{fs}-T_{ci}$; σ is the CODATA value (Kolev rounds it
+to $5.7\times10^{-8}$); $\varepsilon_f=0.8$ and $\varepsilon_c=0.9$ are Kolev's values and the
+defaults. The gas conductivity is taken at $T_g=\tfrac12(T_{fs}+T_{ci})$ [OURS]; Kolev does not
+say. $\delta_\text{eff}$ is an input. Gap closure, thermal expansion, fission-gas release and
+the other burnup effects on the gap (Dem §5.6) are out of scope. BEAVRS uses the constant
+$10^4$ W m⁻² K⁻¹, the PARCS default; the open helium gap of the gas-gap model gives about a
+third of it (milestone 2 plan §8.1, MC-9).
 
 ## 15. Core coolant channels
 

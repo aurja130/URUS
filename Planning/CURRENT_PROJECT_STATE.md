@@ -11,7 +11,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
 | DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7, §1.3). DM1.1 and DM1.2 done 2026-12-06; DM1.3 (library contract version 2 and the lattice library writer) done 2026-12-06: [nodal library contract](../docs/contracts/nodal_library.md) format version 2, the lattice library writer, the engine's reader for both versions; the development library written to `~/Programming/OpenMC_inputs/DM1_devlib/devlib_v2.h5`. The sizing campaign (scope 1; ENDF/B-VII.1) ran 186 runs on adama until 2026-11-23 and 128 more on banyan for DM1.1; the development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) ran on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01. Analysis: `dm1_sizing/SIZING_ANALYSIS.md`. Branch grid since 2026-12-06: 1,080 states per composition, 16,200 production runs. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
-| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06 (§1.2); 2.3 Steady fuel rod next, which needs the BEAVRS fuel rod data approved (§2) |
+| 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06 (§1.2); 2.3 Steady fuel rod started 2026-12-06, the BEAVRS fuel rod data approved (§2) |
 | 3 Kinetics | — | Not started |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
@@ -41,6 +41,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 |---|---|---|
 | 2.1 Water properties | `milestone-2.1` | Done 2026-12-01, merged into `milestone-2` (plan §3 2.1): IAPWS-IF97 regions 1, 2 and 4 with the backward equations, viscosity and thermal conductivity, the water property envelope; C++ only. Contract amended at review (the (p, h) phase bounds carry the Newton tolerance; p_sat(T) refused above T_sat(16.5 MPa)) |
 | 2.2 Coolant channels and closures | `milestone-2.2` | Done 2026-12-06, merged into `milestone-2` (plan §3 2.2): steady single-phase channel with the equilibrium two-phase fallback, flow distribution with bypass, friction, form losses, Dittus–Boelter and Thom with out-of-range counts; C++ only. Contract unchanged at review; the reference flow split stops at a residual of 1e-13 (plan §5, CC-3/F6) |
+| 2.3 Steady fuel rod | `milestone-2.3` | Started 2026-12-06 (from `milestone-2`); contract frozen 2026-12-06 (plan §3 2.3): equal-area rings, the property iteration, the UO₂ and Zircaloy conductivities with property clamps, constant gap conductance and the gas-gap model; C++ only |
 
 ### 1.3 DM1 sub-milestones
 
@@ -98,7 +99,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Approve data | Grid and nozzle loss coefficients | Scope 2 | Done 2026-12-05: VERA values, nozzles 0, for now; revisited if results disagree with published data (plan §8.1 MC-1, MC-8) |
 | 2 | Decide | Flow correlations outside their range (raised 2026-12-05) | Scope 2 | Done 2026-12-05: evaluated as written and counted, as CTF and RELAP5 do (plan §2; §8.1 MC-3, MC-4) |
 | 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Done 2026-12-05: c₁ = 2.09e-2 confirmed, MATPRO-11 and NUREG/CR-5273 Vol. 4, in `Resources/th/` |
-| 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Open |
+| 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Done 2026-12-06: radii 0.39218, 0.40005, 0.45720 cm; pellet densities 10.31341, 10.29748, 10.30166 g/cm³ (porosity 0.0600, 0.0614, 0.0610 against 10.97 g/cm³); gap conductance 1e4 W m⁻² K⁻¹, the PARCS default, MC-9 (milestone 2 plan §1.3, §8.1) |
 | 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |
 | 2 | Run | Optional: single-assembly depletion runs for the burnup bias; proposed in the draft plan | Close | Open |
 | 2 | Decide | Plan Proposal 5: the coupled convergence test also tests the Doppler temperature | Start of 2.4 | Open |

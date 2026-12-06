@@ -39,7 +39,8 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class Knobs,PrimaryLoop,Coupling planned
-class Parallelism,ProblemInput,NodalLibrary,Neutronics,Results,Tooling,CoreThermalHydraulics implemented
+class Parallelism,ProblemInput,NodalLibrary,Neutronics,Results,Tooling implemented
+class CoreThermalHydraulics partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -48,7 +49,7 @@ class Parallelism,ProblemInput,NodalLibrary,Neutronics,Results,Tooling,CoreTherm
 | `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | planned |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
-| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
+| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | partial |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | planned |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
@@ -331,19 +332,48 @@ WaterProperties["Water properties"] -->|properties| CoolantChannel
 Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChannel
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
-class FuelRod,CrossFlow,BoronTransport planned
+class CrossFlow,BoronTransport planned
+class FuelRod partial
 class WaterProperties,CoolantChannel,FlowDistribution,Closures implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | planned |
+| `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | partial |
 | `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | implemented |
 | `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | implemented |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
 | `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. | boron transport, boron | planned |
+
+#### L3 · Fuel rod (`FuelRod`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+RodMesh["Radial mesh"] -->|"ring areas, node radii"| SteadyConduction["Steady conduction"]
+PelletHeatSource["Pellet heat source"] -->|pellet linear power| SteadyConduction
+FuelMaterialProperties["Fuel and cladding properties"] -->|ring conductivities| SteadyConduction
+GapConductance["Gap conductance"] -->|gap conductance| SteadyConduction
+SteadyConduction -->|"pellet and cladding surface temperatures"| GapConductance
+SteadyConduction -->|"ring temperatures, conductances"| RodTemperatures["Rod temperatures"]
+RodTransient["Rod transient"] -.->|replaces the steady solve| SteadyConduction
+class RodMesh,PelletHeatSource,FuelMaterialProperties,GapConductance,SteadyConduction,RodTemperatures partial
+class RodTransient planned
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `RodMesh` | The pellet and the cladding each divided into rings of equal area, with a temperature node at the mid-area radius of every ring; pellet, gap and cladding radii and the ring counts are inputs. | equal-area ring, fuel rod | partial |
+| `PelletHeatSource` | The thermal power of a node split into the direct heat that goes to the coolant and the linear power of each fuel rod, spread uniformly over the pellet. | pellet linear power, direct heating fraction | partial |
+| `FuelMaterialProperties` | The conductivity of UO₂, lowered by the pellet porosity, and of Zircaloy as functions of temperature, or constants; a temperature outside a correlation's range is held at the bound and counted. | porosity, theoretical density, property clamp | partial |
+| `GapConductance` | The heat transfer coefficient across the pellet–cladding gap: a constant, or the gas-gap model from the gas mixture, the gap width and the two surface temperatures. | gap conductance, gas-gap model | partial |
+| `SteadyConduction` | The steady heat balance of every ring, solved with the conductivities and the gap conductance of the previous temperatures and repeated until the ring temperatures stop changing. | property iteration, fuel rod | partial |
+| `RodTemperatures` | The temperatures the rest of the engine reads: centreline, pellet surface, pellet average, cladding surfaces and the Doppler temperature, with the heat crossing the gap and the wall, from the last solve. | Doppler temperature, Doppler weight | partial |
+| `RodTransient` | The time-dependent rod: ring heat capacities and the conduction solved implicitly in every time step. | fuel rod, time step | planned |
 
 #### L3 · Coolant channel (`CoolantChannel`)
 ```mermaid

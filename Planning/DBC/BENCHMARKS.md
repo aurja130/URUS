@@ -122,8 +122,8 @@ Run in sub-milestone 1.6, with quadratic transverse leakage; the 3D cases only i
 **Tolerance:** Analytic mode reproduced to round-off; pin powers sum to the node power to round-off. Against OpenMC and flux maps: **Open:** set from the tally and measurement uncertainty when planned.
 
 ## Fuel rod conduction
-**Concepts:** `FuelRod`
-**Comments:** 2026-11-16, orchestrator: TM §19.1 row 5, equations checked: constant conductivity exact for 1 to 10 rings; Fink conductivity centreline error 0.75, 0.12, 0.030, 0.0075 K for 2, 5, 10, 20 rings.
+**Concepts:** `FuelRod`, `RodMesh`, `PelletHeatSource`, `FuelMaterialProperties`, `GapConductance`, `SteadyConduction`, `RodTemperatures`
+**Comments:** 2026-11-16, orchestrator: TM §19.1 row 5, equations checked: constant conductivity exact for 1 to 10 rings; Fink conductivity centreline error 0.75, 0.12, 0.030, 0.0075 K for 2, 5, 10, 20 rings. 2026-12-06, orchestrator: case set settled at the freeze of sub-milestone 2.3 (plan §3, §5): constant conductivity, Fink pellet order, MATPRO cladding order, gas-gap model, heat balance and the material functions. A prototype of the scheme at 17.6 kW m⁻¹ gave Fink orders 2.000 and 0.0065 K at 20 rings, cladding orders 1.995 to 2.000. Not run on engine code.
 **Reference:** Closed form for constant conductivity (Kolev Eqs. (2.6), (2.18), (2.31), (2.35)); the conductivity integral for temperature-dependent conductivity; the analytic response of a lumped rod for the transient.
 **Tolerance:** Constant conductivity to round-off; temperature-dependent conductivity converging at order 2 in the ring count; energy balance to round-off.
 
