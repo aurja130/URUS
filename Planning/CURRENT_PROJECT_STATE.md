@@ -103,7 +103,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |
 | 2 | Run | Optional: single-assembly depletion runs for the burnup bias; proposed in the draft plan | Close | Open |
 | 2 | Decide | Plan Proposal 5: the coupled convergence test also tests the Doppler temperature | Start of 2.4 | Done 2026-12-06: adopted |
-| 2 | Decide | Plan Proposal 4: the second core | Start of 2.4 | Open |
+| 2 | Decide | Plan Proposal 4: the second core | Start of 2.4 | Done 2026-12-06: adopted (development-library subset and a made-up reflector until DM1.6 closes) |
 | 2 | Decide | Plan Proposal 3: source of the flux-weighting factor | Start of 2.5 | Open |
 | 2 | Decide | Plan Proposal 2: build 2.6 and 2.7 before DM1 closes | Start of 2.6 | Open |
 | 2 | Decide | Plan Proposal 1: hot full power boron reference (whether the burnup bias is computed: when 2.7 closes) | Start of 2.8 | Open |
