@@ -77,9 +77,9 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | Done 2026-12-05: 22 runs on banyan, 22 runners × 16 threads, none failed |
 | Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Done 2026-12-05: U-234, U-235, U-236, U-238 in the laptop's ENDF/B-VII.1 subset |
-| Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
+| Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Source decided 2026-12-06: ANSI/ANS-5.1-1979, its 23 groups per isotope kept, U-235 (thermal) and U-238 (fast) mixed by fission share. Open: the tables (the Captain fetches them; nrc.gov refuses scripted downloads) |
 | Approve data | The decay-heat group constants (L8) | DM1.3 | Open |
-| Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Open |
+| Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Open |
 | Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
@@ -379,3 +379,4 @@ updated.
 | 2026-12-01 | First draft, for the Captain's approval. |
 | 2026-12-01 | Approved by the Captain with the proposals of §1.2. §2.4 corrected: the campaign build is OpenMC 0.15.3 (conda-forge), not the laptop's 0.15.4-dev94. DM1.1 frozen; its launch uses `--limit 5` (120 runs). |
 | 2026-12-06 | DM1.1 and DM1.2 done (§6). The Captain's DM1.2 decisions: ω_D = 0.42; the branch grid gains the fuel node 1800 K (1,080 states per composition, 16,200 production runs, about 10.8 days); η_c = 0.038 stays. §1.1, §1.3, §2.2, §2.5, C2 and §10 updated for the grid. |
+| 2026-12-06 | §1.3: the Captain chose ANSI/ANS-5.1-1979 with its 23 groups per isotope for L8, and the ENDF/B-VII.1 fission-yield and decay files for L7, with U-235 yields at 0.0253 eV and U-238 yields at 500 keV; the L7 files obtained. |

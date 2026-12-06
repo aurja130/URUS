@@ -75,9 +75,9 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Decide | Doppler weight ω_D | DM1.2 | Done 2026-12-06: 0.42 (measured 0.4225 ± 0.0106) |
 | DM1 | Decide | Fuel-temperature axis 1200–2500 K (A16-B4C −50 ± 25 pcm at 1800 K) | DM1.2 | Done 2026-12-06: fuel node 1800 K added; 1,080 states per composition, 16,200 production runs |
 | DM1 | Decide | Direct heating fraction at low density (0.0364 at 0.5 g/cm³) | DM1.2 | Done 2026-12-06: 0.038 stays |
-| DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 | Open |
+| DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 (start of DM1.3) | Source decided 2026-12-06: ANSI/ANS-5.1-1979, 23 groups per isotope, U-235 and U-238 mixed by fission share. Open: the tables, fetched by the Captain |
 | DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
-| DM1 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 for U-235 and U-238 and their decay constants (L7): ENDF/B-VII.1 files, else the JEFF-4.0 chain on the laptop | Scope 2 (start of DM1.3) | Open |
+| DM1 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 for U-235 and U-238 and their decay constants (L7) | Scope 2 (start of DM1.3) | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC (checksums match) in `~/Nuclear_Software/endf-b-vii.1/`; U-235 at 0.0253 eV, U-238 at 500 keV |
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Open |
 | DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
