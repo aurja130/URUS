@@ -375,7 +375,7 @@ message naming the quantity, the ring and the value; invariants use `NTS_ASSERT`
     conductances alone (14.9); h_gap is then the root in T_fs of
     g(T_fs) = (T_fs − T_ci) h_gap(T_fs, T_ci) − q′/(2π R_f), bracketed by [T_ci, T_ci +
     q′/(2π R_f h_gap(T_ci, T_ci))] with the upper end doubled away from T_ci until g ≥ 0, solved
-    by bisection to a bracket width ≤ 1e-10 K; the bisection count of the last iterate is
+    by bisection to a bracket width ≤ 1e-10 K or adjacent doubles (FR-P5); the bisection count of the last iterate is
     reported. Amended 2026-12-06 at the 2.3 review (FR-P1); before, h_gap of iterate m used T_fs
     and T_ci of iterate m − 1, which cycles for xenon- or krypton-rich fills (pure Xe at
     17.6 kW m⁻¹ alternates between h_gap 238 and 2804 W m⁻² K⁻¹).
@@ -659,7 +659,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | N-1 | — (note) | `distribute_flow` paths `flow_reversal` and d ≤ 0 `not_converged` reached by no test | None | — | Accepted |
 | CI-1 | Coding standards (clang-tidy warnings as errors) | The local CI's clang-tidy step, run on the approved snapshot, failed on the three 2.2 test files: non-const locals, missing parentheses, include-cleaner, optional access after `ASSERT_TRUE` | Mechanical: `const`, parentheses, includes, and the existing `checked()` test helper; no assertion or tolerance changed, so no re-review (AGENTS: mechanical changes skip review) | The clang-tidy step | Fixed |
 
-**2.3 review ledger** (first review, all new; none a scope expansion).
+**2.3 review ledger** (first review and re-review of `4a5e504`, all new; FR-P5/FR-T11 from the FR-P1 correction; none a scope expansion).
 
 | Id | Rule | Evidence | Correction | Regression test | Status |
 |---|---|---|---|---|---|
@@ -675,3 +675,6 @@ about 4.5e5 at full flow, 15.5 MPa.
 | FR-P1 | §3 2.3 Builds (the gas-gap model as an option); review rule 5 (first and later iterations, full power) | h_gap lagged one iterate: the T_fs update contracts only while ΔT_gap ∂h/∂T_fs < h. Pure Xe at 17.6 kW m⁻¹ cycled between h 238 and 2804 W m⁻² K⁻¹; pure Kr, Ar at 30 kW m⁻¹ and He 0.3/Xe 0.7 failed to converge | Contract amended: T_ci from wall and cladding (the gap carries q′), h_gap from the bisected root of (T_fs − T_ci) h − q′/(2π R_f); the bisection count reported | `FuelRodReference.GasGapRodsMatchTheReference` (`gasrod_xe_f3_c2`), `FuelRodTest.PureXenonGapConvergesWithTheSteadyFilmBalance`, `FinkAndMatproWithArgonConvergeFromTheDefaultOptions` | Fixed |
 | FR-P1-b | — (note) | A single Fink ring at 80–100 kW m⁻¹ oscillates (k rises with T above about 1800 K) | None: far above any BEAVRS linear power; the cap returns `not_converged` | — | Accepted |
 | FR-P4 | §5 Gas-gap model row (fixed point) | The reference bracketed the gap root by a fixed 1000 K; pure Xe has ΔT_gap 1169 K and the root failed | Bracket from T_ci with the upper end doubled until the sign changes | `test_gas_gap_fixed_point_residual_is_tiny` (He–Xe, Xe) | Fixed |
+| FR-P5/FR-T11 | §3 2.3 Contract (every call returns a solution or an error); AGENTS (convergence state) | Re-review of `4a5e504`, both reviewers: the gas-gap bisection stops only at width ≤ 1e-10 K; above 2¹⁹ K adjacent doubles are 1.16e-10 K or more apart, the midpoint rounds to an end and the loop never ends (h_w = 0.5 W m⁻² K⁻¹, or T_b = 6e5 K). New, from the FR-P1 correction | The bisection also stops when the midpoint is not strictly inside the bracket; contract and CODE.md say "or adjacent doubles" | `FuelRodTest.GasGapRootEndsWhereDoublesAreCoarserThanItsWidth` | Fixed |
+| FR-P6 | §3 2.3 Contract (message names the value) | The mole-fraction sum was printed with 9 digits: a sum 1 + 1e-11 read "sum to 1" | 17 digits | `FuelMaterialsTest.GasMixtureRejectsInvalidMoleFractions` (sum 1 + 1e-11) | Fixed |
+| FR-T12 | — (note) | The Mason–Saxena pytest never compared the hand number; the pure-Xe unit film balance holds by construction of `gap_state` (its value is convergence and bisections; the Xe check is `gasrod_xe_f3_c2`) | Hand value 0.10969027 asserted at 1e-7; the unit test kept for convergence | `test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value` | Fixed |

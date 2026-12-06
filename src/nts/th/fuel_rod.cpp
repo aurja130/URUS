@@ -26,7 +26,8 @@ namespace {
 // TM §14.8: Stefan–Boltzmann constant, W m⁻² K⁻⁴.
 constexpr double stefan_boltzmann_w_per_m2_k4 = 5.670374419e-8;
 
-// The gas-gap root is accepted at a bracket width of 1e-10 K (plan §3 2.3).
+// The gas-gap root is accepted at a bracket width of 1e-10 K, or once its ends are adjacent
+// doubles (above 2^19 K their spacing exceeds 1e-10 K) (plan §3 2.3).
 constexpr double gap_root_width_k = 1e-10;
 
 bool finite_positive(double x) {
@@ -300,6 +301,9 @@ std::expected<GapConductance, FuelRodError> gas_gap_root(const FuelRodDescriptio
     std::size_t bisections = 0;
     while ((hi - lo) > gap_root_width_k) {
         const double mid = 0.5 * (lo + hi);
+        if ((mid <= lo) || (mid >= hi)) {
+            break;
+        }
         const auto g_mid = gap_residual(rod.gas, mid, t_ci, target);
         if (!g_mid) {
             return std::unexpected(g_mid.error());

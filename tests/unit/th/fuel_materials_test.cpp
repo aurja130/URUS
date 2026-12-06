@@ -132,6 +132,12 @@ TEST(FuelMaterialsTest, GasMixtureRejectsInvalidMoleFractions) {
     not_a_number[0] = 1.0;
     not_a_number[2] = std::numeric_limits<double>::quiet_NaN();
     expect_invalid(gas_mixture_conductivity_w_per_m_k(not_a_number, 700.0), "nan");
+
+    // A sum just outside the tolerance shows its digits, not a rounded 1.
+    GasMixture sum_long{};
+    sum_long[0] = 0.5;
+    sum_long[3] = 0.5 + 1e-11;
+    expect_invalid(gas_mixture_conductivity_w_per_m_k(sum_long, 700.0), "sum to 1.00000000001");
 }
 
 } // namespace

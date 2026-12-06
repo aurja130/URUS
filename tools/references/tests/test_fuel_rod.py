@@ -139,6 +139,7 @@ def test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value() -> None:
     phi_he_xe = _phi(m_he, m_xe, lambda_he, lambda_xe)
     phi_xe_he = _phi(m_xe, m_he, lambda_xe, lambda_he)
     expected = 0.7 * lambda_he / (0.7 + 0.3 * phi_he_xe) + 0.3 * lambda_xe / (0.3 + 0.7 * phi_xe_he)
+    assert expected == pytest.approx(0.10969027, rel=1e-7)
     assert fr.mason_saxena_conductivity(t, fr.HELIUM_XENON) == pytest.approx(expected, rel=1e-12)
 
 

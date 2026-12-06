@@ -158,7 +158,7 @@ gas_mixture_conductivity_w_per_m_k(const GasMixture& mole_fraction, double tempe
     }
     if (std::abs(sum - 1.0) > mole_fraction_sum_tolerance) {
         return std::unexpected(
-            invalid(std::format("gas mole fractions sum to {:.9g}, not 1 within {:.0e}", sum,
+            invalid(std::format("gas mole fractions sum to {:.17g}, not 1 within {:.0e}", sum,
                                 mole_fraction_sum_tolerance)));
     }
 

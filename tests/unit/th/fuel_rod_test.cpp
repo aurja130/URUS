@@ -487,6 +487,20 @@ TEST(FuelRodTest, PureXenonGapConvergesWithTheSteadyFilmBalance) {
     EXPECT_NEAR(film, film_expected, 1e-6 * film_expected);
 }
 
+// FR-P5: with h_w = 0.5 W/m²K the cladding is near 1.2e6 K, where adjacent doubles are farther
+// apart than the 1e-10 K root width; the bisection must stop at adjacent doubles and return.
+TEST(FuelRodTest, GasGapRootEndsWhereDoublesAreCoarserThanItsWidth) {
+    const FuelRodDescription rod = gas_rod(3, 2, GasMixture{1.0, 0.0, 0.0, 0.0, 0.0});
+    FuelRodBoundary boundary = beavrs_boundary();
+    boundary.wall_htc_w_per_m2_k = 0.5;
+    const auto result = solve_fuel_rod(rod, boundary, converged_options());
+    ASSERT_TRUE(result.has_value()) << result.error().message;
+    EXPECT_GT(result->clad_inner_temperature_k, 1048576.0); // 2^20 K: spacing 2.3e-10 K
+    EXPECT_GT(result->gap_bisections, 0U);
+    EXPECT_LT(result->gap_bisections, 64U);
+    EXPECT_NEAR(result->gap_linear_heat_w_per_m, q_prime, 1e-9 * q_prime);
+}
+
 // Argon with Fink and MATPRO properties, N_f = 10, 30 kW/m, from the default options.
 TEST(FuelRodTest, FinkAndMatproWithArgonConvergeFromTheDefaultOptions) {
     FuelRodDescription rod = gas_rod(10, 2, GasMixture{0.0, 1.0, 0.0, 0.0, 0.0});
