@@ -358,7 +358,7 @@ RodMesh["Radial mesh"] -->|"ring areas, node radii"| SteadyConduction["Steady co
 PelletHeatSource["Pellet heat source"] -->|pellet linear power| SteadyConduction
 FuelMaterialProperties["Fuel and cladding properties"] -->|ring conductivities| SteadyConduction
 GapConductance["Gap conductance"] -->|gap conductance| SteadyConduction
-SteadyConduction -->|"pellet and cladding surface temperatures"| GapConductance
+SteadyConduction -->|"cladding inner temperature, gap heat"| GapConductance
 SteadyConduction -->|"ring temperatures, conductances"| RodTemperatures["Rod temperatures"]
 RodTransient["Rod transient"] -.->|replaces the steady solve| SteadyConduction
 class RodMesh,PelletHeatSource,FuelMaterialProperties,GapConductance,SteadyConduction,RodTemperatures partial
@@ -370,8 +370,8 @@ class RodTransient planned
 | `RodMesh` | The pellet and the cladding each divided into rings of equal area, with a temperature node at the mid-area radius of every ring; pellet, gap and cladding radii and the ring counts are inputs. | equal-area ring, fuel rod | partial |
 | `PelletHeatSource` | The thermal power of a node split into the direct heat that goes to the coolant and the linear power of each fuel rod, spread uniformly over the pellet. | pellet linear power, direct heating fraction | partial |
 | `FuelMaterialProperties` | The conductivity of UO₂, lowered by the pellet porosity, and of Zircaloy as functions of temperature, or constants; a temperature outside a correlation's range is held at the bound and counted. | porosity, theoretical density, property clamp | partial |
-| `GapConductance` | The heat transfer coefficient across the pellet–cladding gap: a constant, or the gas-gap model from the gas mixture, the gap width and the two surface temperatures. | gap conductance, gas-gap model | partial |
-| `SteadyConduction` | The steady heat balance of every ring, solved with the conductivities and the gap conductance of the previous temperatures and repeated until the ring temperatures stop changing. | property iteration, fuel rod | partial |
+| `GapConductance` | The heat transfer coefficient across the pellet–cladding gap: a constant, or the gas-gap model from the gas mixture, the gap width and the two surface temperatures, found in every iterate as the gas-gap root. (2026-12-06; before: without the last clause, the gas-gap model at the surface temperatures of the previous iterate.) | gap conductance, gas-gap model, gas-gap root | partial |
+| `SteadyConduction` | The steady heat balance of every ring, solved with the conductivities of the previous temperatures and the gap conductance of the current iterate, and repeated until the ring temperatures stop changing. (2026-12-06; before: "solved with the conductivities and the gap conductance of the previous temperatures".) | property iteration, fuel rod | partial |
 | `RodTemperatures` | The temperatures the rest of the engine reads: centreline, pellet surface, pellet average, cladding surfaces and the Doppler temperature, with the heat crossing the gap and the wall, from the last solve. | Doppler temperature, Doppler weight | partial |
 | `RodTransient` | The time-dependent rod: ring heat capacities and the conduction solved implicitly in every time step. | fuel rod, time step | planned |
 

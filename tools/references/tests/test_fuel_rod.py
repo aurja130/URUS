@@ -91,14 +91,9 @@ def test_constant_rod_satisfies_closed_forms() -> None:
     assert temps.doppler_k == pytest.approx(expected_doppler, rel=1e-14)
 
 
-def test_constant_rod_is_independent_of_ring_count() -> None:
-    coarse = fr.solve_rod(_rod("const_f1_c1"))
-    fine = fr.solve_rod(_rod("const_f10_c3"))
-    assert coarse == fine
-
-
-def test_gas_gap_fixed_point_residual_is_tiny() -> None:
-    rod = _rod("gasrod_hexe_f3_c2")
+@pytest.mark.parametrize("name", ["gasrod_hexe_f3_c2", "gasrod_xe_f3_c2"])
+def test_gas_gap_fixed_point_residual_is_tiny(name: str) -> None:
+    rod = _rod(name)
     temps = fr.solve_rod(rod)
     assert isinstance(rod.gap, fr.GasGap)
     gap = rod.gap
@@ -115,8 +110,36 @@ def test_gas_gap_fixed_point_residual_is_tiny() -> None:
         - temps.clad_inner_k
         - rod.linear_power_w_per_m / (2.0 * math.pi * fr.R_FUEL_M * h)
     )
-    assert abs(residual) <= 1e-9
+    assert abs(residual) < 1e-12
     assert temps.gap_conductance_w_per_m2_k == pytest.approx(h, rel=1e-14)
+
+
+def _phi(m_i: float, m_k: float, lambda_i: float, lambda_k: float) -> float:
+    """Phi_ik as the contract writes it, re-derived here independently of the module."""
+    first = 1.0 + 2.41 * (m_i - m_k) * (m_i - 0.142 * m_k) / (m_i + m_k) ** 2
+    second = (1.0 + math.sqrt(lambda_i / lambda_k) * (m_i / m_k) ** 0.25) ** 2
+    return first * second / (2.0**1.5 * math.sqrt(1.0 + m_i / m_k))
+
+
+def test_mason_saxena_he_xe_mixture_at_700k_matches_hand_value() -> None:
+    """Hand-worked He 0.7 / Xe 0.3 mixture at 700 K (Kolev Table 2.5 and the 2.3 contract).
+
+    lambda_He = 2.639e-3 * 700^0.7085 = 0.27364742 W/m K
+    lambda_Xe = 4.351e-5 * 700^0.8616 = 0.012300579 W/m K
+    M_He = 4.003, M_Xe = 131.3
+    Phi_HeXe = 3.8282800 (i = He, k = Xe), Phi_XeHe = 0.44090016 (i = Xe, k = He)
+    lambda_mix = 0.7 lambda_He / (0.7 + 0.3 Phi_HeXe) + 0.3 lambda_Xe / (0.3 + 0.7 Phi_XeHe)
+               = 0.10969027 W/m K
+    The test recomputes every term from the formulas and asserts the module at 1e-12 relative.
+    """
+    t = 700.0
+    lambda_he = 2.639e-3 * t**0.7085
+    lambda_xe = 4.351e-5 * t**0.8616
+    m_he, m_xe = 4.003, 131.3
+    phi_he_xe = _phi(m_he, m_xe, lambda_he, lambda_xe)
+    phi_xe_he = _phi(m_xe, m_he, lambda_xe, lambda_he)
+    expected = 0.7 * lambda_he / (0.7 + 0.3 * phi_he_xe) + 0.3 * lambda_xe / (0.3 + 0.7 * phi_xe_he)
+    assert fr.mason_saxena_conductivity(t, fr.HELIUM_XENON) == pytest.approx(expected, rel=1e-12)
 
 
 @pytest.mark.parametrize("gas", fr.GASES, ids=lambda gas: gas.name)

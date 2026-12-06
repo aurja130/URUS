@@ -2017,6 +2017,15 @@ the other burnup effects on the gap (Dem §5.6) are out of scope. BEAVRS uses th
 $10^4$ W m⁻² K⁻¹, the PARCS default; the open helium gap of the gas-gap model gives about a
 third of it (milestone 2 plan §8.1, MC-9).
 
+In the steady iteration the gas-gap $h_\text{gap}$ is not lagged [OURS]. The gap carries $q'$ at
+steady state, so $T_{ci}$ follows from the wall and cladding conductances alone, and
+$h_\text{gap}$ is the root in $T_{fs}$ of $(T_{fs}-T_{ci})\,h_\text{gap}(T_{fs},T_{ci})=q'/(2\pi R_f)$,
+found by bisection on a bracket starting at $T_{ci}$. With $h_\text{gap}$ taken from the previous
+iterate instead, the update of $T_{fs}$ is a contraction only while
+$\Delta T_\text{gap}\,\partial h_\text{gap}/\partial T_{fs}<h_\text{gap}$; xenon- or krypton-rich
+fills at nominal power violate it, and the iteration cycles (milestone 2 plan, 2.3 review
+ledger, FR-P1).
+
 ## 15. Core coolant channels
 
 ### 15.1 Channels [S5]

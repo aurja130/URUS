@@ -63,7 +63,6 @@ STEFAN_BOLTZMANN_W_PER_M2_K4: Final = 5.670374419e-8
 UO2_T_MAX_K: Final = 2670.0
 ZIRCALOY_T_MIN_K: Final = 300.0
 ZIRCALOY_T_MAX_K: Final = 1800.0
-GAS_T_SPAN_K: Final = 1000.0  # bracket above T_ci for the gap temperature (residual is > 0)
 
 # Kolev Eq. (17.2.30) at 293.15 K: theoretical density of UO2.
 THEORETICAL_DENSITY_REF_K: Final = 293.15
@@ -394,32 +393,36 @@ def _matpro_inner(outer_k: float, linear_power_w_per_m: float) -> float:
     return inner
 
 
-def _gas_surface(
-    clad_inner_k: float, linear_power_w_per_m: float, gap: GasGap
-) -> tuple[float, float]:
-    """T_fs and h_gap: the root in T_fs of T_fs - T_ci - q'/(2 pi R_f h_gap(T_fs, T_ci)) = 0."""
-
-    def residual(t_fs: float) -> float:
-        h = gas_gap_conductance(
-            t_fs,
-            clad_inner_k,
-            gap.width_m,
-            gap.mole_fractions,
-            gap.fuel_emissivity,
-            gap.clad_emissivity,
-        )
-        return t_fs - clad_inner_k - linear_power_w_per_m / (2.0 * math.pi * R_FUEL_M * h)
-
-    surface = _root(residual, clad_inner_k, clad_inner_k + GAS_T_SPAN_K)
-    h_gap = gas_gap_conductance(
-        surface,
+def _gas_conductance(surface_k: float, clad_inner_k: float, gap: GasGap) -> float:
+    return gas_gap_conductance(
+        surface_k,
         clad_inner_k,
         gap.width_m,
         gap.mole_fractions,
         gap.fuel_emissivity,
         gap.clad_emissivity,
     )
-    return surface, h_gap
+
+
+def _gas_surface(
+    clad_inner_k: float, linear_power_w_per_m: float, gap: GasGap
+) -> tuple[float, float]:
+    """T_fs and h_gap: the root in T_fs of T_fs - T_ci - q'/(2 pi R_f h_gap(T_fs, T_ci)) = 0."""
+
+    def residual(t_fs: float) -> float:
+        h = _gas_conductance(t_fs, clad_inner_k, gap)
+        return t_fs - clad_inner_k - linear_power_w_per_m / (2.0 * math.pi * R_FUEL_M * h)
+
+    # h rises with T_fs, so the bracket starts at the width the gap would need at h(T_ci, T_ci)
+    # and doubles until the residual changes sign [OURS].
+    width = linear_power_w_per_m / (
+        2.0 * math.pi * R_FUEL_M * _gas_conductance(clad_inner_k, clad_inner_k, gap)
+    )
+    upper = clad_inner_k + width
+    while residual(upper) <= 0.0:
+        upper = clad_inner_k + 2.0 * (upper - clad_inner_k)
+    surface = _root(residual, clad_inner_k, upper)
+    return surface, _gas_conductance(surface, clad_inner_k, gap)
 
 
 def solve_rod(rod: RodCase) -> RodTemperatures:
@@ -576,7 +579,7 @@ def rod_cases() -> list[RodCase]:
                 constant_gap,
             )
         )
-    for name, fractions in (("he", HELIUM), ("hexe", HELIUM_XENON)):
+    for name, fractions in (("he", HELIUM), ("hexe", HELIUM_XENON), ("xe", XENON)):
         gas = GasGap(GAS_WIDTH_M, fractions, 0.8, 0.9)
         cases.append(
             RodCase(

@@ -22,15 +22,15 @@ enum class FuelConductivityModel : std::uint8_t { constant, fink };
 enum class CladConductivityModel : std::uint8_t { constant, matpro };
 enum class GapModel : std::uint8_t { constant, gas };
 
-// Defaults: η_c = 0.038 (plan §3 2.3), ω_D = 0.42 (Eq. (14.10)); the iteration defaults are [OURS].
+// Defaults: η_c = 0.038 and ω_D = 0.42 (plan §3 2.3, TM Eq. (14.10)); ε_T = 1e-3 K and an
+// iteration cap of 50 (plan §3 2.3, §2.1).
 inline constexpr double default_direct_heating_fraction = 0.038;
 inline constexpr double default_doppler_weight = 0.42;
 inline constexpr double default_temperature_tolerance_k = 1e-3;
 inline constexpr std::size_t default_max_iterations = 50;
 
-// Gas-gap inputs, used when GapModel::gas. Emissivities default to ε_f = 0.8, ε_c = 0.9 [OURS:
-// the contract names them as defaults without values for the grid; the values are those of the
-// gas-gap cases].
+// Gas-gap inputs, used when GapModel::gas. Emissivities default to ε_f = 0.8 and ε_c = 0.9 (plan
+// §3 2.3, gas-gap model).
 struct GasGap {
     GasMixture mole_fraction{};
     double gap_width_m = 0.0;
@@ -43,8 +43,8 @@ struct FuelRodDescription {
     double pellet_radius_m = 0.0;
     double clad_inner_radius_m = 0.0;
     double clad_outer_radius_m = 0.0;
-    std::size_t pellet_rings = 1;
-    std::size_t clad_rings = 1;
+    std::size_t pellet_rings = 0;
+    std::size_t clad_rings = 0;
     FuelConductivityModel fuel_model = FuelConductivityModel::constant;
     double fuel_conductivity_w_per_m_k = 0.0; // constant model
     double porosity = 0.0;                    // Fink model
@@ -69,8 +69,8 @@ struct RodMesh {
 struct NodePower {
     double node_power_w = 0.0;
     double direct_heating_fraction = default_direct_heating_fraction;
-    std::size_t fuel_rod_count = 1;
-    double node_height_m = 1.0;
+    std::size_t fuel_rod_count = 0;
+    double node_height_m = 0.0;
 };
 
 struct PowerSplit {
@@ -86,7 +86,7 @@ struct FuelRodBoundary {
 };
 
 // Iteration controls. start_temperatures_k holds the N_f pellet then N_c cladding node
-// temperatures; empty means all at the bulk temperature [OURS].
+// temperatures; empty means all at the bulk temperature (plan §3 2.3).
 struct FuelRodSolveOptions {
     double temperature_tolerance_k = default_temperature_tolerance_k;
     std::size_t max_iterations = default_max_iterations;
@@ -109,6 +109,7 @@ struct FuelRodSolution {
     double wall_linear_heat_w_per_m = 0.0;
     double wall_heat_flux_w_per_m2 = 0.0;
     double gap_conductance_w_per_m2_k = 0.0;
+    std::size_t gap_bisections = 0; // gas-gap root bisections of the last iterate (plan §3 2.3)
     std::size_t iterations = 0;
     double last_temperature_change_k = 0.0;
     std::size_t uo2_clamped_rings = 0;
@@ -123,7 +124,7 @@ struct FuelRodSolution {
 [[nodiscard]] std::expected<PowerSplit, FuelRodError> split_node_power(const NodePower& node);
 
 // Gas-gap conductance h_gap = λ_mix(T_g)/δ + σ (T_fs² + T_ci²)(T_fs + T_ci)/(1/ε_f + 1/ε_c − 1)
-// (TM §14.7), T_g = ½(T_fs + T_ci). Invalid for a gap width ≤ 0, emissivities outside (0, 1], or an
+// (TM §14.8), T_g = ½(T_fs + T_ci). Invalid for a gap width ≤ 0, emissivities outside (0, 1], or an
 // invalid mole fraction.
 [[nodiscard]] std::expected<double, FuelRodError>
 gas_gap_conductance_w_per_m2_k(const GasGap& gas, double fuel_surface_temperature_k,

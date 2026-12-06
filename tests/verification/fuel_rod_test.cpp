@@ -204,6 +204,7 @@ th::FuelRodSolution solve_case(const Reference& ref, const std::string& c) {
     ::testing::Test::RecordProperty(c + "_iterations", std::to_string(result->iterations));
     ::testing::Test::RecordProperty(c + "_last_change_k",
                                     std::format("{:.3e}", result->last_temperature_change_k));
+    ::testing::Test::RecordProperty(c + "_gap_bisections", std::to_string(result->gap_bisections));
     return *result;
 }
 
@@ -285,7 +286,7 @@ TEST(FuelRodReference, MatproCladdingConvergesSecondOrderInCladRings) {
 
 TEST(FuelRodReference, GasGapRodsMatchTheReference) {
     const Reference& ref = reference();
-    for (const std::string c : {"gasrod_he_f3_c2", "gasrod_hexe_f3_c2"}) {
+    for (const std::string c : {"gasrod_he_f3_c2", "gasrod_xe_f3_c2", "gasrod_hexe_f3_c2"}) {
         const th::FuelRodSolution s = solve_case(ref, c);
         EXPECT_NEAR(s.centreline_temperature_k, ref.value(c, "centreline_temperature_k"), 1e-7)
             << c;
@@ -382,6 +383,10 @@ TEST(FuelRodReference, NodePowerSplitMatchesReference) {
         expect_relative(split->linear_power_w_per_m, ref.value(c, "linear_power_w_per_m"), 1e-12,
                         c);
         expect_relative(split->direct_heat_w, ref.value(c, "direct_heat_w"), 1e-12, c);
+        // TM §14.2: the rods' linear heat over the node plus the direct heat is the node power.
+        const double rod_heat_w = static_cast<double>(node.fuel_rod_count) * node.node_height_m *
+                                  split->linear_power_w_per_m;
+        expect_relative(rod_heat_w + split->direct_heat_w, node.node_power_w, 1e-12, c + " P_T");
     }
 }
 

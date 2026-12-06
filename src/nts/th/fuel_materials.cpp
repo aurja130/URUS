@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <format>
 #include <string>
 #include <utility>
 
@@ -70,9 +71,9 @@ bool finite_positive(double x) {
     return std::isfinite(x) && (x > 0.0);
 }
 
-// Φ_ik of Kolev §2.1 item (g), with the exponents as printed in the contract. The λ ratio enters
-// as (λ_i/λ_k)^{1/2} and the molar-mass ratio as (M_i/M_k)^{1/4} [OURS: the contract's form; the
-// standard Wilke form has (M_k/M_i)^{1/4}; flagged for the Captain].
+// Φ_ik of the Mason–Saxena rule as the contract writes it (Kolev §2.1 item (g); MATPRO
+// NUREG/CR-5273 Vol. 4, Eq. (13.2-7)): Wilke's viscosity rule with λ in place of μ. The exponent
+// (M_i/M_k)^{1/4} is the contract's.
 double mason_saxena_phi(std::size_t i, std::size_t k, double lambda_i_w_per_m_k,
                         double lambda_k_w_per_m_k) {
     const double m_i = gas_table[i].molar_mass;
@@ -101,7 +102,8 @@ std::expected<ConductivityResult, FuelRodError> uo2_conductivity(double temperat
                                                                  double porosity) {
     NTS_ASSERT(finite_positive(temperature_k), "UO2 temperature must be finite and positive");
     if (!std::isfinite(porosity) || (porosity < 0.0) || (porosity >= uo2_max_porosity)) {
-        return std::unexpected(invalid("UO2 porosity must lie in [0, 0.4)"));
+        return std::unexpected(
+            invalid(std::format("UO2 porosity {:.9g} is outside [0, 0.4)", porosity)));
     }
     const bool clamped = temperature_k > uo2_max_temperature_k;
     const double t = std::min(temperature_k, uo2_max_temperature_k);
@@ -117,7 +119,9 @@ std::expected<double, FuelRodError> porosity_from_density(double pellet_density_
     const double lower = min_density_fraction * theoretical;
     if (!std::isfinite(pellet_density_kg_per_m3) || (pellet_density_kg_per_m3 <= lower) ||
         (pellet_density_kg_per_m3 > theoretical)) {
-        return std::unexpected(invalid("UO2 pellet density must lie in (0.6 rho_TD, rho_TD]"));
+        return std::unexpected(invalid(std::format(
+            "UO2 pellet density {:.9g} kg/m3 is outside (0.6 rho_TD, rho_TD] with rho_TD = {:.9g}",
+            pellet_density_kg_per_m3, theoretical)));
     }
     return 1.0 - (pellet_density_kg_per_m3 / theoretical);
 }
@@ -143,14 +147,19 @@ std::expected<double, FuelRodError>
 gas_mixture_conductivity_w_per_m_k(const GasMixture& mole_fraction, double temperature_k) {
     NTS_ASSERT(finite_positive(temperature_k), "gas temperature must be finite and positive");
     double sum = 0.0;
-    for (const double y : mole_fraction) {
+    for (std::size_t i = 0; i < gas_species_count; ++i) {
+        const double y = mole_fraction[i];
         if (!std::isfinite(y) || (y < 0.0)) {
-            return std::unexpected(invalid("gas mole fractions must be finite and non-negative"));
+            return std::unexpected(invalid(std::format(
+                "gas mole fraction of species index {} is {:.9g}, not finite and non-negative", i,
+                y)));
         }
         sum += y;
     }
     if (std::abs(sum - 1.0) > mole_fraction_sum_tolerance) {
-        return std::unexpected(invalid("gas mole fractions must sum to 1"));
+        return std::unexpected(
+            invalid(std::format("gas mole fractions sum to {:.9g}, not 1 within {:.0e}", sum,
+                                mole_fraction_sum_tolerance)));
     }
 
     std::array<double, gas_species_count> lambda{};
