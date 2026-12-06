@@ -35,6 +35,8 @@ add_executable(nts_unit_tests
     th/closures_test.cpp
     th/coolant_channel_test.cpp
     th/flow_distribution_test.cpp
+    th/fuel_materials_test.cpp
+    th/fuel_rod_test.cpp
     th/iapws_transport_test.cpp
     th/if97_test.cpp
     th/water_properties_test.cpp
