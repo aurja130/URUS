@@ -156,4 +156,16 @@ struct ChannelSolution {
 solve_channel(const ChannelDescription& description, const ChannelHeat& heat,
               const ChannelBoundary& boundary, const ChannelOptions& options = {});
 
+// The coolant state at (p, h) as the channel cells take it (TM §15.3, (15.13)): liquid by
+// IAPWS-IF97, or the homogeneous two-phase mixture 1/ρ = x/ρ_g + (1 − x)/ρ_f at T_sat; a
+// state at or above h_g (dryout) or refused by the water properties is an error.
+struct CoolantState {
+    double temperature_k = 0.0;
+    double density_kg_per_m3 = 0.0;
+    double quality = 0.0;
+    bool two_phase = false;
+};
+[[nodiscard]] std::expected<CoolantState, ChannelError> coolant_state(double pressure_pa,
+                                                                      double enthalpy_j_per_kg);
+
 } // namespace nts::th

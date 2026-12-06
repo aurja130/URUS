@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace nts {
@@ -64,5 +65,10 @@ struct CrossSectionField {
 
 // The data of every node of `problem` at its node state (TM §7.4 steps 1 and 4).
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem);
+
+// The data of every node of `problem` at the given node states, one per node (TM §7.4 steps 1 and
+// 4; the states of a coupled pass, TM §18.2 step 6).
+[[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem,
+                                                        std::span<const NodeState> node_states);
 
 } // namespace nts

@@ -9,6 +9,8 @@
 #include "nts/common/floating_point.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
+#include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/field_exchange.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/adjoint.hpp"
@@ -26,6 +28,7 @@
 #include <filesystem>
 #include <optional>
 #include <print>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -44,6 +47,7 @@ void print_bracket(std::string_view label, const nts::ConvergenceState& converge
 
 constexpr int exit_usage = 1;
 constexpr int exit_rejected = 2;
+constexpr int exit_thermal_hydraulic_failure = 5;
 
 constexpr std::size_t max_threads = 4096;
 
@@ -138,6 +142,65 @@ std::expected<void, std::string> record_inputs(const nts::Problem& problem,
     return {};
 }
 
+// The forward solve of a run and what the output records of it. With feedback 1 the layout and
+// the thermal-hydraulic results of the last coupled pass.
+struct Forward {
+    nts::SteadyState state;
+    nts::ClampCounts clamp_counts;
+    nts::couple::CoreLayout layout = {};
+    std::optional<nts::couple::ThermalHydraulicState> thermal_hydraulics = std::nullopt;
+};
+
+// The forward solve (output contract §5, §6): the steady state with the stated node states, or
+// with feedback 1 the coupled solve. A rejected input is printed and gives its exit status.
+std::expected<Forward, int> solve_forward(const nts::Problem& problem,
+                                          const nts::Parallelism& parallelism) {
+    const nts::SolverOptions& options = problem.input.solver_options;
+    if (!problem.input.coupling_options.feedback) {
+        const nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
+        const nts::Diagnostics solvable = nts::check_solvable(problem.input, options, field.nodes);
+        if (!solvable.empty()) {
+            print_diagnostics(solvable);
+            return std::unexpected(exit_rejected);
+        }
+        return Forward{.state = nts::solve_steady_state(
+                           problem.input.reactor, field.nodes, options,
+                           problem.input.operating_state.thermal_power_w, parallelism),
+                       .clamp_counts = field.clamp_counts};
+    }
+
+    std::expected<nts::couple::CoupledStart, nts::couple::ThermalHydraulicFailure> start =
+        nts::couple::start_coupled_steady_state(problem, parallelism);
+    if (!start) {
+        std::println(stderr, "urus: thermal-hydraulic failure: {}", start.error().message);
+        return std::unexpected(exit_thermal_hydraulic_failure);
+    }
+    const nts::Diagnostics solvable =
+        nts::check_solvable(problem.input, options, start->cross_sections.nodes);
+    if (!solvable.empty()) {
+        print_diagnostics(solvable);
+        return std::unexpected(exit_rejected);
+    }
+    const nts::Diagnostics reflector =
+        nts::couple::check_reflector_fission(problem, start->layout, start->cross_sections.nodes);
+    if (!reflector.empty()) {
+        print_diagnostics(reflector);
+        return std::unexpected(exit_rejected);
+    }
+    // The solve consumes the start, so the layout the output names its channels by is copied.
+    nts::couple::CoreLayout layout = start->layout;
+    std::expected<nts::couple::CoupledSteadyState, nts::couple::ThermalHydraulicFailure> coupled =
+        nts::couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+    if (!coupled) {
+        std::println(stderr, "urus: thermal-hydraulic failure: {}", coupled.error().message);
+        return std::unexpected(exit_thermal_hydraulic_failure);
+    }
+    return Forward{.state = std::move(coupled->steady),
+                   .clamp_counts = coupled->cross_sections.clamp_counts,
+                   .layout = std::move(layout),
+                   .thermal_hydraulics = std::move(coupled->thermal_hydraulics)};
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -164,36 +227,46 @@ int run_urus(int argc, char** argv) {
         return exit_rejected;
     }
 
-    const nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
-    const nts::Diagnostics solvable = nts::check_solvable(problem.input, options, field.nodes);
-    if (!solvable.empty()) {
-        print_diagnostics(solvable);
-        return exit_rejected;
+    const std::chrono::steady_clock::time_point solve_start = std::chrono::steady_clock::now();
+    const std::expected<Forward, int> forward = solve_forward(problem, parallelism);
+    if (!forward) {
+        return forward.error();
     }
-
-    const nts::SteadyState state =
-        nts::solve_steady_state(problem.input.reactor, field.nodes, options,
-                                problem.input.operating_state.thermal_power_w, parallelism);
+    const double solve_wall_time_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
     std::optional<nts::ConvergenceState> adjoint_convergence;
-    if (state.adjoint) {
-        adjoint_convergence = state.adjoint->convergence;
+    if (forward->state.adjoint) {
+        adjoint_convergence = forward->state.adjoint->convergence;
     }
-    record.classification = nts::classify_run(state.convergence, adjoint_convergence,
-                                              options.outer_iteration_limit, field.clamp_counts);
-    record.convergence = state.convergence;
+    record.classification = nts::classify_run(forward->state.convergence, adjoint_convergence,
+                                              options.outer_iteration_limit, forward->clamp_counts);
+    record.convergence = forward->state.convergence;
     record.adjoint_convergence = adjoint_convergence;
-    record.clamp_counts = field.clamp_counts;
+    record.clamp_counts = forward->clamp_counts;
     record.options = options;
     record.allow_table_clamps = problem.input.allow_table_clamps;
+    record.coupling_options = problem.input.coupling_options;
     record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
+    record.solve_wall_time_s = solve_wall_time_s;
 
-    const std::expected<void, std::string> written =
-        nts::write_output(output_file, problem.input.reactor, state, record);
+    const nts::SteadyState& state = forward->state;
+    // The node states the output records: the stated ones, or those of the coupled solve.
+    const std::span<const nts::NodeState> node_states =
+        forward->thermal_hydraulics
+            ? std::span<const nts::NodeState>(forward->thermal_hydraulics->node_states)
+            : std::span<const nts::NodeState>(problem.input.operating_state.node_states);
+    std::optional<nts::ThermalHydraulicOutput> thermal_output;
+    if (forward->thermal_hydraulics) {
+        thermal_output.emplace(nts::ThermalHydraulicOutput{.layout = forward->layout,
+                                                           .state = *forward->thermal_hydraulics});
+    }
+    const std::expected<void, std::string> written = nts::write_output(
+        output_file, problem.input.reactor, state, node_states, record, thermal_output);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
@@ -206,6 +279,17 @@ int run_urus(int argc, char** argv) {
     print_bracket("", state.convergence);
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
+    if (forward->thermal_hydraulics.has_value()) { // present exactly with feedback 1
+        const nts::ConvergenceState& convergence = state.convergence;
+        const nts::couple::ThermalHydraulicState& thermal = *forward->thermal_hydraulics;
+        std::println("coupled passes = {}, moderator density change = {:.3e}, "
+                     "doppler temperature change = {:.3e}, fields converged = {}",
+                     convergence.coupled_passes, convergence.moderator_density_change,
+                     convergence.doppler_temperature_change, convergence.fields_converged);
+        std::println("node power = {:.6e} W, coolant heat = {:.6e} W, relative imbalance = {:.3e}",
+                     thermal.node_power_w, thermal.coolant_heat_w,
+                     (thermal.coolant_heat_w - thermal.node_power_w) / thermal.node_power_w);
+    }
     if (state.adjoint) {
         const nts::AdjointSolution& adjoint = *state.adjoint;
         std::println("adjoint k_eff = {:.10f}", adjoint.k_eff);

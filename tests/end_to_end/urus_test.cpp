@@ -263,7 +263,7 @@ protected:
 
     // The solution members of docs/contracts/output.md §3-§5 for the 3 x 3 x 2 grid.
     static void expect_solution(const H5::Group& root) {
-        EXPECT_EQ(int_attribute(root, "format_version"), 2);
+        EXPECT_EQ(int_attribute(root, "format_version"), 3);
         const double k_eff = scalar_double(root.openGroup("eigenvalue"), "k_eff");
         EXPECT_TRUE(std::isfinite(k_eff));
         EXPECT_GT(k_eff, 0.0);

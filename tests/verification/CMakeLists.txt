@@ -3,6 +3,7 @@
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 find_package(GTest 1.17 REQUIRED CONFIG)
+find_program(NTS_PYTHON_EXECUTABLE python3 REQUIRED)
 
 add_executable(nts_verification_tests
     ${PROJECT_SOURCE_DIR}/tests/unit/main.cpp
@@ -19,6 +20,7 @@ add_executable(nts_verification_tests
     adjoint_test.cpp
     fundamental_mode_test.cpp
     nodal_update_bracket_test.cpp
+    coupled_steady_state_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")
@@ -30,6 +32,9 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_IAEA_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/iaea_reference.csv"
     NTS_IAEA_REGION_MAP="${PROJECT_SOURCE_DIR}/tests/verification/iaea_region_map.csv"
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"
+    NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
+    NTS_SECOND_CORE_LIBRARY="${PROJECT_SOURCE_DIR}/external/BEAVRS_minimal/second_core_library.hdf5"
     NTS_TEST_THREADS=${NTS_TEST_THREADS})
 target_link_libraries(nts_verification_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
@@ -38,5 +43,6 @@ target_link_libraries(nts_verification_tests
 # the explicit 3600 s gives headroom for the discovered tests of this executable. The suites
 # that solve a core solve it on NTS_TEST_THREADS threads.
 nts_discover_tests(nts_verification_tests
-    THREADS ${NTS_TEST_THREADS} "BareHomogeneous.*:CmfdProperties.*:FundamentalMode.*:Iaea*:NodalSlab.*"
+    THREADS ${NTS_TEST_THREADS}
+            "BareHomogeneous.*:CmfdProperties.*:FundamentalMode.*:Iaea*:NodalSlab.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
     PROPERTIES TIMEOUT 3600)

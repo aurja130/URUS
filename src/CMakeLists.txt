@@ -10,6 +10,8 @@ add_library(nts_core STATIC
     nts/common/invariant.cpp
     nts/common/parallel.cpp
     nts/common/sha256.cpp
+    nts/couple/coupled_steady_state.cpp
+    nts/couple/field_exchange.cpp
     nts/io/hdf5_reading.cpp
     nts/io/nodal_library.cpp
     nts/io/output.cpp

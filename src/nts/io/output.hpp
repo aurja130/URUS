@@ -4,10 +4,11 @@
 
 #pragma once
 
-// The output of a run (docs/contracts/output.md, format version 2): eigenvalue, solution
-// fields and the run record.
+// The output of a run (docs/contracts/output.md, format version 3): eigenvalue, solution
+// fields, the thermal-hydraulic results of a coupled run and the run record.
 
 #include "nts/common/build_info.hpp"
+#include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -19,11 +20,12 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace nts {
 
-inline constexpr std::int64_t output_format_version = 2;
+inline constexpr std::int64_t output_format_version = 3;
 
 // Output contract §2.
 enum class ExitStatus : std::uint8_t {
@@ -31,7 +33,8 @@ enum class ExitStatus : std::uint8_t {
     usage_or_write_error = 1,
     rejected = 2,
     not_converged = 3,
-    clamped = 4
+    clamped = 4,
+    thermal_hydraulic_failure = 5
 };
 
 // Output contract §2: first match wins. A forward solve not converged gives not_converged; then a
@@ -81,19 +84,31 @@ struct RunRecord {
     FileProvenance library;
     BuildInfo build;
     double wall_time_s = 0.0;
-    std::size_t threads = 1; // Parallelism::thread_count() of the run, `provenance/threads`
+    std::size_t threads = 1;        // Parallelism::thread_count() of the run, `provenance/threads`
+    double solve_wall_time_s = 0.0; // the solve alone (Vision P8), `provenance/solve_wall_time`
+    CouplingOptions coupling_options;
 };
 
-// Writes output contract §3-§6 for `reactor` and `state` to `file`: first to a temporary file
-// in the same directory, renamed onto `file` when complete. Returns an error message naming
-// the file on failure, after removing the temporary file; `file` is then untouched.
+// Output contract §5: the thermal-hydraulic results of the last coupled pass, with the layout
+// that names their channels. Present exactly when the run's `feedback` is 1.
+struct ThermalHydraulicOutput {
+    const couple::CoreLayout& layout;
+    const couple::ThermalHydraulicState& state;
+};
+
+// Writes output contract §3-§6 for `reactor`, `state` and `node_states` (the node states the
+// final cross sections were evaluated at) to `file`: first to a temporary file in the same
+// directory, renamed onto `file` when complete. Returns an error message naming the file on
+// failure, after removing the temporary file; `file` is then untouched.
 // Preconditions: state.flux.size() == 2 * reactor.node_count(), state.power_w.size() ==
-// state.volume_cm3.size() == reactor.node_count(); state.adjoint.has_value() ==
-// record.adjoint_convergence.has_value(); record.classification.exit_status is valid,
-// not_converged or clamped.
-[[nodiscard]] std::expected<void, std::string> write_output(const std::filesystem::path& file,
-                                                            const ReactorDescription& reactor,
-                                                            const SteadyState& state,
-                                                            const RunRecord& record);
+// state.volume_cm3.size() == node_states.size() == reactor.node_count(); state.adjoint.has_value()
+// == record.adjoint_convergence.has_value(); thermal_hydraulics.has_value() ==
+// record.coupling_options.feedback; record.classification.exit_status is valid, not_converged or
+// clamped.
+[[nodiscard]] std::expected<void, std::string>
+write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
+             const SteadyState& state, std::span<const NodeState> node_states,
+             const RunRecord& record,
+             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics);
 
 } // namespace nts

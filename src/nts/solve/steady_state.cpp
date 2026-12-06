@@ -77,6 +77,80 @@ Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& optio
     return diagnostics;
 }
 
+NodePowers node_powers(const ReactorDescription& reactor,
+                       std::span<const NodeCrossSections> cross_sections,
+                       std::span<const double> flux, double thermal_power_w,
+                       const Parallelism& parallelism) {
+    // TM Eq. (3.10): P^m = V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2), scaled so that Σ P^m = thermal power.
+    NodePowers result;
+    const std::size_t node_count = reactor.node_count();
+    const std::size_t nx = reactor.nx();
+    const std::size_t ny = reactor.ny();
+    result.volume_cm3.resize(node_count);
+    result.power_w.resize(node_count);
+    for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
+        for (std::size_t node = range.begin; node < range.end; ++node) {
+            const std::size_t position = reactor.node_positions[node];
+            const std::size_t i = position % nx;
+            const std::size_t j = (position / nx) % ny;
+            const std::size_t k = position / (nx * ny);
+            result.volume_cm3[node] =
+                reactor.width_x_cm[i] * reactor.width_y_cm[j] * reactor.width_z_cm[k];
+            const NodeCrossSections& xs = cross_sections[node];
+            const double fission_energy_per_volume =
+                (xs.kappa_fission_j_per_cm[0] * flux[unknown_index(node, 0)]) +
+                (xs.kappa_fission_j_per_cm[1] * flux[unknown_index(node, 1)]);
+            result.power_w[node] = result.volume_cm3[node] * fission_energy_per_volume;
+        }
+    });
+    // Σ P^m, folded in the deterministic block order of deterministic_sum.
+    const double total_w =
+        deterministic_sum(parallelism, node_count, node_block_size,
+                          [&result](std::size_t node) { return result.power_w[node]; });
+    NTS_ASSERT(total_w > 0.0, "the fission power must be positive to scale the flux");
+
+    result.scale = thermal_power_w / total_w;
+    const double scale = result.scale;
+    for_each_range(parallelism, node_count, node_block_size, [&result, scale](BlockRange range) {
+        for (std::size_t node = range.begin; node < range.end; ++node) {
+            result.power_w[node] *= scale;
+        }
+    });
+    return result;
+}
+
+SteadyState finish_steady_state(const ReactorDescription& reactor,
+                                std::span<const NodeCrossSections> cross_sections,
+                                const SolverOptions& options, double thermal_power_w,
+                                const CmfdSystem& initial_system, EigenvalueSolution eigen,
+                                const Parallelism& parallelism) {
+    SteadyState result;
+    result.k_eff = eigen.k_eff;
+    result.convergence = eigen.convergence;
+    result.flux = std::move(eigen.flux);
+
+    NodePowers powers =
+        node_powers(reactor, cross_sections, result.flux, thermal_power_w, parallelism);
+    const double scale = powers.scale;
+    for_each_range(parallelism, result.flux.size(), vector_block_size,
+                   [&result, scale](BlockRange range) {
+                       for (std::size_t index = range.begin; index < range.end; ++index) {
+                           result.flux[index] *= scale;
+                       }
+                   });
+    result.volume_cm3 = std::move(powers.volume_cm3);
+    result.power_w = std::move(powers.power_w);
+
+    // TM Eq. (9.1): the adjoint on the final system, solved after the power scaling so that its
+    // normalization refers to the flux of the result.
+    if (options.adjoint && result.convergence.converged) {
+        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : initial_system;
+        result.adjoint =
+            solve_adjoint(final_system, result.flux, result.volume_cm3, options, parallelism);
+    }
+    return result;
+}
+
 SteadyState solve_steady_state(const ReactorDescription& reactor,
                                std::span<const NodeCrossSections> cross_sections,
                                const SolverOptions& options, double thermal_power_w,
@@ -100,59 +174,8 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
         };
     }
     EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
-
-    SteadyState result;
-    result.k_eff = eigen.k_eff;
-    result.convergence = eigen.convergence;
-    result.flux = std::move(eigen.flux);
-
-    // TM Eq. (3.10): P^m = V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2), scaled so that Σ P^m = thermal power.
-    const std::size_t node_count = reactor.node_count();
-    const std::size_t nx = reactor.nx();
-    const std::size_t ny = reactor.ny();
-    result.volume_cm3.resize(node_count);
-    result.power_w.resize(node_count);
-    for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
-        for (std::size_t node = range.begin; node < range.end; ++node) {
-            const std::size_t position = reactor.node_positions[node];
-            const std::size_t i = position % nx;
-            const std::size_t j = (position / nx) % ny;
-            const std::size_t k = position / (nx * ny);
-            result.volume_cm3[node] =
-                reactor.width_x_cm[i] * reactor.width_y_cm[j] * reactor.width_z_cm[k];
-            const NodeCrossSections& xs = cross_sections[node];
-            const double fission_energy_per_volume =
-                (xs.kappa_fission_j_per_cm[0] * result.flux[unknown_index(node, 0)]) +
-                (xs.kappa_fission_j_per_cm[1] * result.flux[unknown_index(node, 1)]);
-            result.power_w[node] = result.volume_cm3[node] * fission_energy_per_volume;
-        }
-    });
-    // Σ P^m, folded in the deterministic block order of deterministic_sum.
-    const double total_w =
-        deterministic_sum(parallelism, node_count, node_block_size,
-                          [&result](std::size_t node) { return result.power_w[node]; });
-    NTS_ASSERT(total_w > 0.0, "the fission power must be positive to scale the flux");
-
-    const double scale = thermal_power_w / total_w;
-    for_each_range(parallelism, node_count, node_block_size, [&result, scale](BlockRange range) {
-        for (std::size_t node = range.begin; node < range.end; ++node) {
-            result.power_w[node] *= scale;
-        }
-    });
-    for_each_range(parallelism, result.flux.size(), vector_block_size,
-                   [&result, scale](BlockRange range) {
-                       for (std::size_t index = range.begin; index < range.end; ++index) {
-                           result.flux[index] *= scale;
-                       }
-                   });
-    // TM Eq. (9.1): the adjoint on the final system, solved after the power scaling so that its
-    // normalization refers to the flux of the result.
-    if (options.adjoint && result.convergence.converged) {
-        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : system;
-        result.adjoint =
-            solve_adjoint(final_system, result.flux, result.volume_cm3, options, parallelism);
-    }
-    return result;
+    return finish_steady_state(reactor, cross_sections, options, thermal_power_w, system,
+                               std::move(eigen), parallelism);
 }
 
 } // namespace nts

@@ -12,6 +12,7 @@ add_executable(nts_end_to_end_tests
     present_library_test.cpp
     beavrs_test.cpp
     urus_test.cpp
+    second_core_test.cpp
 )
 target_include_directories(nts_end_to_end_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_compile_definitions(nts_end_to_end_tests PRIVATE
@@ -20,6 +21,7 @@ target_compile_definitions(nts_end_to_end_tests PRIVATE
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
     NTS_SHA256SUM="${NTS_SHA256SUM}"
+    NTS_SECOND_CORE_LIBRARY="${PROJECT_SOURCE_DIR}/external/BEAVRS_minimal/second_core_library.hdf5"
     NTS_TEST_THREADS=${NTS_TEST_THREADS})
 target_link_libraries(nts_end_to_end_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
@@ -45,4 +47,4 @@ endif()
 # default on a problem of at most two work blocks.
 nts_discover_tests(nts_end_to_end_tests
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
-            ${NTS_TEST_THREADS} "UrusEndToEnd.*:BeavrsEndToEnd.*")
+            ${NTS_TEST_THREADS} "UrusEndToEnd.*:BeavrsEndToEnd.*:SecondCoreEndToEnd.*")

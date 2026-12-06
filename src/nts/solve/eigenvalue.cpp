@@ -441,8 +441,9 @@ iteration_bracket(const SparseMatrix& m, const Eigen::VectorXd& psi, const Eigen
 
 // TM §4.7 at a nodal update: the M-matrix test and the bound vector restart on the rebuilt matrix
 // `active`, and, under the safeguarded rule, Eq. (4.11) is evaluated on it at the current flux φ
-// (1.10). F is unchanged by a nodal update, so ψ = Fφ serves the new matrix; the bound vector's
-// correction applies when it has one. Returns the bracket, 0 and +inf when it is undefined.
+// (1.10). `psi` is ψ = Fφ of the active F: a nodal update leaves F unchanged, and a coupled pass,
+// which may change F (never its fissile node set), passes the ψ recomputed with it. The bound
+// vector's correction applies when it has one. Returns the bracket, 0 and +inf when undefined.
 [[nodiscard]] std::pair<double, double>
 bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
                      const Eigen::VectorXd& psi, const std::vector<bool>& fission_rows,
@@ -463,6 +464,49 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
         return {0.0, std::numeric_limits<double>::infinity()};
     }
     return {bounds.lowest, bounds.highest};
+}
+
+// Adds the counts of one nodal-update point to `conv` (TM §6.1) and the field changes of its
+// coupled pass (TM §18.2 step 4); returns whether that pass had its fields converged (true when
+// the point ran no coupled pass).
+[[nodiscard]] bool record_nodal_update(const NodalUpdate& update, ConvergenceState& conv) {
+    if (update.coupling_corrections_updated) {
+        ++conv.nodal_updates;
+        conv.skipped_face_updates += update.record.skipped_face_updates;
+        conv.dominance_loss_faces = update.record.dominance_loss_faces;
+        conv.coupling_correction_change = update.record.largest_change;
+        conv.largest_coupling_correction_ratio = update.record.largest_coupling_correction_ratio;
+    }
+    if (!update.coupled_pass) {
+        return true;
+    }
+    ++conv.coupled_passes;
+    conv.moderator_density_change = update.coupled_pass->moderator_density_change;
+    conv.doppler_temperature_change = update.coupled_pass->doppler_temperature_change;
+    conv.fields_converged = update.coupled_pass->fields_converged;
+    return conv.fields_converged;
+}
+
+// After a coupled pass, which may have changed F: the fissile set holds, and ψ = Fφ is
+// recomputed with the new F for the bracket. Without a coupled pass F is unchanged.
+void refresh_fission_source(bool coupled_pass, const CmfdSystem& active,
+                            const std::vector<std::size_t>& fissile,
+                            const std::vector<bool>& fission_rows, const Eigen::VectorXd& phi,
+                            Eigen::VectorXd& psi, const Parallelism& parallelism) {
+    if (!coupled_pass) {
+        return;
+    }
+    NTS_ASSERT(fissile_nodes(active.production) == fissile &&
+                   fission_row_mask(active.production) == fission_rows,
+               "a coupled pass must not change the fissile node set");
+    parallel_multiply(active.production, phi, psi, parallelism);
+}
+
+// Hands one report to the observer, if there is one.
+void report_to(const OuterIterationObserver& observer, const OuterIterationReport& report) {
+    if (observer) {
+        observer(report);
+    }
 }
 
 } // namespace
@@ -495,6 +539,9 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     // iteration was a nodal update.
     std::int64_t since_update = 0;
     bool after_update = false;
+    // Whether the coupled pass of the last nodal update had its fields converged (true when that
+    // update ran no coupled pass).
+    bool pass_fields_converged = true;
     // TM §4.7: this outer iteration's bracket (Eq. (4.11)), the M-matrix test of the active
     // matrix and, for the safeguarded rule, F w of its bound vector. The M-matrix test and F w
     // restart at each nodal update (matrix change); the bracket is evaluated on the new matrix
@@ -564,49 +611,51 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         // TM Eq. (4.11): this iteration's bracket.
         std::tie(bracket_lo, bracket_hi) = iteration_bracket(
             m, psi, phi_new, psi_new, fissile, fission_rows, f_w, inv_k, inv_k_s, parallelism);
-        if (observer) {
-            observer(OuterIterationReport{.iteration = conv.outer_iterations,
-                                          .shifted_eigenvalue = shift.k_s,
-                                          .k_eff = k,
-                                          .lower_bound = bracket_lo,
-                                          .upper_bound = bracket_hi,
-                                          .bracket_proven = bracket_is_proven(f_w, bracket_hi)});
-        }
+        report_to(observer, OuterIterationReport{
+                                .iteration = conv.outer_iterations,
+                                .shifted_eigenvalue = shift.k_s,
+                                .k_eff = k,
+                                .lower_bound = bracket_lo,
+                                .upper_bound = bracket_hi,
+                                .bracket_proven = bracket_is_proven(f_w, bracket_hi),
+                            });
 
         ++since_update;
         conv.converged = false;
         bool updated = false;
         if (!nodal_update) {
             conv.converged = tests_hold;
-        } else if (tests_hold && after_update) {
+        } else if (tests_hold && after_update && pass_fields_converged) {
             conv.converged = true;
         } else if (tests_hold || since_update >= options.nodal_update_period) {
             NodalUpdate update = perform_nodal_update(nodal_update, phi, psi_new, k, parallelism);
-            ++conv.nodal_updates;
-            conv.skipped_face_updates += update.record.skipped_face_updates;
-            conv.dominance_loss_faces = update.record.dominance_loss_faces;
-            conv.coupling_correction_change = update.record.largest_change;
+            if (update.stop) {
+                break;
+            }
+            pass_fields_converged = record_nodal_update(update, conv);
             rebuilt = std::move(update.system);
             active = &*rebuilt;
             since_update = 0;
             updated = true;
+            refresh_fission_source(update.coupled_pass.has_value(), *active, fissile, fission_rows,
+                                   phi, psi_new, parallelism);
             std::tie(bracket_lo, bracket_hi) =
                 bracket_after_update(*active, phi, psi_new, fission_rows, options, parallelism,
                                      m_matrix, w, f_w, conv.inner_iterations);
+            report_to(observer,
+                      OuterIterationReport{
+                          .iteration = conv.outer_iterations,
+                          .shifted_eigenvalue = wielandt_shift(options.wielandt_shift_rule, k,
+                                                               bracket_hi, options.wielandt_shift)
+                                                    .k_s,
+                          .k_eff = k,
+                          .lower_bound = bracket_lo,
+                          .upper_bound = bracket_hi,
+                          .nodal_update = true,
+                          .bracket_proven = bracket_is_proven(f_w, bracket_hi),
+                      });
         }
         after_update = updated;
-        if (updated && observer) {
-            const double next_shift =
-                wielandt_shift(options.wielandt_shift_rule, k, bracket_hi, options.wielandt_shift)
-                    .k_s;
-            observer(OuterIterationReport{.iteration = conv.outer_iterations,
-                                          .shifted_eigenvalue = next_shift,
-                                          .k_eff = k,
-                                          .lower_bound = bracket_lo,
-                                          .upper_bound = bracket_hi,
-                                          .nodal_update = true,
-                                          .bracket_proven = bracket_is_proven(f_w, bracket_hi)});
-        }
     }
 
     // Final residual ‖Mφ − λFφ‖₂ / ‖λFφ‖₂ with λ = 1/k (TM §4.6), on the last system.

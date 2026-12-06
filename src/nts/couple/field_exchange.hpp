@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The field exchange between the neutronics and the thermal hydraulics (TM §18.1): the core
+// layout of channels, rods and node roles derived from a validated problem; the steady thermal
+// hydraulics at given node powers; the node states the cross sections are evaluated at; and the
+// initial power shape of the steady coupled solve (TM §18.2 step 1). Neutronic quantities are in
+// cm, thermal-hydraulic ones in SI; every conversion goes through nts/common/units.hpp.
+
+#include "nts/common/parallel.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/th/coolant_channel.hpp"
+#include "nts/th/flow_distribution.hpp"
+#include "nts/th/fuel_rod.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace nts::couple {
+
+inline constexpr std::size_t no_index = std::numeric_limits<std::size_t>::max();
+
+// Where a node sits in the thermal hydraulics (TM §18.1, problem input contract §6).
+enum class NodeRole : std::uint8_t {
+    heated,              // a channel position in a heated layer: cell k − first of its channel
+    below_channel,       // a channel position below the heated layers: the channel inlet edge
+    above_channel,       // a channel position above the heated layers: the channel outlet edge
+    radial_heated_layer, // no channel, in a heated layer: the bypass cell of the layer
+    radial_below,        // no channel, below the heated layers: the bypass inlet edge
+    radial_above,        // no channel, above the heated layers: the bypass outlet edge
+};
+
+struct NodePlace {
+    NodeRole role = NodeRole::heated;
+    std::size_t channel = no_index; // heated, below_channel, above_channel
+    std::size_t cell = no_index;    // heated and radial_heated_layer: k − first heated layer
+};
+
+// Derived once from a validated problem with a thermal-hydraulic description.
+struct CoreLayout {
+    // Per channel, in position order (x fastest): the position index j·nx + i, the assembly type,
+    // and the channel description (pitch = node width in m, cells = the heated layers' heights in
+    // m, bottom elevation z_b in m from the z_minus face, the type's grids and losses, the friction
+    // law f = a Re^−b of the settings with the other FrictionLaw members at their defaults).
+    std::vector<std::size_t> channel_positions;
+    std::vector<std::size_t> channel_types;
+    std::vector<th::ChannelDescription> channels;
+    // Per channel, the node index of each cell, bottom to top.
+    std::vector<std::vector<std::size_t>> channel_nodes;
+    // The bypass (TM §15.8), present exactly when bypass_fraction > 0: an unheated channel over the
+    // heated layers with the bypass flow area and wetted perimeter, heated perimeter 0, no grids,
+    // no inlet or outlet loss.
+    std::optional<th::ChannelDescription> bypass;
+    // Per assembly type: the average fuel rod with the settings' ring counts.
+    std::vector<th::FuelRodDescription> fuel_rods;
+    // Per node (the reactor's node order).
+    std::vector<NodePlace> nodes;
+};
+
+// Preconditions: the problem passed load_problem and has a thermal-hydraulic description.
+[[nodiscard]] CoreLayout make_core_layout(const Problem& problem);
+
+// A sub-solve of the thermal hydraulics failed (output contract §2, exit status 5). The message
+// names the channel position (i, j) or the node position (i, j, k) and carries the sub-solve's
+// own message.
+struct ThermalHydraulicFailure {
+    std::string message;
+};
+
+// The steady thermal-hydraulic state at one set of node powers.
+struct ThermalHydraulicState {
+    // Per node: the state the cross sections are evaluated at (TM §18.1). Heated nodes: T_m and
+    // ρ_m of their cell (TM (15.13)), T_D of their rod (TM (14.10)). Reflector nodes: T_m and ρ_m
+    // of the edge or bypass state of their role (without a bypass, the inlet enthalpy at the
+    // system pressure), T_D = T_m. Every node: C_B = the inlet boron.
+    std::vector<NodeState> node_states;
+    // Per node, K; NaN at reflector nodes.
+    std::vector<double> centreline_temperature_k;
+    std::vector<double> fuel_surface_temperature_k;
+    std::vector<double> clad_surface_temperature_k;
+    // Per node, the N_f pellet then N_c cladding node temperatures of its rod, K: the start of the
+    // next pass's rod iteration. Empty at reflector nodes.
+    std::vector<std::vector<double>> ring_temperatures_k;
+    // The flow distribution of the channels and the bypass.
+    th::FlowDistributionSolution flow;
+    double inlet_enthalpy_j_per_kg = 0.0; // h(p, T_in), IAPWS-IF97 region 1
+    // Core energy balance (output contract §5): Σ P_T over the heated nodes, and
+    // Σ_c W_c (h_out,c − h_in) + W_b (h_out,b − h_in).
+    double node_power_w = 0.0;
+    double coolant_heat_w = 0.0;
+    // Rod iteration aggregates over the heated nodes: the largest iteration count and last ring
+    // temperature change, and the clamped rings summed.
+    std::size_t fuel_rod_iterations = 0;
+    double fuel_rod_temperature_change_k = 0.0;
+    std::size_t uo2_clamped_rings = 0;
+    std::size_t zircaloy_clamped_rings = 0;
+};
+
+// One thermal-hydraulic pass (TM §18.2 step 3.3), node powers in W per node: P_T = P_f (steady
+// state, TM (12.1) without decay heat); each heated node's power split by th::split_node_power
+// (TM (14.2)) into wall heat (1 − η_c) P_T and direct heat η_c P_T of its cell; th::distribute_flow
+// once (core flow, bypass fraction, h_in, outlet pressure = system pressure, the settings' split
+// and channel tolerance as both the pressure and the flow tolerance, caps 50); then
+// th::solve_fuel_rod per heated node with T_b the cell temperature, h_w the cell wall's effective
+// coefficient, the settings' rod tolerance and Doppler weight, cap 50, starting from `previous`'s
+// ring temperatures when given (else the bulk temperature). The rods run in blocks on
+// `parallelism`'s threads; the result is bit-for-bit the same for every thread count.
+// Preconditions: layout made for `problem`; node_power_w has one finite entry ≥ 0 per node, 0 at
+// reflector nodes; the problem's operating state has core conditions.
+[[nodiscard]] std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
+solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
+                         std::span<const double> node_power_w,
+                         const ThermalHydraulicState* previous, const Parallelism& parallelism);
+
+// The initial node powers of TM §18.2 step 1, W per node, summing to the thermal power, 0 at
+// reflector nodes. flat: P ∝ V^m over the heated nodes. cosine: P ∝ V^m (1/h_k) ∫ cos(π (z −
+// z_mid)/H) dz over the node's height, H the heated length and z_mid its centre.
+[[nodiscard]] std::vector<double>
+initial_node_power(const Problem& problem, const CoreLayout& layout, InitialPowerShape shape);
+
+} // namespace nts::couple

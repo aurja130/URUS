@@ -13,6 +13,9 @@ add_executable(nts_unit_tests
     common/parallel_test.cpp
     common/sha256_test.cpp
     common/units_test.cpp
+    couple/couple_fixture.cpp
+    couple/coupled_steady_state_test.cpp
+    couple/field_exchange_test.cpp
     io/library_fixture.cpp
     io/nodal_library_test.cpp
     io/output_test.cpp

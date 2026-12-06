@@ -762,4 +762,47 @@ TEST(EigenvalueSolve, ParcsRuleStopsWhenTheEigenvalueIsNotPositive) {
     EXPECT_NEAR(total_w, 1.0e6, 1.0e-9 * 1.0e6);
 }
 
+// TM §6.2 and the coupled pass: a pass whose fields are not converged keeps the outer iteration
+// going, so the solve reaches its limit without converging.
+TEST(EigenvalueSolve, UnconvergedFieldsKeepTheSolveGoing) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    const NodalUpdateHook hook = [&system](std::span<const double>, double) {
+        return NodalUpdate{
+            .record = {},
+            .system = system,
+            .coupled_pass = CoupledPassRecord{.moderator_density_change = 1.0,
+                                              .doppler_temperature_change = 1.0,
+                                              .fields_converged = false},
+        };
+    };
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    options.outer_iteration_limit = 40;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    EXPECT_FALSE(solution.convergence.converged);
+    EXPECT_EQ(solution.convergence.outer_iterations, 40);
+    EXPECT_GT(solution.convergence.coupled_passes, 0);
+}
+
+// A stop from the hook ends the solve at once and unconverged; the k_eff returned is the one the
+// hook received.
+TEST(EigenvalueSolve, HookStopEndsTheSolveAtTheEigenvalueItReceived) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    std::vector<double> k_seen;
+    const NodalUpdateHook hook = [&system, &k_seen](std::span<const double>, double k_eff) {
+        k_seen.push_back(k_eff);
+        return NodalUpdate{.record = {}, .system = system, .stop = true};
+    };
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    ASSERT_EQ(k_seen.size(), 1U);
+    EXPECT_FALSE(solution.convergence.converged);
+    EXPECT_DOUBLE_EQ(solution.k_eff, k_seen.front());
+}
+
 } // namespace nts::test

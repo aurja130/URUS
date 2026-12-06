@@ -10,7 +10,8 @@ positions come from the lattice template of the BEAVRS package in the submodule
 unrodded composition of the library's set `beavrs_full_core`.
 
 CLI: `python3 -m tools.inputs.beavrs --library <file> --kernel {hybrid,finite_difference}
---output-dir <dir>` writes `<dir>/problem.h5`.
+--output-dir <dir> [--state {hzp,hfp}]` writes `<dir>/problem.h5`. Without `--state` the problem
+is the feedback-off eigenvalue problem; with it, the coupled problem of that operating state.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ import importlib.util
 import re
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Final, Protocol, cast
 
@@ -59,6 +62,77 @@ MODERATOR_DENSITY_KG_M3: Final = 740.0  # inside the moderator_density axis [77.
 # aligned with the density axis (contract §7.3). 575 K is the BEAVRS hot full power moderator.
 MODERATOR_TEMPERATURE_K: Final = 575.0
 BORON_PPM: Final = 975.0  # the set's only boron point
+
+# Coupled operating states (plan §3 2.4). Table 1 of the BEAVRS specification, 'Performance':
+# 2250 psia, 61.5e6 kg/h core flow with 5 % bypass.
+PSI_TO_PA: Final = 6894.757293168361
+SYSTEM_PRESSURE_PSIA: Final = 2250.0
+CORE_FLOW_KG_PER_HOUR: Final = 61.5e6
+SECONDS_PER_HOUR: Final = 3600.0
+BYPASS_FRACTION: Final = 0.05  # Table 1 footnote ‡: 5 % of the core flow goes into the bypass
+# [OURS] placeholders: this model has no reflector node, so no node takes the bypass state.
+BYPASS_FLOW_AREA_M2: Final = 0.02
+BYPASS_WETTED_PERIMETER_M: Final = 0.3
+
+# BEAVRS specification geometry: Table 2 (264 fuel rods; 24 guide tube and 1 instrument tube
+# positions), Figure 2 (fuel pin radii, Sources 8-10) and Figure 4 (guide tube outer radius).
+FUEL_RODS_PER_ASSEMBLY: Final = 264
+TUBE_POSITIONS_PER_ASSEMBLY: Final = 25
+GUIDE_TUBE_OUTER_RADIUS_M: Final = 0.0060198  # Figure 4, Source 14 (Zircaloy)
+PELLET_RADIUS_M: Final = 0.0039218
+CLAD_INNER_RADIUS_M: Final = 0.0040005
+CLAD_OUTER_RADIUS_M: Final = 0.0045720
+# Grid spacers: bottom and top elevations in cm (BEAVRS specification §2.3, axial table).
+# Grids 1 and 8 are the end grids, grids 2-7 the intermediate ones.
+GRID_SPANS_CM: Final = (
+    (37.1621, 40.5200),
+    (98.0250, 103.740),
+    (150.222, 155.937),
+    (202.419, 208.134),
+    (254.616, 260.331),
+    (306.813, 312.528),
+    (359.010, 364.725),
+    (411.806, 415.164),
+)
+
+# Model choices of the coupled runs (plan §8.1); [OURS] where marked.
+FRICTION_COEFFICIENT: Final = 0.204  # MC-2: CTF's a with the exponent b below
+FRICTION_EXPONENT: Final = 0.2  # MC-2
+NOZZLE_LOSS_COEFFICIENT: Final = 0.0  # MC-8
+END_GRID_LOSS_COEFFICIENT: Final = 0.9070  # MC-1: VERA Watts Bar Unit 1 end grids
+MID_GRID_LOSS_COEFFICIENT: Final = 0.9065  # MC-1: mid grids
+# [OURS]: the 2.4 % enriched pellet of Table 5 (10.29748 g/cc) stands for the one assembly type.
+FUEL_DENSITY_KG_M3: Final = 10297.48
+GAP_CONDUCTANCE_W_M2_K: Final = 1.0e4  # MC-9: NUREG Table 2-10, constant
+# [OURS]: without relaxation the hot full power passes oscillate (after 200 passes the moderator
+# density still changes by 8 % and the Doppler temperature by 24 % per pass); with 0.5 the
+# release build converges in 13 passes, with 0.3 in 18.
+POWER_RELAXATION: Final = 0.5
+
+
+class BeavrsState(StrEnum):
+    """The coupled operating states: hot zero power and hot full power."""
+
+    HOT_ZERO_POWER = "hzp"
+    HOT_FULL_POWER = "hfp"
+
+
+@dataclass(frozen=True)
+class StateConditions:
+    """Thermal power and inlet temperature of an operating state."""
+
+    thermal_power_w: float
+    inlet_temperature_f: float
+
+
+# Hot zero power: 25 MWth at 560 °F (plan §3 2.4, BEAVRS Table 21). Hot full power: 3411 MWth
+# at 561.6 °F (Table 25, the 100 % rows).
+STATE_CONDITIONS: Final = {
+    BeavrsState.HOT_ZERO_POWER: StateConditions(thermal_power_w=25.0e6, inlet_temperature_f=560.0),
+    BeavrsState.HOT_FULL_POWER: StateConditions(
+        thermal_power_w=3411.0e6, inlet_temperature_f=561.6
+    ),
+}
 
 
 class _Template(Protocol):
@@ -165,7 +239,73 @@ def mesh_widths_cm(
     )
 
 
-def _reactor(library: Path) -> pi.ReactorDocument:
+def fahrenheit_to_kelvin(fahrenheit: float) -> float:
+    """Temperature in K from °F: (F - 32) · 5/9 + 273.15."""
+    return (fahrenheit - 32.0) * 5.0 / 9.0 + 273.15
+
+
+def _axial_extent_cm(library: Path) -> tuple[float, float]:
+    """Lower and upper z of the tally mesh in cm: the heated length of the core."""
+    with h5py.File(str(library), "r") as raw:
+        mesh = cast(_Attributed, raw[MESH_NAME])
+        lower_left = np.asarray(mesh.attrs["lower_left"], dtype=np.float64)
+        upper_right = np.asarray(mesh.attrs["upper_right"], dtype=np.float64)
+    return float(lower_left[2]), float(upper_right[2])
+
+
+def heated_grids(library: Path) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Grid elevations (m above the bottom of the heated length) and loss coefficients.
+
+    A grid counts when its mid elevation lies in the heated length; grid 8, above the top of
+    the active fuel, is left out.
+    """
+    bottom_cm, top_cm = _axial_extent_cm(library)
+    last = len(GRID_SPANS_CM) - 1
+    elevations: list[float] = []
+    losses: list[float] = []
+    for index, (low_cm, high_cm) in enumerate(GRID_SPANS_CM):
+        mid_cm = 0.5 * (low_cm + high_cm)
+        if bottom_cm <= mid_cm <= top_cm:
+            elevations.append((mid_cm - bottom_cm) / 100.0)
+            is_end = index in (0, last)
+            losses.append(END_GRID_LOSS_COEFFICIENT if is_end else MID_GRID_LOSS_COEFFICIENT)
+    return tuple(elevations), tuple(losses)
+
+
+def thermal_hydraulics(library: Path) -> pi.ThermalHydraulics:
+    """The coolant description of the coupled runs: 193 channels, every layer heated."""
+    channel_map = np.full((MESH_Y, MESH_X), -1, dtype=np.int64)  # [y][x]
+    channel_map[fuel_mask(core_lattice_template())] = 0
+    grid_elevation_m, grid_loss_coefficient = heated_grids(library)
+    assembly = pi.AssemblyType(
+        fuel_rod_count=FUEL_RODS_PER_ASSEMBLY,
+        guide_tube_count=TUBE_POSITIONS_PER_ASSEMBLY,
+        guide_tube_outer_radius_m=GUIDE_TUBE_OUTER_RADIUS_M,
+        pellet_radius_m=PELLET_RADIUS_M,
+        clad_inner_radius_m=CLAD_INNER_RADIUS_M,
+        clad_outer_radius_m=CLAD_OUTER_RADIUS_M,
+        grid_elevation_m=grid_elevation_m,
+        grid_loss_coefficient=grid_loss_coefficient,
+        inlet_loss_coefficient=NOZZLE_LOSS_COEFFICIENT,
+        outlet_loss_coefficient=NOZZLE_LOSS_COEFFICIENT,
+        fuel_conductivity_model=pi.FuelConductivityModel.FINK,
+        fuel_density_kg_m3=FUEL_DENSITY_KG_M3,
+        clad_conductivity_model=pi.CladConductivityModel.MATPRO,
+        gap_model=pi.GapModel.CONSTANT,
+        gap_conductance=GAP_CONDUCTANCE_W_M2_K,
+    )
+    return pi.ThermalHydraulics(
+        channel_map=channel_map,
+        first_heated_layer=0,
+        last_heated_layer=MESH_Z - 1,
+        bypass_fraction=BYPASS_FRACTION,
+        bypass_flow_area_m2=BYPASS_FLOW_AREA_M2,
+        bypass_wetted_perimeter_m=BYPASS_WETTED_PERIMETER_M,
+        assembly_types=(assembly,),
+    )
+
+
+def _reactor(library: Path, thermal: pi.ThermalHydraulics | None = None) -> pi.ReactorDocument:
     """The BEAVRS reactor: the fuel map on the 15 x 15 x 17 mesh, vacuum on every face."""
     nodes = fuel_nodes(fuel_mask(core_lattice_template()))
     composition_map = np.full((MESH_Z, MESH_Y, MESH_X), -1, dtype=np.int64)  # [z][y][x]
@@ -192,31 +332,62 @@ def _reactor(library: Path) -> pi.ReactorDocument:
             exterior=vacuum,
         ),
         library=pi.LibraryBinding(library_file=library.resolve(), compositions=compositions),
+        thermal_hydraulics=thermal,
     )
 
 
-def problem(library: Path, kernel: pi.KernelChoice) -> pi.ProblemInput:
-    """The BEAVRS problem at its operating state, with the adjoint flux (TM §9.1)."""
+def _coupled_state(conditions: StateConditions) -> pi.OperatingStateDocument:
+    """The operating state of a coupled run: feedback-1 members, boron, no node states."""
     state = pi.OperatingState(
-        thermal_power_w=THERMAL_POWER_W,
-        doppler_temperature_k=FUEL_TEMPERATURE_K,
-        moderator_density_kg_m3=MODERATOR_DENSITY_KG_M3,
-        moderator_temperature_k=MODERATOR_TEMPERATURE_K,
+        thermal_power_w=conditions.thermal_power_w,
         boron_ppm=BORON_PPM,
+        system_pressure_pa=SYSTEM_PRESSURE_PSIA * PSI_TO_PA,
+        inlet_temperature_k=fahrenheit_to_kelvin(conditions.inlet_temperature_f),
+        core_flow_kg_s=CORE_FLOW_KG_PER_HOUR / SECONDS_PER_HOUR,
     )
-    settings = pi.SettingsDocument(solver_options=pi.SolverOptions(kernel=kernel, adjoint=True))
+    return pi.OperatingStateDocument(operating_state=state)
+
+
+def problem(
+    library: Path, kernel: pi.KernelChoice, state: BeavrsState | None = None
+) -> pi.ProblemInput:
+    """The BEAVRS problem with the adjoint flux (TM §9.1): feedback off, or coupled at `state`."""
+    solver_options = pi.SolverOptions(kernel=kernel, adjoint=True)
+    if state is None:
+        operating = pi.OperatingState(
+            thermal_power_w=THERMAL_POWER_W,
+            doppler_temperature_k=FUEL_TEMPERATURE_K,
+            moderator_density_kg_m3=MODERATOR_DENSITY_KG_M3,
+            moderator_temperature_k=MODERATOR_TEMPERATURE_K,
+            boron_ppm=BORON_PPM,
+        )
+        return pi.ProblemInput(
+            reactor=_reactor(library),
+            operating_state=pi.OperatingStateDocument(operating_state=operating),
+            settings=pi.SettingsDocument(solver_options=solver_options),
+        )
     return pi.ProblemInput(
-        reactor=_reactor(library),
-        operating_state=pi.OperatingStateDocument(operating_state=state),
-        settings=settings,
+        reactor=_reactor(library, thermal_hydraulics(library)),
+        operating_state=_coupled_state(STATE_CONDITIONS[state]),
+        settings=pi.SettingsDocument(
+            solver_options=solver_options,
+            coupling_options=pi.CouplingOptions(
+                feedback=True,
+                friction_coefficient=FRICTION_COEFFICIENT,
+                friction_exponent=FRICTION_EXPONENT,
+                power_relaxation=POWER_RELAXATION,
+            ),
+        ),
     )
 
 
-def write_beavrs(output_dir: Path, library: Path, kernel: pi.KernelChoice) -> Path:
+def write_beavrs(
+    output_dir: Path, library: Path, kernel: pi.KernelChoice, state: BeavrsState | None = None
+) -> Path:
     """Write the BEAVRS problem input into `output_dir`; return its path."""
     output_dir.mkdir(parents=True, exist_ok=True)
     problem_path = output_dir / PROBLEM_FILE
-    pi.write_problem_input(problem(library, kernel), problem_path)
+    pi.write_problem_input(problem(library, kernel, state), problem_path)
     return problem_path
 
 
@@ -232,8 +403,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[pi.KernelChoice.HYBRID.value, pi.KernelChoice.FINITE_DIFFERENCE.value],
     )
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--state",
+        choices=[state.value for state in BeavrsState],
+        default=None,
+        help="coupled operating state; omit for the feedback-off problem",
+    )
     args = parser.parse_args(argv)
-    write_beavrs(args.output_dir, args.library, pi.KernelChoice(args.kernel))
+    state = BeavrsState(args.state) if args.state is not None else None
+    write_beavrs(args.output_dir, args.library, pi.KernelChoice(args.kernel), state)
     return 0
 
 

@@ -20,6 +20,8 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -161,40 +163,58 @@ protected:
         return result;
     }
 
-    // Writes the BEAVRS problem with `kernel`, runs urus on it and checks the solution.
-    void run_beavrs(const std::string& kernel) {
-        const std::string problem_dir = "problem_" + kernel;
-        const std::string write_command = std::format(
-            "cd {} && {} -m tools.inputs.beavrs --library {} --kernel {} "
-            "--output-dir {}",
-            shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE),
-            shell_quote(NTS_PRESENT_LIBRARY), kernel, shell_quote((root_ / problem_dir).string()));
-        const RunResult written = run_shell(write_command, "write_" + kernel);
-        ASSERT_EQ(written.status, status_ok) << written.err;
+    // Writes the BEAVRS problem with `kernel` and, when `state` is not empty, the coupled
+    // operating state of that name; runs urus on it, checks the solution and returns its k_eff
+    // (NaN when a fatal check failed before it was read).
+    double run_beavrs(const std::string& kernel, const std::string& state = "") {
+        const std::string tag = state.empty() ? kernel : kernel + "_" + state;
+        const std::string problem_dir = "problem_" + tag;
+        const std::string state_option = state.empty() ? "" : " --state " + state;
+        const std::string write_command =
+            std::format("cd {} && {} -m tools.inputs.beavrs --library {} --kernel {} "
+                        "--output-dir {}{}",
+                        shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE),
+                        shell_quote(NTS_PRESENT_LIBRARY), kernel,
+                        shell_quote((root_ / problem_dir).string()), state_option);
+        const RunResult written = run_shell(write_command, "write_" + tag);
+        EXPECT_EQ(written.status, status_ok) << written.err;
+        if (written.status != status_ok) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
 
         const std::string input = (root_ / problem_dir / "problem.h5").string();
-        const std::string output_name = kernel + ".h5";
+        const std::string output_name = tag + ".h5";
         const std::string run_command =
             std::format("cd {} && {} {} -o {} --threads {}", shell_quote(root_.string()),
                         shell_quote(NTS_URUS_EXECUTABLE), shell_quote(input),
                         shell_quote(output_name), NTS_TEST_THREADS);
-        const RunResult run = run_shell(run_command, "run_" + kernel);
-        ASSERT_EQ(run.status, status_ok) << run.err;
+        const RunResult run = run_shell(run_command, "run_" + tag);
+        EXPECT_EQ(run.status, status_ok) << run.err;
+        if (run.status != status_ok) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
         EXPECT_NE(run.out.find("k_eff = "), std::string::npos);
         EXPECT_NE(run.out.find("adjoint k_eff = "), std::string::npos);
         EXPECT_NE(run.out.find("eigenvalue difference = "), std::string::npos);
         EXPECT_NE(run.out.find("adjoint converged = true"), std::string::npos) << run.out;
 
         const fs::path output = root_ / output_name;
-        ASSERT_TRUE(fs::exists(output));
+        EXPECT_TRUE(fs::exists(output));
+        if (!fs::exists(output)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
         const H5::H5File file(output.string(), H5F_ACC_RDONLY);
         const H5::Group root = file.openGroup("/");
         expect_adjoint_solution(root, kernel);
+        if (!state.empty()) {
+            expect_coupled_solution(root, state);
+        }
+        return scalar_double(root.openGroup("eigenvalue"), "k_eff");
     }
 
     // Checks the adjoint members of docs/contracts/output.md §4-§6 on the BEAVRS core.
     static void expect_adjoint_solution(const H5::Group& root, const std::string& kernel) {
-        EXPECT_EQ(int_attribute(root, "format_version"), 2);
+        EXPECT_EQ(int_attribute(root, "format_version"), 3);
         const H5::Group eigenvalue = root.openGroup("eigenvalue");
         const double k_eff = scalar_double(eigenvalue, "k_eff");
         const double adjoint_k_eff = scalar_double(eigenvalue, "adjoint_k_eff");
@@ -319,6 +339,42 @@ protected:
                                         std::format("{:.3e}", difference));
     }
 
+    // Checks the coupled members of docs/contracts/output.md §5-§6 at the operating state `state`:
+    // the coupled solve converged within the default field tolerance 5e-4 (problem input contract
+    // §8), and the coolant balance closes to 1e-12 of the node power (plan §5, energy balance).
+    static void expect_coupled_solution(const H5::Group& root, const std::string& state) {
+        const H5::Group coupled = root.openGroup("run_record").openGroup("coupled_convergence");
+        EXPECT_GT(scalar_int(coupled, "coupled_passes"), 0);
+        EXPECT_EQ(scalar_int(coupled, "fields_converged"), 1);
+        EXPECT_LE(scalar_double(coupled, "moderator_density_change"), 5e-4);
+        EXPECT_LE(scalar_double(coupled, "doppler_temperature_change"), 5e-4);
+
+        const H5::Group thermal = root.openGroup("thermal_hydraulics");
+        EXPECT_EQ(element_count(thermal.openDataSet("channel_inlet_flow")), fuel_nodes_per_plane);
+        EXPECT_GT(scalar_double(thermal, "bypass_flow"), 0.0);
+        const double imbalance =
+            scalar_double(thermal.openGroup("energy_balance"), "relative_imbalance");
+        EXPECT_LE(std::abs(imbalance), 1e-12);
+
+        const std::vector<std::int64_t> clamps =
+            integers(root.openGroup("run_record").openGroup("table_clamps"), "counts");
+        std::cout << std::format(
+            "[beavrs {}] coupled passes = {}, moderator density change = {:.3e}, doppler "
+            "temperature change = {:.3e}, relative imbalance = {:.3e}\n"
+            "[beavrs {}] table clamps = {}, UO2 clamped rings = {}, Zircaloy clamped rings = {}, "
+            "friction out of range = {}, Dittus-Boelter out of range = {}, Thom out of range = "
+            "{}, two-phase cells = {}, nucleate boiling cells = {}\n",
+            state, scalar_int(coupled, "coupled_passes"),
+            scalar_double(coupled, "moderator_density_change"),
+            scalar_double(coupled, "doppler_temperature_change"), imbalance, state,
+            std::accumulate(clamps.begin(), clamps.end(), std::int64_t{0}),
+            scalar_int(coupled, "uo2_clamped_rings"), scalar_int(coupled, "zircaloy_clamped_rings"),
+            scalar_int(coupled, "friction_out_of_range"),
+            scalar_int(coupled, "dittus_boelter_out_of_range"),
+            scalar_int(coupled, "thom_out_of_range"), scalar_int(coupled, "two_phase_cells"),
+            scalar_int(coupled, "nucleate_boiling_cells"));
+    }
+
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): TEST_F bodies are subclasses
     fs::path root_;
 };
@@ -329,6 +385,16 @@ TEST_F(BeavrsEndToEnd, HybridKernelSolvesTheCoreWithAnAdjoint) {
 
 TEST_F(BeavrsEndToEnd, FiniteDifferenceKernelSolvesTheCoreWithAnAdjoint) {
     run_beavrs("finite_difference");
+}
+
+// Plan §3 2.4: both coupled states converge at the production tolerances, and the fuel and
+// coolant temperature rise of hot full power lowers k_eff (a positive power defect, TM §19.2).
+TEST_F(BeavrsEndToEnd, HotZeroAndFullPowerCoupledSolvesConvergeAndPowerLowersK) {
+    const double hot_zero_power_k = run_beavrs("hybrid", "hzp");
+    const double hot_full_power_k = run_beavrs("hybrid", "hfp");
+    EXPECT_GT(hot_zero_power_k, hot_full_power_k);
+    std::cout << std::format("[beavrs] power defect = {:.1f} pcm\n",
+                             1e5 * ((1.0 / hot_full_power_k) - (1.0 / hot_zero_power_k)));
 }
 
 } // namespace

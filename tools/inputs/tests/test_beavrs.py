@@ -246,3 +246,112 @@ def test_state_lies_inside_the_library_axes() -> None:
     ):
         points = _axis(axis)
         assert points[0] <= point <= points[-1], axis
+
+
+def test_fahrenheit_converts_to_kelvin_at_the_table_inlets() -> None:
+    assert beavrs.fahrenheit_to_kelvin(32.0) == pytest.approx(273.15)
+    assert beavrs.fahrenheit_to_kelvin(560.0) == pytest.approx(566.4833, abs=1e-4)
+    assert beavrs.fahrenheit_to_kelvin(561.6) == pytest.approx(567.3722, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("state", "power_w", "inlet_k"),
+    [
+        (beavrs.BeavrsState.HOT_ZERO_POWER, 25.0e6, 566.4833),
+        (beavrs.BeavrsState.HOT_FULL_POWER, 3411.0e6, 567.3722),
+    ],
+)
+def test_coupled_state_carries_the_table_conditions_and_no_node_states(
+    tmp_path: Path, state: beavrs.BeavrsState, power_w: float, inlet_k: float
+) -> None:
+    path = beavrs.write_beavrs(tmp_path, LIBRARY, pi.KernelChoice.HYBRID, state)
+    operating = pi.read_problem_input(path).operating_state.operating_state
+
+    assert float(np.asarray(operating.thermal_power_w)) == pytest.approx(power_w)
+    assert float(np.asarray(operating.boron_ppm)) == pytest.approx(975.0)
+    # 2250 psia at 6894.757293168361 Pa per psi, and 61.5e6 kg/h at 3600 s per hour.
+    assert float(np.asarray(operating.system_pressure_pa)) == pytest.approx(15.5132e6, rel=1e-5)
+    assert float(np.asarray(operating.inlet_temperature_k)) == pytest.approx(inlet_k, abs=1e-3)
+    assert float(np.asarray(operating.core_flow_kg_s)) == pytest.approx(17083.33, rel=1e-5)
+    assert operating.doppler_temperature_k is None
+    assert operating.moderator_density_kg_m3 is None
+    assert operating.moderator_temperature_k is None
+
+
+@pytest.mark.parametrize(
+    "state", [beavrs.BeavrsState.HOT_ZERO_POWER, beavrs.BeavrsState.HOT_FULL_POWER]
+)
+def test_coupled_settings_turn_the_feedback_on_with_the_friction_law(
+    tmp_path: Path, state: beavrs.BeavrsState
+) -> None:
+    path = beavrs.write_beavrs(tmp_path, LIBRARY, pi.KernelChoice.HYBRID, state)
+    problem = pi.read_problem_input(path)
+    assert problem.settings is not None
+    coupling = problem.settings.coupling_options
+
+    assert coupling.feedback
+    assert coupling.friction_coefficient == pytest.approx(0.204)
+    assert coupling.friction_exponent == pytest.approx(0.2)
+    assert problem.settings.solver_options.adjoint is True
+
+
+def test_coupled_channels_fill_the_fuel_positions_with_every_layer_heated(tmp_path: Path) -> None:
+    path = beavrs.write_beavrs(
+        tmp_path, LIBRARY, pi.KernelChoice.HYBRID, beavrs.BeavrsState.HOT_FULL_POWER
+    )
+    thermal = pi.read_problem_input(path).reactor.thermal_hydraulics
+    assert thermal is not None
+    channel_map = thermal.channel_map
+    mask = _mask()
+
+    assert channel_map.shape == (15, 15)
+    assert np.array_equal(channel_map >= 0, mask)
+    assert int(np.count_nonzero(channel_map >= 0)) == beavrs.FUEL_POSITIONS == 193
+    assert (thermal.first_heated_layer, thermal.last_heated_layer) == (0, 16)
+    assert thermal.bypass_fraction == pytest.approx(0.05)
+    assert thermal.bypass_flow_area_m2 == pytest.approx(0.02)
+    assert thermal.bypass_wetted_perimeter_m == pytest.approx(0.3)
+    assert len(thermal.assembly_types) == 1
+
+
+def test_coupled_grids_lie_in_the_heated_length_with_the_mc1_losses(tmp_path: Path) -> None:
+    path = beavrs.write_beavrs(
+        tmp_path, LIBRARY, pi.KernelChoice.HYBRID, beavrs.BeavrsState.HOT_FULL_POWER
+    )
+    problem = pi.read_problem_input(path)
+    thermal = problem.reactor.thermal_hydraulics
+    assert thermal is not None
+    (assembly,) = thermal.assembly_types
+    height_m = sum(problem.reactor.reactor.width_z_cm) / 100.0
+    elevations = np.asarray(assembly.grid_elevation_m, dtype=np.float64)
+    losses = np.asarray(assembly.grid_loss_coefficient, dtype=np.float64)
+
+    # Grid 8 (mid 413.5 cm) lies above the top of the active fuel (402.508 cm) and is left out.
+    assert elevations.size == 7
+    assert np.all((elevations > 0.0) & (elevations < height_m))
+    assert np.all(np.diff(elevations) > 0.0)
+    # The mid of grid 1 is 38.841 cm, 2.093 cm above the bottom of the mesh at 36.748 cm.
+    assert elevations[0] == pytest.approx(0.0209305, abs=1e-9)
+    assert elevations[-1] == pytest.approx(3.251195, abs=1e-9)
+    assert losses[0] == pytest.approx(0.9070)
+    assert np.allclose(losses[1:], 0.9065)
+
+
+def test_cli_writes_the_coupled_hot_zero_power_problem(tmp_path: Path) -> None:
+    status = beavrs.main(
+        [
+            "--library",
+            str(LIBRARY),
+            "--kernel",
+            "hybrid",
+            "--output-dir",
+            str(tmp_path),
+            "--state",
+            "hzp",
+        ]
+    )
+    assert status == 0
+    problem = pi.read_problem_input(tmp_path / beavrs.PROBLEM_FILE)
+    assert problem.settings is not None
+    assert problem.settings.coupling_options.feedback
+    assert problem.reactor.thermal_hydraulics is not None

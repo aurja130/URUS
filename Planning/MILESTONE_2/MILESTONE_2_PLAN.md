@@ -420,7 +420,10 @@ iteration cap exercised.
 **State.** Contract frozen 2026-12-06 on `milestone-2.4` (Proposals 4 and 5 adopted the same
 day). Building. Problem input version 3 read and written (engine reader, Python writer, every
 test input migrated); feedback-0 runs from version-3 inputs bit-identical with `5c6d678` on the
-thirteen end-to-end cases and both BEAVRS kernels (provenance aside).
+thirteen end-to-end cases and both BEAVRS kernels (provenance aside). Field exchange, the coupled
+steady state with every kernel, output version 3 and `urus` (exit status 5) built with their
+unit tests; feedback-0 outputs again bit-identical with `5c6d678` apart from the new version-3
+members. Next: the library subset, the verification and second cores, the BEAVRS feedback runs.
 
 **Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state);
 `SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
@@ -502,8 +505,10 @@ happens only in the field exchange, through named functions with unit tests
   from the DM1 development library (format 2, set `beavrs_assemblies`, axes T_D 4, ρ_m 8, T_m 6,
   C_B 6 points), the cross sections of the compositions the second core needs plus one made-up
   reflector composition, constant over the states and labelled made up in its provenance (the
-  IAEA two-dimensional PWR benchmark reflector: D₁ 2.0, D₂ 0.3 cm, Σ_a1 0, Σ_a2 0.01, Σ₁₂
-  0.04 cm⁻¹, νΣ_f 0), committed in the submodule as `second_core_library.hdf5` (≤ 5 MB), then
+  IAEA two-dimensional PWR benchmark reflector: D₁ 2.0, D₂ 0.3 cm, Σ_a1 1e-6, Σ_a2 0.01, Σ₁₂
+  0.04 cm⁻¹, νΣ_f 0; amended 2026-12-06, was Σ_a1 0, which the library contract refuses since
+  Σ_a must be positive; the fast removal changes by 2.5e-5 relative), committed in the
+  submodule as `second_core_library.hdf5` (≤ 5 MB), then
   the pointer updated here. `tools/inputs/` writes the second core (69 fuel positions of a 9 × 9
   map with three positions excluded at each corner, a reflector ring, quarter-symmetric, a
   bottom and a top reflector layer, heated layers of non-uniform heights in three axial zones,
@@ -732,6 +737,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | Proposal 5 adopted by the Captain: the coupled convergence test also tests the Doppler temperature with the relative test of §2.1 (a departure from PARCS §10.1, rationale in TM §18.2 at the 2.4 freeze). Proposal 4 still open. |
 | 2026-12-06 | Proposal 4 adopted by the Captain with the data source of §1.2: a committed subset of the DM1 development library and a made-up reflector until DM1.6 closes, then a production-library subset and the DM1.6 reflectors. |
 | 2026-12-06 | 2.4 started on `milestone-2.4` (from `milestone-2`); contract frozen (§3 2.4): problem input and output contracts format version 3; TM §18 amended (reflector-node states, one rod pass per coupled pass, the Doppler test, the relaxation formula, the adjoint as step 6). Freeze-time changes to §5: the zero-power row compares against the coupled run's own node states at 1e-6 W, not the inlet state; rows added for consistency at power, feedback off, thread count and the reflector states and initial shapes; the second-core library is committed in the submodule (`second_core_library.hdf5`), not in `tests/data/`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest` and `Coupling`; `ReactorDescription`, `OperatingState`, `SolverOptions`, `InputValidation`, `InputWriter`, `InputDocuments` and `ProblemInput`; `FieldOutput`, `RunRecord`, `BalanceChecks` and `Results` partial. `CoreThermalHydraulics` stays implemented: 2.4 builds none of its children. |
+| 2026-12-06 | 2.4 implementation-time changes. §3 2.4: the made-up reflector's Σ_a1 is 1e-6 cm⁻¹, not 0 (the library contract requires Σ_a > 0). The verification core's heated layers are 25, 35, 30 and 30 cm: with a 45 cm layer among 30 cm ones the nodal iteration of the hybrid, NEM and ANM kernels diverges on it already with feedback off (fission source not positive after 60–90 outer iterations, 190 dominance-loss faces; finite differences converge; a 40 cm layer converges in 788 outer iterations, uniform fuel or equal layers converge), so the case stays inside what the milestone-1 nodal iteration solves; the observation goes to the Captain at the 2.4 report. The BEAVRS coupled problems set power relaxation 0.5 [OURS]: without relaxation hot full power oscillates (after 200 passes the moderator density changes by 8 % and the Doppler temperature by 24 % per pass); with 0.5 it converges in 13 passes. §5 zero-power row: the core energy balance is not checked at 1e-6 W, where the coolant heat is round-off (about 1e-7 W). |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

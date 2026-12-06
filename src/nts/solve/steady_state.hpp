@@ -8,6 +8,7 @@
 // eigenvalue problem with the coupling corrections of the nodal kernels, and the flux scaled to
 // the thermal power (TM §3.3, §4, §6).
 
+#include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
@@ -50,6 +51,30 @@ inline constexpr double minimum_wielandt_shift = 1.0e-6;
 // "cross sections".
 [[nodiscard]] Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& options,
                                          std::span<const NodeCrossSections> cross_sections);
+
+// The node powers of a flux (TM Eq. (3.10)): P^m = V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2), scaled by
+// `scale` so that Σ_m P^m = thermal_power_w. `flux` is unscaled (unknown_index layout).
+struct NodePowers {
+    std::vector<double> volume_cm3; // per node: h_x h_y h_z
+    std::vector<double> power_w;    // per node, scaled, W
+    double scale = 0.0;             // thermal_power_w / Σ_m V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2)
+};
+
+// Precondition: cross_sections.size() == reactor.node_count(); thermal_power_w > 0.
+[[nodiscard]] NodePowers node_powers(const ReactorDescription& reactor,
+                                     std::span<const NodeCrossSections> cross_sections,
+                                     std::span<const double> flux, double thermal_power_w,
+                                     const Parallelism& parallelism);
+
+// Assembles the steady state from the eigenvalue solution `eigen` (flux unscaled): the flux is
+// scaled by the factor of node_powers, and with options.adjoint and a converged solve the adjoint
+// is solved (TM Eq. (9.1)) on eigen.final_system, or on `initial_system` when there is none.
+[[nodiscard]] SteadyState finish_steady_state(const ReactorDescription& reactor,
+                                              std::span<const NodeCrossSections> cross_sections,
+                                              const SolverOptions& options, double thermal_power_w,
+                                              const CmfdSystem& initial_system,
+                                              EigenvalueSolution eigen,
+                                              const Parallelism& parallelism);
 
 // Builds the coupling (make_cmfd_coupling), the system (assemble_cmfd_system), solves the
 // eigenvalue (solve_eigenvalue with `options`) and scales the flux to `thermal_power_w`. For a

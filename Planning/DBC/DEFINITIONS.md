@@ -164,6 +164,12 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | coupled pass | One round of the steady coupled solve at a nodal-update point of the eigenvalue iteration: the nodal update (nodal kernels), the node powers from the flux, the thermal-hydraulics, the new node states and cross sections, and the rebuilt coarse-mesh system. | TM §18.2; milestone 2 plan §3 2.4 |
 | field test | The test after a coupled pass that the largest relative change of moderator density and of Doppler temperature over all nodes is at most the field tolerance; the eigenvalue tests count only at the outer iteration right after a pass that met it. The Doppler part departs from PARCS (Proposal 5). | TM §18.2 step 4; Captain, 2026-12-06 (Proposal 5) |
 | thermal-hydraulic failure | A coupled run stopped because a channel, the flow split or a fuel rod returned an error (a water state out of range, dryout, flow reversal or a reached iteration cap); exit status 5, no output. | Output contract §2; milestone 2 plan §3 2.4 |
+| nodal-update point | An outer iteration at which the eigenvalue solve calls its update: every nodal update period of outer iterations, and when the eigenvalue tests hold. With a nodal kernel it updates the coupling corrections; in a coupled steady state it runs a coupled pass, with every kernel. | TM §6.1, §18.2 step 3; milestone 2 plan §3 2.4 |
+| initial power shape | The node powers the coupled steady state starts from: flat (proportional to node volume) or cosine over the heated length, at the core power, zero at reflector nodes. | TM §18.2 step 1; Problem input contract §8 |
+| power relaxation | The under-relaxation of the node powers handed to the thermal-hydraulics, P ← ω P_new + (1 − ω) P_old with the normalized powers of this and the previous coupled pass; off by default (PARCS has none). | TM §18.2; Dem Eq. (6.26); milestone 2 plan §3 2.4 |
+| loop initialization | Filling the primary loop from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop, at the end of the coupled steady state. | TM §17.6, §18.2 step 5 |
+| largest coupling-correction ratio, `largest_coupling_correction_ratio` | The largest \|D̂_g\| / D̃_g after the last update of the coupling corrections, over the face-group pairs with D̃_g > 0; 0 when there was none. Reported in the convergence state as a measure of how far the nodal corrections pull the finite-difference couplings. | TM §18.4; Output contract §6 |
+| solve wall time, `solve_wall_time` | The wall-clock time of the solve alone, from the start of the steady state to its result, without reading the input or writing the output; recorded in the provenance. | Vision P8; Output contract §6 |
 | core energy balance | The relative difference between the summed thermal power of the heated nodes and the heat the coolant carries away, Σ W (h_out − h_in) over the channels and the bypass. | TM §14.5, (15.8); output contract §5 |
 | node power | The fission power of a node plus its decay heat. | TM §3.3, §12.1 |
 | step-mean heat | The heat delivered to fuel and coolant averaged over a step, so that generated and delivered energy balance. | TM §18.3, Eq. (18.1) |
@@ -181,7 +187,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | balance check | A neutron, energy or mass balance evaluated and reported with its residual. | TM §17.9, §18.3 |
 | solution field | A quantity defined on nodes or pins at one time. | Vision §1 |
 | time history | A quantity sampled over a transient. | Vision §1 |
-| second core | A core other than BEAVRS, with its own size, layout and axial zoning, on which every new capability also runs verification checks (Project plan §2 item 3). | Milestone 2 plan §1.2 Proposal 4 (draft, 2026-12-01) |
+| second core | A core other than BEAVRS, with its own size, layout and axial zoning, on which every new capability also runs verification checks (Project plan §2 item 3). | Milestone 2 plan §1.2 Proposal 4; Captain, 2026-12-06 |
+| second-core library | The library file of the second core and the verification core: the cross sections and discontinuity factors of the second core's compositions copied from the development library, plus one made-up reflector composition labelled made up in its provenance; no xenon or samarium data. | Milestone 2 plan §3 2.4, 2026-12-06 |
+| reflector ring | The positions around the fuel of a core map that hold the reflector composition: every position outside the fuel with a fuel position among its eight neighbours. | Milestone 2 plan §3 2.4, 2026-12-06 |
+| verification core | A 5 × 5 × 6 core on the second-core library for the coupled verification checks: 3 × 3 fuel positions inside a reflector ring, a bottom and a top reflector layer, four heated layers of 25, 35, 30 and 30 cm, run at the verification tolerances. | Milestone 2 plan §3 2.4, 2026-12-06 |
 
 ## Input, knobs and data
 

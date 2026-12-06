@@ -4,12 +4,15 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/build_info.hpp"
+#include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/th/coolant_channel.hpp"
+#include "nts/th/flow_distribution.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
@@ -125,8 +128,105 @@ nts::RunRecord test_record(const nts::SteadyState& state, const nts::ClampCounts
     record.library = {.file = "/cases/library.h5", .sha256 = std::string(64, 'd')};
     record.build = nts::build_info();
     record.wall_time_s = 1.5;
+    record.solve_wall_time_s = 0.75;
     record.threads = 3;
     return record;
+}
+
+// The node states of the test reactor, one per node, each value distinct so that scattering is
+// checked.
+std::vector<nts::NodeState> test_node_states(const nts::ReactorDescription& reactor) {
+    std::vector<nts::NodeState> states(reactor.node_count());
+    for (std::size_t node = 0; node < states.size(); ++node) {
+        const auto index = static_cast<double>(node);
+        states[node] = {.doppler_temperature_k = 900.0 + index,
+                        .moderator_density_kg_m3 = 700.0 + index,
+                        .moderator_temperature_k = 560.0 + index,
+                        .boron_ppm = 1000.0 + index};
+    }
+    return states;
+}
+
+// The layout of a two-channel core on the test reactor: channels at positions 0 and 4, that is
+// at (i, j) = (0, 0) and (1, 1).
+nts::couple::CoreLayout test_layout() {
+    nts::couple::CoreLayout layout;
+    layout.channel_positions = {0, 4};
+    return layout;
+}
+
+// Thermal-hydraulic results of the test layout with the values the output tests check. The
+// bypass holds counts that the channel sums and maxima must include.
+nts::couple::ThermalHydraulicState test_thermal(const nts::ReactorDescription& reactor) {
+    nts::couple::ThermalHydraulicState thermal;
+    const std::size_t nodes = reactor.node_count();
+    thermal.node_states = test_node_states(reactor);
+    thermal.centreline_temperature_k.resize(nodes);
+    thermal.fuel_surface_temperature_k.resize(nodes);
+    thermal.clad_surface_temperature_k.resize(nodes);
+    for (std::size_t node = 0; node < nodes; ++node) {
+        const auto index = static_cast<double>(node);
+        thermal.centreline_temperature_k[node] = 1000.0 + index;
+        thermal.fuel_surface_temperature_k[node] = 900.0 + index;
+        thermal.clad_surface_temperature_k[node] = 600.0 + index;
+    }
+    nts::th::FlowDistributionSolution& flow = thermal.flow;
+    flow.mass_flow_kg_per_s = {2.0, 3.0};
+    flow.channels.resize(2);
+    flow.channels[0].edge_enthalpy_j_per_kg = {1.0e6, 1.6e6};
+    flow.channels[0].pressure_drop_pa = 1.0e4;
+    flow.channels[0].sweeps = 3;
+    flow.channels[0].last_pressure_change_pa = 0.5;
+    flow.channels[0].out_of_range.friction = 1;
+    flow.channels[0].two_phase_cells = 3;
+    flow.channels[0].nucleate_boiling_cells = 2;
+    flow.channels[1].edge_enthalpy_j_per_kg = {1.0e6, 1.7e6};
+    flow.channels[1].pressure_drop_pa = 1.1e4;
+    flow.channels[1].sweeps = 3;
+    flow.channels[1].last_pressure_change_pa = -0.25;
+    flow.channels[1].out_of_range.friction = 1;
+    flow.channels[1].out_of_range.dittus_boelter = 2;
+    flow.bypass_mass_flow_kg_per_s = 0.25;
+    nts::th::ChannelSolution& bypass = flow.bypass.emplace();
+    bypass.edge_enthalpy_j_per_kg = {1.0e6, 1.0e6};
+    bypass.sweeps = 4;
+    bypass.last_pressure_change_pa = -3.0;
+    bypass.out_of_range.friction = 2;
+    bypass.out_of_range.thom = 1;
+    bypass.two_phase_cells = 5;
+    bypass.nucleate_boiling_cells = 1;
+    flow.core_pressure_drop_pa = 4.0e4;
+    flow.iterations = 6;
+    flow.last_relative_flow_change = 2.0e-7;
+    flow.pressure_drop_spread = 1.5e-3;
+    thermal.fuel_rod_iterations = 4;
+    thermal.fuel_rod_temperature_change_k = 0.02;
+    thermal.uo2_clamped_rings = 1;
+    thermal.zircaloy_clamped_rings = 2;
+    thermal.inlet_enthalpy_j_per_kg = 1.0e6;
+    thermal.node_power_w = 2.0e7;
+    thermal.coolant_heat_w = 2.02e7;
+    return thermal;
+}
+
+// Writes the output of a feedback 0 run, with the stated node states of the test reactor.
+std::expected<void, std::string> write_test(const std::filesystem::path& file,
+                                            const nts::ReactorDescription& reactor,
+                                            const nts::SteadyState& state,
+                                            const nts::RunRecord& record) {
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    return nts::write_output(file, reactor, state, nodes, record, std::nullopt);
+}
+
+// Writes the output of a feedback 1 run with the given layout and thermal-hydraulic results.
+std::expected<void, std::string> write_coupled(const std::filesystem::path& file,
+                                               const nts::ReactorDescription& reactor,
+                                               const nts::SteadyState& state,
+                                               const nts::RunRecord& record,
+                                               const nts::couple::CoreLayout& layout,
+                                               const nts::couple::ThermalHydraulicState& thermal) {
+    const nts::ThermalHydraulicOutput output{.layout = layout, .state = thermal};
+    return nts::write_output(file, reactor, state, thermal.node_states, record, output);
 }
 
 std::int64_t int_attribute(const H5::H5Object& object, const char* name) {
@@ -307,15 +407,16 @@ void add_convergence_members(Members& table, const std::string& group) {
     add_member(table, group + "/fission_source_linf_change", "dataset", "float64", {}, "1");
     add_member(table, group + "/residual", "dataset", "float64", {}, "1");
     add_member(table, group + "/coupling_correction_change", "dataset", "float64", {}, "1");
+    add_member(table, group + "/largest_coupling_correction_ratio", "dataset", "float64", {}, "1");
     add_member(table, group + "/eigenvalue_lower_bound", "dataset", "float64", {}, "1");
     add_member(table, group + "/eigenvalue_upper_bound", "dataset", "float64", {}, "1");
     add_member(table, group + "/eigenvalue_bracket_proven", "dataset", "int64");
     add_member(table, group + "/non_positive_flux_entries", "dataset", "int64");
 }
 
-// Output contract §3-§6, format version 2: every member, both ways. Written for the test
-// reactor (nz = 2, ny = 2, nx = 3).
-Members contract_members(bool with_adjoint) {
+// Output contract §3-§6, format version 3: every member, both ways. `feedback` selects the
+// coupled members. Written for the test reactor (nz = 2, ny = 2, nx = 3).
+Members contract_members(bool with_adjoint, bool feedback) {
     Members table;
     add_member(table, "/@format_version", "attribute", "int64");
 
@@ -333,6 +434,51 @@ Members contract_members(bool with_adjoint) {
     add_member(table, "/fields/power_density", "dataset", "float64", {2, 2, 3}, "W cm^-3");
     if (with_adjoint) {
         add_member(table, "/fields/adjoint_flux", "dataset", "float64", {2, 2, 2, 3}, "1");
+    }
+    add_member(table, "/fields/doppler_temperature", "dataset", "float64", {2, 2, 3}, "K");
+    add_member(table, "/fields/moderator_temperature", "dataset", "float64", {2, 2, 3}, "K");
+    add_member(table, "/fields/moderator_density", "dataset", "float64", {2, 2, 3}, "kg m^-3");
+    add_member(table, "/fields/boron", "dataset", "float64", {2, 2, 3}, "ppm");
+    if (feedback) {
+        add_member(table, "/fields/fuel_centreline_temperature", "dataset", "float64", {2, 2, 3},
+                   "K");
+        add_member(table, "/fields/fuel_surface_temperature", "dataset", "float64", {2, 2, 3}, "K");
+        add_member(table, "/fields/clad_surface_temperature", "dataset", "float64", {2, 2, 3}, "K");
+        const std::string thermal = "/thermal_hydraulics";
+        add_member(table, thermal, "group", "");
+        add_member(table, thermal + "/channel_position", "dataset", "int64", {2, 2});
+        add_member(table, thermal + "/channel_inlet_flow", "dataset", "float64", {2}, "kg s^-1");
+        add_member(table, thermal + "/channel_outlet_enthalpy", "dataset", "float64", {2},
+                   "J kg^-1");
+        add_member(table, thermal + "/channel_pressure_drop", "dataset", "float64", {2}, "Pa");
+        add_member(table, thermal + "/core_pressure_drop", "dataset", "float64", {}, "Pa");
+        add_member(table, thermal + "/bypass_flow", "dataset", "float64", {}, "kg s^-1");
+        add_member(table, thermal + "/inlet_enthalpy", "dataset", "float64", {}, "J kg^-1");
+        add_member(table, thermal + "/energy_balance", "group", "");
+        add_member(table, thermal + "/energy_balance/node_power", "dataset", "float64", {}, "W");
+        add_member(table, thermal + "/energy_balance/coolant_heat", "dataset", "float64", {}, "W");
+        add_member(table, thermal + "/energy_balance/relative_imbalance", "dataset", "float64", {},
+                   "1");
+        const std::string coupled = "/run_record/coupled_convergence";
+        add_member(table, coupled, "group", "");
+        add_member(table, coupled + "/coupled_passes", "dataset", "int64");
+        add_member(table, coupled + "/moderator_density_change", "dataset", "float64", {}, "1");
+        add_member(table, coupled + "/doppler_temperature_change", "dataset", "float64", {}, "1");
+        add_member(table, coupled + "/fields_converged", "dataset", "int64");
+        add_member(table, coupled + "/flow_iterations", "dataset", "int64");
+        add_member(table, coupled + "/flow_change", "dataset", "float64", {}, "1");
+        add_member(table, coupled + "/pressure_drop_spread", "dataset", "float64", {}, "1");
+        add_member(table, coupled + "/channel_sweeps", "dataset", "int64");
+        add_member(table, coupled + "/channel_pressure_change", "dataset", "float64", {}, "Pa");
+        add_member(table, coupled + "/fuel_rod_iterations", "dataset", "int64");
+        add_member(table, coupled + "/fuel_rod_temperature_change", "dataset", "float64", {}, "K");
+        add_member(table, coupled + "/uo2_clamped_rings", "dataset", "int64");
+        add_member(table, coupled + "/zircaloy_clamped_rings", "dataset", "int64");
+        add_member(table, coupled + "/friction_out_of_range", "dataset", "int64");
+        add_member(table, coupled + "/dittus_boelter_out_of_range", "dataset", "int64");
+        add_member(table, coupled + "/thom_out_of_range", "dataset", "int64");
+        add_member(table, coupled + "/two_phase_cells", "dataset", "int64");
+        add_member(table, coupled + "/nucleate_boiling_cells", "dataset", "int64");
     }
 
     add_member(table, "/run_record", "group", "");
@@ -365,6 +511,19 @@ Members contract_members(bool with_adjoint) {
     add_member(table, "/run_record/options/coupling_relaxation", "dataset", "float64");
     add_member(table, "/run_record/options/adjoint", "dataset", "int64");
     add_member(table, "/run_record/options/allow_table_clamps", "dataset", "int64");
+    add_member(table, "/run_record/options/feedback", "dataset", "int64");
+    add_member(table, "/run_record/options/field_tolerance", "dataset", "float64");
+    add_member(table, "/run_record/options/fuel_rod_tolerance", "dataset", "float64");
+    add_member(table, "/run_record/options/channel_tolerance", "dataset", "float64");
+    add_member(table, "/run_record/options/initial_power_shape", "dataset", "utf8");
+    add_member(table, "/run_record/options/power_relaxation", "dataset", "float64");
+    add_member(table, "/run_record/options/inlet_flow_split", "dataset", "utf8");
+    add_member(table, "/run_record/options/friction_coefficient", "dataset", "float64");
+    add_member(table, "/run_record/options/friction_exponent", "dataset", "float64");
+    add_member(table, "/run_record/options/direct_heating_fraction", "dataset", "float64");
+    add_member(table, "/run_record/options/doppler_weight", "dataset", "float64");
+    add_member(table, "/run_record/options/pellet_rings", "dataset", "int64");
+    add_member(table, "/run_record/options/clad_rings", "dataset", "int64");
 
     add_member(table, "/run_record/methods", "group", "");
     add_member(table, "/run_record/methods/kernel", "dataset", "utf8");
@@ -374,6 +533,10 @@ Members contract_members(bool with_adjoint) {
     add_member(table, "/run_record/methods/preconditioner", "dataset", "utf8");
     if (with_adjoint) {
         add_member(table, "/run_record/methods/adjoint_iteration", "dataset", "utf8");
+    }
+    add_member(table, "/run_record/methods/coupling", "dataset", "utf8");
+    if (feedback) {
+        add_member(table, "/run_record/methods/inlet_flow_split", "dataset", "utf8");
     }
 
     add_member(table, "/run_record/provenance", "group", "");
@@ -389,6 +552,7 @@ Members contract_members(bool with_adjoint) {
     add_member(table, "/run_record/provenance/build_type", "dataset", "utf8");
     add_member(table, "/run_record/provenance/wall_time", "dataset", "float64", {}, "s");
     add_member(table, "/run_record/provenance/threads", "dataset", "int64");
+    add_member(table, "/run_record/provenance/solve_wall_time", "dataset", "float64", {}, "s");
     return table;
 }
 
@@ -423,7 +587,7 @@ TEST(FieldOutput, ScattersNodeValuesToPositionsAndLeavesExcludedNaN) {
     const nts::SteadyState state = test_state(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group fields = h5.openGroup("fields");
@@ -453,7 +617,7 @@ TEST(FieldOutput, WritesFieldDimensionsAndUnits) {
     const nts::SteadyState state = test_state(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group fields = h5.openGroup("fields");
@@ -471,10 +635,10 @@ TEST(FieldOutput, WritesEigenvalueAndFormatVersion) {
     const nts::SteadyState state = test_state(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
-    EXPECT_EQ(int_attribute(h5.openGroup("/"), "format_version"), 2);
+    EXPECT_EQ(int_attribute(h5.openGroup("/"), "format_version"), 3);
     const H5::Group eigenvalue = h5.openGroup("eigenvalue");
     EXPECT_EQ(double_dataset(eigenvalue, "k_eff"), state.k_eff);
     EXPECT_EQ(string_attribute(eigenvalue.openDataSet("k_eff"), "units"), "1");
@@ -488,7 +652,7 @@ TEST(FieldOutput, ScattersAdjointFluxWithNaNAtExcludedPositions) {
     }
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group fields = h5.openGroup("fields");
@@ -517,7 +681,7 @@ TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
     }
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group eigenvalue = h5.openGroup("eigenvalue");
@@ -545,8 +709,8 @@ TEST(RunRecord, FileMembersMatchOutputContract) {
     const nts::SteadyState state = test_state(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
-    expect_members(file, contract_members(false));
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+    expect_members(file, contract_members(false, false));
 }
 
 TEST(RunRecord, FileMembersMatchOutputContractWithAdjoint) {
@@ -554,8 +718,8 @@ TEST(RunRecord, FileMembersMatchOutputContractWithAdjoint) {
     const nts::SteadyState state = test_state_with_adjoint(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
-    expect_members(file, contract_members(true));
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+    expect_members(file, contract_members(true, false));
 }
 
 TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
@@ -564,7 +728,7 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     const nts::RunRecord record = test_record(state, {});
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group run_record = h5.openGroup("run_record");
@@ -616,6 +780,7 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
               std::string(record.build.engine_version));
     EXPECT_EQ(string_dataset(provenance, "build_preset"), std::string(record.build.build_preset));
     EXPECT_EQ(double_dataset(provenance, "wall_time"), 1.5);
+    EXPECT_EQ(double_dataset(provenance, "solve_wall_time"), 0.75);
     EXPECT_EQ(int_dataset(provenance, "threads"), 3);
 
     const std::vector<std::string> document_files =
@@ -635,7 +800,7 @@ TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
     record.options.transverse_leakage = nts::TransverseLeakage::flat;
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group run_record = h5.openGroup("run_record");
@@ -650,7 +815,7 @@ TEST(RunRecord, WritesParcsShiftRuleToOptionsAndMethods) {
     record.options.wielandt_shift_rule = nts::WielandtShiftRule::parcs;
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group run_record = h5.openGroup("run_record");
@@ -673,7 +838,7 @@ TEST(RunRecord, WritesBracketProofAndNonPositiveCounts) {
     const nts::RunRecord record = test_record(state, {});
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group convergence = h5.openGroup("run_record").openGroup("convergence");
@@ -693,7 +858,7 @@ TEST(RunRecord, ClampedRunWritesStatusFourAndClampCounts) {
     record.allow_table_clamps = true;
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, record).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group run_record = h5.openGroup("run_record");
@@ -879,7 +1044,7 @@ TEST(RunRecord, MissingDirectoryIsAnErrorAndCreatesNothing) {
     const TestDirectory scratch;
     const std::filesystem::path directory = scratch.path() / "absent";
     const std::expected<void, std::string> result =
-        nts::write_output(directory / "output.h5", reactor, state, test_record(state, {}));
+        write_test(directory / "output.h5", reactor, state, test_record(state, {}));
     ASSERT_FALSE(result.has_value());
     EXPECT_NE(result.error().find("output.h5"), std::string::npos) << result.error();
     EXPECT_FALSE(std::filesystem::exists(directory));
@@ -899,7 +1064,7 @@ TEST(RunRecord, FailedRenameLeavesTheExistingDirectoryAndNoTemporary) {
     }
 
     const std::expected<void, std::string> result =
-        nts::write_output(target, reactor, state, test_record(state, {}));
+        write_test(target, reactor, state, test_record(state, {}));
     ASSERT_FALSE(result.has_value());
     EXPECT_NE(result.error().find("output.h5"), std::string::npos) << result.error();
     EXPECT_TRUE(std::filesystem::is_directory(target));
@@ -922,10 +1087,10 @@ TEST(RunRecord, OverwriteReplacesTheFileAndLeavesNoTemporary) {
     const TestDirectory scratch;
     const std::filesystem::path& directory = scratch.path();
     const std::filesystem::path file = directory / "output.h5";
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     state.k_eff = 0.9876543210;
-    ASSERT_TRUE(nts::write_output(file, reactor, state, test_record(state, {})).has_value());
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     EXPECT_EQ(double_dataset(h5.openGroup("eigenvalue"), "k_eff"), 0.9876543210);
@@ -937,4 +1102,165 @@ TEST(RunRecord, OverwriteReplacesTheFileAndLeavesNoTemporary) {
         ++entries;
     }
     EXPECT_EQ(entries, 1U);
+}
+
+TEST(FieldOutput, ScattersNodeStatesWithUnitsAndNaNAtExcluded) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    const std::vector<double> doppler = double_array(fields, "doppler_temperature", position_count);
+    const std::vector<double> moderator =
+        double_array(fields, "moderator_temperature", position_count);
+    const std::vector<double> density = double_array(fields, "moderator_density", position_count);
+    const std::vector<double> boron = double_array(fields, "boron", position_count);
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        EXPECT_EQ(doppler[position], nodes[node].doppler_temperature_k);
+        EXPECT_EQ(moderator[position], nodes[node].moderator_temperature_k);
+        EXPECT_EQ(density[position], nodes[node].moderator_density_kg_m3);
+        EXPECT_EQ(boron[position], nodes[node].boron_ppm);
+    }
+    EXPECT_TRUE(std::isnan(doppler[excluded_position]));
+    EXPECT_TRUE(std::isnan(moderator[excluded_position]));
+    EXPECT_TRUE(std::isnan(density[excluded_position]));
+    EXPECT_TRUE(std::isnan(boron[excluded_position]));
+    EXPECT_EQ(string_attribute(fields.openDataSet("doppler_temperature"), "units"), "K");
+    EXPECT_EQ(string_attribute(fields.openDataSet("moderator_density"), "units"), "kg m^-3");
+    EXPECT_EQ(string_attribute(fields.openDataSet("boron"), "units"), "ppm");
+}
+
+TEST(RunRecord, WritesEveryCouplingOptionAndTheStatedCouplingMethod) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.coupling_options.field_tolerance = 1.25e-4;
+    record.coupling_options.fuel_rod_tolerance_k = 0.5;
+    record.coupling_options.channel_tolerance = 2.0e-3;
+    record.coupling_options.power_relaxation = 0.6;
+    record.coupling_options.doppler_weight = 0.75;
+    record.coupling_options.pellet_rings = 5;
+    record.coupling_options.clad_rings = 2;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    const H5::Group options = run_record.openGroup("options");
+    EXPECT_EQ(int_dataset(options, "feedback"), 0);
+    EXPECT_EQ(double_dataset(options, "field_tolerance"), 1.25e-4);
+    EXPECT_EQ(double_dataset(options, "fuel_rod_tolerance"), 0.5);
+    EXPECT_EQ(double_dataset(options, "channel_tolerance"), 2.0e-3);
+    EXPECT_EQ(double_dataset(options, "power_relaxation"), 0.6);
+    EXPECT_EQ(double_dataset(options, "doppler_weight"), 0.75);
+    EXPECT_EQ(int_dataset(options, "pellet_rings"), 5);
+    EXPECT_EQ(int_dataset(options, "clad_rings"), 2);
+    EXPECT_EQ(
+        string_dataset(options, "initial_power_shape"),
+        std::string(nts::initial_power_shape_name(record.coupling_options.initial_power_shape)));
+    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "coupling"), "stated node states");
+}
+
+TEST(CoupledOutput, WritesThermalHydraulicsRodFieldsAndCoupledConvergence) {
+    const nts::ReactorDescription reactor = test_reactor();
+    nts::SteadyState state = test_state(reactor);
+    state.convergence.coupled_passes = 3;
+    state.convergence.moderator_density_change = 2.5e-4;
+    state.convergence.doppler_temperature_change = 1.5e-3;
+    state.convergence.fields_converged = true;
+    state.convergence.largest_coupling_correction_ratio = 0.02;
+    nts::RunRecord record = test_record(state, {});
+    record.coupling_options.feedback = true;
+    const nts::couple::CoreLayout layout = test_layout();
+    const nts::couple::ThermalHydraulicState thermal = test_thermal(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_coupled(file, reactor, state, record, layout, thermal).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group channels = h5.openGroup("thermal_hydraulics");
+    EXPECT_EQ(int_array(channels, "channel_position", 4), (std::vector<std::int64_t>{0, 0, 1, 1}));
+    EXPECT_EQ(double_array(channels, "channel_inlet_flow", 2), (std::vector<double>{2.0, 3.0}));
+    EXPECT_EQ(double_array(channels, "channel_outlet_enthalpy", 2),
+              (std::vector<double>{1.6e6, 1.7e6}));
+    EXPECT_EQ(double_array(channels, "channel_pressure_drop", 2),
+              (std::vector<double>{1.0e4, 1.1e4}));
+    EXPECT_EQ(double_dataset(channels, "core_pressure_drop"), 4.0e4);
+    EXPECT_EQ(double_dataset(channels, "bypass_flow"), 0.25);
+    EXPECT_EQ(double_dataset(channels, "inlet_enthalpy"), 1.0e6);
+    const H5::Group balance = channels.openGroup("energy_balance");
+    EXPECT_EQ(double_dataset(balance, "node_power"), 2.0e7);
+    EXPECT_EQ(double_dataset(balance, "coolant_heat"), 2.02e7);
+    EXPECT_NEAR(double_dataset(balance, "relative_imbalance"), 0.01, 1.0e-12);
+
+    const H5::Group fields = h5.openGroup("fields");
+    const std::vector<double> centreline =
+        double_array(fields, "fuel_centreline_temperature", position_count);
+    EXPECT_EQ(centreline[reactor.node_positions[3]], thermal.centreline_temperature_k[3]);
+    EXPECT_TRUE(std::isnan(centreline[excluded_position]));
+
+    const H5::Group run_record = h5.openGroup("run_record");
+    const H5::Group coupled = run_record.openGroup("coupled_convergence");
+    EXPECT_EQ(int_dataset(coupled, "coupled_passes"), 3);
+    EXPECT_EQ(double_dataset(coupled, "moderator_density_change"), 2.5e-4);
+    EXPECT_EQ(double_dataset(coupled, "doppler_temperature_change"), 1.5e-3);
+    EXPECT_EQ(int_dataset(coupled, "fields_converged"), 1);
+    EXPECT_EQ(int_dataset(coupled, "flow_iterations"), 6);
+    EXPECT_EQ(double_dataset(coupled, "flow_change"), 2.0e-7);
+    EXPECT_EQ(double_dataset(coupled, "pressure_drop_spread"), 1.5e-3);
+    EXPECT_EQ(int_dataset(coupled, "channel_sweeps"), 4);
+    EXPECT_EQ(double_dataset(coupled, "channel_pressure_change"), 3.0);
+    EXPECT_EQ(int_dataset(coupled, "fuel_rod_iterations"), 4);
+    EXPECT_EQ(double_dataset(coupled, "fuel_rod_temperature_change"), 0.02);
+    EXPECT_EQ(int_dataset(coupled, "uo2_clamped_rings"), 1);
+    EXPECT_EQ(int_dataset(coupled, "zircaloy_clamped_rings"), 2);
+    EXPECT_EQ(int_dataset(coupled, "friction_out_of_range"), 4);
+    EXPECT_EQ(int_dataset(coupled, "dittus_boelter_out_of_range"), 2);
+    EXPECT_EQ(int_dataset(coupled, "thom_out_of_range"), 1);
+    EXPECT_EQ(int_dataset(coupled, "two_phase_cells"), 8);
+    EXPECT_EQ(int_dataset(coupled, "nucleate_boiling_cells"), 3);
+    EXPECT_EQ(
+        double_dataset(run_record.openGroup("convergence"), "largest_coupling_correction_ratio"),
+        0.02);
+    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "coupling"),
+              "Picard iteration of node powers and node states (TM §18.2)");
+    EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "inlet_flow_split"),
+              std::string(nts::inlet_flow_split_name(record.coupling_options.inlet_flow_split)));
+}
+
+TEST(CoupledOutput, FileMembersMatchOutputContractWithFeedback) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.coupling_options.feedback = true;
+    const nts::couple::CoreLayout layout = test_layout();
+    const nts::couple::ThermalHydraulicState thermal = test_thermal(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_coupled(file, reactor, state, record, layout, thermal).has_value());
+    expect_members(file, contract_members(false, true));
+}
+
+TEST(RunRecord, ConvergenceRatioIsTheForwardValueAndZeroForTheAdjoint) {
+    const nts::ReactorDescription reactor = test_reactor();
+    nts::SteadyState state = test_state_with_adjoint(reactor);
+    state.convergence.largest_coupling_correction_ratio = 0.02;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_EQ(
+        double_dataset(run_record.openGroup("convergence"), "largest_coupling_correction_ratio"),
+        0.02);
+    EXPECT_EQ(double_dataset(run_record.openGroup("adjoint_convergence"),
+                             "largest_coupling_correction_ratio"),
+              0.0);
 }
