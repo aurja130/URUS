@@ -195,8 +195,18 @@ all presets.
 
 ### 2.2 Coolant channels and closures
 
-**State.** Started 2026-12-05 on `milestone-2.2`; contract frozen 2026-12-05. The 2.2 items
-of §1.3 settled the same day (§9).
+**State.** Done 2026-12-06 on `milestone-2.2`, merged into `milestone-2`; contract frozen
+2026-12-05, unchanged at review (the §5 flow-split row amended, CC-3/F6). The 2.2 items of §1.3
+settled 2026-12-05 (§9). Measured at close against the reference script (§5): case A converged
+in 4 sweeps (last pressure change 1.86e-9 Pa), B1 in 4 Newton iterations (last relative flow
+change 1.80e-13, Δp spread 2.64e-14), B2 in 4 (1.27e-13, 4.89e-14); largest relative
+differences 7.84e-13 (acceleration terms, tolerance 1e-10), 7.5e-14 (B channel drops), 5.67e-14
+(B flows), every other value at most 1.1e-14; closures and the onset heat flux within 1e-12;
+the node temperature order 2 in the axial mesh; the reference table regenerates byte-identically.
+Gates: two reviewers approved the corrected snapshot (ledger in §9); the local CI's clang-tidy
+step then found lint in the 2.2 tests, corrected mechanically (CI-1); `python3 -m
+tools.ci.local_ci` passed all 14 steps in 1346.1 s, every preset with floating-point traps on in
+its Debug builds.
 
 **Builds.**
 
@@ -532,6 +542,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-05 | The 2.2 Start items settled by the Captain: Dittus–Boelter with the hydraulic diameter; the VERA grid loss coefficients and nozzles 0 approved for now; the BEAVRS input to use friction a = 0.204 (set at 2.4); the flow correlations evaluated as written outside their range and counted (§2, replacing clamping for them). The choices to look at first if results disagree with published data recorded in §8.1. |
 | 2026-12-05 | 2.2 started on `milestone-2.2` (from `milestone-2`); contract frozen (§3 2.2). Freeze-time changes to §5: the flow split is verified against the reference script's root of (15.15) for isothermal and heated channels and by identical channels; W ∝ K^−1/2 becomes a 1e-3 plausibility check (the density changes with pressure by about 1e-4, friction adds up to 3e-4); the node moderator temperature order is measured in the cell-height-weighted root mean square (the maximum norm gives 1.90 from 4 to 8 cells); the closures row adds the friction factor, the wall temperature and the range flags. `CoolantChannel` gains an L3 diagram (five nodes partial, the channel transient planned); `CoolantChannel`, `FlowDistribution`, `Closures`, `WallHeatTransfer`, `WallFriction` and `CoreThermalHydraulics` partial. |
 | 2026-12-06 | 2.2 review (two reviewers, one verified snapshot): one approval, one request for changes (blockers F1, F2); findings and corrections in the 2.2 review ledger below. §5 flow-split row amended: the reference root stops at 1e-13, not 1e-14 (CC-3/F6). No contract change. Re-review of the corrected snapshot: both reviewers approve, no new findings. |
+| 2026-12-06 | 2.2 closed: merged into `milestone-2`. `CoolantChannel`, `FlowDistribution`, five of the six L3 nodes under `CoolantChannel`, `WallHeatTransfer` and `WallFriction` implemented; `Closures` and `CoreThermalHydraulics` implemented by the parent rule (their remaining children are planned, none partial); `ChannelTransient`, `DriftFluxParameters` and `DnbMonitor` stay planned. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -565,3 +576,4 @@ about 4.5e5 at full flow, 15.5 MPa.
 | F5 | §3 2.2 Contract (homogeneous equilibrium terms) | Two-phase friction and form terms on v̄, μ = μ_f(sat) and the Thom count untested | Test of each two-phase cell at 1e-12, with a grid in every cell; Thom count equals the cells whose convective wall exceeds T_sat | `CoolantChannelTwoPhase.EquilibriumCellsMatchSaturationMixture` | Fixed |
 | CC-3/F6 | §5 flow-split row ("1e-14 (scipy)") | The reference Newton is not scipy and stops at 1e-13; at 1e-14 it does not converge (round-off of Δp, tried) | §5 row amended to the method used; the reference's Δp spread asserted at 1e-12 | `test_flow_split_balances_mass_and_channel_drops` | Fixed |
 | N-1 | — (note) | `distribute_flow` paths `flow_reversal` and d ≤ 0 `not_converged` reached by no test | None | — | Accepted |
+| CI-1 | Coding standards (clang-tidy warnings as errors) | The local CI's clang-tidy step, run on the approved snapshot, failed on the three 2.2 test files: non-const locals, missing parentheses, include-cleaner, optional access after `ASSERT_TRUE` | Mechanical: `const`, parentheses, includes, and the existing `checked()` test helper; no assertion or tolerance changed, so no re-review (AGENTS: mechanical changes skip review) | The clang-tidy step | Fixed |
