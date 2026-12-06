@@ -31,14 +31,26 @@
 namespace nts {
 namespace {
 
+// The counts of contract §3.3 added by version 2: corner factors and decay chains.
+constexpr std::size_t corner_count = 4;
+constexpr std::size_t decay_chain_count = 3;
+constexpr std::array<std::string_view, corner_count> corner_names{"x-y-", "x+y-", "x-y+", "x+y+"};
+constexpr std::array<std::string_view, decay_chain_count> chain_nuclides{"I-135", "Xe-135",
+                                                                         "Pm-149"};
+
+// Version 2 quantities have min_format_version 2 and are not read from a version 1 file.
 constexpr QuantitySpec make_spec(Quantity quantity, std::string_view name, std::string_view units,
-                                 std::size_t components, bool required, EntryRule rule) {
+                                 std::size_t components, bool required, EntryRule rule,
+                                 std::int64_t min_format_version = 1,
+                                 ExtraShape extra = ExtraShape::fixed) {
     return {.quantity = quantity,
             .name = name,
             .units = units,
             .components = components,
             .required = required,
-            .rule = rule};
+            .rule = rule,
+            .min_format_version = min_format_version,
+            .extra = extra};
 }
 
 // Contract §3.3, in Quantity order.
@@ -64,6 +76,24 @@ constexpr std::array<QuantitySpec, quantity_count> specs{
     make_spec(Quantity::sigma_f2, "Sigma_f2", "cm^-1", 1, false, EntryRule::non_negative),
     make_spec(Quantity::discontinuity_factor, "discontinuity_factor", "1",
               face_count* energy_group_count, false, EntryRule::positive),
+    make_spec(Quantity::beta_effective, "beta_effective", "1", delayed_group_count, false,
+              EntryRule::delayed_fraction, 2),
+    make_spec(Quantity::corner_discontinuity_factor, "corner_discontinuity_factor", "1",
+              corner_count* energy_group_count, false, EntryRule::positive, 2),
+    make_spec(Quantity::form_function, "form_function", "1", 0, false, EntryRule::non_negative, 2,
+              ExtraShape::pin_grid),
+    make_spec(Quantity::detector_cross_section, "detector_cross_section", "cm^2",
+              energy_group_count, false, EntryRule::positive, 2),
+    make_spec(Quantity::detector_form_function, "detector_form_function", "1", energy_group_count,
+              false, EntryRule::positive, 2),
+    make_spec(Quantity::sigma_a_Xe135, "sigma_a_Xe135", "cm^2", energy_group_count, false,
+              EntryRule::non_negative, 2),
+    make_spec(Quantity::sigma_a_Sm149, "sigma_a_Sm149", "cm^2", energy_group_count, false,
+              EntryRule::non_negative, 2),
+    make_spec(Quantity::fission_yield, "fission_yield", "1", decay_chain_count, false,
+              EntryRule::non_negative, 2),
+    make_spec(Quantity::decay_heat_fraction, "decay_heat_fraction", "1", 0, false,
+              EntryRule::delayed_fraction, 2, ExtraShape::decay_heat),
 };
 
 constexpr std::array<StateAxis, state_axis_count> axis_vocabulary{
@@ -72,7 +102,10 @@ constexpr std::array<StateAxis, state_axis_count> axis_vocabulary{
 
 constexpr std::array<std::string_view, face_count> face_names{"x-", "x+", "y-", "y+", "z-", "z+"};
 
-constexpr std::int64_t supported_format_version = 1;
+// Versions 1 and 2 are read (contract §2); version 2 adds quantities and two groups.
+constexpr bool supported_format_version(std::int64_t version) {
+    return version == 1 || version == 2;
+}
 constexpr std::int64_t supported_energy_groups = 2;
 constexpr std::int64_t supported_delayed_groups = 8;
 
@@ -97,10 +130,11 @@ using detail::Reporter;
 bool read_root_attributes(Reporter& reporter, const H5::H5File& file, NodalLibrary& library) {
     const std::string root = "/";
     const auto version = read_integer_attribute(reporter, file, root, "format_version");
-    if (version && *version != supported_format_version) {
+    if (version && !supported_format_version(*version)) {
         reporter.add("/@format_version",
-                     std::format("format version {} is not supported; this engine reads version {}",
-                                 *version, supported_format_version));
+                     std::format("format version {} is not supported; this engine reads versions 1 "
+                                 "and 2",
+                                 *version));
     }
     const auto energy_groups = read_integer_attribute(reporter, file, root, "energy_groups");
     if (energy_groups && *energy_groups != supported_energy_groups) {
@@ -132,8 +166,8 @@ bool read_root_attributes(Reporter& reporter, const H5::H5File& file, NodalLibra
     }
     library.format_version = version.value_or(0);
     library.group_boundary_ev = boundary.value_or(0.0);
-    return version == supported_format_version && energy_groups == supported_energy_groups &&
-           delayed_groups == supported_delayed_groups;
+    return version && supported_format_version(*version) &&
+           energy_groups == supported_energy_groups && delayed_groups == supported_delayed_groups;
 }
 
 // ----- Axes ---------------------------------------------------------------------------------
@@ -286,13 +320,25 @@ bool read_names(Reporter& reporter, const H5::Group& set_group, const std::strin
 
 // ----- Quantities and validity flags --------------------------------------------------------
 
+// The extra dimensions of a quantity with a fixed shape (contract §3.3). The shape-read
+// quantities (ExtraShape::pin_grid, ExtraShape::decay_heat) are handled by table_extra.
 std::vector<std::size_t> extra_extents(Quantity quantity) {
     switch (quantity) {
     case Quantity::beta:
     case Quantity::lambda:
+    case Quantity::beta_effective:
         return {delayed_group_count};
     case Quantity::discontinuity_factor:
         return {face_count, energy_group_count};
+    case Quantity::corner_discontinuity_factor:
+        return {corner_count, energy_group_count};
+    case Quantity::detector_cross_section:
+    case Quantity::detector_form_function:
+    case Quantity::sigma_a_Xe135:
+    case Quantity::sigma_a_Sm149:
+        return {energy_group_count};
+    case Quantity::fission_yield:
+        return {decay_chain_count};
     default:
         return {};
     }
@@ -302,8 +348,8 @@ std::vector<std::size_t> extra_extents(Quantity quantity) {
 using Shape = std::optional<std::vector<std::size_t>>;
 
 std::optional<H5::DataSet> open_float_table(Reporter& reporter, const H5::Group& group,
-                                            const std::string& group_path, const std::string& name,
-                                            const Shape& expected) {
+                                            const std::string& group_path,
+                                            const std::string& name) {
     const std::string location = group_path + "/" + name;
     if (!is_child(group, name, H5O_TYPE_DATASET)) {
         reporter.add(location, "dataset is missing");
@@ -314,18 +360,65 @@ std::optional<H5::DataSet> open_float_table(Reporter& reporter, const H5::Group&
         reporter.add(location, "dataset is not float64");
         return std::nullopt;
     }
-    const auto dims = dimensions(dataset);
-    if (expected && dims != *expected) {
-        reporter.add(location,
-                     std::format("shape {} is not the expected {}", join(dims), join(*expected)));
-        return std::nullopt;
-    }
     return dataset;
+}
+
+// True when the dimensions are the expected ones; reports the shape otherwise.
+bool check_shape(Reporter& reporter, const std::string& location,
+                 const std::vector<std::size_t>& dims, const std::vector<std::size_t>& expected) {
+    if (dims == expected) {
+        return true;
+    }
+    reporter.add(location,
+                 std::format("shape {} is not the expected {}", join(dims), join(expected)));
+    return false;
+}
+
+// The extra dimensions of a quantity's tables (contract §3.3) from the value dataset's
+// dimensions, of which the first `leading_rank` are [composition, axes...]. Nullopt, with a
+// diagnostic, when they do not fit the quantity's form.
+std::optional<std::vector<std::size_t>> table_extra(Reporter& reporter, const std::string& location,
+                                                    const QuantitySpec& spec,
+                                                    const std::vector<std::size_t>& dims,
+                                                    std::size_t leading_rank,
+                                                    std::optional<std::size_t> decay_heat_groups) {
+    switch (spec.extra) {
+    case ExtraShape::fixed:
+        return extra_extents(spec.quantity);
+    case ExtraShape::pin_grid: {
+        // [P, P, 2]: P pin rows (from y-) and P pin columns (from x-), two energy groups.
+        const bool pin_grid =
+            dims.size() == leading_rank + 3 && dims.back() == energy_group_count &&
+            dims[leading_rank] == dims[leading_rank + 1] && dims[leading_rank] >= 1;
+        if (!pin_grid) {
+            reporter.add(location, std::format("shape {} is not [composition, axes..., P, P, 2] "
+                                               "with P >= 1",
+                                               join(dims)));
+            return std::nullopt;
+        }
+        return std::vector<std::size_t>{dims[leading_rank], dims[leading_rank], energy_group_count};
+    }
+    case ExtraShape::decay_heat: {
+        // [G]: one entry per decay-heat group, G from /decay_heat when that group was read.
+        if (decay_heat_groups) {
+            return std::vector<std::size_t>{*decay_heat_groups};
+        }
+        if (dims.size() != leading_rank + 1 || dims.back() == 0) {
+            reporter.add(location, std::format("shape {} is not [composition, axes..., G] with "
+                                               "G >= 1",
+                                               join(dims)));
+            return std::nullopt;
+        }
+        return std::vector<std::size_t>{dims.back()};
+    }
+    }
+    NTS_ASSERT(false, "unknown extra shape");
 }
 
 // Reads one quantity group. True when it is present and well formed, or absent and optional.
 bool read_quantity(Reporter& reporter, const H5::Group& set_group, const std::string& set_path,
-                   const QuantitySpec& spec, const Shape& leading, CompositionSet& set) {
+                   const QuantitySpec& spec, const Shape& leading,
+                   std::optional<std::size_t> decay_heat_groups, CompositionSet& set) {
     const std::string name{spec.name};
     const std::string location = set_path + "/" + name;
     if (!set_group.nameExists(name)) {
@@ -340,17 +433,48 @@ bool read_quantity(Reporter& reporter, const H5::Group& set_group, const std::st
     }
     const H5::Group group = set_group.openGroup(name);
     const bool units_ok = check_units(reporter, group, location, spec.units);
-    Shape expected;
-    if (leading) {
-        expected = *leading;
-        std::ranges::copy(extra_extents(spec.quantity), std::back_inserter(*expected));
+    const auto value = open_float_table(reporter, group, location, "value");
+    const auto std_dev = open_float_table(reporter, group, location, "std_dev");
+    if (!leading) {
+        return false;
     }
-    const auto value = open_float_table(reporter, group, location, "value", expected);
-    const auto std_dev = open_float_table(reporter, group, location, "std_dev", expected);
-    if (!units_ok || !value || !std_dev || !leading) {
+    // Each table that opened is checked on its own, so that a problem in each is reported.
+    const auto extra_of = [&](const H5::DataSet& data,
+                              const std::string& where) -> std::optional<std::vector<std::size_t>> {
+        const std::vector<std::size_t> dims = dimensions(data);
+        auto extra = table_extra(reporter, where, spec, dims, leading->size(), decay_heat_groups);
+        if (!extra) {
+            return std::nullopt;
+        }
+        std::vector<std::size_t> expected = *leading;
+        std::ranges::copy(*extra, std::back_inserter(expected));
+        if (!check_shape(reporter, where, dims, expected)) {
+            return std::nullopt;
+        }
+        return extra;
+    };
+    std::optional<std::vector<std::size_t>> value_extra;
+    std::optional<std::vector<std::size_t>> std_dev_extra;
+    if (value) {
+        value_extra = extra_of(*value, location + "/value");
+    }
+    if (std_dev) {
+        std_dev_extra = extra_of(*std_dev, location + "/std_dev");
+    }
+    // The standard deviation has the shape of the value.
+    bool same_shape = true;
+    if (value && std_dev && value_extra && std_dev_extra) {
+        same_shape =
+            check_shape(reporter, location + "/std_dev", dimensions(*std_dev), dimensions(*value));
+    }
+    if (!units_ok || !value || !std_dev || !value_extra || !std_dev_extra || !same_shape) {
         return false;
     }
     QuantityTable table;
+    table.extra = *value_extra;
+    for (const std::size_t e : table.extra) {
+        table.components *= e;
+    }
     const bool value_read =
         guarded_read(reporter, location + "/value", [&] { table.value = read_doubles(*value); });
     const bool std_dev_read = guarded_read(reporter, location + "/std_dev",
@@ -405,16 +529,38 @@ bool read_valid(Reporter& reporter, const H5::Group& set_group, const std::strin
 
 // ----- Entry rules --------------------------------------------------------------------------
 
-std::span<const double> entry_span(const std::vector<double>& data, const QuantitySpec& spec,
+std::span<const double> entry_span(const std::vector<double>& data, std::size_t components,
                                    std::size_t entry) {
-    return std::span<const double>(data).subspan(entry * spec.components, spec.components);
+    return std::span<const double>(data).subspan(entry * components, components);
 }
 
-// The broken rule of one component's value, or nullopt. `beta` is the entry's delayed
-// fractions (empty when absent); only the decay-constant rule reads it.
+// The delayed fractions of an entry: beta, and beta_effective when the file has it (version 2).
+// An empty span is absent.
+struct DelayedFractions {
+    std::span<const double> beta;
+    std::span<const double> effective;
+};
+
+DelayedFractions entry_delayed(const CompositionSet& set, std::size_t entry) {
+    DelayedFractions fractions;
+    if (const QuantityTable* beta = set.find(Quantity::beta)) {
+        fractions.beta = entry_span(beta->value, beta->components, entry);
+    }
+    if (const QuantityTable* effective = set.find(Quantity::beta_effective)) {
+        fractions.effective = entry_span(effective->value, effective->components, entry);
+    }
+    return fractions;
+}
+
+// True when the delayed fraction of group k is present, finite and positive.
+bool positive_at(std::span<const double> fractions, std::size_t k) {
+    return !fractions.empty() && std::isfinite(fractions[k]) && fractions[k] > 0.0;
+}
+
+// The broken rule of one component's value, or nullopt.
 std::optional<std::string> component_rule_message(const QuantitySpec& spec,
                                                   std::span<const double> values,
-                                                  std::span<const double> beta,
+                                                  const DelayedFractions& delayed,
                                                   std::size_t component) {
     const double x = values[component];
     if (!std::isfinite(x)) {
@@ -427,26 +573,39 @@ std::optional<std::string> component_rule_message(const QuantitySpec& spec,
     if (x < 0.0) {
         return std::format("value {} breaks the rule >= 0", x);
     }
-    if (spec.rule == EntryRule::decay_constant && x == 0.0 && !beta.empty() &&
-        std::isfinite(beta[component]) && beta[component] > 0.0) {
-        return std::format("lambda 0 where beta = {} (rule: lambda > 0 where beta > 0)",
-                           beta[component]);
+    if (spec.rule == EntryRule::decay_constant && x == 0.0) {
+        if (positive_at(delayed.beta, component)) {
+            return std::format("lambda 0 where beta = {} (rule: lambda > 0 where beta > 0)",
+                               delayed.beta[component]);
+        }
+        if (positive_at(delayed.effective, component)) {
+            return std::format(
+                "lambda 0 where beta_effective = {} (rule: lambda > 0 where beta_effective > 0)",
+                delayed.effective[component]);
+        }
     }
     return std::nullopt;
+}
+
+// The name of a delayed-fraction quantity's fractions in its diagnostics.
+std::string_view fraction_name(Quantity quantity) {
+    return quantity == Quantity::decay_heat_fraction ? "decay-heat energy fractions"
+                                                     : "delayed fractions";
 }
 
 // The broken sum rule of the delayed fractions, or nullopt (also when a component is not
 // finite or negative: that component breaks its own rule). The sum stops once it reaches 1,
 // so it cannot overflow (any partial sum < 1 plus a finite component is at most DBL_MAX).
-std::optional<std::string> delayed_sum_message(std::span<const double> beta) {
-    if (!std::ranges::all_of(beta, [](double b) { return std::isfinite(b) && b >= 0.0; })) {
+std::optional<std::string> delayed_sum_message(std::span<const double> fractions,
+                                               std::string_view name) {
+    if (!std::ranges::all_of(fractions, [](double b) { return std::isfinite(b) && b >= 0.0; })) {
         return std::nullopt;
     }
     double sum = 0.0;
-    for (const double b : beta) {
+    for (const double b : fractions) {
         sum += b;
         if (sum >= 1.0) {
-            return std::format("delayed fractions sum to {} or more (rule: sum < 1)", sum);
+            return std::format("{} sum to {} or more (rule: sum < 1)", name, sum);
         }
     }
     return std::nullopt;
@@ -462,18 +621,12 @@ std::optional<std::string> std_dev_message(double sigma) {
     return std::nullopt;
 }
 
-std::span<const double> entry_beta(const CompositionSet& set, std::size_t entry) {
-    const QuantityTable* beta = set.find(Quantity::beta);
-    if (beta == nullptr) {
-        return {};
-    }
-    return entry_span(beta->value, quantity_spec(Quantity::beta), entry);
-}
-
-std::string entry_text(const CompositionSet& set, const QuantitySpec& spec, std::size_t entry,
-                       std::size_t component) {
+// The entry and component text of contract §5.
+std::string entry_text(const CompositionSet& set, const QuantitySpec& spec,
+                       const QuantityTable& table, std::size_t entry, std::size_t component) {
     std::string text = describe_entry(set, entry / set.state_count, entry % set.state_count);
-    const std::string component_text = describe_component(spec.quantity, component);
+    const std::size_t pins = spec.extra == ExtraShape::pin_grid ? table.extra.front() : 0;
+    const std::string component_text = describe_component(spec.quantity, component, pins);
     if (!component_text.empty()) {
         text += ", " + component_text;
     }
@@ -482,16 +635,16 @@ std::string entry_text(const CompositionSet& set, const QuantitySpec& spec, std:
 
 void check_entry_values(const CompositionSet& set, const QuantitySpec& spec,
                         const QuantityTable& table, std::size_t entry, EntryReporter& values) {
-    const auto value = entry_span(table.value, spec, entry);
-    const auto beta = entry_beta(set, entry);
-    for (std::size_t k = 0; k < spec.components; ++k) {
-        if (auto message = component_rule_message(spec, value, beta, k)) {
-            values.add([&] { return entry_text(set, spec, entry, k); },
+    const auto value = entry_span(table.value, table.components, entry);
+    const auto delayed = entry_delayed(set, entry);
+    for (std::size_t k = 0; k < table.components; ++k) {
+        if (auto message = component_rule_message(spec, value, delayed, k)) {
+            values.add([&] { return entry_text(set, spec, table, entry, k); },
                        *message + " in an entry marked valid");
         }
     }
     if (spec.rule == EntryRule::delayed_fraction) {
-        if (auto message = delayed_sum_message(value)) {
+        if (auto message = delayed_sum_message(value, fraction_name(spec.quantity))) {
             values.add(
                 [&] {
                     return describe_entry(set, entry / set.state_count, entry % set.state_count);
@@ -503,10 +656,10 @@ void check_entry_values(const CompositionSet& set, const QuantitySpec& spec,
 
 void check_entry_std_devs(const CompositionSet& set, const QuantitySpec& spec,
                           const QuantityTable& table, std::size_t entry, EntryReporter& std_devs) {
-    const auto sigma = entry_span(table.std_dev, spec, entry);
-    for (std::size_t k = 0; k < spec.components; ++k) {
+    const auto sigma = entry_span(table.std_dev, table.components, entry);
+    for (std::size_t k = 0; k < table.components; ++k) {
         if (auto message = std_dev_message(sigma[k])) {
-            std_devs.add([&] { return entry_text(set, spec, entry, k); },
+            std_devs.add([&] { return entry_text(set, spec, table, entry, k); },
                          *message + " in an entry marked valid");
         }
     }
@@ -537,7 +690,8 @@ void check_valid_entries(Reporter& reporter, const std::string& set_path,
 // ----- Sets ---------------------------------------------------------------------------------
 
 std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets,
-                                       const std::string& name) {
+                                       const std::string& name, const NodalLibrary& library,
+                                       std::optional<std::size_t> decay_heat_groups) {
     const std::string set_path = "/composition_sets/" + name;
     const H5::Group set_group = sets.openGroup(name);
     CompositionSet set;
@@ -553,7 +707,11 @@ std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets
         }
     }
     for (const QuantitySpec& spec : specs) {
-        static_cast<void>(read_quantity(reporter, set_group, set_path, spec, leading, set));
+        if (spec.min_format_version > library.format_version) {
+            continue; // a version 2 quantity in a version 1 file is ignored (contract §2)
+        }
+        static_cast<void>(
+            read_quantity(reporter, set_group, set_path, spec, leading, decay_heat_groups, set));
     }
     const bool flags_read = read_valid(reporter, set_group, set_path, leading, set);
     // Item 5 runs whenever the flags were read, flags other than 0 and 1 included, so a
@@ -568,7 +726,8 @@ std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets
     return set;
 }
 
-void read_sets(Reporter& reporter, const H5::H5File& file, NodalLibrary& library) {
+void read_sets(Reporter& reporter, const H5::H5File& file, NodalLibrary& library,
+               std::optional<std::size_t> decay_heat_groups) {
     if (!is_child(file, "composition_sets", H5O_TYPE_GROUP)) {
         reporter.add("/composition_sets", "the group of composition sets is missing");
         return;
@@ -587,10 +746,187 @@ void read_sets(Reporter& reporter, const H5::H5File& file, NodalLibrary& library
     }
     std::ranges::sort(names);
     for (const std::string& name : names) {
-        if (auto set = read_set(reporter, sets, name)) {
+        if (auto set = read_set(reporter, sets, name, library, decay_heat_groups)) {
             library.composition_sets.push_back(std::move(*set));
         }
     }
+}
+
+// ----- Version 2 groups ---------------------------------------------------------------------
+
+// The first composition set (by name) that holds `quantity`, described for a diagnostic; nullopt
+// when none does.
+std::optional<std::string> holder_of(const H5::H5File& file, std::string_view quantity) {
+    if (!is_child(file, "composition_sets", H5O_TYPE_GROUP)) {
+        return std::nullopt;
+    }
+    const H5::Group sets = file.openGroup("composition_sets");
+    std::vector<std::string> names;
+    for (hsize_t i = 0; i < sets.getNumObjs(); ++i) {
+        std::string member = sets.getObjnameByIdx(i);
+        if (sets.childObjType(member) == H5O_TYPE_GROUP) {
+            names.push_back(std::move(member));
+        }
+    }
+    std::ranges::sort(names);
+    for (const std::string& name : names) {
+        if (sets.openGroup(name).nameExists(std::string(quantity))) {
+            return std::format("composition set '{}' holds {}", name, quantity);
+        }
+    }
+    return std::nullopt;
+}
+
+// A float64 dataset of a version 2 group: 1-D, of `length` entries when given, with the accepted
+// units. The units are reported, not fatal: the values are still returned. Nullopt, with a
+// diagnostic, when the type or the shape does not hold.
+std::optional<std::vector<double>> read_group_vector(Reporter& reporter, const H5::Group& group,
+                                                     const std::string& group_path,
+                                                     const std::string& name,
+                                                     std::string_view units,
+                                                     std::optional<std::size_t> length) {
+    const std::string location = group_path + "/" + name;
+    if (!is_child(group, name, H5O_TYPE_DATASET)) {
+        reporter.add(location, "dataset is missing");
+        return std::nullopt;
+    }
+    const H5::DataSet dataset = group.openDataSet(name);
+    // The units are reported here; the values are still read, so that every problem is reported.
+    static_cast<void>(check_units(reporter, dataset, location, units));
+    if (!is_float64(dataset)) {
+        reporter.add(location, "dataset is not float64");
+        return std::nullopt;
+    }
+    const auto dims = dimensions(dataset);
+    if (dims.size() != 1 || dims[0] == 0) {
+        reporter.add(location,
+                     std::format("shape {} is not 1-D with at least one entry", join(dims)));
+        return std::nullopt;
+    }
+    if (length && dims[0] != *length) {
+        reporter.add(location, std::format("shape {} is not the expected {}", join(dims),
+                                           join(std::vector<std::size_t>{*length})));
+        return std::nullopt;
+    }
+    std::vector<double> values;
+    if (!guarded_read(reporter, location, [&] { values = read_doubles(dataset); })) {
+        return std::nullopt;
+    }
+    return values;
+}
+
+// A string dataset of `length` entries of a version 2 group (the nuclide names).
+std::optional<std::vector<std::string>>
+read_group_strings(Reporter& reporter, const H5::Group& group, const std::string& group_path,
+                   const std::string& name, std::size_t length) {
+    const std::string location = group_path + "/" + name;
+    if (!is_child(group, name, H5O_TYPE_DATASET)) {
+        reporter.add(location, "dataset is missing");
+        return std::nullopt;
+    }
+    const H5::DataSet dataset = group.openDataSet(name);
+    if (dataset.getTypeClass() != H5T_STRING ||
+        dimensions(dataset) != std::vector<std::size_t>{length}) {
+        reporter.add(location, std::format("must be a string dataset of shape {}",
+                                           join(std::vector<std::size_t>{length})));
+        return std::nullopt;
+    }
+    std::vector<std::string> names;
+    if (!guarded_read(reporter, location, [&] { names = read_strings(dataset); })) {
+        return std::nullopt;
+    }
+    return names;
+}
+
+// The /decay_heat group (contract §3.5). `reason` says why it is required, when it is.
+std::optional<DecayHeatGroups> read_decay_heat(Reporter& reporter, const H5::H5File& file,
+                                               const std::optional<std::string>& reason,
+                                               std::optional<std::size_t>& decay_heat_groups) {
+    const std::string location = "/decay_heat";
+    if (!is_child(file, "decay_heat", H5O_TYPE_GROUP)) {
+        if (reason) {
+            reporter.add(location, "the group is required: " + *reason);
+        }
+        return std::nullopt;
+    }
+    const H5::Group group = file.openGroup("decay_heat");
+    const std::size_t problems_before = reporter.count();
+    const auto decay_constant =
+        read_group_vector(reporter, group, location, "decay_constant", "s^-1", std::nullopt);
+    std::optional<std::size_t> groups;
+    if (decay_constant) {
+        groups = decay_constant->size();
+        decay_heat_groups = groups;
+        for (std::size_t i = 0; i < decay_constant->size(); ++i) {
+            const double rate = (*decay_constant)[i];
+            if (!std::isfinite(rate) || rate <= 0.0) {
+                reporter.add(location + "/decay_constant", std::format("decay-heat group {}", i),
+                             std::format("decay constant {} is not finite and positive", rate));
+            }
+        }
+    }
+    const auto amplitude =
+        read_group_vector(reporter, group, location, "amplitude", "MeV s^-1", groups);
+    std::optional<std::vector<std::string>> nuclide;
+    if (groups) {
+        nuclide = read_group_strings(reporter, group, location, "nuclide", *groups);
+    }
+    const auto source = read_string_attribute(reporter, group, location, "source");
+    if (reporter.count() != problems_before || !decay_constant || !amplitude || !nuclide ||
+        !source) {
+        return std::nullopt;
+    }
+    return DecayHeatGroups{.decay_constant = *decay_constant,
+                           .amplitude = *amplitude,
+                           .nuclide = *nuclide,
+                           .source = *source};
+}
+
+// The /decay_chains group (contract §3.6). `reason` says why it is required, when it is.
+std::optional<DecayChains> read_decay_chains(Reporter& reporter, const H5::H5File& file,
+                                             const std::optional<std::string>& reason) {
+    const std::string location = "/decay_chains";
+    if (!is_child(file, "decay_chains", H5O_TYPE_GROUP)) {
+        if (reason) {
+            reporter.add(location, "the group is required: " + *reason);
+        }
+        return std::nullopt;
+    }
+    const H5::Group group = file.openGroup("decay_chains");
+    const std::size_t problems_before = reporter.count();
+    const auto decay_constant =
+        read_group_vector(reporter, group, location, "decay_constant", "s^-1", decay_chain_count);
+    if (decay_constant) {
+        for (std::size_t i = 0; i < decay_chain_count; ++i) {
+            const double rate = (*decay_constant)[i];
+            if (!std::isfinite(rate) || rate <= 0.0) {
+                reporter.add(location + "/decay_constant",
+                             std::format("nuclide {}", chain_nuclides[i]),
+                             std::format("decay constant {} is not finite and positive", rate));
+            }
+        }
+    }
+    const auto source = read_string_attribute(reporter, group, location, "source");
+    if (reporter.count() != problems_before || !decay_constant || !source) {
+        return std::nullopt;
+    }
+    DecayChains result{.decay_constant = {}, .source = *source};
+    std::ranges::copy(*decay_constant, result.decay_constant.begin());
+    return result;
+}
+
+// Contract §3.5 and §3.6: the groups are required when a composition set holds a quantity that
+// needs them, and checked whenever they are present in a version 2 file.
+std::optional<std::size_t> read_version2_groups(Reporter& reporter, const H5::H5File& file,
+                                                NodalLibrary& library) {
+    std::optional<std::size_t> decay_heat_groups;
+    library.decay_heat =
+        read_decay_heat(reporter, file, holder_of(file, "decay_heat_fraction"), decay_heat_groups);
+    const auto chains_reason = holder_of(file, "fission_yield")
+                                   .or_else([&] { return holder_of(file, "sigma_a_Xe135"); })
+                                   .or_else([&] { return holder_of(file, "sigma_a_Sm149"); });
+    library.decay_chains = read_decay_chains(reporter, file, chains_reason);
+    return decay_heat_groups;
 }
 
 bool breaks_std_dev_rule(const CompositionSet& set, const QuantitySpec& spec, std::size_t entry) {
@@ -598,7 +934,7 @@ bool breaks_std_dev_rule(const CompositionSet& set, const QuantitySpec& spec, st
     if (table == nullptr) {
         return false;
     }
-    return std::ranges::any_of(entry_span(table->std_dev, spec, entry),
+    return std::ranges::any_of(entry_span(table->std_dev, table->components, entry),
                                [](double sigma) { return std_dev_message(sigma).has_value(); });
 }
 
@@ -685,7 +1021,11 @@ std::expected<NodalLibrary, Diagnostics> read_nodal_library(const std::filesyste
         NodalLibrary library;
         library.file = file;
         if (read_root_attributes(reporter, h5, library)) {
-            read_sets(reporter, h5, library);
+            std::optional<std::size_t> decay_heat_groups;
+            if (library.format_version == 2) {
+                decay_heat_groups = read_version2_groups(reporter, h5, library);
+            }
+            read_sets(reporter, h5, library, decay_heat_groups);
         }
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());
@@ -717,17 +1057,43 @@ std::string describe_entry(const CompositionSet& set, std::size_t composition, s
     return text;
 }
 
-std::string describe_component(Quantity quantity, std::size_t component) {
+std::string describe_component(Quantity quantity, std::size_t component,
+                               std::size_t pins_per_side) {
     const QuantitySpec& spec = quantity_spec(quantity);
-    NTS_ASSERT(component < spec.components, "component outside the quantity");
-    if (quantity == Quantity::beta || quantity == Quantity::lambda) {
-        return std::format("delayed group {}", component);
+    if (spec.extra == ExtraShape::fixed) {
+        NTS_ASSERT(component < spec.components, "component outside the quantity");
     }
-    if (quantity == Quantity::discontinuity_factor) {
+    switch (quantity) {
+    case Quantity::beta:
+    case Quantity::lambda:
+    case Quantity::beta_effective:
+        return std::format("delayed group {}", component);
+    case Quantity::discontinuity_factor:
         return std::format("face {}, group {}", face_names.at(component / energy_group_count),
                            (component % energy_group_count) + 1);
+    case Quantity::corner_discontinuity_factor:
+        return std::format("corner {}, group {}", corner_names.at(component / energy_group_count),
+                           (component % energy_group_count) + 1);
+    case Quantity::form_function: {
+        NTS_ASSERT(pins_per_side >= 1 &&
+                       component < pins_per_side * pins_per_side * energy_group_count,
+                   "component outside the pin grid");
+        const std::size_t pin = component / energy_group_count;
+        return std::format("pin row {}, column {}, group {}", pin / pins_per_side,
+                           pin % pins_per_side, (component % energy_group_count) + 1);
     }
-    return {};
+    case Quantity::detector_cross_section:
+    case Quantity::detector_form_function:
+    case Quantity::sigma_a_Xe135:
+    case Quantity::sigma_a_Sm149:
+        return std::format("group {}", component + 1);
+    case Quantity::fission_yield:
+        return std::format("nuclide {}", chain_nuclides.at(component));
+    case Quantity::decay_heat_fraction:
+        return std::format("decay-heat group {}", component);
+    default:
+        return {};
+    }
 }
 
 bool breaks_entry_rule(const CompositionSet& set, Quantity quantity, std::size_t composition,
@@ -740,14 +1106,15 @@ bool breaks_entry_rule(const CompositionSet& set, Quantity quantity, std::size_t
     }
     const QuantitySpec& spec = quantity_spec(quantity);
     const std::size_t entry = (composition * set.state_count) + state;
-    const auto value = entry_span(table->value, spec, entry);
-    const auto beta = entry_beta(set, entry);
-    for (std::size_t k = 0; k < spec.components; ++k) {
-        if (component_rule_message(spec, value, beta, k)) {
+    const auto value = entry_span(table->value, table->components, entry);
+    const auto delayed = entry_delayed(set, entry);
+    for (std::size_t k = 0; k < table->components; ++k) {
+        if (component_rule_message(spec, value, delayed, k)) {
             return true;
         }
     }
-    return spec.rule == EntryRule::delayed_fraction && delayed_sum_message(value).has_value();
+    return spec.rule == EntryRule::delayed_fraction &&
+           delayed_sum_message(value, fraction_name(spec.quantity)).has_value();
 }
 
 std::array<std::size_t, quantity_count> count_rule_violations(const CompositionSet& set) {

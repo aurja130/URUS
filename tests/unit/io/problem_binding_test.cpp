@@ -89,14 +89,14 @@ TEST_F(ProblemTest, ChecksTheCompositionListsWhileTheLibraryIsUnreadable) {
 
 // §9 item 7: resolution is skipped when the library cannot be read; the name is not reported.
 TEST_F(ProblemTest, RejectsADefectiveLibraryAndDoesNotCheckCompositions) {
-    library().format_version = 2;
+    library().format_version = 3;
     problem().groups["reactor"].groups["compositions"].datasets["library_composition"].strings[0] =
         "water";
     const auto diagnostics = rejected();
     ASSERT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
     EXPECT_EQ(diagnostics.front().file, library_file().string());
     EXPECT_EQ(diagnostics.front().location, "/@format_version");
-    EXPECT_TRUE(diagnostics.front().message.contains("format version 2 is not supported"));
+    EXPECT_TRUE(diagnostics.front().message.contains("format version 3 is not supported"));
 }
 
 TEST_F(ProblemTest, RejectsAnUnknownMemberOfTheLibraryGroup) {

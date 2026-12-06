@@ -208,7 +208,8 @@ applies, the entry part is left out with its separator. An entry is written as
 extra dimensions, by its component: `delayed group <k>`, `face <face>, group <g>`,
 `corner <corner>, group <g>` (corner `x-y-`, `x+y-`, `x-y+`, `x+y+`),
 `pin row <i>, column <j>, group <g>`, `group <g>`, `nuclide <name>` (`I-135`, `Xe-135`,
-`Pm-149`) or `decay-heat group <i>`. Indices in diagnostics are zero-based as in the file.
+`Pm-149`) or `decay-heat group <i>`. Energy groups are named 1 and 2, as in the quantity
+names; every other index in a diagnostic is zero-based as in the file.
 
 ## 6. Provenance
 
@@ -276,7 +277,8 @@ library (§7.3, version 1) and lattice libraries (§7.5, version 2).
 Read from the run's `materials.xml` (present library) or `model.xml` (lattice runs), never
 from its directory name: the fuel temperature is the temperature of the materials whose name
 starts with `Fuel ` (all equal, else the writer stops); the moderator temperature is that of
-`Borated Water`; boron is the mass fraction of boron in `Borated Water` × 10⁶; the moderator
+`Borated Water`; boron is the mass fraction of boron in `Borated Water` × 10⁶ (rounded to
+1e-6 ppm for the present library, as it was first written; unrounded for lattice runs); the moderator
 density is the water density $\rho_\text{solution}(1 - C_B\times10^{-6})$, which inverts
 `openmc.model.borated_water`, in kg m⁻³. The rod state of the present library comes from the
 directory name (`CR_0` all banks out, `CR_1` all in).
@@ -329,10 +331,10 @@ flux tally. Mesh tallies are reordered to group 1 first.
 
 | Quantity | Definition | `std_dev` |
 |---|---|---|
-| `Sigma_a1`, `Sigma_a2` | $\Sigma_{ag}-\sum_{g'}(\nu_s\Sigma_{s,gg'}-\Sigma_{s,gg'})$ from the mgxs `absorption`, `nu-scatter matrix` and `scatter matrix` (P0) | First-order propagation of the three without correlations |
-| `Sigma_s12`, `Sigma_s21` | From the `nu-scatter matrix`, §7.1 | §7.1 |
+| `Sigma_a1`, `Sigma_a2` | $\Sigma_{ag}-\sum_{g'}(\nu_s\Sigma_{s,gg'}-\Sigma_{s,gg'})$ from the mgxs `absorption`, `nu-scatter matrix` and `scatter matrix` (P0) | The standard deviation of the mgxs `absorption`, `tally, reported upper bound`. The (n,xn) term is the difference of two estimates scored by the same collisions; the statepoint does not keep their correlation, and propagating them as independent gives a spread 20 times the term itself (at C31-20, 1200 K, 550 K, 0.71187 g/cm³, 975 ppm: term 3.5e-5 cm⁻¹ in group 1 and 0 in group 2, independent-propagation spread 6.9e-4 and 5.9e-3 cm⁻¹). The term is 0.35 % of $\Sigma_{a1}$ there; its own noise is neglected |
+| `Sigma_s12`, `Sigma_s21` | From the `nu-scatter matrix`, §7.1 | `Sigma_s12` §7.1; `Sigma_s21` `tally, reported upper bound` |
 | `D1`, `D2`, `nu_Sigma_f`, `kappa_Sigma_f`, `inv_v`, `Sigma_f` | As §7.1, from the mgxs `diffusion-coefficient`, `nu-fission`, `kappa-fission`, `inverse-velocity`, `fission` | `tally, reported upper bound` |
-| `beta`, `lambda` | §7.1. ENDF/B-VII.1 has six delayed groups; bins 7 and 8 score nothing, so $\beta_{7,8}=0$ and $\lambda_{7,8}=0$ (B8) | §7.1; `lambda` `tally, reported upper bound` |
+| `beta`, `lambda` | §7.1 for k = 1…6. ENDF/B-VII.1 has six delayed groups (B8). OpenMC's delayed-group bins 7 and 8 hold values that are not delayed-neutron data (at C31-20, 1200 K, 550 K, 0.71187 g/cm³, 975 ppm: $\beta_7=2.86$, $\beta_8=0.00717$, $\lambda_7=0.0143$ s⁻¹), so the writer stores $\beta_{7,8}=0$ and $\lambda_{7,8}=0$ with standard deviation 0 | §7.1; `lambda` `tally, reported upper bound` |
 | `beta_effective` | OpenMC's iterated-fission-probability kinetics parameters, $\beta_{\text{eff},k}$ for k = 1…8 | `tally, reported upper bound` |
 | `discontinuity_factor` | Faces x±, y±: $f_g=\big(\tfrac14\sum_{s}\Phi^\text{strip}_{g,s}/V_s\big)/\bar\phi_g$ over the four side strips of the `edges` mesh, $V_s=w(a-2w)H$, $w$ the strip width; the same value on all four faces. Faces z±: 1 with standard deviation 0 (the slice has reflective planes) | First-order propagation without correlations |
 | `corner_discontinuity_factor` | The same over the four corner squares, $V_c=w^2H$; the same value at all four corners | First-order propagation without correlations |
@@ -394,3 +396,4 @@ format version.
 |---|---|
 | 2026-11-18 | First version, written at the start of sub-milestone 1.2. |
 | 2026-12-06 | Format version 2, frozen at the start of DM1.3: $\Sigma_a$ net of the (n,xn) gain; the optional quantities `beta_effective`, `corner_discontinuity_factor`, `form_function`, `detector_cross_section`, `detector_form_function`, `sigma_a_Xe135`, `sigma_a_Sm149`, `fission_yield`, `decay_heat_fraction`; the root groups `decay_heat` and `decay_chains`; the `method` value `tally, reported upper bound`; the lattice writer (§7.5). The reflector albedo is added by DM1.6 as an additive change. |
+| 2026-12-06 | Clarified in DM1.3 before any version-2 file existed (no format change): delayed-group bins 7 and 8 of a lattice run hold non-delayed data and are written as zero (§7.5; the frozen text said they score nothing); `Sigma_s21` of a lattice set carries the method `tally, reported upper bound`; energy groups in diagnostics are named 1 and 2, as the engine has done since version 1 (§5; the frozen text called every index zero-based); the standard deviation of a lattice $\Sigma_a$ is that of the absorption tally (§7.5; the frozen text propagated the (n,xn) term's two estimates as independent, which overstated it twentyfold); the present library's boron is rounded to 1e-6 ppm, as its writer has always done, and a lattice run's is not (§7.2; the text was silent). |

@@ -47,6 +47,24 @@ struct FixtureSet {
     [[nodiscard]] std::size_t state_count() const;
 };
 
+// The version 2 fixture's pin grid side and decay-heat group count (contract §3.3, §3.5).
+inline constexpr std::size_t v2_pins = 2;
+inline constexpr std::size_t v2_decay_groups = 4;
+
+// The /decay_heat group of a version 2 fixture (contract §3.5).
+struct FixtureDecayHeat {
+    std::vector<double> decay_constant;
+    std::vector<double> amplitude;
+    std::vector<std::string> nuclide;
+    std::string source;
+};
+
+// The /decay_chains group of a version 2 fixture (contract §3.6).
+struct FixtureDecayChains {
+    std::vector<double> decay_constant;
+    std::string source;
+};
+
 struct FixtureLibrary {
     std::optional<std::int64_t> format_version = 1;
     std::optional<std::int64_t> energy_groups = 2;
@@ -56,6 +74,8 @@ struct FixtureLibrary {
     std::optional<std::string> generator_commit = "0123456789abcdef";
     std::vector<FixtureSet> sets;
     std::vector<std::string> extra_root_groups;
+    std::optional<FixtureDecayHeat> decay_heat;     // written whatever the format version
+    std::optional<FixtureDecayChains> decay_chains; // written whatever the format version
 };
 
 // One set "test_set": compositions "fuel" (fissile) and "reflector" (no fission, beta = 0),
@@ -67,6 +87,13 @@ struct FixtureLibrary {
 // The same set on the given axes, listed in the contract's vocabulary order.
 [[nodiscard]] FixtureLibrary make_valid_fixture_on_axes(std::vector<FixtureAxis> axes,
                                                         std::size_t compositions = 2);
+
+// The same set as make_valid_fixture, as format version 2: it adds the version 2 quantities
+// (contract §3.3) on a pin grid of v2_pins per side, and the /decay_heat and /decay_chains
+// groups (contract §3.5, §3.6).
+[[nodiscard]] FixtureLibrary make_valid_v2_fixture(std::size_t compositions = 2,
+                                                   std::vector<double> boron_points = {0.0,
+                                                                                       1000.0});
 
 // The value (or, with `std_dev`, the standard deviation) of one entry component.
 [[nodiscard]] double& entry_value(FixtureSet& set, const std::string& quantity,

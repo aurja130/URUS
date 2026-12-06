@@ -5,7 +5,7 @@ problems found during the work are corrected through §11. The scope-1 decisions
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
 the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
-2026-12-06, its contract frozen (§6).
+2026-12-06, its contract frozen (§6), and done 2026-12-07 with one decision open (§6 DM1.3).
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -332,6 +332,33 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** On the development library (17,280 runs at 1e6 active histories): C1
   through the engine's reader; C2 (§7); C3, no invalid entry in any assembly composition; the
   §4.2 checks in the writer's report.
+- **Done 2026-12-07** (nodes `implemented`; TM §7.5, §19.3; BENCHMARKS "Development lattice
+  library"). Reader and writer each reviewed and approved after fixes (reader B1–B3, M1–M5;
+  writer B1–B2, M1–M4; the later report-only changes reviewed and approved). Contract §8
+  records five clarifications (1-based groups in diagnostics, Σ21 an upper bound, groups 7 and
+  8 zero, the Σa deviation the absorption's, boron rounding for the present library only).
+  - The present library: reproduction check passed against the pre-contract library (72
+    runs, 7,435,800 values bit-identical); the composition set written is identical to the
+    committed one.
+  - The development library (`devlib_v2.h5`, 15 compositions × 1152 states): C1, the
+    engine's reader accepts it, every entry valid, every composition usable (9 of 9 tests).
+    C2: z mean −0.013, rms 0.974, largest 4.31. C3: no invalid entry.
+  - §4.2: L1 factors at the sizing nominal state within 1.3σ of the sizing runs; faces agree
+    within σ (rms z 0.98–1.06) in 13 compositions, **not** in C31-06 and C31-15 (rms z 10.8
+    and 13.4), which lack eight-fold symmetry. L3 ν 2.536–2.615 and 2.437. L6 rod worth of
+    A16-AIC and A16-B4C within 0.3 % of the sizing runs. L7 yields inside their bounds. L8
+    Table 2 within 0.048 %; Σα 0.0687–0.0716 inside 0.0682–0.0823. L9 Σβ_eff/Σβ per
+    composition 0.882–0.961, at the nominal state 0.906–0.965; the per-entry scatter (4–8 %)
+    is IFP noise at 1e6 histories, so L9 is decided on the production library. L10 form
+    functions average to one within 3e-15, symmetric within 5.2–6.9σ largest in the 13
+    symmetric compositions, not in C31-06 and C31-15. L12–L14 by the reader and the report.
+  - **Open, the Captain's decision:** C31-06 and C31-15 need face-dependent discontinuity
+    factors and the assembly's orientation in the core, or the face mean is accepted as an
+    approximation (TM §19.3). Needed before DM1.5 writes the production library.
+  - Gates on the closing snapshot: local CI passed (14 steps: format, lint, basedpyright,
+    pytest, DBC, five presets built and tested, clang-tidy); the submodule's pytest 69
+    passed. The development-library tests form their own executable, always built and
+    tidy-checked, registered only when `NTS_DEVELOPMENT_LIBRARY` names the file.
 
 ### DM1.4 Pilot
 
@@ -411,3 +438,4 @@ updated.
 | 2026-12-06 | §1.3: the Captain chose ANSI/ANS-5.1-1979 with its 23 groups per isotope for L8, and the ENDF/B-VII.1 fission-yield and decay files for L7, with U-235 yields at 0.0253 eV and U-238 yields at 500 keV; the L7 files obtained. |
 | 2026-12-06 | §1.3: the ANSI/ANS-5.1-1979 group constants were found in Schrock 1979 and JAERI-M 8998, and the transcription checked against Schrock's Table 2; the L8 constants proposed to the Captain. |
 | 2026-12-06 | L8 approved by the Captain: equilibrium start, no capture correction (§1.1, §1.3). DM1.3 started; its contract frozen (§6), library contract version 2 written (§4.1 summarises it; `albedo` moved to DM1.6 as an additive change); §4.2 L8 check made precise. |
+| 2026-12-07 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |

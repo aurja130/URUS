@@ -5,7 +5,7 @@
 #pragma once
 
 // The nodal library in memory, read and validated under the library contract
-// (docs/contracts/nodal_library.md, format version 1).
+// (docs/contracts/nodal_library.md, format version 1 or 2).
 
 #include "nts/common/diagnostic.hpp"
 
@@ -52,9 +52,18 @@ enum class Quantity : std::uint8_t {
     lambda,
     sigma_f1,
     sigma_f2,
-    discontinuity_factor
+    discontinuity_factor,
+    beta_effective,
+    corner_discontinuity_factor,
+    form_function,
+    detector_cross_section,
+    detector_form_function,
+    sigma_a_Xe135,
+    sigma_a_Sm149,
+    fission_yield,
+    decay_heat_fraction
 };
-inline constexpr std::size_t quantity_count = 17;
+inline constexpr std::size_t quantity_count = 26;
 inline constexpr std::size_t delayed_group_count = 8;
 inline constexpr std::size_t face_count = 6;
 inline constexpr std::size_t energy_group_count = 2;
@@ -64,16 +73,26 @@ enum class EntryRule : std::uint8_t {
     positive,         // x > 0
     non_negative,     // x >= 0
     delayed_fraction, // every component >= 0, their sum < 1
-    decay_constant    // every component >= 0, and > 0 where the entry's beta component is > 0
+    decay_constant    // every component >= 0, and > 0 where the entry's beta or beta_effective
+                      // component is > 0
+};
+
+// How the extra dimensions of a quantity's tables are known (contract §3.3).
+enum class ExtraShape : std::uint8_t {
+    fixed,     // the spec's components, e.g. [8] for beta
+    pin_grid,  // [P, P, 2] with P read from the value dataset (form_function)
+    decay_heat // [G] with G the length of /decay_heat/decay_constant
 };
 
 struct QuantitySpec {
     Quantity quantity;
     std::string_view name;  // HDF5 group name
     std::string_view units; // the one accepted `units` attribute
-    std::size_t components; // 1; 8 for beta and lambda; 6 faces x 2 groups for the factors
+    std::size_t components; // per entry when the spec fixes it (1 for scalars); 0 otherwise
     bool required;
     EntryRule rule;
+    std::int64_t min_format_version; // 1, or 2 for the quantities added by version 2
+    ExtraShape extra;
 };
 
 [[nodiscard]] std::span<const QuantitySpec, quantity_count> quantity_specs();
@@ -86,6 +105,8 @@ struct AxisPoints {
 
 // Layout: ((composition * state_count + state) * components + component).
 struct QuantityTable {
+    std::vector<std::size_t> extra; // the dimensions after [composition, axes], e.g. [P, P, 2]
+    std::size_t components = 1;     // the product of extra
     std::vector<double> value;
     std::vector<double> std_dev;
 };
@@ -103,6 +124,20 @@ struct CompositionSet {
     [[nodiscard]] const QuantityTable* find(Quantity quantity) const;
 };
 
+// The /decay_heat group of contract §3.5 (format version 2).
+struct DecayHeatGroups {
+    std::vector<double> decay_constant; // s^-1, each finite and > 0; G = its length
+    std::vector<double> amplitude;      // MeV s^-1
+    std::vector<std::string> nuclide;
+    std::string source;
+};
+
+// The /decay_chains group of contract §3.6 (format version 2): I-135, Xe-135, Pm-149.
+struct DecayChains {
+    std::array<double, 3> decay_constant; // s^-1, each finite and > 0
+    std::string source;
+};
+
 struct NodalLibrary {
     std::filesystem::path file;
     std::int64_t format_version = 0;
@@ -110,9 +145,14 @@ struct NodalLibrary {
     std::string generator;
     std::string generator_commit;
     std::vector<CompositionSet> composition_sets; // sorted by name
+    // Version 2 only; required when a composition set holds decay_heat_fraction.
+    std::optional<DecayHeatGroups> decay_heat;
+    // Version 2 only; required when a composition set holds fission_yield, sigma_a_Xe135 or
+    // sigma_a_Sm149.
+    std::optional<DecayChains> decay_chains;
 };
 
-// Reads the whole library and checks contract §4, items 1-5. All problems are returned
+// Reads the whole library and checks contract §4, items 1-6. All problems are returned
 // together.
 [[nodiscard]] std::expected<NodalLibrary, Diagnostics>
 read_nodal_library(const std::filesystem::path& file);
@@ -121,8 +161,13 @@ read_nodal_library(const std::filesystem::path& file);
 [[nodiscard]] std::string describe_entry(const CompositionSet& set, std::size_t composition,
                                          std::size_t state);
 
-// "delayed group 3" (beta, lambda), "face x-, group 1" (discontinuity factor), "" otherwise.
-[[nodiscard]] std::string describe_component(Quantity quantity, std::size_t component);
+// The component names of contract §5: "delayed group 3", "face x-, group 1",
+// "corner x-y-, group 1", "pin row 1, column 0, group 2", "group 1", "nuclide I-135",
+// "decay-heat group 0", or "" otherwise. Energy groups are numbered from 1; delayed and
+// decay-heat groups from 0. pins_per_side is the P of a form_function table (needed only for
+// that quantity).
+[[nodiscard]] std::string describe_component(Quantity quantity, std::size_t component,
+                                             std::size_t pins_per_side = 0);
 
 // True when the value of `quantity` in the entry breaks its rule in some component; false
 // for an absent quantity.

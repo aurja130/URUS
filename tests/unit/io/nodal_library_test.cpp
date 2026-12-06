@@ -13,11 +13,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
@@ -36,9 +38,26 @@ using nts::test::entry_value;
 using nts::test::FixtureAxis;
 using nts::test::FixtureLibrary;
 using nts::test::make_valid_fixture;
+using nts::test::make_valid_v2_fixture;
 
 std::string set_path() {
     return "/composition_sets/test_set";
+}
+
+// Returns the value of an optional the caller knows to hold one (the fixture builds it, or an
+// ASSERT_TRUE has checked it). The explicit check keeps clang-tidy's unchecked-optional-access
+// rule satisfied; abort is unreachable.
+template <class T> [[nodiscard]] T& checked(std::optional<T>& opt) {
+    if (!opt.has_value()) {
+        std::abort();
+    }
+    return *opt;
+}
+template <class T> [[nodiscard]] const T& checked(const std::optional<T>& opt) {
+    if (!opt.has_value()) {
+        std::abort();
+    }
+    return *opt;
 }
 
 // The probe entry: state 1 of a composition in the default fixture (two compositions, axes
@@ -58,16 +77,31 @@ std::string probe_text(std::size_t composition) {
 struct ContractQuantity {
     std::string_view name;
     std::string_view units;
-    std::size_t components;
+    std::size_t components; // 0 when read from the file (form_function, decay_heat_fraction)
     bool required;
     nts::EntryRule rule;
+    std::int64_t min_version; // 1, or 2 for the quantities added by format version 2
 };
 
 constexpr ContractQuantity contract_row(std::string_view name, std::string_view units,
                                         std::size_t components, bool required,
                                         nts::EntryRule rule) {
-    return {
-        .name = name, .units = units, .components = components, .required = required, .rule = rule};
+    return {.name = name,
+            .units = units,
+            .components = components,
+            .required = required,
+            .rule = rule,
+            .min_version = 1};
+}
+
+constexpr ContractQuantity contract_row_v2(std::string_view name, std::string_view units,
+                                           std::size_t components, nts::EntryRule rule) {
+    return {.name = name,
+            .units = units,
+            .components = components,
+            .required = false,
+            .rule = rule,
+            .min_version = 2};
 }
 
 constexpr auto positive = nts::EntryRule::positive;
@@ -92,6 +126,15 @@ constexpr std::array<ContractQuantity, nts::quantity_count> contract_quantities{
     contract_row("Sigma_f1", "cm^-1", 1, false, non_negative),
     contract_row("Sigma_f2", "cm^-1", 1, false, non_negative),
     contract_row("discontinuity_factor", "1", 12, false, positive),
+    contract_row_v2("beta_effective", "1", 8, nts::EntryRule::delayed_fraction),
+    contract_row_v2("corner_discontinuity_factor", "1", 8, positive),
+    contract_row_v2("form_function", "1", 0, non_negative),
+    contract_row_v2("detector_cross_section", "cm^2", 2, positive),
+    contract_row_v2("detector_form_function", "1", 2, positive),
+    contract_row_v2("sigma_a_Xe135", "cm^2", 2, non_negative),
+    contract_row_v2("sigma_a_Sm149", "cm^2", 2, non_negative),
+    contract_row_v2("fission_yield", "1", 3, non_negative),
+    contract_row_v2("decay_heat_fraction", "1", 0, nts::EntryRule::delayed_fraction),
 };
 
 // Contract §5: "delayed group <k>", or "face <face>, group <g>" over the [6, 2] C-order
@@ -252,6 +295,10 @@ TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidLibrary) {
     EXPECT_EQ(set.valid, std::vector<std::uint8_t>(8, 1));
     for (const auto& spec : nts::quantity_specs()) {
         const nts::QuantityTable* table = set.find(spec.quantity);
+        if (spec.min_format_version > 1) {
+            EXPECT_EQ(table, nullptr) << spec.name;
+            continue;
+        }
         ASSERT_NE(table, nullptr) << spec.name;
         const auto& expected = fixture.sets.front().quantities.at(std::string(spec.name));
         EXPECT_EQ(table->value, expected.value) << spec.name;
@@ -405,9 +452,9 @@ TEST_F(NodalLibraryTest, RejectsAFileThatIsNotHdf5) {
 // Items 3 to 5 are skipped when item 2 fails: the missing set is not reported.
 TEST_F(NodalLibraryTest, RejectsAnUnsupportedFormatVersion) {
     FixtureLibrary fixture = make_valid_fixture();
-    fixture.format_version = 2;
+    fixture.format_version = 3;
     fixture.sets.clear();
-    expect_one(rejected(fixture), "/@format_version", "format version 2 is not supported");
+    expect_one(rejected(fixture), "/@format_version", "format version 3 is not supported");
 }
 
 TEST_F(NodalLibraryTest, RejectsGroupCountsOtherThanTwoAndEight) {
@@ -1029,6 +1076,9 @@ std::vector<RuleCase> all_rule_cases() {
     std::vector<RuleCase> cases;
     for (const bool single_boron_point : {false, true}) {
         for (std::size_t row = 0; row < contract_quantities.size(); ++row) {
+            if (contract_quantities.at(row).min_version > 1) {
+                continue; // version 2 rules are tested with make_valid_v2_fixture below
+            }
             for (std::size_t component = 0; component < contract_quantities.at(row).components;
                  ++component) {
                 for (const BreakKind& kind : break_kinds) {
@@ -1192,6 +1242,7 @@ TEST(NodalLibraryDescription, SpecsFollowTheContract) {
         EXPECT_EQ(spec.components, row.components);
         EXPECT_EQ(spec.required, row.required);
         EXPECT_EQ(spec.rule, row.rule);
+        EXPECT_EQ(spec.min_format_version, row.min_version);
         EXPECT_EQ(&nts::quantity_spec(spec.quantity), &spec);
     }
 }
@@ -1202,6 +1253,338 @@ TEST(NodalLibraryDeathTest, BreaksEntryRuleAssertsTheEntryIsInTheSet) {
     set.state_count = 1;
     EXPECT_DEATH(static_cast<void>(nts::breaks_entry_rule(set, Quantity::d1, 1, 0)),
                  "entry outside the composition set");
+}
+
+// ----- Format version 2 (contract §3.3, §3.5, §3.6) ----------------------------------------
+
+TEST(NodalLibraryDescription, NamesTheVersion2Components) {
+    EXPECT_EQ(nts::describe_component(Quantity::beta_effective, 2), "delayed group 2");
+    EXPECT_EQ(nts::describe_component(Quantity::corner_discontinuity_factor, 0),
+              "corner x-y-, group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::corner_discontinuity_factor, 5),
+              "corner x-y+, group 2");
+    EXPECT_EQ(nts::describe_component(Quantity::form_function, 2, 2),
+              "pin row 0, column 1, group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::form_function, 4, 2),
+              "pin row 1, column 0, group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::detector_cross_section, 1), "group 2");
+    EXPECT_EQ(nts::describe_component(Quantity::sigma_a_Sm149, 0), "group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::fission_yield, 2), "nuclide Pm-149");
+    EXPECT_EQ(nts::describe_component(Quantity::decay_heat_fraction, 3), "decay-heat group 3");
+}
+
+TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
+    const FixtureLibrary fixture = make_valid_v2_fixture();
+    const auto library = read(fixture);
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    EXPECT_EQ(library->format_version, 2);
+    ASSERT_EQ(library->composition_sets.size(), 1U);
+    const nts::CompositionSet& set = library->composition_sets.front();
+    for (const auto& spec : nts::quantity_specs()) {
+        const nts::QuantityTable* table = set.find(spec.quantity);
+        ASSERT_NE(table, nullptr) << spec.name;
+        const auto& expected = fixture.sets.front().quantities.at(std::string(spec.name));
+        EXPECT_EQ(table->value, expected.value) << spec.name;
+        EXPECT_EQ(table->std_dev, expected.std_dev) << spec.name;
+    }
+    ASSERT_TRUE(library->decay_heat.has_value());
+    const nts::DecayHeatGroups& read_heat = checked(library->decay_heat);
+    const nts::test::FixtureDecayHeat& heat = checked(fixture.decay_heat);
+    EXPECT_EQ(read_heat.decay_constant, heat.decay_constant);
+    EXPECT_EQ(read_heat.amplitude, heat.amplitude);
+    EXPECT_EQ(read_heat.nuclide, heat.nuclide);
+    EXPECT_EQ(read_heat.source, heat.source);
+    ASSERT_TRUE(library->decay_chains.has_value());
+    const nts::DecayChains& read_chains = checked(library->decay_chains);
+    const auto& chains = read_chains.decay_constant;
+    EXPECT_EQ(std::vector<double>(chains.begin(), chains.end()),
+              checked(fixture.decay_chains).decay_constant);
+    EXPECT_EQ(read_chains.source, checked(fixture.decay_chains).source);
+}
+
+// A version 1 file does not read the version 2 members: a defect in them goes unseen, and
+// lambda = 0 where only beta_effective is positive is allowed.
+TEST_F(NodalLibraryTest, IgnoresVersion2MembersInVersion1Files) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    fixture.format_version = 1;
+    entry_value(only_set(fixture), "detector_cross_section", reflector, probe_state, 0) = -1.0;
+    entry_value(only_set(fixture), "beta", fuel, probe_state, 0) = 0.0;
+    entry_value(only_set(fixture), "lambda", fuel, probe_state, 0) = 0.0;
+    const auto library = read(fixture);
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    EXPECT_EQ(library->composition_sets.front().find(Quantity::detector_cross_section), nullptr);
+    EXPECT_FALSE(library->decay_heat.has_value());
+    EXPECT_FALSE(library->decay_chains.has_value());
+}
+
+TEST_F(NodalLibraryTest, RejectsZeroDecayConstantWhereBetaEffectiveIsPositive) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    entry_value(only_set(fixture), "beta", fuel, probe_state, 0) = 0.0;
+    entry_value(only_set(fixture), "lambda", fuel, probe_state, 0) = 0.0;
+    const auto diagnostics = rejected(fixture);
+    expect_one(diagnostics, set_path() + "/lambda/value", "lambda 0 where beta_effective = ");
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics.front().entry, std::format("{}, delayed group 0", probe_text(fuel)));
+}
+
+// The pin grid is row-major: component (row * P + column) * 2 + group, rows from y-, columns
+// from x-.
+TEST_F(NodalLibraryTest, NamesThePinGridComponentByRowAndColumn) {
+    struct Case {
+        std::size_t component;
+        std::string_view text;
+    };
+    for (const Case c : {Case{.component = 2, .text = "pin row 0, column 1, group 1"},
+                         Case{.component = 4, .text = "pin row 1, column 0, group 1"}}) {
+        SCOPED_TRACE(c.text);
+        FixtureLibrary fixture = make_valid_v2_fixture();
+        entry_value(only_set(fixture), "form_function", reflector, probe_state, c.component) =
+            -1e-6;
+        const auto diagnostics = rejected(fixture);
+        expect_one(diagnostics, set_path() + "/form_function/value", "breaks the rule >= 0");
+        ASSERT_EQ(diagnostics.size(), 1U);
+        EXPECT_EQ(diagnostics.front().entry, std::format("{}, {}", probe_text(reflector), c.text));
+    }
+}
+
+// The extra dimensions of form_function must be [P, P, 2]; the element count is kept.
+TEST_F(NodalLibraryTest, RejectsAFormFunctionPinGridThatIsNotSquareOfTwoGroups) {
+    for (const std::array<std::size_t, 3> extra :
+         {std::array<std::size_t, 3>{1, 4, 2}, std::array<std::size_t, 3>{2, 1, 4}}) {
+        FixtureLibrary fixture = make_valid_v2_fixture();
+        auto& shape = only_set(fixture).quantities.at("form_function").shape;
+        std::ranges::copy(extra, shape.end() - 3);
+        const auto diagnostics = rejected(fixture);
+        EXPECT_TRUE(has_location(diagnostics, set_path() + "/form_function/value"))
+            << all_text(diagnostics);
+    }
+}
+
+TEST_F(NodalLibraryTest, RejectsDecayHeatGroupsOfDifferentLengths) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    checked(fixture.decay_heat).decay_constant.pop_back();
+    const auto diagnostics = rejected(fixture);
+    EXPECT_TRUE(has_location(diagnostics, "/decay_heat/amplitude")) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/decay_heat_fraction/value"))
+        << all_text(diagnostics);
+}
+
+TEST_F(NodalLibraryTest, RequiresTheDecayGroupsThatTheQuantitiesUse) {
+    FixtureLibrary without_heat = make_valid_v2_fixture();
+    without_heat.decay_heat.reset();
+    EXPECT_TRUE(has_diagnostic(rejected(without_heat), "/decay_heat", "the group is required"));
+
+    FixtureLibrary without_chains = make_valid_v2_fixture();
+    without_chains.decay_chains.reset();
+    EXPECT_TRUE(has_diagnostic(rejected(without_chains), "/decay_chains", "the group is required"));
+}
+
+TEST_F(NodalLibraryTest, RejectsNonPositiveDecayConstants) {
+    FixtureLibrary heat = make_valid_v2_fixture();
+    checked(heat.decay_heat).decay_constant[1] = 0.0;
+    const auto heat_diagnostics = rejected(heat);
+    ASSERT_EQ(heat_diagnostics.size(), 1U) << all_text(heat_diagnostics);
+    EXPECT_EQ(heat_diagnostics.front().location, "/decay_heat/decay_constant");
+    EXPECT_EQ(heat_diagnostics.front().entry, "decay-heat group 1");
+
+    FixtureLibrary chains = make_valid_v2_fixture();
+    checked(chains.decay_chains).decay_constant[2] = 0.0;
+    const auto chain_diagnostics = rejected(chains);
+    ASSERT_EQ(chain_diagnostics.size(), 1U) << all_text(chain_diagnostics);
+    EXPECT_EQ(chain_diagnostics.front().location, "/decay_chains/decay_constant");
+    EXPECT_EQ(chain_diagnostics.front().entry, "nuclide Pm-149");
+}
+
+// Each version 2 rule that a component can break, with the value that breaks it.
+TEST_F(NodalLibraryTest, RejectsEachVersion2RuleBrokenInAComponent) {
+    struct Case {
+        std::string_view name;
+        double value;
+        std::string_view message;
+    };
+    for (const Case c : {
+             Case{.name = "corner_discontinuity_factor",
+                  .value = 0.0,
+                  .message = "breaks the rule > 0"},
+             Case{.name = "detector_cross_section", .value = 0.0, .message = "breaks the rule > 0"},
+             Case{.name = "detector_form_function", .value = 0.0, .message = "breaks the rule > 0"},
+             Case{.name = "sigma_a_Xe135", .value = -1e-6, .message = "breaks the rule >= 0"},
+             Case{.name = "sigma_a_Sm149", .value = -1e-6, .message = "breaks the rule >= 0"},
+             Case{.name = "fission_yield", .value = -1e-6, .message = "breaks the rule >= 0"},
+         }) {
+        SCOPED_TRACE(c.name);
+        FixtureLibrary fixture = make_valid_v2_fixture();
+        entry_value(only_set(fixture), std::string(c.name), reflector, probe_state, 0) = c.value;
+        expect_one(rejected(fixture), set_path() + "/" + std::string(c.name) + "/value",
+                   std::string(c.message));
+    }
+}
+
+TEST_F(NodalLibraryTest, RejectsDecayHeatFractionsSummingToOneOrMore) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    for (std::size_t g = 0; g < nts::test::v2_decay_groups; ++g) {
+        entry_value(only_set(fixture), "decay_heat_fraction", fuel, probe_state, g) = 0.5;
+    }
+    expect_one(rejected(fixture), set_path() + "/decay_heat_fraction/value",
+               "decay-heat energy fractions sum to 1 or more");
+}
+
+TEST_F(NodalLibraryTest, RejectsWrongUnitsInTheDecayHeatGroup) {
+    const auto diagnostics = rejected_edited(make_valid_v2_fixture(), [](const H5::H5File& file) {
+        const H5::DataSet amplitude = file.openGroup("decay_heat").openDataSet("amplitude");
+        amplitude.removeAttr("units");
+        write_units(amplitude, "MeV");
+    });
+    expect_one(diagnostics, "/decay_heat/amplitude@units",
+               "units 'MeV' are not the accepted 'MeV s^-1'");
+}
+
+TEST_F(NodalLibraryTest, RequiresTheSourceOfTheDecayChains) {
+    const auto diagnostics = rejected_edited(make_valid_v2_fixture(), [](const H5::H5File& file) {
+        file.openGroup("decay_chains").removeAttr("source");
+    });
+    EXPECT_TRUE(has_location(diagnostics, "/decay_chains@source")) << all_text(diagnostics);
+}
+
+// Contract §3.5 has no energy_per_fission_MeV attribute: the fixture writes none, and the group
+// is read without it.
+TEST_F(NodalLibraryTest, ReadsDecayHeatWithoutAnEnergyPerFissionAttribute) {
+    const auto library = read(make_valid_v2_fixture());
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    ASSERT_TRUE(library->decay_heat.has_value());
+    EXPECT_EQ(checked(library->decay_heat).nuclide.size(), 4U);
+}
+
+// Units and shape are both checked: a defect in each of one table is reported together.
+TEST_F(NodalLibraryTest, ReportsUnitsAndShapeOfOneVersion1QuantityTogether) {
+    const auto diagnostics = rejected_edited(make_valid_fixture(), [](const H5::H5File& file) {
+        const H5::Group d2 = test_set_group(file).openGroup("D2");
+        d2.removeAttr("units");
+        write_units(d2, "m");
+        replace_with_dataset(d2, "value", H5::PredType::IEEE_F64LE, {2, 2, 2, 2});
+    });
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/D2@units")) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/D2/value")) << all_text(diagnostics);
+}
+
+// The type and the shape of the two tables of one quantity are both checked.
+TEST_F(NodalLibraryTest, ReportsTypeAndShapeOfOneVersion1QuantityTogether) {
+    const auto diagnostics = rejected_edited(make_valid_fixture(), [](const H5::H5File& file) {
+        const H5::Group d2 = test_set_group(file).openGroup("D2");
+        replace_with_dataset(d2, "value", H5::PredType::IEEE_F32LE, {2, 2, 2});
+        replace_with_dataset(d2, "std_dev", H5::PredType::IEEE_F64LE, {2, 2, 2, 2});
+    });
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, set_path() + "/D2/value", "dataset is not float64"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/D2/std_dev")) << all_text(diagnostics);
+}
+
+// A pin grid that is not square and a std_dev without the pin grid: both are reported.
+TEST_F(NodalLibraryTest, ReportsBothTablesOfAFormFunctionWithBadShapes) {
+    const auto diagnostics = rejected_edited(make_valid_v2_fixture(), [](const H5::H5File& file) {
+        const H5::Group form = test_set_group(file).openGroup("form_function");
+        replace_with_dataset(form, "value", H5::PredType::IEEE_F64LE, {2, 2, 2, 2, 3, 2});
+        replace_with_dataset(form, "std_dev", H5::PredType::IEEE_F64LE, {2, 2, 2});
+    });
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/form_function/value"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/form_function/std_dev"))
+        << all_text(diagnostics);
+}
+
+// Each defect in /decay_heat is reported in one pass: units, a non-positive group, a missing
+// nuclide dataset, and a decay_heat_fraction table of the wrong last dimension.
+TEST_F(NodalLibraryTest, ReportsEveryDefectOfTheDecayHeatGroupTogether) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    checked(fixture.decay_heat).decay_constant[1] = -1.0;
+    const auto diagnostics = rejected_edited(fixture, [](const H5::H5File& file) {
+        const H5::Group heat = file.openGroup("decay_heat");
+        const H5::DataSet constant = heat.openDataSet("decay_constant");
+        constant.removeAttr("units");
+        write_units(constant, "1/s");
+        heat.unlink("nuclide");
+        const H5::Group fraction = test_set_group(file).openGroup("decay_heat_fraction");
+        replace_with_dataset(fraction, "value", H5::PredType::IEEE_F64LE, {2, 2, 2, 5});
+        replace_with_dataset(fraction, "std_dev", H5::PredType::IEEE_F64LE, {2, 2, 2, 5});
+    });
+    EXPECT_EQ(diagnostics.size(), 5U) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, "/decay_heat/decay_constant@units"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/decay_heat/decay_constant",
+                               "decay constant -1 is not finite and positive"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/decay_heat/nuclide", "dataset is missing"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/decay_heat_fraction/value"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, set_path() + "/decay_heat_fraction/std_dev"))
+        << all_text(diagnostics);
+}
+
+// The decay-chain units and a non-positive constant are reported together.
+TEST_F(NodalLibraryTest, ReportsTheUnitsAndTheValuesOfTheDecayChainsTogether) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    checked(fixture.decay_chains).decay_constant[1] = 0.0;
+    const auto diagnostics = rejected_edited(fixture, [](const H5::H5File& file) {
+        const H5::DataSet constant = file.openGroup("decay_chains").openDataSet("decay_constant");
+        constant.removeAttr("units");
+        write_units(constant, "1/s");
+    });
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_location(diagnostics, "/decay_chains/decay_constant@units"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(std::ranges::any_of(diagnostics, [](const auto& d) {
+        return d.entry == "nuclide Xe-135";
+    })) << all_text(diagnostics);
+}
+
+TEST_F(NodalLibraryTest, RejectsDecayChainConstantsOfTheWrongLength) {
+    for (const std::size_t length : {std::size_t{2}, std::size_t{4}}) {
+        SCOPED_TRACE(length);
+        FixtureLibrary fixture = make_valid_v2_fixture();
+        checked(fixture.decay_chains).decay_constant.resize(length, 1e-5);
+        expect_one(rejected(fixture), "/decay_chains/decay_constant", "is not the expected");
+    }
+}
+
+TEST_F(NodalLibraryTest, RejectsNuclideNamesOfTheWrongLengthOrType) {
+    FixtureLibrary short_list = make_valid_v2_fixture();
+    checked(short_list.decay_heat).nuclide.pop_back();
+    expect_one(rejected(short_list), "/decay_heat/nuclide", "must be a string dataset of shape");
+
+    const auto wrong_type = rejected_edited(make_valid_v2_fixture(), [](const H5::H5File& file) {
+        replace_with_dataset(file.openGroup("decay_heat"), "nuclide", H5::PredType::IEEE_F64LE,
+                             {4});
+    });
+    expect_one(wrong_type, "/decay_heat/nuclide", "must be a string dataset of shape");
+}
+
+TEST_F(NodalLibraryTest, RejectsBetaEffectiveSummingToOneOrMore) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    for (std::size_t g = 0; g < 8; ++g) {
+        entry_value(only_set(fixture), "beta_effective", fuel, probe_state, g) = 0.2;
+    }
+    expect_one(rejected(fixture), set_path() + "/beta_effective/value", "delayed fractions sum to");
+}
+
+TEST_F(NodalLibraryTest, RejectsANegativeDecayHeatFraction) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    entry_value(only_set(fixture), "decay_heat_fraction", fuel, probe_state, 0) = -0.1;
+    expect_one(rejected(fixture), set_path() + "/decay_heat_fraction/value",
+               "breaks the rule >= 0");
+}
+
+// Version 1 files ignore the version 2 root groups, so a malformed /decay_heat is not read.
+TEST_F(NodalLibraryTest, IgnoresAMalformedDecayHeatGroupInVersion1Files) {
+    FixtureLibrary fixture = make_valid_fixture();
+    fixture.format_version = 1;
+    const auto library = read_edited(
+        fixture, [](const H5::H5File& file) { static_cast<void>(file.createGroup("decay_heat")); });
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    EXPECT_FALSE(library->decay_heat.has_value());
 }
 
 } // namespace

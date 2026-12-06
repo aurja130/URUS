@@ -1078,15 +1078,29 @@ In this order (PARCS §9.2, Eqs. (9.2)–(9.4); §9.6, Eq. (9.31); §10.1.2):
 ### 7.5 Kinetics data [PARCS]
 
 $\beta_k$, $\lambda_k$ and $1/v_g$ come from the library per composition (PARCS §9.2 lists
-them among the PMAXS data). The eight decay constants are the fixed half-life set of the
+them among the PMAXS data). The engine carries eight delayed groups.
+
+**Present library.** The eight decay constants are the fixed half-life set of the
 eight-group model, the same for every fissioning nuclide (Spriggs): half-lives 55.6, 24.5,
 16.3, 5.21, 2.37, 1.04, 0.424 and 0.195 s. The library reproduces these in every fuel node.
 Only the abundances $\beta_k$ depend on composition and state. Its fuel-node average at 900 K
 fuel, 585 K moderator, rods out is $\beta=0.00740$. (Both statements are data-derived from
 `beavrs_kinetics_library.hdf5`, restricted to nodes with $\nu\Sigma_f>0$.)
 
+**Lattice libraries (ENDF/B-VII.1; B8, DM1.3).** ENDF/B-VII.1 gives six delayed groups,
+with decay constants that differ between the fissioning nuclides. The lattice calculation
+condenses them per run: $\lambda_k$ is the delayed-neutron-weighted mean decay constant of
+group k over the nuclides that fission, so it varies slightly between compositions and
+states. Groups 7 and 8 are written with $\beta_k=\beta_{\text{eff},k}=\lambda_k=0$ (contract
+§7.5, §8). Such a group carries no precursors: $C_k=0$ at the steady state and in every step,
+and (11.4)–(11.6) skip it, since $\beta_k/\lambda_k$ would be 0/0 [OURS]. In the development
+library (17,280 entries, 1e6 active histories) the
+six decay constants span 0.01335–0.01341, 0.03225–0.03265, 0.1210–0.1218, 0.3048–0.3124,
+0.8577–0.8820 and 2.881–2.964 s⁻¹ (data-derived).
+
 The library's $\beta_k$ are physical fractions: delayed production over total production,
-weighted with the forward flux (`run_model.py`). §9.3 explains why that matters.
+weighted with the forward flux. Lattice libraries also store $\beta_{\text{eff},k}$ from
+iterated fission probability. §9.3 explains why that matters.
 
 ## 8. Control rods
 
@@ -2854,6 +2868,43 @@ $1/v_1$ in 41, $\Sigma_{a2}$ and $1/v_2$ in 77, and the effective $\Sigma_{12}$ 
 also zero, become NaN) plus two corner entries that (3.5) makes slightly negative, each within
 one standard deviation of zero. All 227 invalid entries lie in the 32 corner positions; none
 is in a fuel node.
+
+**Lattice library (DM1.3, 2026-12-07).** The library writer turns a campaign of
+single-assembly lattice runs into a library of contract format version 2 (contract §7.5),
+which the engine reads beside version 1. It carries L1 (side factors, the mean over the four
+side strips, the same on every face), L3, L4 and L5 (boron, moderator temperature and density
+as separate axes), L6 (rodded assemblies as their own compositions), L7 (Xe-135 and Sm-149
+node-effective microscopic absorption, effective yields, `/decay_chains`), L8 (`/decay_heat`
+and the decay-heat fractions, §12.3), L9 ($\beta_\text{eff}$ from iterated fission
+probability), L10 (pin and detector form functions, detector cross section, corner factors),
+and L12–L14 as in version 1. L11 (reflector) follows in DM1.6. The development library
+(15 compositions × 1152 states, 1e6 active histories, ENDF/B-VII.1) gives, data-derived:
+
+- no invalid entry;
+- $k_\infty$ of the stored two-group data against each run's Monte Carlo k: z mean −0.013,
+  rms 0.974, largest |z| 4.31 (accepted: |mean| ≤ 0.1, rms ≤ 1.2, |z| ≤ 5);
+- $\nu=\nu\Sigma_f/\Sigma_f$ 2.536–2.615 (fast) and 2.4367 (thermal: fresh fuel, U-235 only);
+- the side and corner factors at the sizing nominal state (900 K, 580 K, 0.71187 g/cm³,
+  975 ppm, interpolated in √T_fuel and T_mod) within 1.3σ of the sizing runs for A16, C31-20,
+  C31-16, A16-AIC and A16-B4C; the rod worth $1/k_\text{U}-1/k_\text{R}$ of A16-AIC and
+  A16-B4C within 0.3 % of the sizing runs;
+- the four side strips agree within σ (rms z 0.98–1.06 per composition, largest |z| 3.7–5.3
+  over its 9216 strip values) in 13 of the 15 compositions. C31-06 and C31-15 are not
+  eight-fold symmetric (their burnable-poison patterns): their thermal strip factors differ
+  between faces by up to ±9 % (rms z 10.8 and 13.4, largest 38.5 and 32.0), and their form
+  functions break the symmetry by up to 33σ and 37σ. The face mean the contract stores
+  loses that difference. **Open:** face-dependent factors, which need the assembly's
+  orientation in the core, or the face mean as an accepted approximation (the Captain's
+  call);
+- effective yields within their isotope values, and the summed decay-heat fractions
+  0.0687–0.0716, between the U-235 (0.0682) and U-238 (0.0823) values;
+- $\sum\beta_\text{eff}/\sum\beta$ per composition, mean over the states, 0.882 (A16-B4C) to
+  0.961 (C31), relative scatter over the states 4–8 %, the order of the IFP noise at 1e6
+  histories; at the sizing nominal state A16 0.958, C31-20 0.943, C31-16 0.965, A16-AIC
+  0.920, A16-B4C 0.906 (sizing runs: 0.950, 0.952, 0.957, 0.906, 0.900);
+- form functions averaging to one within 3e-15; in the 13 symmetric compositions the largest
+  deviation from eight-fold symmetry is 5.2–6.9σ over 289 pins, two groups and 1152 states
+  each; the corner factors agree within σ (rms z 0.89–0.91) there.
 
 **The decision behind most of these rows (O1).** PARCS and SIMULATE-5 are fed by
 single-assembly lattice calculations with reflective boundaries, one per assembly type and

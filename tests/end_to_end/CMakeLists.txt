@@ -25,6 +25,22 @@ target_link_libraries(nts_end_to_end_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)
 add_dependencies(nts_end_to_end_tests urus)
 
+# The development library read as format version 2. The executable is always built, so that
+# every preset compiles and clang-tidy checks it; its tests run only when
+# -DNTS_DEVELOPMENT_LIBRARY=/path/to/development_library.hdf5 names the library's file.
+set(NTS_DEVELOPMENT_LIBRARY "" CACHE FILEPATH "Development nodal library (format version 2)")
+add_executable(nts_development_library_tests
+    ${PROJECT_SOURCE_DIR}/tests/unit/main.cpp
+    development_library_test.cpp
+)
+target_compile_definitions(nts_development_library_tests PRIVATE
+    NTS_DEVELOPMENT_LIBRARY="${NTS_DEVELOPMENT_LIBRARY}")
+target_link_libraries(nts_development_library_tests
+    PRIVATE nts_core GTest::gtest nts_warnings)
+if(NTS_DEVELOPMENT_LIBRARY)
+    nts_discover_tests(nts_development_library_tests)
+endif()
+
 # The thread-count sweeps; every other urus run uses NTS_TEST_THREADS threads, or urus's
 # default on a problem of at most two work blocks.
 nts_discover_tests(nts_end_to_end_tests

@@ -143,7 +143,7 @@ const QuantityTable& required_table(const CompositionSet& set, Quantity quantity
 double combine(const CompositionSet& set, Quantity quantity, std::size_t composition,
                std::size_t component, const Corners& corners) {
     const QuantityTable& table = required_table(set, quantity);
-    const std::size_t components = quantity_spec(quantity).components;
+    const std::size_t components = table.components;
     double sum = 0.0;
     for (std::size_t i = 0; i < corners.count; ++i) {
         const Corner& corner = corners.corner[i];

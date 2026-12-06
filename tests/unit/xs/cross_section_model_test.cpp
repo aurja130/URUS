@@ -92,11 +92,25 @@ InterpolatedComposition interpolate(const NodalLibrary& library, std::size_t com
     return nts::interpolate_composition(library.composition_sets.at(0), composition, state);
 }
 
+// The components of a quantity's table, from contract §3.3: 8 delayed groups, 12 discontinuity
+// factors (6 faces x 2 groups), 1 for the others.
+std::size_t components_of(Quantity quantity) {
+    switch (quantity) {
+    case Quantity::beta:
+    case Quantity::lambda:
+        return 8;
+    case Quantity::discontinuity_factor:
+        return 12;
+    default:
+        return 1;
+    }
+}
+
 // The table value as read back: layout ((composition * states + state) * components + c).
 double table_value(const CompositionSet& set, Quantity quantity, std::size_t composition,
                    std::size_t state, std::size_t component = 0) {
-    const std::size_t components = nts::quantity_spec(quantity).components;
-    const std::size_t index = (((composition * set.state_count) + state) * components) + component;
+    const std::size_t index =
+        (((composition * set.state_count) + state) * components_of(quantity)) + component;
     return set.find(quantity)->value.at(index);
 }
 
