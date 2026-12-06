@@ -9,7 +9,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Milestone | Branch | State |
 |---|---|---|
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
-| DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7, §1.3). DM1.1 and DM1.2 done 2026-12-06; DM1.3 (library contract version 2 and the lattice library writer) next, which needs the decay-heat data and the fission yields (§2). The sizing campaign (scope 1; ENDF/B-VII.1) ran 186 runs on adama until 2026-11-23 and 128 more on banyan for DM1.1; the development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) ran on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01. Analysis: `dm1_sizing/SIZING_ANALYSIS.md`. Branch grid since 2026-12-06: 1,080 states per composition, 16,200 production runs. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
+| DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7, §1.3). DM1.1 and DM1.2 done 2026-12-06; DM1.3 (library contract version 2 and the lattice library writer) started 2026-12-06, its contract frozen and [nodal library contract](../docs/contracts/nodal_library.md) format version 2 written. The sizing campaign (scope 1; ENDF/B-VII.1) ran 186 runs on adama until 2026-11-23 and 128 more on banyan for DM1.1; the development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) ran on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01. Analysis: `dm1_sizing/SIZING_ANALYSIS.md`. Branch grid since 2026-12-06: 1,080 states per composition, 16,200 production runs. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06 (§1.2); 2.3 Steady fuel rod next, which needs the BEAVRS fuel rod data approved (§2) |
 | 3 Kinetics | — | Not started |
@@ -50,7 +50,7 @@ DM1 work is committed in `external/BEAVRS_minimal`; this repository records the 
 |---|---|
 | DM1.1 Sizing closure | Done 2026-12-06 (results 2026-12-01; plan §6 DM1.1): the production grid meets the accuracy criterion of the branch grid at ρ ≥ 0.5 g/cm³; worst intervals T_mod 500–550 K +45 ± 19 pcm, ρ 0.5–0.6 +43 ± 6 pcm, boron 975–1500 ppm +38 ± 16 pcm; the four scan points above 50 pcm fall below it on their replicas |
 | DM1.2 Doppler weight, fuel axis and second photon run | Done 2026-12-06 (plan §6 DM1.2): ω_D = 0.4225 ± 0.0106, the Captain set 0.42; the fuel node 1800 K added (A16-B4C reached −50 ± 25 pcm at 1800 K); η_c = 0.0364 at 0.5 g/cm³, 0.038 stays |
-| DM1.3 Library contract version 2 and the lattice library writer | Not started; needs the decay-heat curve and group fits, their approval, and the fission yields (§2) |
+| DM1.3 Library contract version 2 and the lattice library writer | Started 2026-12-06 (plan §6 DM1.3): contract frozen, nodal library contract format version 2 written; L8 approved |
 | DM1.4 Pilot | Not started |
 | DM1.5 Production runs and library | Not started |
 | DM1.6 Reflector models | Not started |
@@ -76,7 +76,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Decide | Fuel-temperature axis 1200–2500 K (A16-B4C −50 ± 25 pcm at 1800 K) | DM1.2 | Done 2026-12-06: fuel node 1800 K added; 1,080 states per composition, 16,200 production runs |
 | DM1 | Decide | Direct heating fraction at low density (0.0364 at 0.5 g/cm³) | DM1.2 | Done 2026-12-06: 0.038 stays |
 | DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 (start of DM1.3) | Done 2026-12-06: ANSI/ANS-5.1-1979, 23 groups per isotope; constants from Schrock 1979 Table 1, the same as JAERI-M 8998; reproduces Schrock's Table 2 within 0.05 % |
-| DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Proposed 2026-12-06; open |
+| DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Done 2026-12-06: approved by the Captain; equilibrium start, no capture correction |
 | DM1 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 for U-235 and U-238 and their decay constants (L7) | Scope 2 (start of DM1.3) | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC (checksums match) in `~/Nuclear_Software/endf-b-vii.1/`; U-235 at 0.0253 eV, U-238 at 500 keV |
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Open |

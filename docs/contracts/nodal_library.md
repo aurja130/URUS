@@ -1,18 +1,31 @@
-# Nodal library contract · format version 1
+# Nodal library contract · format version 2
 
 The layout, units and validity rules of the nodal library: the HDF5 file of nodal data the
-engine reads (TM §3.4, §7, §19.3). Written in sub-milestone 1.2 (milestone 1 plan §3); it
-freezes when 1.2 closes, because data milestone DM1 writes to it. After the freeze a change
-needs a new format version unless it is additive (§8). Terms: `Planning/DBC/DEFINITIONS.md`.
+engine reads (TM §3.4, §7, §19.3). Version 1 was written in sub-milestone 1.2 (milestone 1
+plan §3) and froze when 1.2 closed. Version 2 was frozen at the start of DM1.3 (DM1 plan §4.1,
+§6), 2026-12-06, for libraries from single-assembly lattice calculations. A change needs a new
+format version unless it is additive (§8). Terms: `Planning/DBC/DEFINITIONS.md`.
 
 The library writer in `external/BEAVRS_minimal` produces it; the engine reads and validates
-it (`src/nts/io/nodal_library.hpp`).
+it (`src/nts/io/nodal_library.hpp`). The engine reads versions 1 and 2. The present library
+(§7.3) stays at version 1; lattice libraries (§7.5) are version 2.
+
+**Version 2 against version 1:**
+
+- `Sigma_a1`, `Sigma_a2` are absorption net of the (n,xn) gain (§3.3). In a version-1 file
+  they are the gross absorption, and the engine uses them as stored.
+- New optional quantities: effective delayed fractions, corner discontinuity factors, form
+  functions, detector data, microscopic xenon and samarium absorption, effective fission
+  yields, energy fractions of the decay-heat groups (§3.3).
+- File-level constants: the decay-heat groups (§3.5) and the xenon and samarium chains (§3.6).
+- The `std_dev` attribute `method` gains the value `tally, reported upper bound` (§3.3).
 
 ## 1. Conventions
 
 - **Units.** One accepted unit per quantity, written in its `units` attribute exactly as in
   the tables below. The engine rejects any other unit string. The units are the engine's
-  internal units (cm, s, K, kg m⁻³, ppm, J), so the engine converts nothing.
+  internal units (cm, s, K, kg m⁻³, ppm, J), so the engine converts nothing. Microscopic
+  cross sections are in cm².
 - **Types.** Floating-point datasets are IEEE 754 binary64 (`float64`). Integer attributes
   are any HDF5 integer type. Strings, both datasets and attributes, are variable-length UTF-8
   (h5py's `str`); the engine also reads fixed-length strings.
@@ -20,22 +33,24 @@ it (`src/nts/io/nodal_library.hpp`).
   filters only.
 - **Groups.** Energy group 1 (index 0) is fast, group 2 (index 1) is thermal, split at
   0.625 eV. Delayed groups are indexed 0–7. Exactly two energy groups and eight delayed groups
-  (O2); a file stating any other count is rejected.
+  (O2); a file stating any other count is rejected. The number of decay-heat groups G is the
+  length of `/decay_heat/decay_constant` (§3.5).
 - **Order.** Multi-dimensional datasets are row-major (C order), the last index fastest.
 
 ## 2. Root attributes
 
 | Attribute | Type | Value |
 |---|---|---|
-| `format_version` | integer | `1` |
+| `format_version` | integer | `1` or `2` |
 | `energy_groups` | integer | `2` |
 | `delayed_groups` | integer | `8` |
 | `group_boundary_eV` | float64 | Boundary between groups 1 and 2, eV; finite and > 0 (`0.625`) |
 | `generator` | string | Name of the program that wrote the file, non-empty |
 | `generator_commit` | string | Git commit of that program, with `-dirty` appended when its working tree had changes, non-empty |
 
-The root holds the group `composition_sets` and may hold the group `provenance` (§6). Other
-root members are ignored.
+The root holds the group `composition_sets` and may hold the groups `provenance` (§6),
+`decay_heat` (§3.5) and `decay_chains` (§3.6). Other root members are ignored. In a version-1
+file the engine ignores `decay_heat` and `decay_chains` too.
 
 ## 3. Composition sets
 
@@ -73,31 +88,53 @@ each non-empty and unique within the set. Composition c of the set is `names[c]`
 `/composition_sets/<set>/<quantity>/` is a group holding two float64 datasets, `value` and
 `std_dev` (one standard deviation, same units), of identical shape `[N, axes…, extra…]`. The
 group carries the `units` attribute. The `std_dev` dataset carries the string attribute
-`method`: `tally` when it is the standard deviation openmc.mgxs computes for the quantity, or
-`first-order propagation without correlations` when the writer propagated it (§7). The engine
-does not interpret `method`.
+`method`, one of:
+
+- `tally`: the standard deviation openmc.mgxs computes for the quantity (version 1);
+- `tally, reported upper bound`: the standard deviation OpenMC reports for a lattice
+  calculation, which overstates the true spread of the result (decision B6; DM1 sizing
+  analysis, replica check);
+- `first-order propagation without correlations`: propagated by the writer (§7).
+
+The engine does not interpret `method`.
 
 | Quantity | Symbol (TM §2) | Units | Extra dimensions | Required | Entry rule |
 |---|---|---|---|---|---|
 | `D1`, `D2` | $D_1$, $D_2$ | `cm` | — | yes | > 0 |
-| `Sigma_a1`, `Sigma_a2` | $\Sigma_{a1}$, $\Sigma_{a2}$ | `cm^-1` | — | yes | > 0 |
+| `Sigma_a1`, `Sigma_a2` | $\Sigma_{a1}$, $\Sigma_{a2}$; version 2: absorption minus the (n,xn) gain, $\Sigma_{ag}-\sum_{g'}(\nu_s\Sigma_{s,gg'}-\Sigma_{s,gg'})$ | `cm^-1` | — | yes | > 0 |
 | `Sigma_s12` | $\Sigma_{12}$, the effective down-scatter of TM Eq. (3.5) | `cm^-1` | — | yes | > 0 |
 | `Sigma_s21` | $\Sigma_{21}$, the tallied up-scatter, kept for traceability; the engine assumes none (TM §3.1, assumption 4) | `cm^-1` | — | yes | ≥ 0 |
 | `nu_Sigma_f1`, `nu_Sigma_f2` | $\nu\Sigma_{f1}$, $\nu\Sigma_{f2}$ | `cm^-1` | — | yes | ≥ 0 |
 | `kappa_Sigma_f1`, `kappa_Sigma_f2` | $\kappa\Sigma_{f1}$, $\kappa\Sigma_{f2}$ | `J cm^-1` | — | yes | ≥ 0 |
 | `inv_v1`, `inv_v2` | $1/v_1$, $1/v_2$ | `s cm^-1` | — | yes | > 0 |
 | `beta` | $\beta_k$, physical delayed fractions | `1` | `[8]` delayed group | yes | each ≥ 0; their sum < 1 |
-| `lambda` | $\lambda_k$ | `s^-1` | `[8]` delayed group | yes | each ≥ 0, and > 0 where $\beta_k$ > 0 |
+| `lambda` | $\lambda_k$ | `s^-1` | `[8]` delayed group | yes | each ≥ 0, and > 0 where $\beta_k$ > 0 or (version 2) the entry's $\beta_{\text{eff},k}$ > 0 |
 | `Sigma_f1`, `Sigma_f2` | $\Sigma_{f1}$, $\Sigma_{f2}$ (data item L3) | `cm^-1` | — | no | ≥ 0 |
 | `discontinuity_factor` | $f_{g,u\pm}$ (TM §5.6, §5.9; data item L1) | `1` | `[6, 2]` face (x−, x+, y−, y+, z−, z+), energy group | no | > 0 |
+| `beta_effective` | $\beta_{\text{eff},k}$, effective delayed fractions (data item L9); version 2 | `1` | `[8]` delayed group | no | each ≥ 0; their sum < 1 |
+| `corner_discontinuity_factor` | Corner discontinuity factors (TM §13.5; data item L10); version 2 | `1` | `[4, 2]` corner (x−y−, x+y−, x−y+, x+y+), energy group | no | > 0 |
+| `form_function` | $f_g(x,y)$ per pin (TM Eq. (13.1); data item L10); version 2 | `1` | `[P, P, 2]` pin row (y− first), pin column (x− first), energy group; P ≥ 1 read from the shape | no | ≥ 0 |
+| `detector_cross_section` | $\sigma^d_g$, microscopic fission cross section of the detector nuclide at the detector (TM Eq. (13.5); data item L10); version 2 | `cm^2` | `[2]` energy group | no | > 0 |
+| `detector_form_function` | $f^d_g$, detector flux over the node-average flux (TM Eq. (13.5)); version 2 | `1` | `[2]` energy group | no | > 0 |
+| `sigma_a_Xe135`, `sigma_a_Sm149` | $\sigma^\text{Xe}_{ag}$, $\sigma^\text{Sm}_{ag}$, node-effective microscopic absorption (TM §10.4; data item L7); version 2 | `cm^2` | `[2]` energy group | no | ≥ 0 |
+| `fission_yield` | $\gamma_I$, $\gamma_\text{Xe}$, $\gamma_\text{Pm}$, effective yields per fission (TM §10.1; data item L7); version 2 | `1` | `[3]` nuclide (I-135, Xe-135, Pm-149) | no | ≥ 0 |
+| `decay_heat_fraction` | $\alpha_i$, energy fractions of the decay-heat groups (TM §12.1; data item L8); version 2 | `1` | `[G]` decay-heat group (§3.5) | no | each ≥ 0; their sum < 1 |
 
 Every value in an entry rule is also finite. A zero delayed abundance is allowed (P7). A
 present optional quantity follows every rule of a required one; an absent one means the
-engine's default (no $\Sigma_f$ data; discontinuity factors equal to one).
+engine's default (no $\Sigma_f$ data; discontinuity factors equal to one; no effective
+fractions, corner factors, form functions, detector, xenon, samarium or decay-heat data).
+The quantities marked version 2 are read only from a version-2 file; in a version-1 file
+they are unknown members (§8).
 
 **Why $\Sigma_{12}$ > 0 and not ≥ 0.** Every material in a light-water core down-scatters; an
 exact zero arises only from a tally that scored nothing (TM §19.3), and an effective value
 ≤ 0 means the up-scatter correction (3.5) overshoots on noisy tallies. Neither is usable.
+
+**Why $\Sigma_a$ net of (n,xn).** The two-group balance counts an (n,xn) reaction as one
+neutron lost and its x neutrons scattered (the ν-scatter matrix carries them). Without the
+gain the infinite-medium eigenvalue misses the Monte Carlo one by −119 to −204 pcm (DM1 sizing
+analysis §1).
 
 ### 3.4 Entries and the validity flag
 
@@ -112,12 +149,37 @@ dimensions. `/composition_sets/<set>/valid` is a uint8 dataset of shape `[N, axe
 The writer sets `0` exactly where some quantity breaks its entry rule or some standard
 deviation is non-finite or negative.
 
+### 3.5 Decay-heat groups (version 2)
+
+`/decay_heat/` holds the file-level constants of the decay-heat groups (TM §12; data item L8):
+
+| Member | Type | Meaning |
+|---|---|---|
+| `decay_constant` | float64 `[G]`, attribute `units` = `s^-1` | $\zeta_i$; G ≥ 1; each finite and > 0 |
+| `amplitude` | float64 `[G]`, attribute `units` = `MeV s^-1` | The group amplitude per fission of the source curve; provenance |
+| `nuclide` | string `[G]` | The fissioning nuclide of the group; provenance |
+| attribute `source` | string | The source of the constants |
+
+Required when some set holds `decay_heat_fraction`, whose last dimension is then G. The
+engine reads `decay_constant`; `amplitude`, `nuclide` and `source` are provenance.
+
+### 3.6 Xenon and samarium chains (version 2)
+
+`/decay_chains/` holds the decay constants of TM Eqs. (10.1)–(10.2):
+
+| Member | Type | Meaning |
+|---|---|---|
+| `decay_constant` | float64 `[3]`, attribute `units` = `s^-1` | $\lambda_I$, $\lambda_\text{Xe}$, $\lambda_\text{Pm}$ in that order; each finite and > 0 |
+| attribute `source` | string | The source of the constants |
+
+Required when some set holds `fission_yield`, `sigma_a_Xe135` or `sigma_a_Sm149`.
+
 ## 4. What the engine checks when it reads a library
 
 All failures are collected and reported together; each diagnostic names the file, the
 dataset or attribute, the entry where there is one, and the rule. At most 20 entry
 diagnostics are listed per dataset, followed by one diagnostic giving the number not listed.
-Items 3 to 5 are checked only when item 2 finds format version 1, 2 energy groups and 8
+Items 3 to 6 are checked only when item 2 finds format version 1 or 2, 2 energy groups and 8
 delayed groups, because every set's layout depends on them.
 
 1. The file opens as HDF5.
@@ -128,6 +190,8 @@ delayed groups, because every set's layout depends on them.
    attribute exactly as tabled; `valid` uint8 of shape `[N, axes…]` holding only 0 and 1.
 5. Per set, every entry with `valid = 1` satisfies §3.4. A violation means the writer is
    wrong; the file is rejected, naming composition, quantity, component and branch state.
+6. Version 2: `decay_heat` (§3.5) and `decay_chains` (§3.6) present where required, with the
+   stated types, shapes, units and bounds; `decay_heat_fraction`'s last dimension equal to G.
 
 Members the engine does not know are ignored (§8), except that an unknown axis is rejected
 because it changes every shape.
@@ -141,7 +205,10 @@ unused composition may hold invalid entries.
 A diagnostic reads `<file>: <dataset or attribute>: <entry>: <message>`; where no entry
 applies, the entry part is left out with its separator. An entry is written as
 `composition <c> '<name>', <axis>[<i>] = <point> <units>, …` followed, for a quantity with
-extra dimensions, by `delayed group <k>` or `face <face>, group <g>`.
+extra dimensions, by its component: `delayed group <k>`, `face <face>, group <g>`,
+`corner <corner>, group <g>` (corner `x-y-`, `x+y-`, `x-y+`, `x+y+`),
+`pin row <i>, column <j>, group <g>`, `group <g>`, `nuclide <name>` (`I-135`, `Xe-135`,
+`Pm-149`) or `decay-heat group <i>`. Indices in diagnostics are zero-based as in the file.
 
 ## 6. Provenance
 
@@ -163,8 +230,14 @@ writer, because a statepoint does not record its nuclear data library), `batches
 `/provenance/composition_sets/<set>/run_index`: int32 `[N, axes…]`, the run each entry was
 extracted from (row of `/provenance/runs`).
 
-`/provenance/tally_mesh`: attributes `dimension` (3 integers, x, y, z), `lower_left` and
-`upper_right` (3 float64, cm) of the mesh the tallies were scored on.
+`/provenance/tally_mesh` (present library): attributes `dimension` (3 integers, x, y, z),
+`lower_left` and `upper_right` (3 float64, cm) of the mesh the tallies were scored on.
+
+`/provenance/lattice` (lattice library, §7.5): float64 attributes `assembly_pitch_cm`,
+`pin_pitch_cm`, `slice_height_cm`, `edge_strip_cm`, `detector_half_width_cm`,
+`pellet_radius_cm`; integer attributes `pins_per_side`, `fuel_pins`; string attributes
+`detector_nuclide`, `fission_yield_source`, `model_commit` (the submodule commit the runs
+recorded, or `unrecorded` for runs that did not record it).
 
 The writer may add further provenance (§7.4).
 
@@ -172,7 +245,8 @@ The writer may add further provenance (§7.4).
 
 `external/BEAVRS_minimal/library_writer.py` re-extracts every quantity from the statepoints
 of a directory given as an argument; it runs no transport calculation. Extraction uses
-openmc.mgxs (`nodal_extraction.py`, shared with `run_model.py`).
+openmc.mgxs (`nodal_extraction.py`, shared with `run_model.py`). One writer serves the present
+library (§7.3, version 1) and lattice libraries (§7.5, version 2).
 
 ### 7.1 Per run
 
@@ -199,18 +273,19 @@ openmc.mgxs (`nodal_extraction.py`, shared with `run_model.py`).
 
 ### 7.2 Branch states of a run
 
-Read from the run's `materials.xml`, never from its directory name: the fuel temperature is
-the temperature of the materials whose name starts with `Fuel ` (all equal, else the writer stops); the
-moderator temperature is that of `Borated Water`; boron is the mass fraction of boron in
-`Borated Water` × 10⁶; the moderator density is the water density
-$\rho_\text{solution}(1 - C_B\times10^{-6})$, which inverts `openmc.model.borated_water`, in
-kg m⁻³. The rod state comes from the directory name (`CR_0` all banks out, `CR_1` all in).
+Read from the run's `materials.xml` (present library) or `model.xml` (lattice runs), never
+from its directory name: the fuel temperature is the temperature of the materials whose name
+starts with `Fuel ` (all equal, else the writer stops); the moderator temperature is that of
+`Borated Water`; boron is the mass fraction of boron in `Borated Water` × 10⁶; the moderator
+density is the water density $\rho_\text{solution}(1 - C_B\times10^{-6})$, which inverts
+`openmc.model.borated_water`, in kg m⁻³. The rod state of the present library comes from the
+directory name (`CR_0` all banks out, `CR_1` all in).
 
 ### 7.3 The present library
 
 The 72 statepoints of `~/Programming/OpenMC_inputs/BEAVRS_minimal/beavrs_parameter_sweep/`
 (6 fuel temperatures × 6 moderator states × 2 rod states, TM §19.3) give one set,
-`beavrs_full_core`:
+`beavrs_full_core`, written at format version 1:
 
 - Axes `fuel_temperature` (6), `moderator_density` (6, sorted ascending), `boron` (1:
   975 ppm). The moderator temperature rides on the density (TM §7.3) and is no axis; it is
@@ -224,20 +299,98 @@ The 72 statepoints of `~/Programming/OpenMC_inputs/BEAVRS_minimal/beavrs_paramet
 
 ### 7.4 Reproduction check
 
-Before it writes the file over the previous library, the writer compares every raw quantity
-it extracted ($D_g$, $\Sigma_{ag}$, the raw $\Sigma_{12}$ before Eq. (3.5), $\nu\Sigma_{fg}$,
-$\kappa\Sigma_{fg}$ in eV cm⁻¹, $1/v_g$, $\beta_k$, $\lambda_k$) with the previous file, entry
-by entry, matched by branch state. Every value must be bit-identical, with NaN at the same
-entries. Any difference stops the writer and is reported. The check's result is recorded as
-the provenance attribute `reproduction_check`.
+Before it writes the present library over the previous file, the writer compares every raw
+quantity it extracted ($D_g$, $\Sigma_{ag}$, the raw $\Sigma_{12}$ before Eq. (3.5),
+$\nu\Sigma_{fg}$, $\kappa\Sigma_{fg}$ in eV cm⁻¹, $1/v_g$, $\beta_k$, $\lambda_k$) with the
+previous file, entry by entry, matched by branch state. Every value must be bit-identical,
+with NaN at the same entries. Any difference stops the writer and is reported. The check's
+result is recorded as the provenance attribute `reproduction_check`.
+
+### 7.5 Lattice libraries
+
+The runs of a lattice campaign (`dm1_sizing/lattice_model.py`: one assembly in a reflective
+box on a slice of height $H$, assembly pitch $a$, pin pitch $p$, $P$ pins per side) give one
+set, `beavrs_assemblies`, written at format version 2.
+
+**Runs read.** Every run directory holding `done.json`, `model.xml`, `summary.h5` and one
+statepoint. A run without the library tallies or iterated fission probability stops the
+writer. The composition is `done.json`'s `composition.name`; the branch state is read per §7.2
+and must match `done.json`'s `state` (fuel and moderator temperature within 1e-9 K, density
+and boron within 1e-9 relative, 1e-9 ppm absolute at zero boron), else the writer stops.
+
+**Set.** Axes `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`, each
+the sorted distinct values of the runs. Compositions in sorted name order. Every composition
+must have exactly one run at every branch state of the tensor, else the writer stops and
+names the missing and the repeated entries.
+
+**Tallies** (names as in `lattice_model.py`). The root-cell openmc.mgxs library gives §7.1.
+With $V=a^2H$ the node volume, the node flux is $\bar\phi_g=\Phi_g/V$, $\Phi_g$ the root-cell
+flux tally. Mesh tallies are reordered to group 1 first.
+
+| Quantity | Definition | `std_dev` |
+|---|---|---|
+| `Sigma_a1`, `Sigma_a2` | $\Sigma_{ag}-\sum_{g'}(\nu_s\Sigma_{s,gg'}-\Sigma_{s,gg'})$ from the mgxs `absorption`, `nu-scatter matrix` and `scatter matrix` (P0) | First-order propagation of the three without correlations |
+| `Sigma_s12`, `Sigma_s21` | From the `nu-scatter matrix`, §7.1 | §7.1 |
+| `D1`, `D2`, `nu_Sigma_f`, `kappa_Sigma_f`, `inv_v`, `Sigma_f` | As §7.1, from the mgxs `diffusion-coefficient`, `nu-fission`, `kappa-fission`, `inverse-velocity`, `fission` | `tally, reported upper bound` |
+| `beta`, `lambda` | §7.1. ENDF/B-VII.1 has six delayed groups; bins 7 and 8 score nothing, so $\beta_{7,8}=0$ and $\lambda_{7,8}=0$ (B8) | §7.1; `lambda` `tally, reported upper bound` |
+| `beta_effective` | OpenMC's iterated-fission-probability kinetics parameters, $\beta_{\text{eff},k}$ for k = 1…8 | `tally, reported upper bound` |
+| `discontinuity_factor` | Faces x±, y±: $f_g=\big(\tfrac14\sum_{s}\Phi^\text{strip}_{g,s}/V_s\big)/\bar\phi_g$ over the four side strips of the `edges` mesh, $V_s=w(a-2w)H$, $w$ the strip width; the same value on all four faces. Faces z±: 1 with standard deviation 0 (the slice has reflective planes) | First-order propagation without correlations |
+| `corner_discontinuity_factor` | The same over the four corner squares, $V_c=w^2H$; the same value at all four corners | First-order propagation without correlations |
+| `form_function` | $f_g(i,j)=\big(K_g(i,j)/p^2\big)\big/\big(\sum_{i',j'}K_g(i',j')/a^2\big)$, $K_g$ the `pins` mesh tally `kappa-fission` per pin cell; 0 where a pin cell holds no fuel. The area-weighted mean $\sum f_g p^2/a^2$ is 1 | First-order propagation without correlations, numerator and denominator |
+| `detector_cross_section` | $\sigma^d_g=10^{-24}\,R^d_g/\Phi^d_g$ cm², $R^d$ the `detector micro` tally (the detector nuclide's `(n,fission)` per atom, barn), $\Phi^d$ the `detector flux` tally | First-order propagation without correlations |
+| `detector_form_function` | $f^d_g=(\Phi^d_g/V_d)/\bar\phi_g$, $V_d=(2h_d)^2H$, $h_d$ the detector half-width | First-order propagation without correlations |
+| `sigma_a_Xe135`, `sigma_a_Sm149` | $\sigma^X_{ag}=10^{-24}\,(R^X_g/V_f)/\bar\phi_g$ cm², $R^X$ the `fuel poison micro` tally (absorption per atom, barn), $V_f=n_f\pi r_p^2H$ the fuel volume, $n_f$ the fuel pins and $r_p$ the pellet radius. With these, a node-average density $N_X$ in the node's absorption $\sigma^X_{ag}N_X\bar\phi_g$ gives the absorption of the fuel's poison (TM §10.4) | First-order propagation without correlations |
+| `fission_yield` | $\gamma=s_5\gamma^{(5)}+s_8\gamma^{(8)}$ per nuclide, with the fission shares $s_5=(F_{234}+F_{235}+F_{236})/F$, $s_8=F_{238}/F$ from the `fuel fission` tally summed over groups ($F$ the sum over the four uranium isotopes), and the isotope yields of the table below | First-order propagation of the shares without correlations |
+| `decay_heat_fraction` | $\alpha_{k,i}=s_k\,a_{k,i}/(\lambda_{k,i}\,\bar\kappa)$, $\bar\kappa=s_5\kappa_5+s_8\kappa_8$, for k = U-235 (i = 0…22) then U-238 (i = 23…45); constants in §3.5 | First-order propagation of the shares without correlations |
+
+U-234 and U-236 (1.2e-4 of the fissions at C31-20, 1200 K, 550 K, 0.71187 g/cm³, 975 ppm)
+are counted with U-235.
+
+**Isotope yields** (ENDF/B-VII.1 fission-yield sublibrary, U-235 at 0.0253 eV, U-238 at
+500 keV; decided 2026-12-06):
+
+| Nuclide | U-235 | U-238 | From |
+|---|---|---|---|
+| I-135 | 0.0628187 | 0.0694072 | Cumulative yield (Te-135 folded in, TM §10.1) |
+| Xe-135 | 0.000785125 + 0.997 × 0.00178122 | 0.000111541 + 0.997 × 0.000157101 | Independent yields of Xe-135 and Xe-135m; 0.997 is the isomeric-transition branch of Xe-135m |
+| Pm-149 | 0.0108163 | 0.0162529 | Cumulative yield (Nd-149 folded in) |
+
+The independent Sm-149 yield (below 2e-12) is not stored. I-135 decays to Xe-135 directly or
+through Xe-135m (16.5 %, half-life 917.4 s, 99.7 % to Xe-135); the 0.05 % lost to Cs-135 is
+neglected.
+
+**`/decay_chains`** (§3.6): $\lambda_I=\ln2/23\,652$ s, $\lambda_\text{Xe}=\ln2/32\,904$ s,
+$\lambda_\text{Pm}=\ln2/191\,088$ s (ENDF/B-VII.1 decay sublibrary).
+
+**`/decay_heat`** (§3.5): G = 46: the 23 groups of ANSI/ANS-5.1-1979 for U-235 (thermal)
+followed by the 23 for U-238 (fast), amplitudes $a_{k,i}$ (MeV fission⁻¹ s⁻¹) and decay
+constants $\lambda_{k,i}$ from Schrock 1979, Table 1 (INIS 10455380; the same as JAERI-M
+8998, Table 1); energies per fission $\kappa_5$ = 193.405 MeV and $\kappa_8$ = 197.266 MeV
+(ENDF/B-VII.1 recoverable fission energy at 0.0253 eV and 500 keV) as attributes
+`energy_per_fission_MeV` = [193.405, 197.266]. No capture correction; the engine starts the
+groups at equilibrium (TM §12.1). Decided by the Captain 2026-12-06 (L8).
+
+**Writer report.** For the lattice set the writer prints, besides the invalid entries:
+
+- **C2** (DM1 plan §7): per entry $k_\text{lib}=(\nu\Sigma_{f1}+\nu\Sigma_{f2}\Sigma_{12}/\Sigma_{a2})/(\Sigma_{a1}+\Sigma_{12})$
+  from the stored $\Sigma_a$ and effective $\Sigma_{12}$, and $z=(k_\text{lib}-k_\text{MC})/\sigma_k$
+  with the run's k and its standard deviation: mean, rms, max |z| and the count above 3;
+- the four side-strip factors and the four corner factors against their mean, in units of
+  their standard deviations (faces agree within σ);
+- $\nu=\nu\Sigma_f/\Sigma_f$ per group, range;
+- every effective yield between its two isotope values;
+- $\sum\beta_\text{eff}/\sum\beta$, range;
+- the form functions' area-weighted mean minus one, and their largest deviation from the
+  assembly's eight-fold symmetry in units of σ.
 
 ## 8. Changes and versions
 
-Additive changes keep format version 1: a new composition set, a new optional quantity, a new
-provenance member, a new root attribute. A version-1 reader ignores members it does not
-know. Anything else (a new axis, a changed unit, shape, rule or meaning) needs format
-version 2.
+Additive changes keep the format version: a new composition set, a new optional quantity, a
+new provenance member, a new root attribute or root group. A reader ignores members it does
+not know. Anything else (a new axis, a changed unit, shape, rule or meaning) needs a new
+format version.
 
 | Date | Change |
 |---|---|
 | 2026-11-18 | First version, written at the start of sub-milestone 1.2. |
+| 2026-12-06 | Format version 2, frozen at the start of DM1.3: $\Sigma_a$ net of the (n,xn) gain; the optional quantities `beta_effective`, `corner_discontinuity_factor`, `form_function`, `detector_cross_section`, `detector_form_function`, `sigma_a_Xe135`, `sigma_a_Sm149`, `fission_yield`, `decay_heat_fraction`; the root groups `decay_heat` and `decay_chains`; the `method` value `tally, reported upper bound`; the lattice writer (§7.5). The reflector albedo is added by DM1.6 as an additive change. |

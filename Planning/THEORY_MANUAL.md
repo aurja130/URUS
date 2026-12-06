@@ -1312,6 +1312,15 @@ The short-lived parents (Te-135, Nd-149) are folded into the yields of I-135 and
 Yields, decay constants and microscopic cross sections come from the library (data item L7);
 $\mathcal F$ needs $\Sigma_{fg}$, which is not $\nu\Sigma_{fg}$ (data item L3).
 
+**Library data [OURS] (contract version 2, 2026-12-06).** The yields are effective per
+fission of the node: $\gamma=s_5\gamma^{(5)}+s_8\gamma^{(8)}$ with the lattice calculation's
+fission shares of U-235 (U-234 and U-236 counted with it) and U-238, and the ENDF/B-VII.1
+yields of U-235 at 0.0253 eV and U-238 at 500 keV: cumulative I-135 and Pm-149; for
+Xe-135 the independent yields of Xe-135 plus 0.997 times those of Xe-135m, whose isomeric
+transition is that fraction. I-135 feeds Xe-135 fully: the 0.05 % of its decays that pass
+through Xe-135m and beta-decay past Xe-135 are neglected. Decay constants from the
+ENDF/B-VII.1 decay sublibrary (I-135 23,652 s, Xe-135 32,904 s, Pm-149 191,088 s half-lives).
+
 ### 10.2 Equilibrium [PARCS]
 
 PARCS Eqs. (9.23)–(9.26):
@@ -1390,6 +1399,14 @@ $$
 The library cross sections must then be free of xenon and samarium, which holds for a fresh
 core. The microscopic cross sections are interpolated in the state like everything else
 (§7.2).
+
+The microscopic cross sections are node-effective [OURS]: the lattice calculation tallies
+$R^X_g$, the integral over the fuel of $\sigma^X_{ag}\phi_g$ for a trace of the poison, and
+the library stores $\sigma^X_{ag}=(R^X_g/V_f)/\bar\phi_g$ with $V_f$ the fuel volume of the
+node and $\bar\phi_g$ its average flux (contract §7.5). Then $\sigma^X_{ag}N_X\bar\phi_g$ with
+the node-average density $N_X$ is the node's absorption by the poison in its fuel, and
+(10.1)–(10.3) with the node-average fission rate density give node-average densities,
+consistently.
 
 ### 10.5 Options [PARCS]
 
@@ -1641,9 +1658,30 @@ with the delayed-neutron precursors, after the step has converged (PARCS §10.2.
 
 ### 12.3 Data
 
-The group constants $(\alpha_i,\zeta_i)$ are fits to a decay-heat curve (PARCS §9.5 and its
-Reference [24], not in `Resources/`). They are input data, not constants of the code (data
-item L8). Marguet §15.6.4 describes the underlying decay-heat physics.
+**L8 approved by the Captain 2026-12-06.** ANSI/ANS-5.1-1979, 23 groups each for U-235
+(thermal fission) and U-238 (fast fission), I = 46: the amplitudes $a_{k,i}$ (MeV per fission
+per second) and decay constants $\lambda_{k,i}$ of Schrock 1979, Table 1 (INIS 10455380; the
+same as JAERI-M 8998, Table 1). PARCS's own reference (§9.5, its Reference [24]) is not in
+`Resources/`. With the lattice calculation's fission shares $s_k$ (§10.1) and the
+ENDF/B-VII.1 recoverable energies per fission $\kappa_5$ = 193.405 MeV (0.0253 eV) and
+$\kappa_8$ = 197.266 MeV (500 keV), $\bar\kappa=\sum_ks_k\kappa_k$:
+
+$$
+\zeta_{(k,i)}=\lambda_{k,i},\qquad
+\alpha_{(k,i)}=\frac{s_k\,a_{k,i}}{\lambda_{k,i}\,\bar\kappa} .
+\tag{12.4}
+$$
+
+At equilibrium group (k, i) releases $s_ka_{k,i}/\lambda_{k,i}$ MeV per fission of the node, the
+infinite-operation limit of the standard's curve; dividing by $\bar\kappa$ makes it a
+fraction of the fission energy of (12.1). The source constants are checked by summing them to
+Schrock's Table 2:
+$F(t,T)=\sum_ia_i\lambda_i^{-1}e^{-\lambda_it}(1-e^{-\lambda_iT})$ with Table 2's infinite
+operating time $T=10^{13}$ s reproduces it within 0.018 % (U-235) and 0.048 % (U-238), the
+rounding of its four digits. The groups start at equilibrium (§12.1, PARCS Eq. (9.17)); no
+capture correction (the standard's G factor for neutron capture in fission products) is
+applied. They are library data, not constants of the code. Marguet §15.6.4 describes the
+underlying decay-heat physics.
 
 ## 13. Pin power reconstruction and detector response
 

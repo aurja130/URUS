@@ -4,7 +4,8 @@
 problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
-the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06 (§6).
+the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
+2026-12-06, its contract frozen (§6).
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -59,6 +60,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | DM1.2 ω_D (2026-12-06) | The engine uses ω_D = 0.42 (measured 0.4225 ± 0.0106) | The default of `FuelRod` (milestone 2, sub-milestone 2.3); TM §14.6 |
 | DM1.2 fuel axis (2026-12-06) | The branch grid gains the fuel node 1800 K: 294, 600, 1200, 1800, 2500 K | 1,080 states per composition, 16,200 production runs (§2.2, §2.5) |
 | DM1.2 η_c (2026-12-06) | η_c = 0.038 stays (0.0364 at 0.5 g/cm³, inside the 0.003 threshold) | No engine input changes |
+| L8 (2026-12-06) | The ANSI/ANS-5.1-1979 group constants, 23 groups each for U-235 and U-238, energy fractions with κ from ENDF/B-VII.1; equilibrium start; no capture correction | 46 decay-heat groups in the library file (contract version 2, §4.1); TM §12.3 |
 
 ### 1.2 Proposed in this plan, decided with its approval (2026-12-01)
 
@@ -78,7 +80,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | Done 2026-12-05: 22 runs on banyan, 22 runners × 16 threads, none failed |
 | Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Done 2026-12-05: U-234, U-235, U-236, U-238 in the laptop's ENDF/B-VII.1 subset |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Done 2026-12-06: ANSI/ANS-5.1-1979 (the standard itself is not free) with its 23 groups per isotope kept, U-235 (thermal) and U-238 (fast) mixed by fission share. Amplitudes and decay constants from Schrock 1979, Table 1 (INIS 10455380), the same as JAERI-M 8998 Table 1. Both PDFs are in `Resources/`. Summing the transcribed groups reproduces Schrock's Table 2 within 0.05 %, the rounding of its 4 digits. The RELAP5/MOD3 and SCDAP/RELAP5 manuals print no constants |
-| Approve data | The decay-heat group constants (L8): energy fractions with κ from ENDF/B-VII.1 (U-235 193.405 MeV at 0.0253 eV, U-238 197.266 MeV at 500 keV); equilibrium start; no capture correction | DM1.3 | Proposed 2026-12-06; open |
+| Approve data | The decay-heat group constants (L8): energy fractions with κ from ENDF/B-VII.1 (U-235 193.405 MeV at 0.0253 eV, U-238 197.266 MeV at 500 keV); equilibrium start; no capture correction | DM1.3 | Done 2026-12-06: approved by the Captain (equilibrium start, no capture correction) |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Open |
@@ -185,20 +187,29 @@ y−, y+), the factors placed on the matching face, so the engine needs no rotat
 
 ### 4.1 Library contract format version 2
 
-Changes against version 1 (`docs/contracts/nodal_library.md`), written in DM1.3:
+Frozen 2026-12-06 in `docs/contracts/nodal_library.md`; the contract is the reference, this
+is its summary. Changes against version 1:
 
 - **Σa net of the (n,xn) gain.** `Sigma_a1`, `Sigma_a2` become absorption minus the excess
   neutrons of (n,xn) reactions. Without it the two-group k misses the Monte Carlo k by −119 to
   −204 pcm (sizing analysis §1). A changed meaning, hence version 2.
-- New optional quantities: `beta_effective` [8] (iterated fission probability; L9),
-  `corner_discontinuity_factor` [4, 2] and `form_function` (pin powers over the assembly
-  mean, shape fixed in the DM1.3 contract; L10), detector data (L10), Xe-135 and Sm-149
-  microscopic absorption per group and the effective yields of I-135, Xe-135 and Pm-149 (L7),
-  `albedo` [2] for reflector compositions.
-- File-level constants: the decay-heat group constants (L8) and the decay constants of the
-  xenon and samarium chains (L7), with their sources.
+- New optional quantities: `beta_effective` [8] (iterated fission probability; L9);
+  `corner_discontinuity_factor` [4, 2], `form_function` [P, P, 2] (pin powers over the
+  assembly mean, P = 17 for the assemblies), `detector_cross_section` [2] and
+  `detector_form_function` [2] (L10); `sigma_a_Xe135` [2], `sigma_a_Sm149` [2] and
+  `fission_yield` [3] for I-135, Xe-135, Pm-149 (L7); `decay_heat_fraction` [G] (L8).
+- File-level constants: `/decay_heat` (G = 46 decay constants, with amplitudes, nuclides and
+  source as provenance; L8) and `/decay_chains` (the I-135, Xe-135 and Pm-149 decay
+  constants; L7).
+- The `lambda` rule widens: λ_k > 0 also where β_eff,k > 0.
 - `std_dev.method` gains `tally, reported upper bound` (B6).
+- The lattice writer's definitions (contract §7.5): side and corner factors from the edge
+  strips, form functions from the pin kappa-fission, detector and poison data per unit
+  node-average density, yields and decay-heat fractions mixed by the fission shares of U-235
+  (with U-234 and U-236) and U-238.
 - The present library stays at version 1; the engine reads both.
+- `albedo` [2] for reflector compositions is added in DM1.6 as an additive change (contract
+  §8), with the reflector part of the writer.
 
 ### 4.2 Data items
 
@@ -209,7 +220,7 @@ Changes against version 1 (`docs/contracts/nodal_library.md`), written in DM1.3:
 | L3 | Fission tally | `Sigma_f1`, `Sigma_f2` | ν = νΣf/Σf within 2.4–2.9 |
 | L6 | Rodded compositions | Their own compositions | Rod worth sign and size against the sizing runs |
 | L7 | Trace Xe-135 and Sm-149 tallies; fission per uranium isotope with the obtained yields | Microscopic absorption, effective yields | Yields within the isotope values they mix |
-| L8 | Obtained and approved data (TM §12.3) | File-level constants | Fit reproduces the source curve within its stated accuracy |
+| L8 | Obtained and approved data (TM §12.3) | `/decay_heat`, `decay_heat_fraction` | The 46 groups reproduce Schrock 1979 Table 2 (operating time 1e13 s) within 0.05 %; Σα_i between the U-235 and U-238 values |
 | L9 | Iterated fission probability | `beta_effective` | Ratio to physical β within the sizing range (0.90–0.96) |
 | L10 | Pin mesh, corner squares, detector tallies | Form functions, corner factors, detector data | Form functions average to one; symmetric within σ |
 | L12 | Every tally | `std_dev` with its method | Finite and ≥ 0 in valid entries |
@@ -293,16 +304,34 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.3 Library contract version 2 and the lattice library writer
 
-- **Builds.** Contract version 2 (§4.1); the library writer extended to lattice statepoints
-  (one writer, `library_writer.py` and `nodal_extraction.py`); the engine's library reader
-  accepting versions 1 and 2; TM §7.5 and §19.3 updated; the development library written to a
-  file outside the repository.
-- **Tests.** Writer tests on synthetic statepoints for every new quantity and rule; reader
-  tests for version 2 files (valid, and each new rule broken); the existing present-library
-  tests unchanged.
-- **Acceptance.** The development library file passes the engine's validation; its
-  infinite-medium eigenvalues pass check C2 (§7) at the development statistics; no invalid
-  entry in any assembly composition.
+- **Contract frozen 2026-12-06.** Nodes `LibraryContract`, `LatticeGeneration` and
+  `LibraryReader` `partial`, and with them `NodalLibrary`. L8 approved the same day (§1.1).
+- **Builds.**
+  - Contract version 2 (§4.1), written by the orchestrator.
+  - The library writer extended to lattice statepoints (contract §7.5), one writer:
+    `library_writer.py` and `nodal_extraction.py`, with the L7 and L8 constants in one
+    submodule module that names their sources.
+  - The engine's library reader accepting versions 1 and 2: the nine new quantities, the two
+    file-level groups, the widened `lambda` rule and the version-2 diagnostics (contract §4,
+    §5); the library object carries them. No engine computation changes: the cross-section
+    model uses Σa as stored.
+  - A development-library test in the end-to-end tests, compiled only when the CMake cache
+    variable `NTS_DEVELOPMENT_LIBRARY` names a file.
+  - TM §7.5, §10.4 and §19.3 updated (§12.3 updated with the L8 approval).
+  - The development library written to
+    `~/Programming/OpenMC_inputs/DM1_devlib/devlib_v2.h5`, outside the repository.
+- **Tests.**
+  - Writer tests on synthetic tallies and model files for every new quantity, its standard
+    deviation and its entry rule; the full-tensor, state and missing-tally stops; the L8
+    constants against Schrock 1979 Table 2 within 0.05 %.
+  - Reader tests for version 2 files: a valid file read back; each new rule broken, named in
+    its diagnostic; a missing or mismatched `/decay_heat` or `/decay_chains`; version-2
+    members ignored in a version-1 file.
+  - The existing present-library tests unchanged; the present library rewritten
+    bit-identical (contract §7.4).
+- **Acceptance.** On the development library (17,280 runs at 1e6 active histories): C1
+  through the engine's reader; C2 (§7); C3, no invalid entry in any assembly composition; the
+  §4.2 checks in the writer's report.
 
 ### DM1.4 Pilot
 
@@ -381,3 +410,4 @@ updated.
 | 2026-12-06 | DM1.1 and DM1.2 done (§6). The Captain's DM1.2 decisions: ω_D = 0.42; the branch grid gains the fuel node 1800 K (1,080 states per composition, 16,200 production runs, about 10.8 days); η_c = 0.038 stays. §1.1, §1.3, §2.2, §2.5, C2 and §10 updated for the grid. |
 | 2026-12-06 | §1.3: the Captain chose ANSI/ANS-5.1-1979 with its 23 groups per isotope for L8, and the ENDF/B-VII.1 fission-yield and decay files for L7, with U-235 yields at 0.0253 eV and U-238 yields at 500 keV; the L7 files obtained. |
 | 2026-12-06 | §1.3: the ANSI/ANS-5.1-1979 group constants were found in Schrock 1979 and JAERI-M 8998, and the transcription checked against Schrock's Table 2; the L8 constants proposed to the Captain. |
+| 2026-12-06 | L8 approved by the Captain: equilibrium start, no capture correction (§1.1, §1.3). DM1.3 started; its contract frozen (§6), library contract version 2 written (§4.1 summarises it; `albedo` moved to DM1.6 as an additive change); §4.2 L8 check made precise. |
