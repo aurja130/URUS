@@ -77,6 +77,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | transient fixed-source problem | The coarse-mesh problem a time step reduces to; it has a source instead of an eigenvalue. | TM §11.4 |
 | decay heat | Heat released by fission products after the fissions that made them. | TM §12 |
 | decay-heat group | One of the exponential groups that carry the decay heat; integrated with the power linear over the step. | D4, 2026-11-16; TM §12 |
+| decay-heat curve | The decay heat after shutdown as a function of time, per fission or as a fraction of the operating power, from a standard or a summation calculation; the decay-heat groups are a fit to it. | TM §12.3; PARCS §9.5 |
+| fission yield | The number of atoms of a nuclide made per fission of a given nuclide at a given incident energy: independent when made directly, cumulative when also counting what its short-lived parents decay into. The xenon and samarium chains use the cumulative yields of I-135 and Pm-149 and the independent yields of Xe-135 and its 15-minute isomer Xe-135m. | TM §10.1; ENDF-102 MT 454, 459 |
+| effective yield | A fission yield of one composition and branch state: the yields of the fissioning isotopes weighted by their shares of the fission rate. | TM §10.1; DM1 plan §4.1 |
 | pin power | The power of one fuel pin, from the intranodal flux shape times the form function. | TM §13 |
 | form function | The ratio of pin to assembly-average power from the lattice calculation. | TM §13.1 |
 
