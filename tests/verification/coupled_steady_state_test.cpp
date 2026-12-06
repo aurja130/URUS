@@ -52,7 +52,7 @@ constexpr std::size_t worker_threads = 4;
 
 // The iteration settings that must leave the coupled solution unchanged (plan §5), applied on top
 // of each kernel's base run, which takes the defaults: nodal update period 5 (problem input
-// contract §7), no power relaxation and the cosine start of the case writer. Each variant moves one
+// contract §8), no power relaxation and the cosine start of the case writer. Each variant moves one
 // of them; the flat start is the plan's second start.
 constexpr std::array<std::string_view, 4> iteration_variants{
     "--nodal-update-period 2",

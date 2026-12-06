@@ -417,13 +417,30 @@ iteration cap exercised.
 
 ### 2.4 Coupled steady state
 
-**State.** Contract frozen 2026-12-06 on `milestone-2.4` (Proposals 4 and 5 adopted the same
-day). Building. Problem input version 3 read and written (engine reader, Python writer, every
-test input migrated); feedback-0 runs from version-3 inputs bit-identical with `5c6d678` on the
-thirteen end-to-end cases and both BEAVRS kernels (provenance aside). Field exchange, the coupled
-steady state with every kernel, output version 3 and `urus` (exit status 5) built with their
-unit tests; feedback-0 outputs again bit-identical with `5c6d678` apart from the new version-3
-members. Next: the library subset, the verification and second cores, the BEAVRS feedback runs.
+**State.** Done 2026-12-06 on `milestone-2.4`, merged into `milestone-2`; contract frozen
+2026-12-06 (Proposals 4 and 5 adopted the same day), clarified at review: the heated length's
+top is z_b plus each heated layer's height in m in layer order (B1, problem input contract §6,
+format version 3 kept). Measured at close (dev-gcc, §2.1 verification tolerances on the
+verification core: ε_k 1e-12, L2 1e-11, L∞ 1e-10, fields 1e-10, rods 1e-9 K, channel 1e-12):
+zero power k 0.973280072752 (297 outer iterations, 66 nodal updates, 66 coupled passes,
+residual 3.0e-13); hybrid base k 0.961696528470 (291, 65, 65, 3.2e-13); finite differences
+k 0.982122852699 (62 outer iterations, 13 passes, 1.9e-14); second core at verification
+tolerances k 1.039922927902 (318, 64, 64, 3.4e-13), mirror symmetric within 1e-10; every §5
+coupled row within its tolerance; 1, 2, 4 and 8 threads bit-identical in every convergence-state
+member. Second core at production tolerances (ε_k 5e-6, L2 5e-5, L∞ 5e-4, fields 5e-4, rods
+1e-3 K): k 1.039924624460 in 9 passes, energy balance within 1e-12. BEAVRS on the present
+library, hybrid kernel, production tolerances: HZP k 0.9970101514 (47 outer iterations, 10
+nodal updates, 10 passes; moderator density change 1.393e-6, Doppler temperature change
+9.009e-6, residual 1.733e-6); HFP with power relaxation 0.5 [OURS] k 0.9861137911 (50, 13, 13;
+1.560e-5, 3.162e-4, residual 2.945e-7); power defect 1108.3 pcm; no table clamps; no two-phase
+cell; the friction law outside
+its range in all 3298 cells, Thom in 695 and nucleate boiling in 407 at HFP (code-path runs, not
+validation: the library is the development library). Feedback off (§5 row): all thirteen
+end-to-end cases written as version 3 with `feedback` 0 bit-identical with `5c6d678` from
+version 2 inputs in k, fluxes, powers and convergence state, `run_record/provenance` aside; the
+two Wielandt-shift cases exit 2 in both. Gates: two reviewers approved `acd6465` (ledger in §9);
+`python3 -m tools.ci.local_ci` passed all 14 steps in 1844.9 s, every preset with floating-point
+traps on in its Debug builds.
 
 **Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state);
 `SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
@@ -739,6 +756,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | 2.4 started on `milestone-2.4` (from `milestone-2`); contract frozen (§3 2.4): problem input and output contracts format version 3; TM §18 amended (reflector-node states, one rod pass per coupled pass, the Doppler test, the relaxation formula, the adjoint as step 6). Freeze-time changes to §5: the zero-power row compares against the coupled run's own node states at 1e-6 W, not the inlet state; rows added for consistency at power, feedback off, thread count and the reflector states and initial shapes; the second-core library is committed in the submodule (`second_core_library.hdf5`), not in `tests/data/`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest` and `Coupling`; `ReactorDescription`, `OperatingState`, `SolverOptions`, `InputValidation`, `InputWriter`, `InputDocuments` and `ProblemInput`; `FieldOutput`, `RunRecord`, `BalanceChecks` and `Results` partial. `CoreThermalHydraulics` stays implemented: 2.4 builds none of its children. |
 | 2026-12-06 | 2.4 implementation-time changes. §3 2.4: the made-up reflector's Σ_a1 is 1e-6 cm⁻¹, not 0 (the library contract requires Σ_a > 0). The verification core's heated layers are 25, 35, 30 and 30 cm: with a 45 cm layer among 30 cm ones the nodal iteration of the hybrid, NEM and ANM kernels diverges on it already with feedback off (fission source not positive after 60–90 outer iterations, 190 dominance-loss faces; finite differences converge; a 40 cm layer converges in 788 outer iterations, uniform fuel or equal layers converge), so the case stays inside what the milestone-1 nodal iteration solves; the observation goes to the Captain at the 2.4 report. The BEAVRS coupled problems set power relaxation 0.5 [OURS]: without relaxation hot full power oscillates (after 200 passes the moderator density changes by 8 % and the Doppler temperature by 24 % per pass); with 0.5 it converges in 13 passes. §5 zero-power row: the core energy balance is not checked at 1e-6 W, where the coolant heat is round-off (about 1e-7 W). |
 | 2026-12-06 | 2.4 review round 1 (two reviewers, snapshot `be42565`): both request changes (blockers B1, T-1); findings and corrections in the 2.4 review ledger below. Problem input contract §6 clarified, format version 3 kept: z_t adds each heated layer's height in metres in layer order, the edges of the channel's cells (B1). The second-core library's made-up reflector carries inv_v1 5e-8 and inv_v2 2.5e-6 s cm⁻¹ [OURS] (not read by a steady solve); the library was regenerated from the committed writer so its `generator_commit` names `f60949c` (it named `c062778…-dirty`), every dataset unchanged. |
+| 2026-12-06 | 2.4 re-review of `acd6465`: both approved, no new blocker; two text slips noted and fixed (TESTS row 25 cited §10 item 8 for item 9; a verification-test comment cited problem input contract §7 for the settings, now §8). 2.4 closed: local CI passed (14 steps, 1844.9 s), State recorded in §3 2.4; merged into `milestone-2`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest`, the nine coupled-pass steps they need (`ScStart` … `ScFinish`; `ScXenon`, `ScBoron`, `ScLoopInit` stay planned) and `BalanceChecks`, `FieldOutput`, `RunRecord`, the problem-input nodes, `LatticeGeneration`, `CrossSectionModel`, `EigenvalueSolve` and its four changed steps, `CoolantChannel` and `NodeCoolantState` implemented; `Coupling` implemented by the parent rule (`TransientStep`, `TimeStepControl` planned). |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
