@@ -277,10 +277,11 @@ default. Every member is a scalar dataset.
 | `clad_rings` | N_c of TM §14.3 | integer | ≥ 1 | 4 | [OURS] |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
-**coupling options**, read only when `feedback` is 1. The two ε_k are different quantities: the
-kernel switch threshold compares k∞ with k_eff in a node; the eigenvalue tolerance bounds the
-change of k_eff between outer iterations. The tolerance defaults are PARCS's production
-values (milestone 1 plan §2.1); verification runs set the tighter ones explicitly. PARCS
+**coupling options**, used only when `feedback` is 1 and checked whatever its value. The two
+ε_k are different quantities: the kernel switch threshold compares k∞ with k_eff in a node;
+the eigenvalue tolerance bounds the change of k_eff between outer iterations. The tolerance
+defaults are PARCS's production values (milestone 1 plan §2.1); verification runs set the
+tighter ones explicitly. PARCS
 gives no default for N_upd (ΔN₀, "somewhat arbitrary but can be optimized", PARCS §4.2) or
 for the outer iteration limit. N_upd changes the path, not the fixed point: the tests (4.10)
 are checked on the first CMFD solution after a nodal update (TM §6.1). An iteration that
@@ -386,3 +387,4 @@ changes and of the problem input.
 | 2026-12-01 | Format version 2 kept, no new setting: the method of `safeguarded` (§7) changes with nodal kernels. After each nodal update the eigenvalue bracket is evaluated on the rebuilt matrix, proven with a bound vector and an estimate otherwise, and the first outer iteration after the update is shifted by it instead of unshifted (TM §4.7, Eq. (4.12)); the first iteration of a solve stays unshifted. Nodal results change within the convergence tolerances (TM §4.6); finite-difference results and `parcs` are unchanged bit for bit (milestone 1 plan §3 1.10). |
 | 2026-12-01 | Text only, format version 2 kept: §7 states that a short `nodal_update_period` can stop the solve not converged where the coupling corrections are large (milestone 1 plan §3 PostM1.10-x1). No input changes meaning. |
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): the `initial_state` document becomes the `operating_state` document (§7), whose members depend on the new setting `feedback`: with 0 the node states are stated as in version 2; with 1 the system pressure, inlet temperature, core flow and inlet boron are given and the node states are computed by the steady coupled solve (TM §18.2); the reactor gains the optional `thermal_hydraulics` group (§6); the coupling options join the settings (§8); validation reads the settings before the thermal-hydraulic description and the operating state (§10); sections from §6 on are renumbered. Version 2 is no longer read: every input writer and test input is migrated in the same commit. |
+| 2026-12-06 | Text only, format version 3 kept, from the first implementation: §8 says the coupling options are checked whatever `feedback` is (they were "read only when `feedback` is 1", which left open whether an invalid one is an error with `feedback` 0; it is). |

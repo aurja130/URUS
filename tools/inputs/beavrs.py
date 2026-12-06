@@ -196,7 +196,7 @@ def _reactor(library: Path) -> pi.ReactorDocument:
 
 
 def problem(library: Path, kernel: pi.KernelChoice) -> pi.ProblemInput:
-    """The BEAVRS problem at its initial state, with the adjoint flux (TM §9.1)."""
+    """The BEAVRS problem at its operating state, with the adjoint flux (TM §9.1)."""
     state = pi.OperatingState(
         thermal_power_w=THERMAL_POWER_W,
         doppler_temperature_k=FUEL_TEMPERATURE_K,
@@ -207,7 +207,7 @@ def problem(library: Path, kernel: pi.KernelChoice) -> pi.ProblemInput:
     settings = pi.SettingsDocument(solver_options=pi.SolverOptions(kernel=kernel, adjoint=True))
     return pi.ProblemInput(
         reactor=_reactor(library),
-        initial_state=pi.InitialStateDocument(operating_state=state),
+        operating_state=pi.OperatingStateDocument(operating_state=state),
         settings=settings,
     )
 

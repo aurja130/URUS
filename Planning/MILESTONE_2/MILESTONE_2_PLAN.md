@@ -418,7 +418,9 @@ iteration cap exercised.
 ### 2.4 Coupled steady state
 
 **State.** Contract frozen 2026-12-06 on `milestone-2.4` (Proposals 4 and 5 adopted the same
-day). Building.
+day). Building. Problem input version 3 read and written (engine reader, Python writer, every
+test input migrated); feedback-0 runs from version-3 inputs bit-identical with `5c6d678` on the
+thirteen end-to-end cases and both BEAVRS kernels (provenance aside).
 
 **Builds.** `FieldExchange` (TM §18.1, including the reflector nodes' coolant state);
 `SteadyCoupledSolve` (TM §18.2 steps 1–4 and 6; step 5, the loop initialization, is milestone
@@ -443,7 +445,7 @@ happens only in the field exchange, through named functions with unit tests
   settings with the defaults of §2.1, η_c = 0.038, ω = 0.42, N_f = 20, N_c = 4 [OURS], a cosine
   start, relaxation off and the equal-pressure-drop split. The engine types: `ProblemInput`
   gains `std::optional<ThermalHydraulicDescription> thermal_hydraulics` (SI, the members of
-  contract §6 with the porosity derived from the density by `uo2_porosity_from_density`) and
+  contract §6 with the porosity derived from the density by `th::porosity_from_density`) and
   `CouplingOptions coupling_options` (contract §8, `bool feedback`); `OperatingState` gains
   `std::optional<CoreConditions> core_conditions` (pressure Pa, inlet temperature K, core flow
   kg s⁻¹, boron ppm), present exactly when `feedback` is 1, and keeps `node_states`, filled with
@@ -455,7 +457,7 @@ happens only in the field exchange, through named functions with unit tests
   the friction law of the settings) and its assembly type; the bypass description; per node its
   role (heated: channel and cell; axial reflector below or above a channel; radial reflector
   at a layer); per assembly type the `th::FuelRodDescription` with the settings' ring counts.
-  `solve_thermal_hydraulics(problem, layout, node_power_w, previous)` takes P_T = P_f per node
+  `solve_thermal_hydraulics(problem, layout, node_power_w, previous, parallelism)` takes P_T = P_f per node
   (steady state, TM (12.1) with no decay heat), splits each heated node's power by
   `split_node_power` (TM (14.2)) into wall heat (1 − η_c)P_T and direct heat η_c P_T of its
   cell, runs `distribute_flow` once, then `solve_fuel_rod` per heated node with T_b the cell

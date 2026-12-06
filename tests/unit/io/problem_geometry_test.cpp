@@ -253,7 +253,7 @@ TEST_F(ProblemGeometryTest, RejectsAMapWithoutNodes) {
 }
 
 // A 5 x 5 x 1 box whose 25 positions hold 7, no composition index of K = 2: 20 entries are
-// listed, then one diagnostic gives the 5 not listed (§9).
+// listed, then one diagnostic gives the 5 not listed (§10).
 TEST_F(ProblemGeometryTest, ListsAtMostTwentyInvalidMapValuesOfADataset) {
     constexpr std::size_t side = 5;
     constexpr double invalid_value = 7.0;

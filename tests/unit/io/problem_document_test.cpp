@@ -3,8 +3,8 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 // The four documents of the problem input (docs/contracts/problem_input.md §2): linking, the
-// checks each document meets, the library coverage of the node states on all four axes (§6,
-// check 11), and the resolution of relative names.
+// checks each document meets, the library coverage of the node states on all four axes (§7,
+// check 12), and the resolution of relative names.
 
 #include "nts/io/problem.hpp"
 
@@ -55,7 +55,7 @@ constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
 
 constexpr auto reactor_document = static_cast<std::size_t>(InputDocument::reactor);
 
-// One node-state field of /initial_state: its name, its units, the axis of the library it is
+// One node-state field of /operating_state: its name, its units, the axis of the library it is
 // checked against, and the axis' points (the fixture's axis is the same name).
 struct AxisCase {
     std::string_view field;
@@ -65,7 +65,7 @@ struct AxisCase {
     double last;
 };
 
-// In the order of the state axis vocabulary (§9): fuel_temperature, moderator_density,
+// In the order of the state axis vocabulary (§10): fuel_temperature, moderator_density,
 // moderator_temperature, boron.
 constexpr std::array<AxisCase, 4> axis_cases{{
     {.field = "doppler_temperature",
@@ -121,7 +121,7 @@ std::vector<double> node_array(double inside, const std::map<std::size_t, double
     return values;
 }
 
-// The message of a node state outside the axis of composition set 'test_set' (§9).
+// The message of a node state outside the axis of composition set 'test_set' (§10).
 std::string out_of_table(double value, const AxisCase& axis, std::string_view side, double point) {
     return std::format("{} {} is {} point {} {} of axis {} of composition set 'test_set'; table "
                        "clamps are not allowed",
@@ -142,7 +142,7 @@ class DocumentTest : public ProblemTest {
 protected:
     // Every node state of `axis` is `inside` except the probed positions, set to `values`.
     void set_field(const AxisCase& axis, std::vector<double> values) {
-        initial_state().datasets[std::string(axis.field)] =
+        operating_state().datasets[std::string(axis.field)] =
             float64_array(std::move(values), {2, 2, 3}, std::string(axis.units));
     }
 
@@ -159,7 +159,7 @@ protected:
 // The same problem with all four documents in place and with all four linked: every field equal,
 // only the file holding each document differs.
 TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
-    initial_state().datasets["boron"] =
+    operating_state().datasets["boron"] =
         float64_array(node_array(500.0, {{1, 0.0}, {11, 1000.0}}), {2, 2, 3}, "ppm");
     set_option("kernel", nts::test::string_scalar("anm"));
     set_option("transverse_leakage", nts::test::string_scalar("flat"));
@@ -170,7 +170,7 @@ TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
     allow_table_clamps(1);
     control_signals();
     const Problem in_place = accepted();
-    for (const std::string name : {"reactor", "initial_state", "control_signals", "settings"}) {
+    for (const std::string name : {"reactor", "operating_state", "control_signals", "settings"}) {
         link(name, name + ".h5");
     }
     const Problem linked = accepted();
@@ -293,8 +293,8 @@ TEST_F(DocumentTest, MissingReactorIsReported) {
 }
 
 TEST_F(DocumentTest, MissingInitialStateIsReported) {
-    problem().groups.erase("initial_state");
-    EXPECT_TRUE(has_diagnostic(rejected(), "/initial_state", "document is missing"));
+    problem().groups.erase("operating_state");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/operating_state", "document is missing"));
 }
 
 TEST_F(DocumentTest, DocumentKindMustNameItsMember) {
@@ -304,10 +304,10 @@ TEST_F(DocumentTest, DocumentKindMustNameItsMember) {
 }
 
 TEST_F(DocumentTest, DocumentKindOfALinkedDocumentIsCheckedInItsFile) {
-    initial_state().attributes["document"] = std::string{"reactor"};
-    link("initial_state", "initial_state.h5");
-    EXPECT_TRUE(has_in_file(rejected(), directory() / "initial_state.h5", "/@document",
-                            "document kind 'reactor' is not 'initial_state'"));
+    operating_state().attributes["document"] = std::string{"reactor"};
+    link("operating_state", "operating_state.h5");
+    EXPECT_TRUE(has_in_file(rejected(), directory() / "operating_state.h5", "/@document",
+                            "document kind 'reactor' is not 'operating_state'"));
 }
 
 TEST_F(DocumentTest, DocumentKindMustBeAString) {
@@ -318,14 +318,14 @@ TEST_F(DocumentTest, DocumentKindMustBeAString) {
 TEST_F(DocumentTest, DocumentFormatVersionMustBeTwo) {
     reactor().attributes["format_version"] = std::int64_t{1};
     EXPECT_TRUE(has_diagnostic(rejected(), "/reactor@format_version",
-                               "format version 1 is not supported; this engine reads version 2"));
+                               "format version 1 is not supported; this engine reads version 3"));
 }
 
 TEST_F(DocumentTest, DocumentFormatVersionOfALinkedDocumentIsCheckedInItsFile) {
-    initial_state().attributes["format_version"] = std::int64_t{1};
-    link("initial_state", "initial_state.h5");
-    EXPECT_TRUE(has_in_file(rejected(), directory() / "initial_state.h5", "/@format_version",
-                            "format version 1 is not supported; this engine reads version 2"));
+    operating_state().attributes["format_version"] = std::int64_t{1};
+    link("operating_state", "operating_state.h5");
+    EXPECT_TRUE(has_in_file(rejected(), directory() / "operating_state.h5", "/@format_version",
+                            "format version 1 is not supported; this engine reads version 3"));
 }
 
 TEST_F(DocumentTest, DocumentFormatVersionMustBeAnInteger) {
@@ -362,9 +362,9 @@ TEST_F(DocumentTest, LinkMustNameTheRootGroupOfAFile) {
 }
 
 TEST_F(DocumentTest, RootDatasetIsNotADocument) {
-    problem().groups.erase("initial_state");
-    problem().datasets["initial_state"] = float64_scalar(1.0, "K");
-    EXPECT_TRUE(has_diagnostic(rejected(), "/initial_state", "not a group or an external link"));
+    problem().groups.erase("operating_state");
+    problem().datasets["operating_state"] = float64_scalar(1.0, "K");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/operating_state", "not a group or an external link"));
 }
 
 // Each of the four documents: wrong kind, unsupported version, a link to a missing file, a link
@@ -386,12 +386,12 @@ TEST_P(EveryDocument, KindIsRequired) {
 }
 
 TEST_P(EveryDocument, FormatVersionThreeIsUnsupportedInPlaceAndLinked) {
-    document(name()).attributes["format_version"] = std::int64_t{3};
+    document(name()).attributes["format_version"] = std::int64_t{2};
     EXPECT_TRUE(has_diagnostic(rejected(), "/" + name() + "@format_version",
-                               "format version 3 is not supported; this engine reads version 2"));
+                               "format version 2 is not supported; this engine reads version 3"));
     link(name(), name() + ".h5");
     EXPECT_TRUE(has_in_file(rejected(), directory() / (name() + ".h5"), "/@format_version",
-                            "format version 3 is not supported; this engine reads version 2"));
+                            "format version 2 is not supported; this engine reads version 3"));
 }
 
 TEST_P(EveryDocument, LinkToAMissingFileIsReported) {
@@ -422,7 +422,7 @@ TEST_P(EveryDocument, LinkedDocumentIsReadFromItsFile) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Documents, EveryDocument,
-                         testing::Values(InputDocument::reactor, InputDocument::initial_state,
+                         testing::Values(InputDocument::reactor, InputDocument::operating_state,
                                          InputDocument::control_signals, InputDocument::settings),
                          [](const testing::TestParamInfo<InputDocument>& param_info) {
                              return std::string(nts::input_document_name(param_info.param));
@@ -445,24 +445,24 @@ TEST_F(DocumentTest, ExternalLinksElsewhereAreRejected) {
         << all_text(diagnostics);
 }
 
-// ----- Initial state source and control signals (§6, §8) ------------------------------------
+// ----- Initial state source and control signals (§7, §9) ------------------------------------
 
 TEST_F(DocumentTest, SourceMustBeStated) {
-    initial_state().attributes["source"] = std::string{"steady"};
-    EXPECT_TRUE(has_diagnostic(rejected(), "/initial_state@source",
+    operating_state().attributes["source"] = std::string{"steady"};
+    EXPECT_TRUE(has_diagnostic(rejected(), "/operating_state@source",
                                "unknown source 'steady'; expected stated"));
 }
 
 TEST_F(DocumentTest, SourceOfALinkedInitialStateIsCheckedInItsFile) {
-    initial_state().attributes["source"] = std::string{"steady"};
-    link("initial_state", "initial_state.h5");
-    EXPECT_TRUE(has_in_file(rejected(), directory() / "initial_state.h5", "/@source",
+    operating_state().attributes["source"] = std::string{"steady"};
+    link("operating_state", "operating_state.h5");
+    EXPECT_TRUE(has_in_file(rejected(), directory() / "operating_state.h5", "/@source",
                             "unknown source 'steady'; expected stated"));
 }
 
 TEST_F(DocumentTest, SourceMustExist) {
-    initial_state().attributes.erase("source");
-    EXPECT_TRUE(has_location(rejected(), "/initial_state@source"));
+    operating_state().attributes.erase("source");
+    EXPECT_TRUE(has_location(rejected(), "/operating_state@source"));
 }
 
 TEST_F(DocumentTest, NonEmptyControlSignalsAreRejected) {
@@ -476,7 +476,7 @@ TEST_F(DocumentTest, EmptyControlSignalsAreAccepted) {
     EXPECT_EQ(accepted().input.file, problem_file());
 }
 
-// ----- Settings: allow_table_clamps (§7) ----------------------------------------------------
+// ----- Settings: allow_table_clamps (§8) ----------------------------------------------------
 
 class AllowTableClampsValue : public DocumentTest,
                               public testing::WithParamInterface<std::int64_t> {};
@@ -496,7 +496,7 @@ TEST_F(DocumentTest, AllowTableClampsZeroAndOneAreTheOnlyFlags) {
     EXPECT_TRUE(accepted().input.allow_table_clamps);
 }
 
-// ----- Library coverage of the node states (§6, check 11) -----------------------------------
+// ----- Library coverage of the node states (§7, check 12) -----------------------------------
 
 class CoverageTest : public DocumentTest, public testing::WithParamInterface<AxisCase> {
 protected:
@@ -504,7 +504,7 @@ protected:
     void expect_probed(const auto& diagnostics, const AxisCase& axis, double value,
                        std::string_view side, double point) {
         EXPECT_EQ(diagnostics.size(), probed_positions.size()) << all_text(diagnostics);
-        const std::string location = std::format("/initial_state/{}", axis.field);
+        const std::string location = std::format("/operating_state/{}", axis.field);
         const std::string message = out_of_table(value, axis, side, point);
         for (const std::string_view entry : probed_entries) {
             EXPECT_TRUE(has_entry_diagnostic(diagnostics, location, entry, message))
@@ -530,7 +530,7 @@ TEST_P(CoverageTest, RejectsNodeStatesBelowAndAboveTheAxisUnlessClampsAreAllowed
     EXPECT_EQ(accepted().input.operating_state.node_states.size(), 10U);
 }
 
-// The end points themselves lie within the table (§9: first_point <= v <= last_point).
+// The end points themselves lie within the table (§10: first_point <= v <= last_point).
 TEST_P(CoverageTest, AcceptsNodeStatesAtTheEndPoints) {
     const AxisCase& axis = GetParam();
     library() = make_valid_fixture_on_axes(four_axes());
@@ -553,7 +553,7 @@ TEST_P(CoverageTest, RejectsAnInteriorNodeStateOutsideTheAxis) {
     composition_map.numbers = std::vector<double>(side * side * side, 0.0);
     geometry().datasets["composition_map"] = composition_map;
     for (const AxisCase& other : axis_cases) {
-        initial_state().datasets[std::string(other.field)] =
+        operating_state().datasets[std::string(other.field)] =
             float64_scalar(middle(other), std::string(other.units));
     }
     constexpr std::size_t interior = 13;
@@ -562,13 +562,13 @@ TEST_P(CoverageTest, RejectsAnInteriorNodeStateOutsideTheAxis) {
           std::tuple{axis.last + 50.0, "above the last", axis.last}}) {
         std::vector<double> values(side * side * side, middle(axis));
         values[interior] = value;
-        initial_state().datasets[std::string(axis.field)] =
+        operating_state().datasets[std::string(axis.field)] =
             float64_array(std::move(values), {side, side, side}, std::string(axis.units));
         const auto diagnostics = rejected();
         EXPECT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
-        EXPECT_TRUE(has_entry_diagnostic(diagnostics, std::format("/initial_state/{}", axis.field),
-                                         "position (1, 1, 1)",
-                                         out_of_table(value, axis, side_text, point)))
+        EXPECT_TRUE(
+            has_entry_diagnostic(diagnostics, std::format("/operating_state/{}", axis.field),
+                                 "position (1, 1, 1)", out_of_table(value, axis, side_text, point)))
             << all_text(diagnostics);
     }
 }
@@ -588,7 +588,7 @@ TEST_F(DocumentTest, OnePointAxisAcceptsOnlyItsPoint) {
     EXPECT_EQ(accepted().input.operating_state.node_states.size(), 10U);
 
     set_field(axis_cases[1], node_array(650.0, {{1, 650.0}}));
-    EXPECT_TRUE(has_entry_diagnostic(rejected(), "/initial_state/moderator_density",
+    EXPECT_TRUE(has_entry_diagnostic(rejected(), "/operating_state/moderator_density",
                                      "position (1, 0, 0)",
                                      "650 kg m^-3 is below the first point 700 kg m^-3 of axis "
                                      "moderator_density of composition set 'test_set'; table "
@@ -597,8 +597,8 @@ TEST_F(DocumentTest, OnePointAxisAcceptsOnlyItsPoint) {
 
 // An axis the library lacks is not checked: the default library has no moderator axes.
 TEST_F(DocumentTest, AbsentAxisIsNotChecked) {
-    initial_state().datasets["moderator_density"] = float64_scalar(1.0e9, "kg m^-3");
-    initial_state().datasets["moderator_temperature"] = float64_scalar(1.0, "K");
+    operating_state().datasets["moderator_density"] = float64_scalar(1.0e9, "kg m^-3");
+    operating_state().datasets["moderator_temperature"] = float64_scalar(1.0, "K");
     EXPECT_EQ(accepted().input.operating_state.node_states.size(), 10U);
 }
 
@@ -613,16 +613,16 @@ TEST_F(DocumentTest, ListsAtMostTwentyOutOfTableNodeStatesOfAFieldThenCountsTheR
     composition_map.shape = {1U, side, side};
     composition_map.numbers = std::vector<double>(side * side, 0.0);
     geometry().datasets["composition_map"] = composition_map;
-    initial_state().datasets["doppler_temperature"] =
+    operating_state().datasets["doppler_temperature"] =
         float64_array(std::vector<double>(side * side, 1200.0), {1U, side, side}, "K");
 
     const auto diagnostics = rejected();
     const auto listed = std::ranges::count_if(diagnostics, [](const auto& diagnostic) {
-        return diagnostic.location == "/initial_state/doppler_temperature" &&
+        return diagnostic.location == "/operating_state/doppler_temperature" &&
                !diagnostic.entry.empty();
     });
     EXPECT_EQ(listed, static_cast<std::ptrdiff_t>(20)) << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/doppler_temperature",
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/doppler_temperature",
                                "5 more diagnostics are not listed"))
         << all_text(diagnostics);
 }
@@ -687,26 +687,26 @@ TEST_F(DocumentTest, LinkedDirectoryIsNotADocumentFile) {
 // An invalid flag counts as 0: the out-of-table node is reported beside the flag diagnostic.
 TEST_F(DocumentTest, InvalidClampFlagCountsAsZero) {
     allow_table_clamps(3);
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
     const auto diagnostics = rejected();
     EXPECT_TRUE(
         has_diagnostic(diagnostics, "/settings/allow_table_clamps", "value 3 is not 0 or 1"))
         << all_text(diagnostics);
-    EXPECT_TRUE(has_location(diagnostics, "/initial_state/doppler_temperature"))
+    EXPECT_TRUE(has_location(diagnostics, "/operating_state/doppler_temperature"))
         << all_text(diagnostics);
 }
 
-// Coverage diagnostics of a linked initial state are in its file; settings diagnostics of a
+// Coverage diagnostics of a linked operating state are in its file; settings diagnostics of a
 // linked settings document are in its file; neither is in the problem input.
 TEST_F(DocumentTest, DiagnosticsOfLinkedStateAndSettingsAreInTheirFiles) {
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
-    link("initial_state", "initial_state.h5");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    link("operating_state", "operating_state.h5");
     set_option("kernel", string_scalar("bogus"));
     set_option("transverse_leakage", nts::test::string_scalar("magic"));
     set_option("wielandt_shift_rule", nts::test::string_scalar("magic"));
     link("settings", "settings.h5");
     const auto diagnostics = rejected();
-    EXPECT_TRUE(has_in_file(diagnostics, directory() / "initial_state.h5", "/doppler_temperature",
+    EXPECT_TRUE(has_in_file(diagnostics, directory() / "operating_state.h5", "/doppler_temperature",
                             "is above the last point"))
         << all_text(diagnostics);
     EXPECT_TRUE(
@@ -753,13 +753,13 @@ TEST_F(DocumentTest, ExternalLinkAtANamedGroupIsNotFollowed) {
 // Settings diagnostics (item 9) come before library coverage diagnostics (item 11).
 TEST_F(DocumentTest, SettingsDiagnosticsPrecedeCoverageDiagnostics) {
     set_option("kernel", string_scalar("bogus"));
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
     const auto diagnostics = rejected();
     const auto settings_at = std::ranges::find_if(diagnostics, [](const auto& diagnostic) {
         return diagnostic.location == "/settings/kernel";
     });
     const auto coverage_at = std::ranges::find_if(diagnostics, [](const auto& diagnostic) {
-        return diagnostic.location == "/initial_state/doppler_temperature";
+        return diagnostic.location == "/operating_state/doppler_temperature";
     });
     ASSERT_NE(settings_at, diagnostics.end()) << all_text(diagnostics);
     ASSERT_NE(coverage_at, diagnostics.end()) << all_text(diagnostics);
@@ -773,10 +773,10 @@ TEST_F(DocumentTest, SettingsDiagnosticsPrecedeCoverageDiagnostics) {
 TEST_F(DocumentTest, UnresolvedCompositionIsNotCheckedAndTheOthersAre) {
     reactor().groups["compositions"].datasets["library_composition"] =
         string_array({"fuel", "missing"});
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
     const auto diagnostics = rejected();
     // Nine of the ten nodes have composition 0; the node of composition 1 is not checked.
-    EXPECT_EQ(count_at(diagnostics, "/initial_state/doppler_temperature"), 9)
+    EXPECT_EQ(count_at(diagnostics, "/operating_state/doppler_temperature"), 9)
         << all_text(diagnostics);
     EXPECT_TRUE(std::ranges::none_of(diagnostics, [](const auto& diagnostic) {
         return diagnostic.entry == "position (2, 1, 1)";
@@ -788,11 +788,11 @@ TEST_F(DocumentTest, UnresolvedCompositionIsNotCheckedAndTheOthersAre) {
 TEST_F(DocumentTest, NodesAfterAnUnresolvedCompositionAreStillChecked) {
     reactor().groups["compositions"].datasets["library_composition"] =
         string_array({"missing", "reflector"});
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
     const auto diagnostics = rejected();
-    EXPECT_EQ(count_at(diagnostics, "/initial_state/doppler_temperature"), 1)
+    EXPECT_EQ(count_at(diagnostics, "/operating_state/doppler_temperature"), 1)
         << all_text(diagnostics);
-    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/initial_state/doppler_temperature",
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/operating_state/doppler_temperature",
                                      "position (2, 1, 1)", "above the last point"))
         << all_text(diagnostics);
 }

@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// Helpers shared by the problem input readers (problem.cpp and problem_thermal_hydraulics.cpp):
+// the location and member checks of the HDF5 tree, the scalar readers with their rules, and the
+// unit names of docs/contracts/problem_input.md. Internal to the reader; not part of the API.
+
+#include "nts/common/units.hpp"
+#include "nts/io/hdf5_reading.hpp"
+#include "nts/io/problem.hpp"
+
+#include <H5Cpp.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nts::problem_detail {
+
+using detail::check_units;
+using detail::dimensions;
+using detail::guarded_read;
+using detail::is_child;
+using detail::is_float64;
+using detail::join;
+using detail::member_names;
+using detail::read_doubles;
+using detail::read_integers;
+using detail::read_strings;
+using detail::Reporter;
+
+// The location of member `name` of the group at `path`; the root's path is empty.
+inline std::string child_location(const std::string& path, std::string_view name) {
+    return std::format("{}/{}", path, name);
+}
+
+// The object an attribute of a document root belongs to: "/" for the root of a document file.
+inline std::string root_object_path(const std::string& root_path) {
+    return root_path.empty() ? "/" : root_path;
+}
+
+// Reports every member of `group` that `allowed` does not name. An external link is reported
+// unless `documents_may_link` holds and it names one of `allowed` (§2: only the four documents of
+// the problem input may be linked).
+inline void check_members(Reporter& reporter, const H5::Group& group, const std::string& path,
+                          std::span<const std::string_view> allowed,
+                          bool documents_may_link = false) {
+    std::vector<std::string> names;
+    if (!guarded_read(reporter, path.empty() ? "/" : path, [&] { names = member_names(group); })) {
+        return;
+    }
+    for (const std::string& name : names) {
+        const std::string location = child_location(path, name);
+        const bool allowed_name = std::ranges::find(allowed, name) != allowed.end();
+        if (detail::is_external_link(group, name)) {
+            if (!documents_may_link || !allowed_name) {
+                reporter.add(location, "an external link; only the four documents of the problem "
+                                       "input may be linked");
+            }
+            continue;
+        }
+        if (!allowed_name) {
+            reporter.add(location, "not a member of the problem input contract");
+        }
+    }
+}
+
+// The group `name` of `parent` (at `path`), or a diagnostic when it is missing or not a group. An
+// external link is not followed and not reported here: check_members of the parent reports it.
+inline std::optional<H5::Group> open_group(Reporter& reporter, const H5::Group& parent,
+                                           const std::string& path, const std::string& name) {
+    const std::string location = child_location(path, name);
+    std::optional<H5::Group> group;
+    guarded_read(reporter, location, [&] {
+        if (!parent.nameExists(name)) {
+            reporter.add(location, "group is missing");
+            return;
+        }
+        if (detail::is_external_link(parent, name)) {
+            return;
+        }
+        if (!is_child(parent, name, H5O_TYPE_GROUP)) {
+            reporter.add(location, "not a group");
+            return;
+        }
+        group.emplace(parent.openGroup(name));
+    });
+    return group;
+}
+
+// The dataset `name` of `group` (at `path`), or a diagnostic when it is missing or not a dataset.
+// An external link is not followed and not reported here: check_members of the group reports it.
+inline std::optional<H5::DataSet> open_dataset(Reporter& reporter, const H5::Group& group,
+                                               const std::string& path, const std::string& name) {
+    const std::string location = child_location(path, name);
+    std::optional<H5::DataSet> dataset;
+    guarded_read(reporter, location, [&] {
+        if (!group.nameExists(name)) {
+            reporter.add(location, "dataset is missing");
+            return;
+        }
+        if (detail::is_external_link(group, name)) {
+            return;
+        }
+        if (!is_child(group, name, H5O_TYPE_DATASET)) {
+            reporter.add(location, "not a dataset");
+            return;
+        }
+        dataset.emplace(group.openDataSet(name));
+    });
+    return dataset;
+}
+
+// A document of the problem input (§2) as found: its root group, the location of that root in
+// the problem input ("/<name>" in place, empty for the root of a document file), and the file
+// holding it. `root` is nullopt when the document is absent or is not read further.
+struct Document {
+    std::optional<H5::Group> root;
+    std::string root_path;
+    std::filesystem::path file;
+};
+
+struct GeometryUsability {
+    bool widths = false;
+    bool map = false;
+};
+
+// The one element of `values`, the value of a scalar dataset; a diagnostic and nullopt otherwise.
+template <typename T>
+inline std::optional<T> single_element(Reporter& reporter, const std::string& location,
+                                       const std::vector<T>& values) {
+    if (values.size() != 1) {
+        reporter.add(location, "not a scalar");
+        return std::nullopt;
+    }
+    return values.front();
+}
+
+// The scalar dataset `name` of `group` (at `path`), or a diagnostic when it is missing, not a
+// dataset, or not of the shape of a scalar.
+inline std::optional<H5::DataSet> open_scalar(Reporter& reporter, const H5::Group& group,
+                                              const std::string& path, const std::string& name) {
+    auto dataset = open_dataset(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    const std::vector<std::size_t> shape = dimensions(*dataset);
+    if (!shape.empty()) {
+        reporter.add(child_location(path, name),
+                     std::format("shape {} is not a scalar", join(shape)));
+        return std::nullopt;
+    }
+    return dataset;
+}
+
+// The value of the float64 scalar `name` of `group` (at `path`), in `units` when given; nullopt
+// when it is unreadable (diagnosed). A wrong unit is reported, but does not hide the value. The
+// value is not checked against a rule.
+inline std::optional<double> read_float_scalar(Reporter& reporter, const H5::Group& group,
+                                               const std::string& path, const std::string& name,
+                                               std::optional<std::string_view> units) {
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (!is_float64(*dataset)) {
+        reporter.add(location, "not a float64 dataset");
+        return std::nullopt;
+    }
+    if (units) {
+        // The mismatch is reported here; the value is still read and returned.
+        static_cast<void>(check_units(reporter, *dataset, location, *units));
+    }
+    std::vector<double> values;
+    if (!guarded_read(reporter, location, [&] { values = read_doubles(*dataset); })) {
+        return std::nullopt;
+    }
+    return single_element(reporter, location, values);
+}
+
+// The value of the integer scalar `name` of `group` (at `path`); nullopt when it is unusable
+// (diagnosed).
+inline std::optional<std::int64_t> read_integer_scalar(Reporter& reporter, const H5::Group& group,
+                                                       const std::string& path,
+                                                       const std::string& name) {
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_INTEGER) {
+        reporter.add(location, "not an integer dataset");
+        return std::nullopt;
+    }
+    std::optional<std::vector<std::int64_t>> values;
+    if (!guarded_read(reporter, location, [&] { values = read_integers(*dataset); })) {
+        return std::nullopt;
+    }
+    if (!values) {
+        reporter.add(location, "a value exceeds the signed 64-bit range");
+        return std::nullopt;
+    }
+    return single_element(reporter, location, *values);
+}
+
+// A rule on a float64 value (§6, §7). `holds` is false for a non-finite value: the ordered
+// comparisons run only after isfinite, since a NaN compare may trap.
+struct FloatRule {
+    std::string_view text; // completes "value ... is not <text>"
+    bool (*holds)(double value);
+};
+
+inline bool is_finite_non_negative(double value) {
+    return std::isfinite(value) && value >= 0.0;
+}
+
+inline bool is_finite_positive(double value) {
+    return std::isfinite(value) && value > 0.0;
+}
+
+inline bool is_open_unit(double value) {
+    return std::isfinite(value) && value > 0.0 && value < 1.0;
+}
+
+inline bool is_half_open_unit(double value) {
+    return std::isfinite(value) && value > 0.0 && value <= 1.0;
+}
+
+constexpr FloatRule non_negative_rule{.text = "finite and non-negative",
+                                      .holds = is_finite_non_negative};
+constexpr FloatRule positive_rule{.text = "finite and positive", .holds = is_finite_positive};
+constexpr FloatRule open_unit_rule{.text = "in (0, 1)", .holds = is_open_unit};
+constexpr FloatRule half_open_unit_rule{.text = "in (0, 1]", .holds = is_half_open_unit};
+
+inline bool is_zero_to_one_open(double value) {
+    return std::isfinite(value) && value >= 0.0 && value < 1.0;
+}
+
+inline bool is_zero_to_one_closed(double value) {
+    return std::isfinite(value) && value >= 0.0 && value <= 1.0;
+}
+
+constexpr FloatRule zero_to_one_open_rule{.text = "in [0, 1)", .holds = is_zero_to_one_open};
+constexpr FloatRule zero_to_one_closed_rule{.text = "in [0, 1]", .holds = is_zero_to_one_closed};
+
+// The float64 scalar `name` in `units`, which `rule` must hold for; nullopt when it is unusable
+// (diagnosed).
+inline std::optional<double> read_ruled_scalar(Reporter& reporter, const H5::Group& group,
+                                               const std::string& path, const std::string& name,
+                                               std::string_view units, const FloatRule& rule) {
+    const std::optional<double> value = read_float_scalar(reporter, group, path, name, units);
+    if (!value) {
+        return std::nullopt;
+    }
+    if (!rule.holds(*value)) {
+        reporter.add(child_location(path, name),
+                     std::format("{} {} is not {}", *value, units, rule.text));
+        return std::nullopt;
+    }
+    return value;
+}
+
+template <typename Choice, std::size_t Count>
+inline void read_named_choice(Reporter& reporter, const H5::Group& group, const std::string& path,
+                              const std::string& name, const std::array<Choice, Count>& choices,
+                              std::string_view (*choice_name)(Choice), std::string_view expected,
+                              Choice& choice) {
+    if (!group.nameExists(name)) {
+        return;
+    }
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
+    if (!dataset) {
+        return;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return;
+    }
+    const std::optional<std::string> text = single_element(reporter, location, texts);
+    if (!text) {
+        return;
+    }
+    for (const Choice candidate : choices) {
+        if (choice_name(candidate) == *text) {
+            choice = candidate;
+            return;
+        }
+    }
+    reporter.add(location, std::format("unknown {} '{}'; expected {}", name, *text, expected));
+}
+
+inline constexpr std::string_view unit_cm = "cm";
+inline constexpr std::string_view unit_dimensionless = "1";
+inline constexpr std::string_view unit_watt = "W";
+inline constexpr std::string_view unit_kelvin = "K";
+inline constexpr std::string_view unit_kg_per_m3 = "kg m^-3";
+inline constexpr std::string_view unit_ppm = "ppm";
+
+inline constexpr std::string_view unit_pascal = "Pa";
+inline constexpr std::string_view unit_kg_per_s = "kg s^-1";
+inline constexpr std::string_view unit_metre = "m";
+inline constexpr std::string_view unit_square_metre = "m^2";
+inline constexpr std::string_view unit_w_per_m_k = "W m^-1 K^-1";
+inline constexpr std::string_view unit_w_per_m2_k = "W m^-2 K^-1";
+
+// Check 9 (§6), in problem_thermal_hydraulics.cpp: the thermal-hydraulic description of the
+// reactor document, or nullopt when it is absent or unusable (diagnosed). With `feedback` 1 the
+// description is required (§6, §8).
+std::optional<ThermalHydraulicDescription>
+read_thermal_hydraulics(Reporter& reporter, const Document& reactor,
+                        const GeometryUsability& geometry, const ReactorDescription& description,
+                        bool feedback);
+
+} // namespace nts::problem_detail

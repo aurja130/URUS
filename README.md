@@ -47,7 +47,7 @@ python3 -m tools.ci.local_ci
 
 1. Write a problem input with the Python writer in `tools/inputs/problem_input.py`. A
    problem input holds four documents: the reactor (geometry and nodal library), the
-   initial state, the control signals and the settings (solver options). Each document is
+   operating state, the control signals and the settings (solver options). Each document is
    stored in the problem file or in its own file that the problem file links to. The
    contract is `docs/contracts/problem_input.md`.
 

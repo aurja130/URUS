@@ -4,17 +4,21 @@
 
 #pragma once
 
-// The problem input (docs/contracts/problem_input.md, format version 2) and the problem it
+// The problem input (docs/contracts/problem_input.md, format version 3) and the problem it
 // defines once bound to its nodal library. Section numbers below are the contract's.
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/io/nodal_library.hpp"
+#include "nts/th/coolant_channel.hpp"
+#include "nts/th/flow_distribution.hpp"
+#include "nts/th/fuel_rod.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +44,20 @@ struct BoundaryCondition {
     std::array<double, energy_group_count> albedo{};
 };
 
+// An assembly type of the thermal-hydraulic description (§6): the fuel rod and guide tube layout
+// and the loss and conduction models of one kind of assembly. Lengths in m.
+struct AssemblyType {
+    std::size_t fuel_rod_count = 0;
+    std::size_t guide_tube_count = 0;
+    double guide_tube_outer_radius_m = 0.0;
+    // Radii, models and their constants; porosity from fuel_density (TM §14.7). pellet_rings and
+    // clad_rings are 0 here: the field exchange sets them from the coupling options.
+    th::FuelRodDescription fuel_rod;
+    std::vector<th::FormLoss> grid_losses;
+    double inlet_loss_coefficient = 0.0;  // dimensionless
+    double outlet_loss_coefficient = 0.0; // dimensionless
+};
+
 // Positions are row-major [z][y][x], x fastest; nodes are the positions whose map value is
 // not -1, numbered in position order.
 struct ReactorDescription {
@@ -59,6 +77,19 @@ struct ReactorDescription {
     [[nodiscard]] std::size_t node_count() const { return node_positions.size(); }
 };
 
+// The thermal-hydraulic description (§6), SI units. `channel_map` is row-major [y][x] over the
+// radial plane; each value is -1 (no channel) or an assembly type index. Layers are the z index
+// of the axial grid; the heated layers run from first_heated_layer to last_heated_layer.
+struct ThermalHydraulicDescription {
+    std::vector<std::int64_t> channel_map;
+    std::size_t first_heated_layer = 0;
+    std::size_t last_heated_layer = 0;
+    double bypass_fraction = 0.0;             // dimensionless, 0 <= f_b < 1
+    double bypass_flow_area_m2 = 0.0;         // 0 when f_b = 0
+    double bypass_wetted_perimeter_m = 0.0;   // 0 when f_b = 0
+    std::vector<AssemblyType> assembly_types; // in index order
+};
+
 // ----- Library binding (§5) ----------------------------------------------------------------
 
 struct InputComposition {
@@ -71,7 +102,7 @@ struct LibraryBinding {
     std::vector<InputComposition> compositions;
 };
 
-// ----- Operating state (§6) ----------------------------------------------------------------
+// ----- Operating state (§7) ----------------------------------------------------------------
 
 // The state a node's cross sections are interpolated at (TM §7.1).
 struct NodeState {
@@ -81,12 +112,22 @@ struct NodeState {
     double boron_ppm = 0.0;
 };
 
-struct OperatingState {
-    double thermal_power_w = 0.0;
-    std::vector<NodeState> node_states; // per node
+// The core conditions of a coupled solve (§7, feedback 1): the system and inlet state that the
+// thermal-hydraulic solve starts from. SI units, boron in ppm.
+struct CoreConditions {
+    double system_pressure_pa = 0.0;
+    double inlet_temperature_k = 0.0;
+    double core_flow_kg_per_s = 0.0;
+    double boron_ppm = 0.0;
 };
 
-// ----- Solver options (§7) -----------------------------------------------------------------
+struct OperatingState {
+    double thermal_power_w = 0.0;
+    std::vector<NodeState> node_states;            // per node; empty with feedback 1
+    std::optional<CoreConditions> core_conditions; // set with feedback 1 only
+};
+
+// ----- Solver options (§8) -----------------------------------------------------------------
 
 enum class KernelChoice : std::uint8_t { finite_difference, nem, anm, hybrid };
 
@@ -99,7 +140,10 @@ enum class TransverseLeakage : std::uint8_t { quadratic, flat };
 // (PARCS §2.1).
 enum class WielandtShiftRule : std::uint8_t { safeguarded, parcs };
 
-// Defaults: contract §7.
+// The initial power shape of a coupled solve (§8).
+enum class InitialPowerShape : std::uint8_t { cosine, flat };
+
+// Defaults: contract §8.
 struct SolverOptions {
     KernelChoice kernel = KernelChoice::hybrid;
     double kernel_switch_threshold = 0.01; // TM Eq. (5.27)
@@ -118,10 +162,28 @@ struct SolverOptions {
     bool adjoint = false;
 };
 
+// The coupling options (§8): the feedback switch and the coupled solve's tolerances and
+// model choices. Defaults are those of the contract.
+struct CouplingOptions {
+    bool feedback = false;                // feedback 1: the coupled solve (§7, §8)
+    double field_tolerance = 5.0e-4;      // relative change of the coupled fields
+    double fuel_rod_tolerance_k = 1.0e-3; // K, fuel rod solve
+    double channel_tolerance = 1.0e-10;   // channel solve
+    InitialPowerShape initial_power_shape = InitialPowerShape::cosine;
+    double power_relaxation = 1.0; // 0 < ω <= 1
+    th::InletFlowSplit inlet_flow_split = th::InletFlowSplit::equal_pressure_drop;
+    double friction_coefficient = 0.184; // a of f = a Re^-b (TM §16.2), McAdams
+    double friction_exponent = 0.2;
+    double direct_heating_fraction = 0.038; // η_c
+    double doppler_weight = 0.42;           // ω of TM Eq. (14.10)
+    std::int64_t pellet_rings = 20;         // >= 1: radial pellet nodes (TM §14)
+    std::int64_t clad_rings = 4;            // >= 1: radial clad nodes (TM §14)
+};
+
 // ----- The problem -------------------------------------------------------------------------
 
 // The four input documents (§2), in the order of the problem input's root table.
-enum class InputDocument : std::uint8_t { reactor, initial_state, control_signals, settings };
+enum class InputDocument : std::uint8_t { reactor, operating_state, control_signals, settings };
 inline constexpr std::size_t input_document_count = 4;
 
 struct ProblemInput {
@@ -130,10 +192,13 @@ struct ProblemInput {
     // its document file when linked, empty when an optional document is absent.
     std::array<std::filesystem::path, input_document_count> document_files;
     ReactorDescription reactor;
-    LibraryBinding binding;          // library_file resolved against the reactor document's file
-    OperatingState operating_state;  // the initial state document (§6)
-    SolverOptions solver_options;    // the settings document (§7)
-    bool allow_table_clamps = false; // the settings document (§7)
+    // The thermal-hydraulic description (§6); set in the reactor document's file.
+    std::optional<ThermalHydraulicDescription> thermal_hydraulics;
+    LibraryBinding binding;           // library_file resolved against the reactor document's file
+    OperatingState operating_state;   // the operating state document (§7)
+    SolverOptions solver_options;     // the settings document (§8)
+    CouplingOptions coupling_options; // the settings document (§8)
+    bool allow_table_clamps = false;  // the settings document (§8)
 };
 
 // Input composition c is composition `composition` of library.composition_sets[set].
@@ -148,7 +213,7 @@ struct Problem {
     std::vector<BoundComposition> compositions; // per input composition
 };
 
-// Reads the problem input and its library and checks every rule of contract §8; all
+// Reads the problem input and its library and checks every rule of contract §10; all
 // failures are returned together.
 [[nodiscard]] std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& file);
 
@@ -160,5 +225,7 @@ struct Problem {
 [[nodiscard]] std::string_view transverse_leakage_name(TransverseLeakage shape); // "quadratic", ...
 [[nodiscard]] std::string_view
 wielandt_shift_rule_name(WielandtShiftRule rule); // "safeguarded", ...
+[[nodiscard]] std::string_view initial_power_shape_name(InitialPowerShape shape); // "cosine", ...
+[[nodiscard]] std::string_view inlet_flow_split_name(th::InletFlowSplit split); // "equal_...", ...
 
 } // namespace nts

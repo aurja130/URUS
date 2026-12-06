@@ -257,7 +257,7 @@ void write_table_clamps(const H5::Group& run_record, const ClampCounts& clamp_co
     write_int_array(group, "counts", counts, dims);
 }
 
-// Output contract §6, options/: every setting as used, names of problem input contract §7.
+// Output contract §6, options/: every setting as used, names of problem input contract §8.
 void write_options(const H5::Group& run_record, const RunRecord& record) {
     const H5::Group group = run_record.createGroup("options");
     const SolverOptions& options = record.options;

@@ -67,7 +67,7 @@ def _assert_common_reactor(problem: pi.ProblemInput, library: Path) -> None:
 def test_every_case_writes_and_reads_back(tmp_path: Path, name: str) -> None:
     problem = _write(tmp_path, name)
     assert problem.reactor.library.library_file == _library(tmp_path)
-    assert problem.initial_state.operating_state.boron_ppm == cases.BORON_PPM
+    assert problem.operating_state.operating_state.boron_ppm == cases.BORON_PPM
 
 
 def test_unknown_case_is_rejected(tmp_path: Path) -> None:
@@ -83,7 +83,7 @@ def test_valid_uses_finite_difference_and_states_inside_tables(tmp_path: Path) -
     assert problem.settings is not None
     assert problem.settings.allow_table_clamps is None
     assert problem.control_signals is None
-    state = problem.initial_state.operating_state
+    state = problem.operating_state.operating_state
     assert state.thermal_power_w == cases.THERMAL_POWER_W
     assert state.doppler_temperature_k == cases.FUEL_TEMPERATURE_K
     assert state.boron_ppm == cases.BORON_PPM
@@ -91,15 +91,16 @@ def test_valid_uses_finite_difference_and_states_inside_tables(tmp_path: Path) -
     assert state.moderator_temperature_k == cases.MODERATOR_TEMPERATURE_K
 
 
-def test_linked_moves_initial_state_and_settings_to_document_files(tmp_path: Path) -> None:
+def test_linked_moves_operating_state_and_settings_to_document_files(tmp_path: Path) -> None:
     problem = _write(tmp_path, "linked")
     output = tmp_path / "linked"
     _assert_common_reactor(problem, _library(tmp_path))
     assert _settings(problem).kernel == pi.KernelChoice.FINITE_DIFFERENCE
-    assert problem.initial_state.operating_state.doppler_temperature_k == (cases.FUEL_TEMPERATURE_K)
+    state = problem.operating_state.operating_state
+    assert state.doppler_temperature_k == (cases.FUEL_TEMPERATURE_K)
     with h5py.File(str(output / cases.PROBLEM_FILE), "r") as raw:
         group = cast(_LinkGroup, raw)
-        for name in ("initial_state", "settings"):
+        for name in ("operating_state", "settings"):
             link = cast(_Link, group.get(name, getlink=True))
             assert link.filename == f"{name}.h5"
             assert (output / f"{name}.h5").is_file()
@@ -147,7 +148,7 @@ def test_adjoint_large_grid_has_the_excluded_columns_and_the_adjoint(tmp_path: P
 
 def test_invalid_has_non_positive_thermal_power(tmp_path: Path) -> None:
     problem = _write(tmp_path, "invalid")
-    assert problem.initial_state.operating_state.thermal_power_w == 0.0
+    assert problem.operating_state.operating_state.thermal_power_w == 0.0
 
 
 def test_not_converged_limits_the_outer_iterations_with_tight_tolerances(tmp_path: Path) -> None:
@@ -183,7 +184,7 @@ def test_clamped_allows_clamps_and_has_one_node_above_the_fuel_temperature(
     assert problem.settings is not None
     assert problem.settings.allow_table_clamps is True
     assert _settings(problem).kernel == pi.KernelChoice.FINITE_DIFFERENCE
-    doppler = problem.initial_state.operating_state.doppler_temperature_k
+    doppler = problem.operating_state.operating_state.doppler_temperature_k
     assert isinstance(doppler, np.ndarray)
     assert doppler.shape == (2, 3, 3)
     expected = np.full((2, 3, 3), cases.FUEL_TEMPERATURE_K)
@@ -200,7 +201,7 @@ def test_linked_wielandt_shift_links_only_the_settings_document(tmp_path: Path) 
         group = cast(_LinkGroup, raw)
         link = cast(_Link, group.get("settings", getlink=True))
         assert link.filename == "settings.h5"
-        assert "initial_state" in raw
+        assert "operating_state" in raw
     with h5py.File(str(output / "settings.h5"), "r") as document:
         shift = document["wielandt_shift"]
         assert isinstance(shift, h5py.Dataset)
@@ -219,5 +220,5 @@ def test_cli_writes_the_case_and_takes_the_library_as_given(tmp_path: Path) -> N
     assert cases.main(["linked", str(output), "--library", str(library)]) == 0
     problem = pi.read_problem_input(output / cases.PROBLEM_FILE)
     assert problem.reactor.library.library_file == library
-    assert (output / "initial_state.h5").is_file()
+    assert (output / "operating_state.h5").is_file()
     assert (output / "settings.h5").is_file()

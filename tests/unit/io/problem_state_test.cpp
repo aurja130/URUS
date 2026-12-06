@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
-// Checks 8 and 9 of the problem input (docs/contracts/problem_input.md §6 and §7), and the
-// table-clamp rule of check 11 (§9) as it applies to the initial state.
+// Checks 8 and 10 of the problem input (docs/contracts/problem_input.md §7 and §8), and the
+// table-clamp rule of check 12 (§10) as it applies to the operating state.
 
 #include "nts/io/problem.hpp"
 
@@ -53,11 +53,11 @@ constexpr std::size_t position_count = 12;
 constexpr std::array<std::size_t, 2> excluded_positions{0, 6};
 constexpr std::array<std::size_t, 10> node_positions{1, 2, 3, 4, 5, 7, 8, 9, 10, 11};
 
-// The fuel-temperature and boron axes of the valid library end at 900 K and 1000 ppm (§9).
+// The fuel-temperature and boron axes of the valid library end at 900 K and 1000 ppm (§10).
 constexpr double last_fuel_temperature_k = 900.0;
 constexpr double last_boron_ppm = 1000.0;
 
-// A node-state field of /initial_state (§6): its units, the rule its values hold (completing
+// A node-state field of /operating_state (§7): its units, the rule its values hold (completing
 // "is not <rule>" in a diagnostic), the NodeState member it fills, the base of an array (the value
 // at position p is base + p) and a scalar that breaks the rule.
 struct NodeField {
@@ -96,7 +96,7 @@ constexpr std::array node_fields{
               .breaking = -1.0},
 };
 
-// A float64 solver option (§7) and the rule its value holds.
+// A float64 solver option (§8) and the rule its value holds.
 struct FloatOption {
     std::string_view name;
     std::string_view rule;
@@ -133,7 +133,7 @@ constexpr std::array kernel_names{
 
 // The location of a node-state field.
 std::string state_location(const NodeField& field) {
-    return std::format("/initial_state/{}", field.name);
+    return std::format("/operating_state/{}", field.name);
 }
 
 // The location of a solver option, in place in the settings document.
@@ -180,7 +180,7 @@ void expect_array_states(const OperatingState& state, const NodeField& field) {
     }
 }
 
-// The defaults of contract §7, restated.
+// The defaults of contract §8, restated.
 void expect_defaults(const SolverOptions& options) {
     EXPECT_EQ(options.kernel, KernelChoice::hybrid);
     EXPECT_EQ(options.transverse_leakage, TransverseLeakage::quadratic);
@@ -201,7 +201,7 @@ void expect_defaults(const SolverOptions& options) {
 // The state tests use the documents and option helpers of ProblemTest.
 using StateTest = ProblemTest;
 
-// ----- Check 8: /initial_state (§6) ---------------------------------------------------------
+// ----- Check 10: /operating_state (§7) ---------------------------------------------------------
 
 TEST_F(StateTest, ReadsScalarStatesAtEveryNode) {
     const Problem loaded = accepted();
@@ -217,45 +217,45 @@ TEST_F(StateTest, ReadsScalarStatesAtEveryNode) {
 }
 
 TEST_F(StateTest, RejectsAMissingThermalPower) {
-    initial_state().datasets.erase("thermal_power");
-    expect_one(rejected(), "/initial_state/thermal_power", "dataset is missing");
+    operating_state().datasets.erase("thermal_power");
+    expect_one(rejected(), "/operating_state/thermal_power", "dataset is missing");
 }
 
 TEST_F(StateTest, RejectsAThermalPowerThatIsNotAScalar) {
-    initial_state().datasets["thermal_power"] = float64_array({1.0e6}, {1}, "W");
-    expect_one(rejected(), "/initial_state/thermal_power", "is not a scalar");
+    operating_state().datasets["thermal_power"] = float64_array({1.0e6}, {1}, "W");
+    expect_one(rejected(), "/operating_state/thermal_power", "is not a scalar");
 }
 
 TEST_F(StateTest, RejectsAThermalPowerInTheWrongUnits) {
-    initial_state().datasets["thermal_power"] = float64_scalar(1.0e6, "MW");
-    expect_one(rejected(), "/initial_state/thermal_power@units", "are not the accepted 'W'");
+    operating_state().datasets["thermal_power"] = float64_scalar(1.0e6, "MW");
+    expect_one(rejected(), "/operating_state/thermal_power@units", "are not the accepted 'W'");
 }
 
 TEST_F(StateTest, RejectsAThermalPowerThatIsNotFloat64) {
     FixtureDataset power = float64_scalar(1.0e6, "W");
     power.type = FixtureType::float32;
-    initial_state().datasets["thermal_power"] = power;
-    expect_one(rejected(), "/initial_state/thermal_power", "not a float64 dataset");
+    operating_state().datasets["thermal_power"] = power;
+    expect_one(rejected(), "/operating_state/thermal_power", "not a float64 dataset");
 }
 
 TEST_F(StateTest, RejectsAThermalPowerThatIsNotFiniteAndPositive) {
     for (const double value : {0.0, -1.0, not_a_number, infinity_value}) {
         SCOPED_TRACE(value);
-        initial_state().datasets["thermal_power"] = float64_scalar(value, "W");
-        expect_one(rejected(), "/initial_state/thermal_power", "is not finite and positive");
+        operating_state().datasets["thermal_power"] = float64_scalar(value, "W");
+        expect_one(rejected(), "/operating_state/thermal_power", "is not finite and positive");
     }
 }
 
 // Thermal power is in W and finite and positive: a wrong unit and a non-positive value are both
-// reported, each once (§6).
+// reported, each once (§7).
 TEST_F(StateTest, ReportsTheThermalPowerUnitsAndValueTogether) {
-    initial_state().datasets["thermal_power"] = float64_scalar(-1.0, "MW");
+    operating_state().datasets["thermal_power"] = float64_scalar(-1.0, "MW");
     const auto diagnostics = rejected();
     EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/thermal_power@units",
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/thermal_power@units",
                                "are not the accepted 'W'"))
         << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/thermal_power",
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/thermal_power",
                                "-1 W is not finite and positive"))
         << all_text(diagnostics);
 }
@@ -265,13 +265,13 @@ class NodeStateField : public StateTest, public testing::WithParamInterface<Node
 
 TEST_P(NodeStateField, RejectsAMissingState) {
     const NodeField& field = GetParam();
-    initial_state().datasets.erase(std::string(field.name));
+    operating_state().datasets.erase(std::string(field.name));
     expect_one(rejected(), state_location(field), "dataset is missing");
 }
 
 TEST_P(NodeStateField, RejectsAStateInTheWrongUnits) {
     const NodeField& field = GetParam();
-    initial_state().datasets[std::string(field.name)] = float64_scalar(field.base, "1");
+    operating_state().datasets[std::string(field.name)] = float64_scalar(field.base, "1");
     expect_one(rejected(), state_location(field) + "@units",
                std::format("are not the accepted '{}'", field.units));
 }
@@ -280,7 +280,7 @@ TEST_P(NodeStateField, RejectsAStateThatIsNotFloat64) {
     const NodeField& field = GetParam();
     FixtureDataset value = float64_scalar(field.base, std::string(field.units));
     value.type = FixtureType::float32;
-    initial_state().datasets[std::string(field.name)] = value;
+    operating_state().datasets[std::string(field.name)] = value;
     expect_one(rejected(), state_location(field), "not a float64 dataset");
 }
 
@@ -288,7 +288,7 @@ TEST_P(NodeStateField, RejectsAScalarThatBreaksItsRule) {
     const NodeField& field = GetParam();
     for (const double value : {not_a_number, field.breaking}) {
         SCOPED_TRACE(value);
-        initial_state().datasets[std::string(field.name)] =
+        operating_state().datasets[std::string(field.name)] =
             float64_scalar(value, std::string(field.units));
         expect_one(rejected(), state_location(field), std::format("is not {}", field.rule));
     }
@@ -298,7 +298,7 @@ TEST_P(NodeStateField, RejectsAnArrayValueThatBreaksItsRuleAtANode) {
     const NodeField& field = GetParam();
     std::vector<double> values = position_values(field.base);
     values[4] = field.breaking; // position (1, 1, 0) = 1 + 3 * 1 + 6 * 0, a node
-    initial_state().datasets[std::string(field.name)] =
+    operating_state().datasets[std::string(field.name)] =
         position_array(std::move(values), field.units);
     const auto diagnostics = rejected();
     EXPECT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
@@ -312,7 +312,7 @@ TEST_P(NodeStateField, RejectsAnArrayOfTheWrongShape) {
     for (const std::vector<std::size_t>& shape :
          {std::vector<std::size_t>{2, 3, 2}, std::vector<std::size_t>{12}}) {
         SCOPED_TRACE(shape.size());
-        initial_state().datasets[std::string(field.name)] =
+        operating_state().datasets[std::string(field.name)] =
             float64_array(position_values(field.base), shape, std::string(field.units));
         expect_one(rejected(), state_location(field),
                    "is not a scalar or [nz][ny][nx] = [2, 2, 3]");
@@ -320,11 +320,11 @@ TEST_P(NodeStateField, RejectsAnArrayOfTheWrongShape) {
 }
 
 // The units are checked even when the geometry is unusable; the shape is not, and the values are
-// not read (§8).
+// not read (§9).
 TEST_P(NodeStateField, ChecksArrayUnitsWhileTheGeometryIsUnusable) {
     const NodeField& field = GetParam();
     geometry().datasets["width_x"] = float64_array({10.0, -1.0, 10.0}, {3}, "cm");
-    initial_state().datasets[std::string(field.name)] =
+    operating_state().datasets[std::string(field.name)] =
         position_array(position_values(field.base), "1");
     const auto diagnostics = rejected();
     EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
@@ -337,11 +337,11 @@ TEST_P(NodeStateField, ChecksArrayUnitsWhileTheGeometryIsUnusable) {
 }
 
 // The map's values are checked only when the widths are usable; a bad map value makes the map
-// unusable, yet the array's shape is still checked against the widths (§8).
+// unusable, yet the array's shape is still checked against the widths (§9).
 TEST_P(NodeStateField, ChecksAnArrayShapeWhileOnlyTheMapIsUnusable) {
     const NodeField& field = GetParam();
     geometry().datasets["composition_map"].numbers[0] = -2.0;
-    initial_state().datasets[std::string(field.name)] =
+    operating_state().datasets[std::string(field.name)] =
         float64_array(position_values(field.base), {3, 2, 2}, std::string(field.units));
     const auto diagnostics = rejected();
     EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
@@ -355,16 +355,16 @@ TEST_P(NodeStateField, ChecksAnArrayShapeWhileOnlyTheMapIsUnusable) {
 
 TEST_P(NodeStateField, ReadsAnArrayInNodeOrder) {
     const NodeField& field = GetParam();
-    initial_state().datasets[std::string(field.name)] =
+    operating_state().datasets[std::string(field.name)] =
         position_array(position_values(field.base), field.units);
     const Problem loaded = accepted();
     expect_array_states(loaded.input.operating_state, field);
 }
 
-// Values at excluded positions are never read, so NaN there is accepted (§6).
+// Values at excluded positions are never read, so NaN there is accepted (§7).
 TEST_P(NodeStateField, AcceptsAnArrayWhoseExcludedValuesAreNotRead) {
     const NodeField& field = GetParam();
-    initial_state().datasets[std::string(field.name)] =
+    operating_state().datasets[std::string(field.name)] =
         position_array(position_values(field.base, true), field.units);
     const Problem loaded = accepted();
     expect_array_states(loaded.input.operating_state, field);
@@ -376,10 +376,10 @@ INSTANTIATE_TEST_SUITE_P(InitialState, NodeStateField, testing::ValuesIn(node_fi
                          });
 
 // A node state outside the library's table is an input error unless table clamps are allowed
-// (§9): the cross-section model would otherwise clamp and count it.
+// (§10): the cross-section model would otherwise clamp and count it.
 TEST_F(StateTest, AcceptsNodeStatesOutsideTheLibraryTableWhenClampsAreAllowed) {
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
-    initial_state().datasets["boron"] = float64_scalar(3000.0, "ppm");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["boron"] = float64_scalar(3000.0, "ppm");
     set_option("allow_table_clamps", integer_scalar(1));
     const Problem loaded = accepted();
     EXPECT_TRUE(loaded.input.allow_table_clamps);
@@ -391,23 +391,24 @@ TEST_F(StateTest, AcceptsNodeStatesOutsideTheLibraryTableWhenClampsAreAllowed) {
 }
 
 TEST_F(StateTest, RejectsNodeStatesOutsideTheLibraryTableWhenClampsAreNotAllowed) {
-    initial_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
-    initial_state().datasets["boron"] = float64_scalar(3000.0, "ppm");
+    operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");
+    operating_state().datasets["boron"] = float64_scalar(3000.0, "ppm");
     const auto diagnostics = rejected();
     EXPECT_TRUE(
-        has_diagnostic(diagnostics, "/initial_state/doppler_temperature",
+        has_diagnostic(diagnostics, "/operating_state/doppler_temperature",
                        std::format("is above the last point {} K", last_fuel_temperature_k)))
         << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/boron",
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/boron",
                                std::format("is above the last point {} ppm", last_boron_ppm)))
         << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/boron", "table clamps are not allowed"))
+    EXPECT_TRUE(
+        has_diagnostic(diagnostics, "/operating_state/boron", "table clamps are not allowed"))
         << all_text(diagnostics);
 }
 
 // Boron is finite and non-negative: zero is the lower bound and is accepted.
 TEST_F(StateTest, AcceptsBoronAtZero) {
-    initial_state().datasets["boron"] = float64_scalar(0.0, "ppm");
+    operating_state().datasets["boron"] = float64_scalar(0.0, "ppm");
     const Problem loaded = accepted();
     for (const NodeState& node : loaded.input.operating_state.node_states) {
         EXPECT_DOUBLE_EQ(node.boron_ppm, 0.0);
@@ -415,20 +416,20 @@ TEST_F(StateTest, AcceptsBoronAtZero) {
 }
 
 // Without usable widths the map's dimensions are unknown: the array's shape and values are not
-// checked (its units still are, §8), so only the width is reported here.
+// checked (its units still are, §9), so only the width is reported here.
 TEST_F(StateTest, RejectsNoArrayStateWhileTheGeometryIsUnusable) {
     geometry().datasets["width_x"] = float64_array({10.0, -1.0, 10.0}, {3}, "cm");
-    initial_state().datasets["doppler_temperature"] =
+    operating_state().datasets["doppler_temperature"] =
         position_array(std::vector<double>(position_count, -1.0), "K");
     expect_one(rejected(), "/reactor/geometry/width_x", "is not finite and positive");
 }
 
-TEST_F(StateTest, RejectsAnUnknownInitialStateMember) {
-    initial_state().datasets["extra"] = float64_scalar(1.0, "K");
-    expect_one(rejected(), "/initial_state/extra", "not a member of the problem input contract");
+TEST_F(StateTest, RejectsAnUnknownOperatingStateMember) {
+    operating_state().datasets["extra"] = float64_scalar(1.0, "K");
+    expect_one(rejected(), "/operating_state/extra", "not a member of the problem input contract");
 }
 
-// ----- Check 9: /settings (§7) --------------------------------------------------------------
+// ----- Check 8: /settings (§8) --------------------------------------------------------------
 
 class SolverOptionsTest : public StateTest {};
 
@@ -620,7 +621,7 @@ TEST_F(SolverOptionsTest, RejectsAnIntegerOptionThatIsNotAnInteger) {
     }
 }
 
-// The integer range is signed 64-bit: 2^63 is rejected, not wrapped (§1, §7).
+// The integer range is signed 64-bit: 2^63 is rejected, not wrapped (§1, §8).
 TEST_F(SolverOptionsTest, RejectsAnIntegerOptionBeyondTheSignedRange) {
     set_option("outer_iteration_limit", FixtureDataset{.type = FixtureType::uint64,
                                                        .shape = {},
@@ -664,7 +665,7 @@ TEST_F(SolverOptionsTest, RejectsAnUnknownSolverOption) {
     expect_one(rejected(), "/settings/tolerance", "not a member of the problem input contract");
 }
 
-// allow_table_clamps is an integer scalar 0 or 1; its default is 0 (§7).
+// allow_table_clamps is an integer scalar 0 or 1; its default is 0 (§8).
 TEST_F(SolverOptionsTest, RejectsAllowTableClampsOtherThanZeroOrOne) {
     set_option("allow_table_clamps", integer_scalar(2));
     expect_one(rejected(), "/settings/allow_table_clamps", "value 2 is not 0 or 1");

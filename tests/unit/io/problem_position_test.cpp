@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
-// The position-dependent rules of the problem input (docs/contracts/problem_input.md §3, §4, §6
-// and §9) on a 3 x 3 x 3 box, which has interior, face, edge and corner positions. The problem
+// The position-dependent rules of the problem input (docs/contracts/problem_input.md §3, §4, §7
+// and §10) on a 3 x 3 x 3 box, which has interior, face, edge and corner positions. The problem
 // tests use a 2 x 2 x 3 box, which has no interior position.
 
 #include "nts/common/diagnostic.hpp"
@@ -62,7 +62,7 @@ constexpr std::array grid_positions{
     Position{.name = "OppositeCorner", .i = 2, .j = 2, .k = 2},
 };
 
-// A node-state field of /initial_state (§6): its units, the rule its values hold (completing
+// A node-state field of /operating_state (§7): its units, the rule its values hold (completing
 // "is not <rule>" in a diagnostic), a valid value at every position and a value that breaks the
 // rule.
 struct NodeField {
@@ -107,7 +107,7 @@ std::string entry_of(const Position& position) {
 }
 
 std::string state_location(const NodeField& field) {
-    return std::format("/initial_state/{}", field.name);
+    return std::format("/operating_state/{}", field.name);
 }
 
 // A [3][3][3] array of the field's valid value, with `value` at `index`.
@@ -169,7 +169,7 @@ TEST_P(GridPositionTest, RejectsAMapValueAboveTheLastComposition) {
 
 TEST_P(GridPositionTest, RejectsANodeStateThatBreaksItsRuleAtThePosition) {
     const Position& position = GetParam();
-    std::map<std::string, FixtureDataset>& datasets = problem().groups["initial_state"].datasets;
+    std::map<std::string, FixtureDataset>& datasets = problem().groups["operating_state"].datasets;
     for (const NodeField& field : node_fields) {
         SCOPED_TRACE(field.name);
         const std::string name(field.name);
@@ -191,14 +191,14 @@ TEST_P(GridPositionTest, AcceptsANodeStateBreakingItsRuleAtAnExcludedPosition) {
     set_map(index_of(position), excluded_value);
     for (const NodeField& field : node_fields) {
         SCOPED_TRACE(field.name);
-        problem().groups["initial_state"].datasets[std::string(field.name)] =
+        problem().groups["operating_state"].datasets[std::string(field.name)] =
             grid_state(field, index_of(position), field.breaking);
         const Problem loaded = accepted();
         EXPECT_EQ(loaded.input.reactor.node_count(), grid_node_count - 1);
     }
 }
 
-// An excluded position makes the exterior face required (§4, §9).
+// An excluded position makes the exterior face required (§4, §10).
 TEST_P(GridPositionTest, RejectsAnExcludedPositionWithoutTheExteriorFace) {
     const Position& position = GetParam();
     set_map(index_of(position), excluded_value);

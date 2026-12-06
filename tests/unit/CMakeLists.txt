@@ -12,6 +12,7 @@ add_executable(nts_unit_tests
     common/invariant_test.cpp
     common/parallel_test.cpp
     common/sha256_test.cpp
+    common/units_test.cpp
     io/library_fixture.cpp
     io/nodal_library_test.cpp
     io/output_test.cpp
@@ -22,6 +23,7 @@ add_executable(nts_unit_tests
     io/problem_position_test.cpp
     io/problem_state_test.cpp
     io/problem_test.cpp
+    io/problem_thermal_hydraulics_test.cpp
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp

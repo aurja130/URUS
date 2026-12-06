@@ -58,7 +58,7 @@ constexpr std::array<double, nx> width_x_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, ny> width_y_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, nz> width_z_cm{15.0, 15.0};
 constexpr double thermal_power_w = 1.0e8;
-constexpr std::size_t input_documents = 4; // reactor, initial_state, control_signals, settings
+constexpr std::size_t input_documents = 4; // reactor, operating_state, control_signals, settings
 constexpr std::size_t clamp_axes = 4;      // fuel_temperature, density, temperature, boron
 constexpr std::size_t clamp_sides = 2;     // below the first point, above the last
 constexpr std::string_view problem_file = "problem.h5";
@@ -395,7 +395,7 @@ protected:
 
     // Exit status 2 writes nothing: a previous output stays as it was. The diagnostic must
     // start with the prefix from diagnostic_prefix (the file and location check_solvable names,
-    // problem input contract §9).
+    // problem input contract §10).
     void expect_rejected(const std::string& case_name, const std::string& diagnostic) {
         const std::string input = write_case(case_name);
         const std::string output_name = case_name + ".h5";
@@ -506,7 +506,7 @@ TEST_F(UrusEndToEnd, LinkedCaseReadsItsDocumentFilesAndRecordsThem) {
     const fs::path directory = root_ / "linked";
     expect_provenance(
         root.openGroup("run_record"), root_ / input,
-        {root_ / input, directory / "initial_state.h5", fs::path{}, directory / "settings.h5"});
+        {root_ / input, directory / "operating_state.h5", fs::path{}, directory / "settings.h5"});
 }
 
 TEST_F(UrusEndToEnd, DefaultKernelConvergesWithQuadraticTransverseLeakage) {

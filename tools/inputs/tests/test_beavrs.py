@@ -179,7 +179,7 @@ def test_written_problem_reads_back_with_map_compositions_faces_and_state(
     assert len(reactor.width_x_cm) == 15
     assert len(reactor.width_z_cm) == 17
 
-    state = problem.initial_state.operating_state
+    state = problem.operating_state.operating_state
     assert float(np.asarray(state.thermal_power_w)) == pytest.approx(3411e6)
     assert float(np.asarray(state.doppler_temperature_k)) == pytest.approx(750.0)
     assert float(np.asarray(state.moderator_density_kg_m3)) == pytest.approx(740.0)

@@ -255,7 +255,7 @@ protected:
         }
 
         // The run used the kernel asked for and the production tolerances, the defaults of
-        // problem input contract §7 (milestone 1 plan §3 1.7).
+        // problem input contract §8 (milestone 1 plan §3 1.7).
         const H5::Group options = record.openGroup("options");
         EXPECT_EQ(scalar_string(options, "kernel"), kernel);
         EXPECT_EQ(scalar_int(options, "adjoint"), 1);

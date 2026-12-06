@@ -8,6 +8,9 @@
 #include "nts/common/invariant.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/nodal_library.hpp"
+#include "nts/io/problem_reading.hpp"
+#include "nts/th/flow_distribution.hpp"
+#include "nts/th/water_properties.hpp"
 
 #include <H5Cpp.h>
 
@@ -97,7 +100,28 @@ std::string_view wielandt_shift_rule_name(WielandtShiftRule rule) {
     std::unreachable();
 }
 
+std::string_view initial_power_shape_name(InitialPowerShape shape) {
+    switch (shape) {
+    case InitialPowerShape::cosine:
+        return "cosine";
+    case InitialPowerShape::flat:
+        return "flat";
+    }
+    std::unreachable();
+}
+
+std::string_view inlet_flow_split_name(th::InletFlowSplit split) {
+    switch (split) {
+    case th::InletFlowSplit::equal_pressure_drop:
+        return "equal_pressure_drop";
+    case th::InletFlowSplit::uniform_mass_flux:
+        return "uniform_mass_flux";
+    }
+    std::unreachable();
+}
+
 namespace {
+using namespace problem_detail;
 
 using detail::check_units;
 using detail::dimensions;
@@ -106,7 +130,6 @@ using detail::guarded_read;
 using detail::is_child;
 using detail::is_float64;
 using detail::join;
-using detail::member_names;
 using detail::read_doubles;
 using detail::read_integer_attribute;
 using detail::read_integers;
@@ -114,31 +137,25 @@ using detail::read_string_attribute;
 using detail::read_strings;
 using detail::Reporter;
 
-constexpr std::int64_t supported_format_version = 2;
+constexpr std::int64_t supported_format_version = 3;
 constexpr std::int64_t excluded_position = -1; // a composition_map value: no node there
 constexpr std::size_t node_field_count = 4;    // doppler, density, temperature, boron
 
-constexpr std::string_view unit_cm = "cm";
-constexpr std::string_view unit_dimensionless = "1";
-constexpr std::string_view unit_watt = "W";
-constexpr std::string_view unit_kelvin = "K";
-constexpr std::string_view unit_kg_per_m3 = "kg m^-3";
-constexpr std::string_view unit_ppm = "ppm";
-
 constexpr std::array<std::string_view, input_document_count> document_names{
-    "reactor", "initial_state", "control_signals", "settings"};
+    "reactor", "operating_state", "control_signals", "settings"};
 constexpr std::array<bool, input_document_count> document_required{true, true, false, false};
-constexpr std::array<std::string_view, 4> reactor_members{"geometry", "boundary_conditions",
-                                                          "library", "compositions"};
+constexpr std::array<std::string_view, 5> reactor_members{
+    "geometry", "boundary_conditions", "library", "compositions", "thermal_hydraulics"};
 constexpr std::array<std::string_view, 4> geometry_members{"width_x", "width_y", "width_z",
                                                            "composition_map"};
 constexpr std::array<std::string_view, face_count + 1> boundary_members{
     "x_minus", "x_plus", "y_minus", "y_plus", "z_minus", "z_plus", "exterior"};
 constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
 constexpr std::array<std::string_view, 2> composition_members{"library_set", "library_composition"};
-constexpr std::array<std::string_view, 5> initial_state_members{
-    "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature", "boron"};
-constexpr std::array<std::string_view, 15> settings_members{"kernel",
+constexpr std::array<std::string_view, 8> operating_state_members{
+    "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
+    "boron",         "system_pressure",     "inlet_temperature", "core_flow"};
+constexpr std::array<std::string_view, 28> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -152,105 +169,29 @@ constexpr std::array<std::string_view, 15> settings_members{"kernel",
                                                             "nodal_update_period",
                                                             "coupling_relaxation",
                                                             "adjoint",
-                                                            "allow_table_clamps"};
+                                                            "allow_table_clamps",
+                                                            "feedback",
+                                                            "field_tolerance",
+                                                            "fuel_rod_tolerance",
+                                                            "channel_tolerance",
+                                                            "initial_power_shape",
+                                                            "power_relaxation",
+                                                            "inlet_flow_split",
+                                                            "friction_coefficient",
+                                                            "friction_exponent",
+                                                            "direct_heating_fraction",
+                                                            "doppler_weight",
+                                                            "pellet_rings",
+                                                            "clad_rings"};
 // The members each document may hold (§2); the control signals document holds none.
 constexpr std::array<std::span<const std::string_view>, input_document_count> document_members{
-    reactor_members, initial_state_members, std::span<const std::string_view>{}, settings_members};
+    reactor_members, operating_state_members, std::span<const std::string_view>{},
+    settings_members};
 constexpr std::int64_t minimum_iteration_count = 1;
 
 constexpr std::size_t index_of(InputDocument document) {
     return static_cast<std::size_t>(document);
 }
-
-// The location of member `name` of the group at `path`; the root's path is empty.
-std::string child_location(const std::string& path, std::string_view name) {
-    return std::format("{}/{}", path, name);
-}
-
-// The object an attribute of a document root belongs to: "/" for the root of a document file.
-std::string root_object_path(const std::string& root_path) {
-    return root_path.empty() ? "/" : root_path;
-}
-
-// Reports every member of `group` that `allowed` does not name. An external link is reported
-// unless `documents_may_link` holds and it names one of `allowed` (§2: only the four documents of
-// the problem input may be linked).
-void check_members(Reporter& reporter, const H5::Group& group, const std::string& path,
-                   std::span<const std::string_view> allowed, bool documents_may_link = false) {
-    std::vector<std::string> names;
-    if (!guarded_read(reporter, path.empty() ? "/" : path, [&] { names = member_names(group); })) {
-        return;
-    }
-    for (const std::string& name : names) {
-        const std::string location = child_location(path, name);
-        const bool allowed_name = std::ranges::find(allowed, name) != allowed.end();
-        if (detail::is_external_link(group, name)) {
-            if (!documents_may_link || !allowed_name) {
-                reporter.add(location, "an external link; only the four documents of the problem "
-                                       "input may be linked");
-            }
-            continue;
-        }
-        if (!allowed_name) {
-            reporter.add(location, "not a member of the problem input contract");
-        }
-    }
-}
-
-// The group `name` of `parent` (at `path`), or a diagnostic when it is missing or not a group. An
-// external link is not followed and not reported here: check_members of the parent reports it.
-std::optional<H5::Group> open_group(Reporter& reporter, const H5::Group& parent,
-                                    const std::string& path, const std::string& name) {
-    const std::string location = child_location(path, name);
-    std::optional<H5::Group> group;
-    guarded_read(reporter, location, [&] {
-        if (!parent.nameExists(name)) {
-            reporter.add(location, "group is missing");
-            return;
-        }
-        if (detail::is_external_link(parent, name)) {
-            return;
-        }
-        if (!is_child(parent, name, H5O_TYPE_GROUP)) {
-            reporter.add(location, "not a group");
-            return;
-        }
-        group.emplace(parent.openGroup(name));
-    });
-    return group;
-}
-
-// The dataset `name` of `group` (at `path`), or a diagnostic when it is missing or not a dataset.
-// An external link is not followed and not reported here: check_members of the group reports it.
-std::optional<H5::DataSet> open_dataset(Reporter& reporter, const H5::Group& group,
-                                        const std::string& path, const std::string& name) {
-    const std::string location = child_location(path, name);
-    std::optional<H5::DataSet> dataset;
-    guarded_read(reporter, location, [&] {
-        if (!group.nameExists(name)) {
-            reporter.add(location, "dataset is missing");
-            return;
-        }
-        if (detail::is_external_link(group, name)) {
-            return;
-        }
-        if (!is_child(group, name, H5O_TYPE_DATASET)) {
-            reporter.add(location, "not a dataset");
-            return;
-        }
-        dataset.emplace(group.openDataSet(name));
-    });
-    return dataset;
-}
-
-// A document of the problem input (§2) as found: its root group, the location of that root in
-// the problem input ("/<name>" in place, empty for the root of a document file), and the file
-// holding it. `root` is nullopt when the document is absent or is not read further.
-struct Document {
-    std::optional<H5::Group> root;
-    std::string root_path;
-    std::filesystem::path file;
-};
 
 // The root group of the document file that `link` names (§2). A relative file name resolves
 // against the directory of the problem input; an absolute one is used as written. The opened file
@@ -579,10 +520,6 @@ bool read_composition_map(Reporter& reporter, const H5::Group& geometry, const s
 
 // Which parts of the geometry are usable: the widths make the dimensions known, the map (given the
 // widths) makes the nodes known. A check is skipped only when the part it needs is unusable.
-struct GeometryUsability {
-    bool widths = false;
-    bool map = false;
-};
 
 // Check 4: the geometry group at `path`. `composition_count` is K (see input_composition_count).
 GeometryUsability read_geometry(Reporter& reporter, const std::optional<H5::Group>& geometry,
@@ -907,114 +844,7 @@ read_compositions(Reporter& reporter, const std::optional<H5::Group>& group,
     return bound;
 }
 
-// The one element of `values`, the value of a scalar dataset; a diagnostic and nullopt otherwise.
-template <typename T>
-std::optional<T> single_element(Reporter& reporter, const std::string& location,
-                                const std::vector<T>& values) {
-    if (values.size() != 1) {
-        reporter.add(location, "not a scalar");
-        return std::nullopt;
-    }
-    return values.front();
-}
-
-// The scalar dataset `name` of `group` (at `path`), or a diagnostic when it is missing, not a
-// dataset, or not of the shape of a scalar.
-std::optional<H5::DataSet> open_scalar(Reporter& reporter, const H5::Group& group,
-                                       const std::string& path, const std::string& name) {
-    auto dataset = open_dataset(reporter, group, path, name);
-    if (!dataset) {
-        return std::nullopt;
-    }
-    const std::vector<std::size_t> shape = dimensions(*dataset);
-    if (!shape.empty()) {
-        reporter.add(child_location(path, name),
-                     std::format("shape {} is not a scalar", join(shape)));
-        return std::nullopt;
-    }
-    return dataset;
-}
-
-// The value of the float64 scalar `name` of `group` (at `path`), in `units` when given; nullopt
-// when it is unreadable (diagnosed). A wrong unit is reported, but does not hide the value. The
-// value is not checked against a rule.
-std::optional<double> read_float_scalar(Reporter& reporter, const H5::Group& group,
-                                        const std::string& path, const std::string& name,
-                                        std::optional<std::string_view> units) {
-    const std::string location = child_location(path, name);
-    const auto dataset = open_scalar(reporter, group, path, name);
-    if (!dataset) {
-        return std::nullopt;
-    }
-    if (!is_float64(*dataset)) {
-        reporter.add(location, "not a float64 dataset");
-        return std::nullopt;
-    }
-    if (units) {
-        // The mismatch is reported here; the value is still read and returned.
-        static_cast<void>(check_units(reporter, *dataset, location, *units));
-    }
-    std::vector<double> values;
-    if (!guarded_read(reporter, location, [&] { values = read_doubles(*dataset); })) {
-        return std::nullopt;
-    }
-    return single_element(reporter, location, values);
-}
-
-// The value of the integer scalar `name` of `group` (at `path`); nullopt when it is unusable
-// (diagnosed).
-std::optional<std::int64_t> read_integer_scalar(Reporter& reporter, const H5::Group& group,
-                                                const std::string& path, const std::string& name) {
-    const std::string location = child_location(path, name);
-    const auto dataset = open_scalar(reporter, group, path, name);
-    if (!dataset) {
-        return std::nullopt;
-    }
-    if (dataset->getTypeClass() != H5T_INTEGER) {
-        reporter.add(location, "not an integer dataset");
-        return std::nullopt;
-    }
-    std::optional<std::vector<std::int64_t>> values;
-    if (!guarded_read(reporter, location, [&] { values = read_integers(*dataset); })) {
-        return std::nullopt;
-    }
-    if (!values) {
-        reporter.add(location, "a value exceeds the signed 64-bit range");
-        return std::nullopt;
-    }
-    return single_element(reporter, location, *values);
-}
-
-// A rule on a float64 value (§6, §7). `holds` is false for a non-finite value: the ordered
-// comparisons run only after isfinite, since a NaN compare may trap.
-struct FloatRule {
-    std::string_view text; // completes "value ... is not <text>"
-    bool (*holds)(double value);
-};
-
-bool is_finite_non_negative(double value) {
-    return std::isfinite(value) && value >= 0.0;
-}
-
-bool is_finite_positive(double value) {
-    return std::isfinite(value) && value > 0.0;
-}
-
-bool is_open_unit(double value) {
-    return std::isfinite(value) && value > 0.0 && value < 1.0;
-}
-
-bool is_half_open_unit(double value) {
-    return std::isfinite(value) && value > 0.0 && value <= 1.0;
-}
-
-constexpr FloatRule non_negative_rule{.text = "finite and non-negative",
-                                      .holds = is_finite_non_negative};
-constexpr FloatRule positive_rule{.text = "finite and positive", .holds = is_finite_positive};
-constexpr FloatRule open_unit_rule{.text = "in (0, 1)", .holds = is_open_unit};
-constexpr FloatRule half_open_unit_rule{.text = "in (0, 1]", .holds = is_half_open_unit};
-
-// Check 8, thermal_power (§6): a float64 scalar in W, finite and positive.
+// Check 10, thermal_power (§7): a float64 scalar in W, finite and positive.
 std::optional<double> read_thermal_power(Reporter& reporter, const H5::Group& group,
                                          const std::string& path) {
     const std::optional<double> power =
@@ -1027,8 +857,8 @@ std::optional<double> read_thermal_power(Reporter& reporter, const H5::Group& gr
     return power;
 }
 
-// A node-state field of the initial state (§6): its units, its rule, and the state axis of its
-// composition sets (§6, check 11).
+// A node-state field of the operating state (§7): its units, its rule, and the state axis of its
+// composition sets (§7, check 12).
 struct NodeField {
     std::string_view name;
     std::string_view units;
@@ -1090,7 +920,7 @@ std::vector<double> node_values_of_array(Reporter& reporter, const std::string& 
     return per_node;
 }
 
-// A node-state field (§6): a float64 scalar, or an array [nz][ny][nx]. The type and the units are
+// A node-state field (§7): a float64 scalar, or an array [nz][ny][nx]. The type and the units are
 // checked always; an array's shape when the widths are usable (the dimensions are known); its
 // values at the node positions when the map is usable too (the nodes are known). The value of
 // each node, in node order, when the field and the map are usable and every value is valid;
@@ -1152,12 +982,113 @@ std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5:
     return per_node;
 }
 
-// Check 8 (§6): the initial state document. Its `source` and its thermal power are read here, and
-// the node-state fields are returned in node order, each nullopt when it is unusable. The node
-// states are filled when all four fields are usable.
-NodeValues read_initial_state(Reporter& reporter, const Document& state,
+// The members of the operating state that `feedback` rejects (§7): with feedback 0 the coupled
+// fields, with feedback 1 the stated node-state fields.
+constexpr std::array<std::string_view, 3> coupled_fields{"system_pressure", "inlet_temperature",
+                                                         "core_flow"};
+constexpr std::array<std::string_view, 3> stated_node_fields{
+    "doppler_temperature", "moderator_density", "moderator_temperature"};
+
+// Each member of `names` that `group` holds is an error naming the setting `feedback` (§7, §8).
+void reject_members(Reporter& reporter, const H5::Group& group, const std::string& path,
+                    std::span<const std::string_view> names, bool feedback) {
+    for (const std::string_view name : names) {
+        if (group.nameExists(std::string(name))) {
+            reporter.add(child_location(path, name),
+                         std::format("rejected with feedback {}", feedback ? 1 : 0));
+        }
+    }
+}
+
+// The system pressure (§7, feedback 1): finite, from p_sat(273.15 K) to 16.5 MPa (TM §16.1).
+std::optional<double> read_system_pressure(Reporter& reporter, const H5::Group& group,
+                                           const std::string& path) {
+    const std::string location = child_location(path, "system_pressure");
+    const std::optional<double> pressure =
+        read_float_scalar(reporter, group, path, "system_pressure", unit_pascal);
+    if (!pressure) {
+        return std::nullopt;
+    }
+    const double lowest = th::envelope_min_pressure_pa();
+    if (!std::isfinite(*pressure) || *pressure < lowest ||
+        *pressure > th::envelope_max_pressure_pa) {
+        reporter.add(location,
+                     std::format("{} {} is not finite and within [{}, {}] {}", *pressure,
+                                 unit_pascal, lowest, th::envelope_max_pressure_pa, unit_pascal));
+        return std::nullopt;
+    }
+    return pressure;
+}
+
+// The inlet temperature (§7, feedback 1): finite, at least 273.15 K and below T_sat(p). The
+// saturation check runs only when the pressure is usable; a usable pressure lies in the envelope,
+// where the saturation state exists.
+std::optional<double> read_inlet_temperature(Reporter& reporter, const H5::Group& group,
+                                             const std::string& path,
+                                             std::optional<double> pressure) {
+    const std::string location = child_location(path, "inlet_temperature");
+    const std::optional<double> inlet =
+        read_float_scalar(reporter, group, path, "inlet_temperature", unit_kelvin);
+    if (!inlet) {
+        return std::nullopt;
+    }
+    if (!std::isfinite(*inlet) || *inlet < th::envelope_min_temperature_k) {
+        reporter.add(location,
+                     std::format("{} {} is not finite and at least {} {}", *inlet, unit_kelvin,
+                                 th::envelope_min_temperature_k, unit_kelvin));
+        return std::nullopt;
+    }
+    if (!pressure) {
+        return inlet;
+    }
+    const auto saturation = th::saturation_at(*pressure);
+    NTS_ASSERT(saturation.has_value(), "a usable system pressure has a saturation state");
+    if (*inlet >= saturation->temperature_k) {
+        reporter.add(location,
+                     std::format("{} {} is not below the saturation temperature {} {} at the "
+                                 "system pressure",
+                                 *inlet, unit_kelvin, saturation->temperature_k, unit_kelvin));
+        return std::nullopt;
+    }
+    return inlet;
+}
+
+// Check 10 (§7, feedback 1): the core conditions and the inlet boron. The core conditions are set
+// when all four are usable. The boron, a scalar, is returned at every node when it is usable and
+// the map is usable, for the library coverage check.
+NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const std::string& path,
                               const GeometryUsability& geometry, const ReactorDescription& reactor,
                               OperatingState& operating) {
+    const std::optional<double> pressure = read_system_pressure(reporter, group, path);
+    const std::optional<double> inlet = read_inlet_temperature(reporter, group, path, pressure);
+    const std::optional<double> flow =
+        read_ruled_scalar(reporter, group, path, "core_flow", unit_kg_per_s, positive_rule);
+    const std::optional<double> boron =
+        read_ruled_scalar(reporter, group, path, "boron", unit_ppm, non_negative_rule);
+    if (pressure && inlet && flow && boron) {
+        operating.core_conditions = CoreConditions{
+            .system_pressure_pa = *pressure,
+            .inlet_temperature_k = *inlet,
+            .core_flow_kg_per_s = *flow,
+            .boron_ppm = *boron,
+        };
+    }
+    constexpr std::size_t boron_index = 3; // boron_field, in node_fields
+    NodeValues values;
+    if (boron && geometry.map) {
+        values[boron_index] = std::vector<double>(reactor.node_count(), *boron);
+    }
+    return values;
+}
+
+// Check 10 (§7): the operating state document. Its `source` and its thermal power are read here.
+// With feedback 0 the node-state fields are returned in node order, each nullopt when it is
+// unusable; the node states are filled when all four are usable. With feedback 1 the core
+// conditions are read instead and no node state is stated.
+NodeValues read_operating_state(Reporter& reporter, const Document& state,
+                                const GeometryUsability& geometry,
+                                const ReactorDescription& reactor, bool feedback,
+                                OperatingState& operating) {
     if (!state.root) {
         return {};
     }
@@ -1172,6 +1103,11 @@ NodeValues read_initial_state(Reporter& reporter, const Document& state,
     if (power) {
         operating.thermal_power_w = *power;
     }
+    if (feedback) {
+        reject_members(reporter, group, state.root_path, stated_node_fields, true);
+        return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating);
+    }
+    reject_members(reporter, group, state.root_path, coupled_fields, false);
     NodeValues values;
     for (std::size_t f = 0; f < node_field_count; ++f) {
         values[f] =
@@ -1196,7 +1132,8 @@ NodeValues read_initial_state(Reporter& reporter, const Document& state,
     return values;
 }
 
-// Check 11 (§6): the node-state field `field`, at the node positions, lies within the axis of its
+// Check 12 (§7 library coverage): the node-state field `field`, at the node positions, lies
+// within the axis of its
 // composition set. A node whose input composition does not resolve, or whose set has no such axis,
 // is not checked. Reported at `location`, at most the listed limit of entries.
 void check_field_coverage(Reporter& reporter, const std::string& location, const NodeField& field,
@@ -1236,7 +1173,7 @@ void check_field_coverage(Reporter& reporter, const std::string& location, const
     entries.finish();
 }
 
-// Check 11 (§6): unless table clamps are allowed, each node-state field that was filled lies
+// Check 12 (§7 library coverage): unless table clamps are allowed, each node-state field that was
 // within the axes of the composition sets of the nodes it is at. Nothing is checked when the
 // library, the compositions or the node states are unusable.
 void check_library_coverage(Reporter& reporter, const Document& state, const NodeValues& values,
@@ -1255,87 +1192,90 @@ void check_library_coverage(Reporter& reporter, const Document& state, const Nod
     }
 }
 
-// A float64 option of the settings document (§7): its rule and its member of SolverOptions.
-struct FloatOption {
+// A float64 option of the settings document (§8): its rule and its member of `Options`.
+template <typename Options> struct FloatOption {
     std::string_view name;
     FloatRule rule;
-    double SolverOptions::* member;
+    double Options::* member;
 };
 
-// An integer option of the settings document (§7): its member of SolverOptions; at least 1.
-struct IntegerOption {
+// An integer option of the settings document (§8): its member of `Options`; at least 1.
+template <typename Options> struct IntegerOption {
     std::string_view name;
-    std::int64_t SolverOptions::* member;
+    std::int64_t Options::* member;
 };
 
-constexpr std::array float_options{
-    FloatOption{.name = "kernel_switch_threshold",
-                .rule = non_negative_rule,
-                .member = &SolverOptions::kernel_switch_threshold},
-    FloatOption{
+constexpr std::array solver_float_options{
+    FloatOption<SolverOptions>{.name = "kernel_switch_threshold",
+                               .rule = non_negative_rule,
+                               .member = &SolverOptions::kernel_switch_threshold},
+    FloatOption<SolverOptions>{
         .name = "wielandt_shift", .rule = positive_rule, .member = &SolverOptions::wielandt_shift},
-    FloatOption{.name = "eigenvalue_tolerance",
-                .rule = positive_rule,
-                .member = &SolverOptions::eigenvalue_tolerance},
-    FloatOption{.name = "fission_source_l2_tolerance",
-                .rule = positive_rule,
-                .member = &SolverOptions::fission_source_l2_tolerance},
-    FloatOption{.name = "fission_source_linf_tolerance",
-                .rule = positive_rule,
-                .member = &SolverOptions::fission_source_linf_tolerance},
-    FloatOption{.name = "inner_reduction",
-                .rule = open_unit_rule,
-                .member = &SolverOptions::inner_reduction},
-    FloatOption{.name = "coupling_relaxation",
-                .rule = half_open_unit_rule,
-                .member = &SolverOptions::coupling_relaxation},
+    FloatOption<SolverOptions>{.name = "eigenvalue_tolerance",
+                               .rule = positive_rule,
+                               .member = &SolverOptions::eigenvalue_tolerance},
+    FloatOption<SolverOptions>{.name = "fission_source_l2_tolerance",
+                               .rule = positive_rule,
+                               .member = &SolverOptions::fission_source_l2_tolerance},
+    FloatOption<SolverOptions>{.name = "fission_source_linf_tolerance",
+                               .rule = positive_rule,
+                               .member = &SolverOptions::fission_source_linf_tolerance},
+    FloatOption<SolverOptions>{.name = "inner_reduction",
+                               .rule = open_unit_rule,
+                               .member = &SolverOptions::inner_reduction},
+    FloatOption<SolverOptions>{.name = "coupling_relaxation",
+                               .rule = half_open_unit_rule,
+                               .member = &SolverOptions::coupling_relaxation},
 };
 
-constexpr std::array integer_options{
-    IntegerOption{.name = "inner_iteration_limit", .member = &SolverOptions::inner_iteration_limit},
-    IntegerOption{.name = "outer_iteration_limit", .member = &SolverOptions::outer_iteration_limit},
-    IntegerOption{.name = "nodal_update_period", .member = &SolverOptions::nodal_update_period},
+constexpr std::array solver_integer_options{
+    IntegerOption<SolverOptions>{.name = "inner_iteration_limit",
+                                 .member = &SolverOptions::inner_iteration_limit},
+    IntegerOption<SolverOptions>{.name = "outer_iteration_limit",
+                                 .member = &SolverOptions::outer_iteration_limit},
+    IntegerOption<SolverOptions>{.name = "nodal_update_period",
+                                 .member = &SolverOptions::nodal_update_period},
 };
 
-// Check 9 (§7): a string setting `name` naming one of `choices`, which `expected` lists for the
-// diagnostic. An unknown name is reported and leaves `choice` unchanged.
-template <typename Choice, std::size_t Count>
-void read_named_choice(Reporter& reporter, const H5::Group& group, const std::string& path,
-                       const std::string& name, const std::array<Choice, Count>& choices,
-                       std::string_view (*choice_name)(Choice), std::string_view expected,
-                       Choice& choice) {
-    if (!group.nameExists(name)) {
-        return;
-    }
-    const std::string location = child_location(path, name);
-    const auto dataset = open_scalar(reporter, group, path, name);
-    if (!dataset) {
-        return;
-    }
-    if (dataset->getTypeClass() != H5T_STRING) {
-        reporter.add(location, "not a string dataset");
-        return;
-    }
-    std::vector<std::string> texts;
-    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
-        return;
-    }
-    const std::optional<std::string> text = single_element(reporter, location, texts);
-    if (!text) {
-        return;
-    }
-    for (const Choice candidate : choices) {
-        if (choice_name(candidate) == *text) {
-            choice = candidate;
-            return;
-        }
-    }
-    reporter.add(location, std::format("unknown {} '{}'; expected {}", name, *text, expected));
-}
+constexpr std::array coupling_float_options{
+    FloatOption<CouplingOptions>{.name = "field_tolerance",
+                                 .rule = positive_rule,
+                                 .member = &CouplingOptions::field_tolerance},
+    FloatOption<CouplingOptions>{.name = "fuel_rod_tolerance",
+                                 .rule = positive_rule,
+                                 .member = &CouplingOptions::fuel_rod_tolerance_k},
+    FloatOption<CouplingOptions>{.name = "channel_tolerance",
+                                 .rule = positive_rule,
+                                 .member = &CouplingOptions::channel_tolerance},
+    FloatOption<CouplingOptions>{.name = "power_relaxation",
+                                 .rule = half_open_unit_rule,
+                                 .member = &CouplingOptions::power_relaxation},
+    FloatOption<CouplingOptions>{.name = "friction_coefficient",
+                                 .rule = positive_rule,
+                                 .member = &CouplingOptions::friction_coefficient},
+    FloatOption<CouplingOptions>{.name = "friction_exponent",
+                                 .rule = non_negative_rule,
+                                 .member = &CouplingOptions::friction_exponent},
+    FloatOption<CouplingOptions>{.name = "direct_heating_fraction",
+                                 .rule = zero_to_one_open_rule,
+                                 .member = &CouplingOptions::direct_heating_fraction},
+    FloatOption<CouplingOptions>{.name = "doppler_weight",
+                                 .rule = zero_to_one_closed_rule,
+                                 .member = &CouplingOptions::doppler_weight},
+};
 
+constexpr std::array coupling_integer_options{
+    IntegerOption<CouplingOptions>{.name = "pellet_rings",
+                                   .member = &CouplingOptions::pellet_rings},
+    IntegerOption<CouplingOptions>{.name = "clad_rings", .member = &CouplingOptions::clad_rings},
+};
+
+// Each float64 option of `table` present in `group` (§8): a finite value its rule holds for is
+// stored in its member; any other is reported and leaves the member unchanged.
+template <typename Options, std::size_t Count>
 void read_float_options(Reporter& reporter, const H5::Group& group, const std::string& path,
-                        SolverOptions& options) {
-    for (const FloatOption& option : float_options) {
+                        const std::array<FloatOption<Options>, Count>& table, Options& options) {
+    for (const FloatOption<Options>& option : table) {
         const std::string name(option.name);
         if (!group.nameExists(name)) {
             continue;
@@ -1354,9 +1294,13 @@ void read_float_options(Reporter& reporter, const H5::Group& group, const std::s
     }
 }
 
+// Each integer option of `table` present in `group` (§8): an integer at least 1 is stored in its
+// member; any other is reported and leaves the member unchanged.
+template <typename Options, std::size_t Count>
 void read_integer_options(Reporter& reporter, const H5::Group& group, const std::string& path,
-                          SolverOptions& options) {
-    for (const IntegerOption& option : integer_options) {
+                          const std::array<IntegerOption<Options>, Count>& table,
+                          Options& options) {
+    for (const IntegerOption<Options>& option : table) {
         const std::string name(option.name);
         if (!group.nameExists(name)) {
             continue;
@@ -1374,7 +1318,7 @@ void read_integer_options(Reporter& reporter, const H5::Group& group, const std:
     }
 }
 
-// A 0 or 1 integer scalar `name` of the group at `path` (§7) into `flag`. Any other value is
+// A 0 or 1 integer scalar `name` of the group at `path` (§8) into `flag`. Any other value is
 // reported and leaves `flag` unchanged.
 void read_flag(Reporter& reporter, const H5::Group& group, const std::string& path,
                const std::string& name, bool& flag) {
@@ -1392,10 +1336,10 @@ void read_flag(Reporter& reporter, const H5::Group& group, const std::string& pa
     flag = *value == 1;
 }
 
-// Check 9 (§7): the settings document. An absent member takes its default. The document's
+// Check 8 (§8): the settings document. An absent member takes its default. The document's
 // members are checked at check 3.
 void read_settings(Reporter& reporter, const Document& settings, SolverOptions& options,
-                   bool& allow_table_clamps) {
+                   CouplingOptions& coupling, bool& allow_table_clamps) {
     if (!settings.root) {
         return;
     }
@@ -1411,10 +1355,21 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
                       std::array{WielandtShiftRule::safeguarded, WielandtShiftRule::parcs},
                       wielandt_shift_rule_name, "safeguarded or parcs",
                       options.wielandt_shift_rule);
-    read_float_options(reporter, group, settings.root_path, options);
-    read_integer_options(reporter, group, settings.root_path, options);
+    read_float_options(reporter, group, settings.root_path, solver_float_options, options);
+    read_integer_options(reporter, group, settings.root_path, solver_integer_options, options);
     read_flag(reporter, group, settings.root_path, "adjoint", options.adjoint);
     read_flag(reporter, group, settings.root_path, "allow_table_clamps", allow_table_clamps);
+    read_flag(reporter, group, settings.root_path, "feedback", coupling.feedback);
+    read_named_choice(reporter, group, settings.root_path, "initial_power_shape",
+                      std::array{InitialPowerShape::cosine, InitialPowerShape::flat},
+                      initial_power_shape_name, "cosine or flat", coupling.initial_power_shape);
+    read_named_choice(
+        reporter, group, settings.root_path, "inlet_flow_split",
+        std::array{th::InletFlowSplit::equal_pressure_drop, th::InletFlowSplit::uniform_mass_flux},
+        inlet_flow_split_name, "equal_pressure_drop or uniform_mass_flux",
+        coupling.inlet_flow_split);
+    read_float_options(reporter, group, settings.root_path, coupling_float_options, coupling);
+    read_integer_options(reporter, group, settings.root_path, coupling_integer_options, coupling);
 }
 
 } // namespace
@@ -1457,8 +1412,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         std::array<std::optional<H5::H5File>, input_document_count> linked_files;
         const Document reactor =
             open_document(reporter, root, file, InputDocument::reactor, linked_files);
-        const Document initial_state =
-            open_document(reporter, root, file, InputDocument::initial_state, linked_files);
+        const Document operating =
+            open_document(reporter, root, file, InputDocument::operating_state, linked_files);
         const Document control_signals =
             open_document(reporter, root, file, InputDocument::control_signals, linked_files);
         const Document settings =
@@ -1486,30 +1441,38 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                               input.reactor, input.binding);
         reporter.append(reactor_reporter.take());
 
-        // Check 8: the initial state document.
-        Reporter state_reporter(initial_state.file.string());
-        const NodeValues node_values = read_initial_state(state_reporter, initial_state, geometry,
-                                                          input.reactor, input.operating_state);
-        reporter.append(state_reporter.take());
-
-        // Check 9: the settings document.
+        // Check 8 (§8): the settings document, read first since `feedback` selects the document
+        // members that follow.
         Reporter settings_reporter(settings.file.string());
-        read_settings(settings_reporter, settings, input.solver_options, input.allow_table_clamps);
+        read_settings(settings_reporter, settings, input.solver_options, input.coupling_options,
+                      input.allow_table_clamps);
         reporter.append(settings_reporter.take());
 
-        // Check 10: the control signals document has no members, checked at check 3.
+        // Check 9 (§6): the thermal-hydraulic description, in the reactor document's file.
+        Reporter th_reporter(reactor.file.string());
+        input.thermal_hydraulics = read_thermal_hydraulics(
+            th_reporter, reactor, geometry, input.reactor, input.coupling_options.feedback);
+        reporter.append(th_reporter.take());
 
-        // Check 11: the node states against the library's axes.
-        Reporter coverage_reporter(initial_state.file.string());
-        check_library_coverage(coverage_reporter, initial_state, node_values,
-                               input.allow_table_clamps, library, bound, input.reactor);
+        // Check 10 (§7): the operating state document.
+        Reporter state_reporter(operating.file.string());
+        const NodeValues node_values =
+            read_operating_state(state_reporter, operating, geometry, input.reactor,
+                                 input.coupling_options.feedback, input.operating_state);
+        reporter.append(state_reporter.take());
+
+        // Check 11 (§9): the control signals document has no members, checked at check 3.
+
+        // Check 12 (§10): the node states against the library's axes.
+        Reporter coverage_reporter(operating.file.string());
+        check_library_coverage(coverage_reporter, operating, node_values, input.allow_table_clamps,
+                               library, bound, input.reactor);
         reporter.append(coverage_reporter.take());
 
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());
         }
-        input.document_files = {reactor.file, initial_state.file, control_signals.file,
-                                settings.file};
+        input.document_files = {reactor.file, operating.file, control_signals.file, settings.file};
         NTS_ASSERT(library && !bound.empty(),
                    "a problem without diagnostics lacks its library or compositions");
         std::vector<BoundComposition> compositions;
