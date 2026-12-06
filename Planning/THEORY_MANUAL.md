@@ -1916,7 +1916,10 @@ $\omega_D$ is an input; the PARCS manual gives no value. The purpose is one temp
 put uniformly into the lattice calculation, gives the resonance absorption of the real
 profile (Marguet §6.8). Two candidates are offered: (14.10), and the volume average
 $\bar T_f$ of (14.9). For a parabolic profile $\bar T_f$ equals (14.10) with
-$\omega_D=\tfrac12$. Decision O9 fixes the default.
+$\omega_D=\tfrac12$. Decision O9 fixes the default: $\omega_D=0.42$, from lattice calculations
+with a ring-wise steady pellet profile and windowed multipole data matched on uniform-temperature
+runs, $0.4225\pm0.0106$ over centre-to-surface rises of 300–900 K for two enrichments, fresh
+fuel (DM1 plan §6 DM1.2; data submodule `dm1_sizing/SIZING_ANALYSIS.md` §9).
 
 ### 14.7 Material properties
 
@@ -2890,7 +2893,7 @@ are deferred, as their recommendations say.
 | O6 | Meaning of the boron knob in a transient | Uniform imposed concentration; injection with transport (§17.7) | **Adopted 2026-11-16:** injection, with uniform as the first step |
 | O7 | Transverse leakage beyond a non-reflective external face | Zero-leakage ghost node; flat extension | **Adopted 2026-11-16:** ghost node (used in §19.1 item 1) |
 | O8 | Threshold $\varepsilon_k$ of the ANM/NEM switch | Input; default to be fixed by a scan on IAEA 3D and BEAVRS | **Adopted 2026-11-16:** input, default 0.01 until the scan |
-| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data |
+| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data. **Decided 2026-12-06:** $\omega_D=0.42$ (measured $0.4225\pm0.0106$, §14.6) |
 | O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
 | O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻². **Verified 2026-12-05:** MATPRO-11 Eq. (B-2.1) and NUREG/CR-5273 Vol. 4 Eq. (4.4-1) give 2.09×10⁻² |
 | O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4. **Core part approved 2026-12-05:** the VERA Watts Bar Unit 1 grid values (end 0.9070, mid 0.9065), nozzles 0, with the friction law $a=0.204$ VERA uses (§16.2); revisited if results disagree with published data |

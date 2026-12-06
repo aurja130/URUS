@@ -9,7 +9,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Milestone | Branch | State |
 |---|---|---|
 | 1 Core engine | `milestone-1` | Done 2026-11-30; merged into `main` ([plan](MILESTONE_1/MILESTONE_1_PLAN.md), approved 2026-11-17). Reopened 2026-11-30 for sub-milestones 1.8 and 1.9 and 2026-12-01 for 1.10 (the Captain's decision on N2 of the 1.9 review) and PostM1.10-x1 (her decisions on the period-1 diagnosis), all four done (1.10 and PostM1.10-x1 on 2026-12-01); milestone 2 is next |
-| DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7). DM1.1 (sizing closure) started 2026-12-01: the relaunch of the sizing campaign on banyan is prepared, not launched. The sizing campaign (scope 1; 653 runs on ENDF/B-VII.1, one with photon transport for the direct heating fraction) ran on adama until 2026-11-23 10:00 and finished 186 runs; their analysis is `dm1_sizing/SIZING_ANALYSIS.md`. The development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) is done: run on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01 (§3). Open: DM1.1–DM1.7. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
+| DM1 Single-assembly library | — | In progress since 2026-11-20 ([plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md), approved 2026-12-01; sub-milestones DM1.1–DM1.7, §1.3). DM1.1 and DM1.2 done 2026-12-06; DM1.3 (library contract version 2 and the lattice library writer) next, which needs the decay-heat data and the fission yields (§2). The sizing campaign (scope 1; ENDF/B-VII.1) ran 186 runs on adama until 2026-11-23 and 128 more on banyan for DM1.1; the development library (scope 3; 17,280 runs at 1e6 active histories with the library tallies) ran on banyan 2026-11-28 to 2026-11-30, copied to the laptop and verified 2026-12-01. Analysis: `dm1_sizing/SIZING_ANALYSIS.md`. Branch grid since 2026-12-06: 1,080 states per composition, 16,200 production runs. Work in `external/BEAVRS_minimal`, directory `dm1_sizing/` |
 | DM2 Full-core references | — | Not started |
 | 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–5 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06 (§1.2); 2.3 Steady fuel rod next, which needs the BEAVRS fuel rod data approved (§2) |
 | 3 Kinetics | — | Not started |
@@ -42,6 +42,20 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | 2.1 Water properties | `milestone-2.1` | Done 2026-12-01, merged into `milestone-2` (plan §3 2.1): IAPWS-IF97 regions 1, 2 and 4 with the backward equations, viscosity and thermal conductivity, the water property envelope; C++ only. Contract amended at review (the (p, h) phase bounds carry the Newton tolerance; p_sat(T) refused above T_sat(16.5 MPa)) |
 | 2.2 Coolant channels and closures | `milestone-2.2` | Done 2026-12-06, merged into `milestone-2` (plan §3 2.2): steady single-phase channel with the equilibrium two-phase fallback, flow distribution with bypass, friction, form losses, Dittus–Boelter and Thom with out-of-range counts; C++ only. Contract unchanged at review; the reference flow split stops at a residual of 1e-13 (plan §5, CC-3/F6) |
 
+### 1.3 DM1 sub-milestones
+
+DM1 work is committed in `external/BEAVRS_minimal`; this repository records the pointer.
+
+| Sub-milestone | State |
+|---|---|
+| DM1.1 Sizing closure | Done 2026-12-06 (results 2026-12-01; plan §6 DM1.1): the production grid meets the accuracy criterion of the branch grid at ρ ≥ 0.5 g/cm³; worst intervals T_mod 500–550 K +45 ± 19 pcm, ρ 0.5–0.6 +43 ± 6 pcm, boron 975–1500 ppm +38 ± 16 pcm; the four scan points above 50 pcm fall below it on their replicas |
+| DM1.2 Doppler weight, fuel axis and second photon run | Done 2026-12-06 (plan §6 DM1.2): ω_D = 0.4225 ± 0.0106, the Captain set 0.42; the fuel node 1800 K added (A16-B4C reached −50 ± 25 pcm at 1800 K); η_c = 0.0364 at 0.5 g/cm³, 0.038 stays |
+| DM1.3 Library contract version 2 and the lattice library writer | Not started; needs the decay-heat curve and group fits, their approval, and the fission yields (§2) |
+| DM1.4 Pilot | Not started |
+| DM1.5 Production runs and library | Not started |
+| DM1.6 Reflector models | Not started |
+| DM1.7 Closing checks and archive | Not started |
+
 ## 2. Prerequisites
 
 States: open, done (with date), waived (by the Captain, with date).
@@ -56,12 +70,19 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Decide | P2: reflector data, discontinuity factors, form functions and rodded data generated now | Start | Decided 2026-11-19: yes |
 | DM1 | Decide | O5: effective or physical delayed-neutron fractions | Start | Decided 2026-11-19: effective fractions tallied into the library |
 | DM1 | Run | Machine time for the sizing campaign | Scope 1 | Done 2026-11-20: 64 cores until 2026-11-23 10:00, used on adama (186 of 653 runs). Relaunch done 2026-12-01 on banyan (24 runners with `--limit 5`): 120 runs, 0 failed, median 33 min per run; copied to `DM1_sizing/sizing`, all 310 statepoints match their sha256 |
+| DM1 | Run | Machine time for the DM1.2 runs | DM1.2 | Done 2026-12-05: banyan, 22 runners × 16 threads at nice 18; 22 runs, 0 failed |
+| DM1 | Obtain | Windowed multipole files of the fuel uranium (U-234, U-235, U-236, U-238) from the local `endfb71.tar.xz` | DM1.2 | Done 2026-12-05 |
+| DM1 | Decide | Doppler weight ω_D | DM1.2 | Done 2026-12-06: 0.42 (measured 0.4225 ± 0.0106) |
+| DM1 | Decide | Fuel-temperature axis 1200–2500 K (A16-B4C −50 ± 25 pcm at 1800 K) | DM1.2 | Done 2026-12-06: fuel node 1800 K added; 1,080 states per composition, 16,200 production runs |
+| DM1 | Decide | Direct heating fraction at low density (0.0364 at 0.5 g/cm³) | DM1.2 | Done 2026-12-06: 0.038 stays |
 | DM1 | Obtain | Decay-heat curve and its group fits | Scope 2 | Open |
 | DM1 | Approve data | Decay-heat group constants (L8) | Scope 2 | Open |
+| DM1 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 for U-235 and U-238 and their decay constants (L7): ENDF/B-VII.1 files, else the JEFF-4.0 chain on the laptop | Scope 2 (start of DM1.3) | Open |
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Open |
 | DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
 | DM1 | Run | Machine time for the production runs and reflector models | Scope 4 | Open |
+| DM1 | Decide | Where the production library file lives: the submodule if it compresses below 50 MB, else Zenodo with its checksum in the submodule | Scope 4 (DM1.5) | Open |
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |
 | DM2 | Run | Machine time for the runs | Start | Open |
@@ -96,6 +117,15 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+DM1.1 and DM1.2 close, 2026-12-06 (records only; the engine is unchanged since the 2.2 gate):
+the DM1.2 code review approved (findings D0–D7 fixed). The DM1.2 analysis tests and the library
+writer tests, run separately because the local CI's pytest covers `tools/` only: 35 passed in
+`external/BEAVRS_minimal` (`dm1_sizing/test_pellet_profile.py`,
+`dm1_sizing/test_doppler_analysis.py`, `test_library_writer.py`). `python3 -m tools.ci.local_ci`
+passed all 14 steps in 1196.4 s (`dev-gcc` 141.2 s, `dev-clang` 160.8 s, `asan-ubsan-clang`
+395.9 s, `tsan-clang` 338.6 s, `release-gcc` 16.8 s, clang-tidy 121.1 s). The DM1.2 results
+with their statistics are in DM1 plan §6 and `dm1_sizing/SIZING_ANALYSIS.md` §9.
 
 Sub-milestone 2.2 close, 2026-12-06: the first review found blockers F1 and F2 (one reviewer
 approved, one requested changes); all findings were fixed (ledger in plan §9) and both reviewers

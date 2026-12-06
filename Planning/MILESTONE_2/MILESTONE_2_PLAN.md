@@ -75,7 +75,7 @@ rewritten in the same commit.
 | Approve data | The grid and nozzle loss coefficients with their sources (core part of O12). Approved 2026-12-05: the VERA Watts Bar Unit 1 values (end grids 0.9070, mid grids 0.9065), nozzles 0, for now; revisited if results disagree with published data (§8.1) | Close of 2.2 | When assembled |
 | Obtain | MATPRO Zircaloy conductivity, to verify c₁ = 2.09e-2 (O11). Verified 2026-12-05 (TM §14.7) | Start of 2.3 | At the close of 2.1 |
 | Approve data | BEAVRS fuel rod data: gap conductance 1e4 W m⁻² K⁻¹ (NUREG Table 2-10, the PARCS default used there), pellet density and porosity (BEAVRS §2.4) | Close of 2.3 | When assembled |
-| DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | — |
+| DM1 | DM1.2: the Doppler weight ω_D. Until then ω_D is a required input with no default | Default set when DM1.2 closes | Done 2026-12-06: ω_D = 0.42 (DM1 plan §6 DM1.2) |
 | DM1 | DM1.3: the development library under contract version 2, with the boron axis, Σ_f (L3) and the xenon and samarium data (L7); its own prerequisite, the fission yields (DM1 plan §1.3), is DM1's | Close of 2.6 and 2.7 (Proposal 2) | — |
 | DM1 | DM1 closed: the production library and the reflector models | Start of 2.8 | — |
 | DM2 | The DM2 node references; DM2's Start items (run list, machine time) are presented when DM2 starts. Recommendation: start DM2 when 2.4 closes, so that its runs finish before 2.8 | Start of 2.8 | When DM2 starts |
@@ -325,7 +325,7 @@ source split with η_c = 0.038 (O10, TM §14.2), the conduction equations with t
 dependent conductivity iterated to the fuel rod tolerance of §2.1, gap conductance constant by
 default and the gas-gap model of TM §14.8 as an option, the material correlations of TM §14.7
 with a constant-property option per material and clamp counting outside their ranges, the
-Doppler temperature (14.10) with ω_D from the input.
+Doppler temperature (14.10) with ω_D from the input, default 0.42 (DM1.2, TM §14.6).
 
 **Acceptance.** The fuel rod cases of §5: closed form with constant conductivity, observed
 order 2 with the Fink conductivity, heat to the coolant equal to the node power (TM §14.5).
@@ -543,6 +543,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-05 | 2.2 started on `milestone-2.2` (from `milestone-2`); contract frozen (§3 2.2). Freeze-time changes to §5: the flow split is verified against the reference script's root of (15.15) for isothermal and heated channels and by identical channels; W ∝ K^−1/2 becomes a 1e-3 plausibility check (the density changes with pressure by about 1e-4, friction adds up to 3e-4); the node moderator temperature order is measured in the cell-height-weighted root mean square (the maximum norm gives 1.90 from 4 to 8 cells); the closures row adds the friction factor, the wall temperature and the range flags. `CoolantChannel` gains an L3 diagram (five nodes partial, the channel transient planned); `CoolantChannel`, `FlowDistribution`, `Closures`, `WallHeatTransfer`, `WallFriction` and `CoreThermalHydraulics` partial. |
 | 2026-12-06 | 2.2 review (two reviewers, one verified snapshot): one approval, one request for changes (blockers F1, F2); findings and corrections in the 2.2 review ledger below. §5 flow-split row amended: the reference root stops at 1e-13, not 1e-14 (CC-3/F6). No contract change. Re-review of the corrected snapshot: both reviewers approve, no new findings. |
 | 2026-12-06 | 2.2 closed: merged into `milestone-2`. `CoolantChannel`, `FlowDistribution`, five of the six L3 nodes under `CoolantChannel`, `WallHeatTransfer` and `WallFriction` implemented; `Closures` and `CoreThermalHydraulics` implemented by the parent rule (their remaining children are planned, none partial); `ChannelTransient`, `DriftFluxParameters` and `DnbMonitor` stay planned. |
+| 2026-12-06 | DM1.2 closed: the Doppler weight default ω_D = 0.42 for 2.3 (§1.3, §3 2.3). The branch grid of the production library gains the fuel node 1800 K; no change to this plan's scope. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

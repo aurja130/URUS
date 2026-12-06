@@ -4,7 +4,7 @@
 problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
-the Captain grants. DM1.1 started 2026-12-01.
+the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06 (§6).
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -44,7 +44,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Development library (2026-11-23) | 17,280 runs at 1e6 active histories as test data, not production | DM1.3 builds and tests the writer on it; done 2026-11-30, verified |
 | Process (2026-12-01) | Stick to the plan: scopes 1–4, closing checks, Zenodo | This plan follows Project plan §4 |
 | A1 | Statistics target 1e7 active histories | §2.3 |
-| A2–A6 | Branch grid as defined in DEFINITIONS (fuel 4, moderator temperature 6, density 6 with bounds 0.5 and 1.01 g/cm³, boron 6; 864 states) | §2.2; a lower density slice can be added later under the reproducibility pin (§2.4) |
+| A2–A6 | Branch grid as defined in DEFINITIONS (fuel 5, moderator temperature 6, density 6 with bounds 0.5 and 1.01 g/cm³, boron 6; 1,080 states; 2026-12-06, before: fuel 4, 864 states) | §2.2; a lower density slice can be added later under the reproducibility pin (§2.4) |
 | A7 | Iterated fission probability on in every production run | Effective delayed fractions per entry, about 1.25 % relative σ at 1e7 |
 | A8 | Full tally set in every production run | §2.3 |
 | B1 | Sizing relaunch of the 107 priority runs on banyan | DM1.1 |
@@ -56,6 +56,9 @@ DM1.3 and runs after DM1.5 on the same machine.
 | B8 | The six ENDF/B-VII.1 delayed groups held in the engine's eight, groups 7 and 8 at zero abundance (P7) | §4; TM §7.5 rewritten in DM1.3 |
 | R1 | Two radial reflector models, flat face and inner corner; corner-only positions use the flat-face data; one full-core radial check at the nominal state | §3 |
 | R2 | Separate top and bottom models with B24 fuel; sensitivity runs at the nominal state with A16 and C31 | §3 |
+| DM1.2 ω_D (2026-12-06) | The engine uses ω_D = 0.42 (measured 0.4225 ± 0.0106) | The default of `FuelRod` (milestone 2, sub-milestone 2.3); TM §14.6 |
+| DM1.2 fuel axis (2026-12-06) | The branch grid gains the fuel node 1800 K: 294, 600, 1200, 1800, 2500 K | 1,080 states per composition, 16,200 production runs (§2.2, §2.5) |
+| DM1.2 η_c (2026-12-06) | η_c = 0.038 stays (0.0364 at 0.5 g/cm³, inside the 0.003 threshold) | No engine input changes |
 
 ### 1.2 Proposed in this plan, decided with its approval (2026-12-01)
 
@@ -72,14 +75,14 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Category | Item | Due | Presented |
 |---|---|---|---|
 | Run | Machine time for the sizing relaunch (107 runs, about 3–4 h on banyan) | DM1.1 | Approved 2026-12-01; run 2026-12-01 (120 runs, 0 failed) |
-| Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | With this plan |
-| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | With this plan |
+| Run | Machine time for the DM1.2 runs (about 21 runs at 2e7, about 2 h on banyan [INFERENCE]) | DM1.2 | Done 2026-12-05: 22 runs on banyan, 22 runners × 16 threads, none failed |
+| Obtain | Windowed multipole files of the fuel nuclides, extracted from the local `endfb71.tar.xz` (its `endfb-vii.1-hdf5/wmp/` holds them; nothing is downloaded) | DM1.2 | Done 2026-12-05: U-234, U-235, U-236, U-238 in the laptop's ENDF/B-VII.1 subset |
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Open |
 | Approve data | The decay-heat group constants (L8) | DM1.3 | Open |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Open |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Open |
-| Run | Machine time for the production runs (12,960 runs, about 8.6 days on banyan [INFERENCE]) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
+| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
 | Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Open |
 | Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open |
 
@@ -94,9 +97,10 @@ absorber count and, rodded, the absorber.
 
 ### 2.2 Branch grid
 
-The branch grid of DEFINITIONS: fuel temperature 294, 600, 1200, 2500 K; moderator temperature
-294, 400, 500, 550, 600, 650 K; moderator density 0.5, 0.6, 0.71187, 0.8, 0.9, 1.01 g/cm³;
-boron 0, 500, 975, 1500, 2000, 2500 ppm. 864 states per composition, 12,960 runs. The grid is
+The branch grid of DEFINITIONS: fuel temperature 294, 600, 1200, 1800, 2500 K; moderator
+temperature 294, 400, 500, 550, 600, 650 K; moderator density 0.5, 0.6, 0.71187, 0.8, 0.9,
+1.01 g/cm³; boron 0, 500, 975, 1500, 2000, 2500 ppm. 1,080 states per composition, 16,200
+runs (the fuel node 1800 K added 2026-12-06 from DM1.2). The grid is
 a full tensor: it includes states the engine never reaches (cold water at 650 K), because the
 multilinear interpolation (TM §7.2) needs every corner of a cell.
 
@@ -128,7 +132,7 @@ check: replicas at four existing states agree with the library entries within 3�
 
 From the development library on banyan (24 runners × 16 threads at nice 18): 121 s active
 time per 1e6 histories, 41 s per 1e6 inactive histories, about 15 s start-up. One production
-run: about 23 min. 12,960 runs on 24 runners: about 8.6 days [INFERENCE: scaled from the
+run: about 23 min. 16,200 runs on 24 runners: about 10.8 days [INFERENCE: scaled from the
 development-library means; the pilot measures it]. The coarse tier runs first, so a campaign
 stopped early still leaves a complete coarser library.
 
@@ -258,6 +262,15 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** Every grid interval measured or predicted at most 50 pcm per axis at
   densities ≥ 0.5 g/cm³ (B5), with its noise stated; else the failing interval goes to the
   Captain with the extra grid points it needs and their cost.
+- **Done 2026-12-06** (results 2026-12-01, SIZING_ANALYSIS §8; nodes `implemented`). The
+  relaunch: 120 runs on banyan, none failed; then eight replicas (seeds 2 and 3) at the four
+  scan points whose interval errors exceeded 50 pcm, all four below 50 pcm on the replicas
+  alone. 59 measured interval errors, none above 50 pcm (mean z² 1.17). Worst interval per
+  axis at ρ ≥ 0.5: T_fuel 1200–2500 K −41 ± 20 pcm predicted (left to DM1.2), T_mod 500–550 K
+  +45 ± 19 measured, ρ 0.5–0.6 +43 ± 6 predicted, boron 975–1500 ppm +38 ± 16 measured. The
+  rodded data fail below 0.5 g/cm³ (+121 to +171 pcm at 0.35 g/cm³), confirming the bound.
+  Balance over 313 runs: (k_2g − k_MC)/σ_k mean −0.11, rms 0.96, max 2.69. Statepoints in
+  `DM1_sizing/sizing`, every one matching the sha256 of its `done.json`.
 
 ### DM1.2 Doppler weight, fuel axis and second photon run
 
@@ -266,6 +279,17 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** ω_D with its uncertainty, or ω_D against power; the 1200–2500 K interval
   error against 50 pcm; η_c at low density against 0.038. Each to the Captain as a decision
   when it changes an engine input or the grid.
+- **Contract** not recorded at its start; built, run and analysed on the text above, finished
+  2026-12-06. Code reviewed and approved (findings D0–D7 fixed).
+- **Done 2026-12-06** (SIZING_ANALYSIS §9; nodes `implemented`). Campaign `doppler`: 22 runs
+  at 2e7 active histories with iterated fission probability, none failed, σ_k 14–21 pcm; mean
+  generation k of active batches 41–140 and 141–240 within 1.8σ in every run. ω_D =
+  0.4225 ± 0.0106 (generalized least squares over the four profile runs, χ² 0.76 for 3
+  degrees of freedom, every run within 2σ, rises 300–900 K, A16 and C31-20); the Captain set
+  ω_D = 0.42. The fuel axis 1200–2500 K reaches −50 ± 25 pcm at 1800 K for A16-B4C; the
+  Captain added the fuel node 1800 K (worst fuel error then −13 ± 20 pcm). η_c at 0.5 g/cm³:
+  0.0364, inside the 0.003 threshold; 0.038 stays. Multipole and pointwise k agree at ten
+  states (largest 1.91σ, χ² 12.3 for 10 degrees of freedom).
 
 ### DM1.3 Library contract version 2 and the lattice library writer
 
@@ -290,7 +314,7 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.5 Production runs and library
 
-- **Runs.** The 12,960 runs, coarse tier first, each checked when it finishes (statepoint
+- **Runs.** The 16,200 runs, coarse tier first, each checked when it finishes (statepoint
   checksum, entropy, every library cross section positive and finite).
 - **Acceptance.** The production library passes the engine's validation and C1–C3; the
   production branch grid replaces the present grid in `BranchGrid`'s meaning.
@@ -313,7 +337,7 @@ and records it here; at its close, the nodes go to `implemented`.
 | Check | What | Reference | Tolerance and why |
 |---|---|---|---|
 | C1 | The engine reads the library | Library contract §4 | All checks pass; zero diagnostics |
-| C2 | Infinite-medium two-group eigenvalue from the library entry against the Monte Carlo k of its run: z = (k_lib − k_MC)/σ_k | The lattice calculation itself | Every \|z\| ≤ 5, rms z ≤ 1.2, \|mean z\| ≤ 0.1. In 185 sizing runs: mean −0.09, rms 0.96, max 2.69. Among 12,960 normal draws, \|z\| > 5 has probability 0.007; a mean of 0.1σ_k is about 3 pcm at 1e7 (σ_k about 27 pcm), far below the 50 pcm criterion |
+| C2 | Infinite-medium two-group eigenvalue from the library entry against the Monte Carlo k of its run: z = (k_lib − k_MC)/σ_k | The lattice calculation itself | Every \|z\| ≤ 5, rms z ≤ 1.2, \|mean z\| ≤ 0.1. In 185 sizing runs: mean −0.09, rms 0.96, max 2.69. Among 16,200 normal draws, \|z\| > 5 has probability 0.009; a mean of 0.1σ_k is about 3 pcm at 1e7 (σ_k about 27 pcm), far below the 50 pcm criterion |
 | C3 | Every entry with σ and validity flag; no invalid entry in an assembly composition | Library contract §3.4 | Zero invalid entries: every assembly composition is used in BEAVRS, and the engine rejects a used composition with one |
 | C4 | Reflector equivalence: the homogeneous one-dimensional solution with the generated factors and albedo reproduces the tallied face currents and node flux | §3.2 | 1e-10 relative: it is the same equation solved back |
 
@@ -340,7 +364,7 @@ updated.
 
 | Risk | Consequence | Response |
 |---|---|---|
-| Banyan time is shared and the production takes about 8.6 days | Late library for milestone 2 | Coarse tier first; resumable runner with deadline guard |
+| Banyan time is shared and the production takes about 10.8 days | Late library for milestone 2 | Coarse tier first; resumable runner with deadline guard |
 | The thermal net current at a radial reflector's outer face points inward | Negative group-2 albedo; the engine's boundary condition may not accept it (TM §4.2) | Measured in DM1.6 before the runs; options (two reflector nodes, albedo matrix) to the Captain |
 | The milestone 2 axial mesh is not fixed when DM1.6 freezes | Top and bottom node heights unknown | Fix them with milestone 2 first |
 | Library file size | May not fit the repository | Decision at DM1.5 (§1.3) |
@@ -354,3 +378,4 @@ updated.
 |---|---|
 | 2026-12-01 | First draft, for the Captain's approval. |
 | 2026-12-01 | Approved by the Captain with the proposals of §1.2. §2.4 corrected: the campaign build is OpenMC 0.15.3 (conda-forge), not the laptop's 0.15.4-dev94. DM1.1 frozen; its launch uses `--limit 5` (120 runs). |
+| 2026-12-06 | DM1.1 and DM1.2 done (§6). The Captain's DM1.2 decisions: ω_D = 0.42; the branch grid gains the fuel node 1800 K (1,080 states per composition, 16,200 production runs, about 10.8 days); η_c = 0.038 stays. §1.1, §1.3, §2.2, §2.5, C2 and §10 updated for the grid. |
