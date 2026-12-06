@@ -317,8 +317,19 @@ errors and the sweep and iteration caps exercised.
 
 ### 2.3 Steady fuel rod
 
-**State.** Started 2026-12-06 on `milestone-2.3`; contract frozen 2026-12-06. MATPRO verified
-2026-12-05, ω_D = 0.42 set 2026-12-06, the BEAVRS fuel rod data approved 2026-12-06 (§1.3).
+**State.** Done 2026-12-06 on `milestone-2.3`, merged into `milestone-2`; contract frozen
+2026-12-06, amended at review: the gas-gap conductance of every iterate is the gas-gap root
+(FR-P1), its bisection ending at 1e-10 K or adjacent doubles (FR-P5); unset ring counts, rod
+count and node height are input errors (FR-T6). MATPRO verified 2026-12-05, ω_D = 0.42 set
+2026-12-06, the BEAVRS fuel rod data approved 2026-12-06 (§1.3). Measured at close against the
+reference script (§5), ε_T = 1e-9 K: constant rods within 1e-9 K in 2 iterations (last change
+0); Fink T_cl errors 0.1033, 0.0258, 0.00645, 0.00161 K over N_f 5–40, orders 2.0006, 2.0001,
+2.0000 (11 iterations, last change ≤ 9.7e-10 K); MATPRO T_ci errors 3.01e-3 to 4.73e-5 K over
+N_c 2–16, orders 1.995, 1.999, 2.000 (6 iterations, last change ≤ 4.6e-10 K); He, He–Xe and Xe
+gas rods within 7e-12 K in 2 iterations (last change 0; 42, 43, 46 bisections); hand values and
+the power split within 1e-12; the reference table regenerates byte-identically. Gates: two
+reviewers approved `73805f5` (ledger in §9); `python3 -m tools.ci.local_ci` passed all 14
+steps in 1381.4 s, every preset with floating-point traps on in its Debug builds.
 
 **Builds.** `FuelRod`, steady (TM §14.1–§14.4, §14.6–§14.8): the radial mesh in r², the heat
 source split with η_c = 0.038 (O10, TM §14.2), the conduction equations with temperature-
@@ -624,6 +635,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | DM1.2 closed: the Doppler weight default ω_D = 0.42 for 2.3 (§1.3, §3 2.3). The branch grid of the production library gains the fuel node 1800 K; no change to this plan's scope. |
 | 2026-12-06 | The BEAVRS fuel rod data approved by the Captain (§1.3), the gap conductance recorded as MC-9 (§8.1). 2.3 started on `milestone-2.3` (from `milestone-2`); contract frozen (§3 2.3). Freeze-time changes to §5: the constant-conductivity row adds T_ci, T_D and N_c; the Fink row fixes the cladding and gap to constant parts so the pellet order is measured alone; rows added for the MATPRO cladding order, the gas-gap model and the material functions; the heat balance row adds the power split. A Python prototype of (14.3)–(14.9) confirmed the orders before the freeze. `FuelRod` gains an L3 diagram (six nodes partial, the rod transient planned); `FuelRod` and `CoreThermalHydraulics` partial. |
 | 2026-12-06 | 2.3 review (two reviewers, snapshot `e9a288c`): one approval, one request for changes (blocker FR-T1); findings and corrections in the 2.3 review ledger below. Contract amended (FR-P1): the gas-gap conductance of an iterate is the gas-gap root with T_ci from the wall and cladding, not the model at the previous iterate, which cycled for xenon- or krypton-rich fills; TM §14.8 gains the rationale. §5 gas-gap row gains the xenon rod. Unset ring counts, rod count and node height are now input errors (FR-T6). |
+| 2026-12-06 | 2.3 re-review of `4a5e504`: both approved, with FR-P5/FR-T11 (the gas-gap bisection did not end above 2¹⁹ K) and FR-P6 fixed in `73805f5`, which both approved. 2.3 closed: local CI passed (14 steps, 1381.4 s), State recorded in §3 2.3; merged into `milestone-2`. `FuelRod` and its six steady L3 nodes implemented; `CoreThermalHydraulics` implemented by the parent rule (its remaining children are planned, none partial); `RodTransient` stays planned. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
