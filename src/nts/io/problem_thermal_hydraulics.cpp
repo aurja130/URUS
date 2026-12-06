@@ -58,7 +58,10 @@ constexpr std::array<std::string_view, 21> assembly_type_members{"fuel_rod_count
                                                                  "fuel_emissivity",
                                                                  "clad_emissivity"};
 
-// The heated layers and the heated length from z_bottom_m to z_top_m (m).
+// The heated layers and the heated length from z_bottom_m to z_top_m (m). z_b is the width below
+// the first heated layer, summed in cm and converted once; z_t adds each heated layer's height
+// in metres in layer order, the sum the coolant channel forms its edges by, so a grid accepted
+// here lies in the channel.
 struct HeatedLayers {
     std::size_t first;
     std::size_t last;
@@ -460,12 +463,11 @@ std::optional<HeatedLayers> read_heated_layers(Reporter& reporter, const H5::Gro
     for (std::size_t k = 0; k < layers.first; ++k) {
         bottom_cm += description.width_z_cm[k];
     }
-    double top_cm = bottom_cm;
-    for (std::size_t k = layers.first; k <= layers.last; ++k) {
-        top_cm += description.width_z_cm[k];
-    }
     layers.z_bottom_m = units::metres_from_centimetres(bottom_cm);
-    layers.z_top_m = units::metres_from_centimetres(top_cm);
+    layers.z_top_m = layers.z_bottom_m;
+    for (std::size_t k = layers.first; k <= layers.last; ++k) {
+        layers.z_top_m += units::metres_from_centimetres(description.width_z_cm[k]);
+    }
     return layers;
 }
 

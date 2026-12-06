@@ -192,7 +192,7 @@ def test_grids_sit_at_the_stated_heights_above_the_heated_bottom(tmp_path: Path)
     thermal = _read(tmp_path, "second_core").reactor.thermal_hydraulics
     assert thermal is not None
     grids = thermal.assembly_types[0].grid_elevation_m
-    # Heated bottom is 0.20 m (layer 0 is 20 cm); grids at 0.15 m steps above it.
+    # Heated bottom is 0.20 m (layer 0 is 20 cm); the first grid 0.15 m above it, then 0.6 m apart.
     np.testing.assert_allclose(grids, [0.35, 0.95, 1.55, 2.15, 2.75])
 
 

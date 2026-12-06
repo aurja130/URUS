@@ -4,6 +4,7 @@
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
+#include "nts/common/units.hpp"
 #include "nts/couple/coupled_steady_state.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
@@ -256,6 +257,15 @@ TEST_F(CoupledSteadyStateTest, FiniteDifferenceKernelCouplesWithoutNodalUpdates)
     EXPECT_EQ(convergence.nodal_updates, 0);
 }
 
+namespace {
+
+// Whether a thermal-hydraulic failure message names one of the coupled core's channels.
+[[nodiscard]] bool names_a_channel(const std::string& message) {
+    return message.contains("position (2, 0)") || message.contains("position (1, 1)");
+}
+
+} // namespace
+
 // Output contract §2 status 5: a thermal-hydraulic failure at the start is returned with the
 // position it names, here the dryout of a channel at 4e10 W.
 TEST_F(CoupledSteadyStateTest, ThermalHydraulicFailureAtTheStartIsReturned) {
@@ -265,6 +275,7 @@ TEST_F(CoupledSteadyStateTest, ThermalHydraulicFailureAtTheStartIsReturned) {
     const auto start = nts::couple::start_coupled_steady_state(problem, Parallelism(4));
     ASSERT_FALSE(start.has_value());
     EXPECT_TRUE(start.error().message.starts_with("thermal hydraulics: ")) << start.error().message;
+    EXPECT_TRUE(names_a_channel(start.error().message)) << start.error().message;
 }
 
 // A failure inside a pass stops the eigenvalue solve and is returned: the start made at the core's
@@ -282,6 +293,47 @@ TEST_F(CoupledSteadyStateTest, ThermalHydraulicFailureInAPassIsReturned) {
     ASSERT_FALSE(coupled.has_value());
     EXPECT_TRUE(coupled.error().message.starts_with("thermal hydraulics: "))
         << coupled.error().message;
+    EXPECT_TRUE(names_a_channel(coupled.error().message)) << coupled.error().message;
+}
+
+// Problem input contract §6: z_t is z_b plus each heated layer's height in metres added in layer
+// order, the channel's own top edge. With layers 10, 25, 30 and 15 cm and layers 1 and 2 heated
+// that sum is 0.6499999999999999 m, while 65 cm converted once is 0.65 m. A grid at the first
+// lies in the channel and the core starts; a grid at the second is refused at validation, where
+// before the channel refused it after the reader had accepted it (exit status 5 on valid input).
+TEST_F(CoupledSteadyStateTest, GridAtTheTopOfTheHeatedLengthLiesInTheChannel) {
+    const double z_bottom_m = units::metres_from_centimetres(10.0);
+    const double z_top_m =
+        z_bottom_m + units::metres_from_centimetres(25.0) + units::metres_from_centimetres(30.0);
+    const double converted_once_m = units::metres_from_centimetres(65.0);
+    ASSERT_LT(z_top_m, converted_once_m); // the case separates the two sums
+    const auto with_grid_at = [](double z_m) {
+        return [z_m](FixtureGroup& root) {
+            FixtureGroup& reactor = root.groups["reactor"];
+            reactor.groups["geometry"].datasets["width_z"] =
+                float64_array({10.0, 25.0, 30.0, 15.0}, {couple_nz}, "cm");
+            for (const std::string& type : {std::string{"0"}, std::string{"1"}}) {
+                reactor.groups["thermal_hydraulics"]
+                    .groups["assembly_types"]
+                    .groups[type]
+                    .datasets["grid_elevation"] = float64_array({0.25, z_m}, {2}, "m");
+            }
+        };
+    };
+
+    const Problem at_top = make_coupled_problem(directory_.path(), with_grid_at(z_top_m));
+    const auto start = nts::couple::start_coupled_steady_state(at_top, Parallelism(4));
+    EXPECT_TRUE(start.has_value()) << (start.has_value() ? "" : start.error().message);
+
+    const auto refused =
+        load_problem(write_coupled_problem(directory_.path(), with_grid_at(converted_once_m)));
+    ASSERT_FALSE(refused.has_value());
+    const bool names_the_grid =
+        std::ranges::any_of(refused.error(), [](const Diagnostic& diagnostic) {
+            return diagnostic.location.ends_with("grid_elevation") &&
+                   diagnostic.message.contains("is not finite and within");
+        });
+    EXPECT_TRUE(names_the_grid);
 }
 
 // TM §18.1: a reflector node with κΣ_f = 0 at its initial state gives no power to any channel,

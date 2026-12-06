@@ -131,6 +131,10 @@ TEST_F(FieldExchangeTest, LayoutGivesRolesChannelsAndRods) {
               std::pair{std::size_t{2}, std::size_t{1}}}) {
             const NodePlace& radial = layout.nodes[node_at(problem, i, j, k)];
             EXPECT_EQ(radial.role, radial_role(k));
+            // A radial reflector node in a heated layer takes the bypass state of cell k − 1.
+            if (radial.role == NodeRole::radial_heated_layer) {
+                EXPECT_EQ(radial.cell, k - 1);
+            }
         }
     }
 

@@ -47,8 +47,8 @@ FixtureLibrary make_feedback_library() {
     return library;
 }
 
-Problem make_coupled_problem(const std::filesystem::path& dir,
-                             const std::function<void(FixtureGroup&)>& edit) {
+std::filesystem::path write_coupled_problem(const std::filesystem::path& dir,
+                                            const std::function<void(FixtureGroup&)>& edit) {
     write_fixture(make_feedback_library(), dir / "library.h5");
     FixtureGroup root = make_valid_problem("library.h5");
 
@@ -92,9 +92,14 @@ Problem make_coupled_problem(const std::filesystem::path& dir,
     if (edit) {
         edit(root);
     }
-    write_problem(root, dir / "problem.h5");
+    const std::filesystem::path problem_path = dir / "problem.h5";
+    write_problem(root, problem_path);
+    return problem_path;
+}
 
-    std::expected<Problem, Diagnostics> loaded = load_problem(dir / "problem.h5");
+Problem make_coupled_problem(const std::filesystem::path& dir,
+                             const std::function<void(FixtureGroup&)>& edit) {
+    std::expected<Problem, Diagnostics> loaded = load_problem(write_coupled_problem(dir, edit));
     if (!loaded.has_value()) {
         for (const Diagnostic& diagnostic : loaded.error()) {
             std::println(stderr, "{}: {}: {}", diagnostic.location, diagnostic.entry,

@@ -292,6 +292,7 @@ def test_coupled_settings_turn_the_feedback_on_with_the_friction_law(
     assert coupling.feedback
     assert coupling.friction_coefficient == pytest.approx(0.204)
     assert coupling.friction_exponent == pytest.approx(0.2)
+    assert coupling.power_relaxation == 0.5
     assert problem.settings.solver_options.adjoint is True
 
 

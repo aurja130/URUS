@@ -37,8 +37,13 @@ inline constexpr double couple_thermal_power_w = 2.5e4;
 [[nodiscard]] FixtureLibrary make_feedback_library();
 
 // Writes the library and the problem input of the coupled core to `dir` (library.h5,
-// problem.h5), `edit` applied to the problem tree first, and loads it; aborts with the
-// diagnostics printed when the load fails.
+// problem.h5), `edit` applied to the problem tree first; returns the problem's path.
+[[nodiscard]] std::filesystem::path
+write_coupled_problem(const std::filesystem::path& dir,
+                      const std::function<void(FixtureGroup&)>& edit = {});
+
+// write_coupled_problem, then loads the problem; aborts with the diagnostics printed when the
+// load fails.
 [[nodiscard]] Problem make_coupled_problem(const std::filesystem::path& dir,
                                            const std::function<void(FixtureGroup&)>& edit = {});
 

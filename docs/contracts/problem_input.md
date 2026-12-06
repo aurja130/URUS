@@ -158,9 +158,11 @@ axial mesh (TM §18.1):
 
 A **channel position** (i, j) is one whose `channel_map[j][i]` ≥ 0. The **heated layers** are
 k = first … last; the **heated length** runs from z_b, the sum of `width_z` below the first
-heated layer, to z_t = z_b plus the widths of the heated layers, z measured from the `z_minus`
-bounding face, converted to m. A node at a channel position in a heated layer is a **heated
-node**: it holds the fuel rods of its assembly and is cell k − first of its channel. Every
+heated layer converted to m, to z_t = z_b plus the widths of the heated layers, each converted
+to m and added in layer order (the edges of the channel's cells, so a grid at z_t lies in the
+top cell), z measured from the `z_minus` bounding face. A node at a channel position in a heated
+layer is a **heated node**: it holds the fuel rods of its assembly and is cell k − first of its
+channel. Every
 other node is a **reflector node**: a radial reflector node when its position holds no
 channel, an axial reflector node below or above the heated layers of a channel position.
 Rules on the geometry: at every channel position every heated layer is a node (not
@@ -388,3 +390,4 @@ changes and of the problem input.
 | 2026-12-01 | Text only, format version 2 kept: §7 states that a short `nodal_update_period` can stop the solve not converged where the coupling corrections are large (milestone 1 plan §3 PostM1.10-x1). No input changes meaning. |
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): the `initial_state` document becomes the `operating_state` document (§7), whose members depend on the new setting `feedback`: with 0 the node states are stated as in version 2; with 1 the system pressure, inlet temperature, core flow and inlet boron are given and the node states are computed by the steady coupled solve (TM §18.2); the reactor gains the optional `thermal_hydraulics` group (§6); the coupling options join the settings (§8); validation reads the settings before the thermal-hydraulic description and the operating state (§10); sections from §6 on are renumbered. Version 2 is no longer read: every input writer and test input is migrated in the same commit. |
 | 2026-12-06 | Text only, format version 3 kept, from the first implementation: §8 says the coupling options are checked whatever `feedback` is (they were "read only when `feedback` is 1", which left open whether an invalid one is an error with `feedback` 0; it is). |
+| 2026-12-06 | Text only, format version 3 kept, from the 2.4 review: §6 states how z_t is evaluated, z_b plus each heated layer's height converted to m and added in layer order, the sum that forms the channel's cell edges (milestone 2 plan §9, blocker B1). "z_b plus the widths, converted to m" left the order open; summing in cm and converting once can exceed the channel's top by one rounding, so a grid at that z_t passed validation and failed the run. |

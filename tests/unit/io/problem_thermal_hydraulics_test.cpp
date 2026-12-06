@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -31,6 +32,25 @@ namespace nts::test {
 namespace {
 
 constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+
+// One invalid member of the problem input: `edit` makes it invalid, and the load must report
+// `message` at `location`, and at `entry` when the diagnostic has one.
+struct Rejection {
+    std::string_view name;
+    std::function<void()> edit;
+    std::string_view location;
+    std::string_view message;
+    // Empty when the diagnostic has no entry. The default lets a case omit `.entry`, which
+    // -Wmissing-designated-field-initializers otherwise rejects.
+    std::string_view entry = {}; // NOLINT(readability-redundant-member-init)
+};
+
+bool reports(const Diagnostics& diagnostics, const Rejection& rejection) {
+    return rejection.entry.empty()
+               ? has_diagnostic(diagnostics, rejection.location, rejection.message)
+               : has_entry_diagnostic(diagnostics, rejection.location, rejection.entry,
+                                      rejection.message);
+}
 
 class ThermalHydraulicsTest : public ProblemTest {
 protected:
@@ -57,6 +77,31 @@ protected:
         types.groups.erase("1");
         types.groups.emplace(name, std::move(renamed));
         return rejected();
+    }
+
+    // Makes assembly type 0 a gas gap (§6) with the mole fractions `fractions`.
+    void use_gas_gap(const FixtureDataset& fractions) {
+        FixtureGroup& type = assembly_type("0");
+        type.datasets["gap_model"] = string_scalar("gas");
+        type.datasets.erase("gap_conductance");
+        type.datasets["gap_width"] = float64_scalar(8e-5, "m");
+        type.datasets["gap_gas_mole_fractions"] = fractions;
+        type.datasets["fuel_emissivity"] = float64_scalar(0.8, "1");
+        type.datasets["clad_emissivity"] = float64_scalar(0.8, "1");
+    }
+
+    // Runs each case on a fresh feedback 1 problem: the problem is rebuilt from the valid fixture
+    // before each edit, so no case sees another's changes. The load must reject it with the
+    // case's diagnostic.
+    void expect_each_rejected(const std::vector<Rejection>& cases) {
+        for (const Rejection& rejection : cases) {
+            SCOPED_TRACE(rejection.name);
+            problem() = make_valid_problem("library.h5");
+            make_feedback();
+            rejection.edit();
+            const Diagnostics diagnostics = rejected();
+            EXPECT_TRUE(reports(diagnostics, rejection)) << all_text(diagnostics);
+        }
     }
 };
 
@@ -379,6 +424,249 @@ TEST_F(ThermalHydraulicsTest, RejectsGasMoleFractionsThatDoNotSumToOne) {
     type.datasets["clad_emissivity"] = float64_scalar(0.8, "1");
     expect_one(rejected(), "/reactor/thermal_hydraulics/assembly_types/0/gap_gas_mole_fractions",
                "the mole fractions sum to 0.9, not 1");
+}
+
+TEST_F(ThermalHydraulicsTest, RejectsEachInvalidThermalHydraulicMember) {
+    expect_each_rejected({
+        {.name = "FirstLayerAboveLast",
+         .edit =
+             [this] {
+                 thermal_hydraulics().datasets["first_heated_layer"] = integer_scalar(1);
+                 thermal_hydraulics().datasets["last_heated_layer"] = integer_scalar(0);
+             },
+         .location = "/reactor/thermal_hydraulics/last_heated_layer",
+         .message = "layers 1 and 0 are not 0 <= first <= last < 2"},
+        {.name = "NegativeFirstLayer",
+         .edit =
+             [this] { thermal_hydraulics().datasets["first_heated_layer"] = integer_scalar(-1); },
+         .location = "/reactor/thermal_hydraulics/last_heated_layer",
+         .message = "layers -1 and 1 are not 0 <= first <= last < 2"},
+        {.name = "LastLayerAboveTheReactor",
+         .edit = [this] { thermal_hydraulics().datasets["last_heated_layer"] = integer_scalar(2); },
+         .location = "/reactor/thermal_hydraulics/last_heated_layer",
+         .message = "layers 0 and 2 are not 0 <= first <= last < 2"},
+        {.name = "NoAssemblyType",
+         .edit = [this] { thermal_hydraulics().groups["assembly_types"].groups.clear(); },
+         .location = "/reactor/thermal_hydraulics/assembly_types",
+         .message = "no assembly type; at least one is required"},
+        {.name = "ChannelEntryAboveTheTypeCount",
+         .edit = [this] { thermal_hydraulics().datasets["channel_map"].numbers[0] = 7.0; },
+         .location = "/reactor/thermal_hydraulics/channel_map",
+         .message = "7 is not -1 or an assembly type index 0 to 1",
+         .entry = "position (0, 0)"},
+        {.name = "ChannelEntryBelowMinusOne",
+         .edit = [this] { thermal_hydraulics().datasets["channel_map"].numbers[1] = -2.0; },
+         .location = "/reactor/thermal_hydraulics/channel_map",
+         .message = "-2 is not -1 or an assembly type index 0 to 1",
+         .entry = "position (1, 0)"},
+        {.name = "NoChannel",
+         .edit =
+             [this] {
+                 thermal_hydraulics().datasets["channel_map"].numbers = {-1.0, -1.0, -1.0,
+                                                                         -1.0, -1.0, -1.0};
+             },
+         .location = "/reactor/thermal_hydraulics/channel_map",
+         .message = "no channel; at least one value is an assembly type index"},
+        {.name = "WettedPerimeterRequiredWhenBypassed",
+         .edit = [this] { thermal_hydraulics().datasets.erase("bypass_wetted_perimeter"); },
+         .location = "/reactor/thermal_hydraulics/bypass_wetted_perimeter",
+         .message = "dataset is required when bypass_fraction > 0"},
+        {.name = "BypassFractionAboveTheRange",
+         .edit =
+             [this] {
+                 thermal_hydraulics().datasets["bypass_fraction"] = float64_scalar(1.0, "1");
+             },
+         .location = "/reactor/thermal_hydraulics/bypass_fraction",
+         .message = "is not in [0, 1)"},
+        {.name = "GridLossLengthDiffersFromElevation",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["grid_loss_coefficient"] =
+                     float64_array({0.5}, {1}, "1");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/grid_loss_coefficient",
+         .message = "length 1 is not the length 2 of grid_elevation"},
+        {.name = "GridElevationLengthDiffersFromLoss",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["grid_elevation"] = float64_array({0.1}, {1}, "m");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/grid_loss_coefficient",
+         .message = "length 2 is not the length 1 of grid_elevation"},
+        {.name = "GridElevationTwoDimensional",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["grid_elevation"] =
+                     float64_array({0.1, 0.3}, {1, 2}, "m");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/grid_elevation",
+         .message = "shape [1, 2] is not one-dimensional"},
+        {.name = "NegativeGridLoss",
+         .edit = [this] { field("0", "grid_loss_coefficient") = {0.5, -0.5}; },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/grid_loss_coefficient",
+         .message = "-0.5 is not finite and non-negative",
+         .entry = "assembly type 0 index 1"},
+        {.name = "NegativeInletLoss",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["inlet_loss_coefficient"] = float64_scalar(-0.1, "1");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/inlet_loss_coefficient",
+         .message = "is not finite and non-negative"},
+        {.name = "FuelRodCountZero",
+         .edit = [this] { assembly_type("0").datasets["fuel_rod_count"] = integer_scalar(0); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_rod_count",
+         .message = "value 0 is not at least 1"},
+        {.name = "GuideTubeCountNegative",
+         .edit = [this] { assembly_type("0").datasets["guide_tube_count"] = integer_scalar(-1); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/guide_tube_count",
+         .message = "value -1 is not at least 0"},
+        {.name = "PelletRadiusAboveTheClad",
+         .edit =
+             [this] { assembly_type("0").datasets["pellet_radius"] = float64_scalar(0.0043, "m"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/clad_outer_radius",
+         .message = "are not pellet <= clad inner < clad outer"},
+        {.name = "CladInnerRadiusNotBelowTheOuter",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["clad_inner_radius"] = float64_scalar(0.0048, "m");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/clad_outer_radius",
+         .message = "are not pellet <= clad inner < clad outer"},
+        {.name = "UnknownFuelConductivityModel",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["fuel_conductivity_model"] = string_scalar("finkk");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_conductivity_model",
+         .message = "unknown fuel conductivity model 'finkk'; expected fink or constant"},
+        {.name = "UnknownCladConductivityModel",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["clad_conductivity_model"] = string_scalar("matpr0");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/clad_conductivity_model",
+         .message = "unknown clad conductivity model 'matpr0'; expected matpro or constant"},
+        {.name = "UnknownGapModel",
+         .edit = [this] { assembly_type("0").datasets["gap_model"] = string_scalar("gas0"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_model",
+         .message = "unknown gap model 'gas0'; expected constant or gas"},
+        {.name = "FuelDensityBelowTheRange",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["fuel_density"] =
+                     float64_scalar(0.5 * th::uo2_theoretical_density_kg_per_m3(), "kg m^-3");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_density",
+         .message = "is not in (0.6 rho_TD, rho_TD]"},
+        {.name = "FuelDensityAboveTheRange",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["fuel_density"] =
+                     float64_scalar(1.01 * th::uo2_theoretical_density_kg_per_m3(), "kg m^-3");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_density",
+         .message = "is not in (0.6 rho_TD, rho_TD]"},
+        {.name = "FuelDensityRequiredWithFink",
+         .edit = [this] { assembly_type("0").datasets.erase("fuel_density"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_density",
+         .message = "dataset is required when fuel_conductivity_model = fink"},
+        {.name = "FuelConductivityRejectedWithFink",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["fuel_conductivity"] =
+                     float64_scalar(3.0, "W m^-1 K^-1");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_conductivity",
+         .message = "dataset is rejected unless fuel_conductivity_model = constant"},
+        {.name = "CladConductivityRequiredWithConstant",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["clad_conductivity_model"] = string_scalar("constant");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/clad_conductivity",
+         .message = "dataset is required when clad_conductivity_model = constant"},
+        {.name = "CladConductivityRejectedWithMatpro",
+         .edit =
+             [this] {
+                 assembly_type("0").datasets["clad_conductivity"] =
+                     float64_scalar(20.0, "W m^-1 K^-1");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/clad_conductivity",
+         .message = "dataset is rejected unless clad_conductivity_model = constant"},
+        {.name = "GapConductanceRequiredWithConstant",
+         .edit = [this] { assembly_type("0").datasets.erase("gap_conductance"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_conductance",
+         .message = "dataset is required when gap_model = constant"},
+        {.name = "GapConductanceRejectedWithGas",
+         .edit =
+             [this] {
+                 use_gas_gap(float64_array({1.0, 0.0, 0.0, 0.0, 0.0}, {5}, "1"));
+                 assembly_type("0").datasets["gap_conductance"] =
+                     float64_scalar(5000.0, "W m^-2 K^-1");
+             },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_conductance",
+         .message = "dataset is rejected unless gap_model = constant"},
+        {.name = "GapWidthRejectedWithConstant",
+         .edit = [this] { assembly_type("0").datasets["gap_width"] = float64_scalar(8e-5, "m"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_width",
+         .message = "dataset is rejected unless gap_model = gas"},
+        {.name = "FuelEmissivityRejectedWithConstant",
+         .edit =
+             [this] { assembly_type("0").datasets["fuel_emissivity"] = float64_scalar(0.8, "1"); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_emissivity",
+         .message = "dataset is rejected unless gap_model = gas"},
+        {.name = "GasMoleFractionNotFinite",
+         .edit =
+             [this] { use_gas_gap(float64_array({not_a_number, 0.0, 0.0, 0.0, 0.0}, {5}, "1")); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_gas_mole_fractions",
+         .message = "a mole fraction is not finite and non-negative"},
+        {.name = "GasMoleFractionNegative",
+         .edit = [this] { use_gas_gap(float64_array({-0.5, 1.5, 0.0, 0.0, 0.0}, {5}, "1")); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_gas_mole_fractions",
+         .message = "a mole fraction is not finite and non-negative"},
+        {.name = "GasMoleFractionCountWrong",
+         .edit = [this] { use_gas_gap(float64_array({0.25, 0.25, 0.25, 0.25}, {4}, "1")); },
+         .location = "/reactor/thermal_hydraulics/assembly_types/0/gap_gas_mole_fractions",
+         .message = "shape [4] is not [5]"},
+    });
+}
+
+TEST_F(ThermalHydraulicsTest, RejectsEachInvalidOperatingStateMember) {
+    expect_each_rejected({
+        {.name = "InletTemperatureBelowTheMinimum",
+         .edit =
+             [this] {
+                 operating_state().datasets["inlet_temperature"] = float64_scalar(200.0, "K");
+             },
+         .location = "/operating_state/inlet_temperature",
+         .message = "is not finite and at least 273.15 K"},
+        {.name = "InletTemperatureNotANumber",
+         .edit =
+             [this] {
+                 operating_state().datasets["inlet_temperature"] =
+                     float64_scalar(not_a_number, "K");
+             },
+         .location = "/operating_state/inlet_temperature",
+         .message = "is not finite and at least 273.15 K"},
+        {.name = "CoreFlowZero",
+         .edit =
+             [this] { operating_state().datasets["core_flow"] = float64_scalar(0.0, "kg s^-1"); },
+         .location = "/operating_state/core_flow",
+         .message = "is not finite and positive"},
+        {.name = "CoreFlowNegative",
+         .edit =
+             [this] { operating_state().datasets["core_flow"] = float64_scalar(-1.0, "kg s^-1"); },
+         .location = "/operating_state/core_flow",
+         .message = "is not finite and positive"},
+        {.name = "CoreFlowNotANumber",
+         .edit =
+             [this] {
+                 operating_state().datasets["core_flow"] = float64_scalar(not_a_number, "kg s^-1");
+             },
+         .location = "/operating_state/core_flow",
+         .message = "is not finite and positive"},
+    });
 }
 
 } // namespace

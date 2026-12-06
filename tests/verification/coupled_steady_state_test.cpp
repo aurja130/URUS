@@ -51,10 +51,14 @@ namespace {
 constexpr std::size_t worker_threads = 4;
 
 // The iteration settings that must leave the coupled solution unchanged (plan §5), applied on top
-// of each kernel's base run. The flat start is the plan's second start, the cosine one the default.
-constexpr std::array<std::string_view, 6> iteration_variants{
-    "--nodal-update-period 2", "--nodal-update-period 5",      "--nodal-update-period 10",
-    "--power-relaxation 0.5",  "--initial-power-shape cosine", "--initial-power-shape flat",
+// of each kernel's base run, which takes the defaults: nodal update period 5 (problem input
+// contract §7), no power relaxation and the cosine start of the case writer. Each variant moves one
+// of them; the flat start is the plan's second start.
+constexpr std::array<std::string_view, 4> iteration_variants{
+    "--nodal-update-period 2",
+    "--nodal-update-period 10",
+    "--power-relaxation 0.5",
+    "--initial-power-shape flat",
 };
 
 // Stops the test with a message; gtest reports the exception as a failure of the running test.
@@ -329,13 +333,34 @@ void expect_same_thermal(const couple::ThermalHydraulicState& a,
     expect_same_bits(a.coolant_heat_w, b.coolant_heat_w, where + " coolant heat");
 }
 
+// Every member of the convergence state, the eigenvalue, the fields and the thermal-hydraulic
+// state bit for bit (TM §18.6: the result does not depend on the thread count).
 void expect_identical(const couple::CoupledSteadyState& a, const couple::CoupledSteadyState& b,
                       const std::string& where) {
-    EXPECT_EQ(a.steady.convergence.converged, b.steady.convergence.converged) << where;
-    EXPECT_EQ(a.steady.convergence.outer_iterations, b.steady.convergence.outer_iterations)
-        << where;
-    EXPECT_EQ(a.steady.convergence.nodal_updates, b.steady.convergence.nodal_updates) << where;
-    EXPECT_EQ(a.steady.convergence.coupled_passes, b.steady.convergence.coupled_passes) << where;
+    const ConvergenceState& ca = a.steady.convergence;
+    const ConvergenceState& cb = b.steady.convergence;
+    EXPECT_EQ(ca.converged, cb.converged) << where;
+    EXPECT_EQ(ca.outer_iterations, cb.outer_iterations) << where;
+    EXPECT_EQ(ca.inner_iterations, cb.inner_iterations) << where;
+    EXPECT_EQ(ca.nodal_updates, cb.nodal_updates) << where;
+    EXPECT_EQ(ca.skipped_face_updates, cb.skipped_face_updates) << where;
+    EXPECT_EQ(ca.dominance_loss_faces, cb.dominance_loss_faces) << where;
+    EXPECT_EQ(ca.coupled_passes, cb.coupled_passes) << where;
+    EXPECT_EQ(ca.fields_converged, cb.fields_converged) << where;
+    expect_same_bits(ca.eigenvalue_change, cb.eigenvalue_change, where + " eigenvalue change");
+    expect_same_bits(ca.fission_source_l2_change, cb.fission_source_l2_change,
+                     where + " L2 change");
+    expect_same_bits(ca.fission_source_linf_change, cb.fission_source_linf_change,
+                     where + " Linf change");
+    expect_same_bits(ca.residual, cb.residual, where + " residual");
+    expect_same_bits(ca.coupling_correction_change, cb.coupling_correction_change,
+                     where + " coupling correction change");
+    expect_same_bits(ca.largest_coupling_correction_ratio, cb.largest_coupling_correction_ratio,
+                     where + " coupling correction ratio");
+    expect_same_bits(ca.moderator_density_change, cb.moderator_density_change,
+                     where + " moderator density change");
+    expect_same_bits(ca.doppler_temperature_change, cb.doppler_temperature_change,
+                     where + " Doppler temperature change");
     expect_same_bits(a.steady.k_eff, b.steady.k_eff, where + " k_eff");
     expect_same_vector(a.steady.flux, b.steady.flux, where + " flux");
     expect_same_vector(a.steady.power_w, b.steady.power_w, where + " power");
