@@ -33,10 +33,14 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
 tests in parallel, as many jobs at once as the machine has hardware threads (at least 2);
-`ctest --preset P -j N` sets another count. One preset does not certify another. The IAEA 3D
-verification tests (`IaeaThreeDimensional.*`, about ten minutes single-threaded in release)
-run only in `release-gcc`; the four Debug test presets exclude them by name (the Captain's
-decision, 2026-11-28). Every other test runs in every preset.
+`ctest --preset P -j N` sets another count. One preset does not certify another. The Debug
+presets test the code; the full-core cases run only in `release-gcc`, and the four Debug test
+presets exclude them by name: the IAEA 3D verification tests (`IaeaThreeDimensional.*`, about
+ten minutes single-threaded in release; the Captain's decision, 2026-11-28), the second core
+(the solving cases of `SecondCoreEndToEnd`, the rod sweep included; its exit-status cases stay
+in every preset), BEAVRS (`BeavrsEndToEnd.*`) and the second-core mirror symmetry
+(`CoupledSteadyStateVerification.SecondCoreMirrorSymmetry`) (the Captain's decision,
+2026-12-07). Every other test runs in every preset.
 
 ## 2. Names and layout
 

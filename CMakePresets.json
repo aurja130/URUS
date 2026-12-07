@@ -76,7 +76,8 @@
             "name": "debug-test",
             "hidden": true,
             "inherits": "base-test",
-            "filter": { "exclude": { "name": "^IaeaThreeDimensional\\." } }
+            "$comment": "Full-core solves (IAEA 3D, BEAVRS, the solving second-core cases, the second-core mirror symmetry) run only in release-gcc; the Debug presets test code (the Captain's decisions, 2026-11-28 and 2026-12-07).",
+            "filter": { "exclude": { "name": "^(IaeaThreeDimensional|BeavrsEndToEnd)\\.|^SecondCoreEndToEnd\\.(ConvergesAtProductionTolerances|EigenvalueFallsAsAbsorberIsInserted|RodBankAtZeroSteps|WithdrawnRodBanks)|^CoupledSteadyStateVerification\\.SecondCoreMirrorSymmetry$" } }
         },
         { "name": "dev-gcc", "inherits": "debug-test", "configurePreset": "dev-gcc" },
         { "name": "dev-clang", "inherits": "debug-test", "configurePreset": "dev-clang" },

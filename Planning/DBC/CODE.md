@@ -5,7 +5,7 @@ Code links to [CONCEPTS](CONCEPTS.md), [DEFINITIONS](DEFINITIONS.md), [TESTS](TE
 
 | Node | Code | Notes |
 | --- | --- | --- |
-| `BuildPresets` | `CMakePresets.json` | The five presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang`, `release-gcc`, each with configure, build and test parts; `asan-ubsan-clang` tests with libomp's affinity detection off (`KMP_AFFINITY=disabled`), and `tsan-clang` runs with Archer. |
+| `BuildPresets` | `CMakePresets.json` | The five presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang`, `release-gcc`, each with configure, build and test parts; `asan-ubsan-clang` tests with libomp's affinity detection off (`KMP_AFFINITY=disabled`), and `tsan-clang` runs with Archer. The four Debug test presets inherit `debug-test`, which excludes the full-core solves by name (`IaeaThreeDimensional.*`, `BeavrsEndToEnd.*`, the four solving `SecondCoreEndToEnd` cases, `CoupledSteadyStateVerification.SecondCoreMirrorSymmetry`); the second core's exit-status cases stay; `release-gcc` runs every test. |
 | `BuildPresets` | `CMakeLists.txt` `OpenMP` | OpenMP found for the engine library, with the compiler's own runtime. |
 | `BuildPresets` | `CMakeLists.txt` `nts_warnings` `NTS_SANITIZERS` `CMAKE_CXX_SCAN_FOR_MODULES` | C++23 without extensions, no module scanning; warnings as errors on our targets only; the sanitizer switch the presets set. |
 | `BuildPresets` | `src/CMakeLists.txt` `nts_core` | The engine library. |
