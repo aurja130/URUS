@@ -560,17 +560,49 @@ exercised; exit status 5 exercised.
 
 ### 2.5 Rod banks
 
-**State.** Started 2026-12-07 on `milestone-2.5` (from `milestone-2`); Proposal 3 adopted the
-same day with one constant α per absorber zone and group, no α(ζ) table; contract frozen
-2026-12-07.
+**State.** Done 2026-12-07 on `milestone-2.5` (from `milestone-2`), merged into `milestone-2`;
+Proposal 3 adopted the same day with one constant α per absorber zone and group, no α(ζ) table;
+contract frozen 2026-12-07 and unchanged at review (every correction implements the frozen
+text; TM §8.1 and §8.2 gained round-off notes, RM-3, RM-6, N-R2-1). Measured at close: rodded
+fraction and mixing within 1e-15 absolute and 1e-14 relative, the limits bit for bit; the
+second core with the AIC bank at step 0 bit-identical with `second_core_rodded_map`, and with
+both banks withdrawn bit-identical with `--no-rod-banks`, in k, every node field and both
+convergence states (dev-gcc, verification tolerances). AIC sweep (release-gcc `a6f7695`, mixing
+unchanged since, 8 threads, production tolerances ε_k 5e-6, L2 5e-5, L∞ 5e-4, fields 5e-4,
+rods 1e-3 K, channel 1e-10; B₄C at 200; every run converged, exit 0):
+
+| AIC step | k | Partly rodded nodes | Passes | Outer iterations | Last δk | Residual |
+|---|---|---|---|---|---|---|
+| 200 | 1.0399246245 | 0 | 9 | 41 | 1.66e-6 | 7.1e-7 |
+| 100 | 1.0315017773 | 0 | 10 | 41 | 1.22e-6 | 4.8e-7 |
+| 95 | 1.0299075866 | 5 | 10 | 41 | 1.32e-6 | 4.9e-7 |
+| 90 | 1.0288373093 | 5 | 10 | 42 | 1.39e-6 | 4.9e-7 |
+| 85 | 1.0280723701 | 5 | 10 | 43 | 1.46e-6 | 5.0e-7 |
+| 80 | 1.0275001670 | 0 | 10 | 43 | 1.51e-6 | 5.1e-7 |
+| 75 | 1.0260887703 | 5 | 11 | 50 | 4.97e-7 | 4.0e-7 |
+| 70 | 1.0251610246 | 5 | 11 | 51 | 4.50e-7 | 4.5e-7 |
+| 65 | 1.0245087140 | 5 | 11 | 52 | 3.57e-7 | 4.7e-7 |
+| 60 | 1.0240273130 | 0 | 11 | 52 | 3.67e-7 | 4.7e-7 |
+| 0 | 1.0220206649 | 0 | 11 | 53 | 1.32e-7 | 1.4e-6 |
+
+Step 200 equals the 2.4 production k 1.039924624460 to ten digits. k is non-increasing; the worth
+of 5 steps shrinks within each 30 cm node and jumps on entering the next (1.59e-3, 1.07e-3,
+7.6e-4, 5.7e-4, then 1.41e-3, …): uncorrected rod cusping, as Proposal 3 expects. The DBC
+checker sets a parent to its highest child, so `ControlRods` is `implemented` while its
+`CuspingCorrection` stays `planned` (milestone 5). Gates: four review rounds, RodReviewPhysics
+approved `d1c1f2b` and RodReviewIO `23dbf4e` (ledger in §9); the clang-tidy findings the first
+closing CI run found in the rod tests were fixed in `d95dc90` (mechanical);
+`python3 -m tools.ci.local_ci` on `d95dc90` passed all 14 steps in 2240.6 s (dev-gcc 269.5 s,
+dev-clang 266.1 s, asan-ubsan-clang 662.3 s, tsan-clang 780.9 s, release-gcc 59.9 s,
+clang-tidy 189.3 s; 1684 tests in each Debug preset, 1687 in release-gcc, none failed).
 
 **Builds.** `RodBanks` (TM §8.1): banks of assemblies, step length, tip elevation at step 0,
 absorber zones (BEAVRS §2.3.5: B₄C above Ag-In-Cd), the rodded fraction (8.1) per node and
 zone. `RoddedMixing` (TM §8.2): (8.2) per zone and group on every reaction cross section and
 on 1/(3D), the discontinuity factors of all six faces mixed with the same weights;
 w = α ζ with one constant input α per zone and group (Proposal 3 as adopted). `RodKnob`:
-constant bank positions; their schedules come with milestone 3. `ControlRods` stays `partial`
-until the cusping correction (milestone 5).
+constant bank positions; their schedules come with milestone 3. The cusping correction
+(`CuspingCorrection`) comes with milestone 5.
 
 **Contract.** The file formats are frozen in the contracts; the engine interfaces below. TM
 §8.1 and §8.2 amended at this freeze: the evaluation of the tip and zone elevations and of the
@@ -813,6 +845,8 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | 2.4 re-review of `acd6465`: both approved, no new blocker; two text slips noted and fixed (TESTS row 25 cited §10 item 8 for item 9; a verification-test comment cited problem input contract §7 for the settings, now §8). 2.4 closed: local CI passed (14 steps, 1844.9 s), State recorded in §3 2.4; merged into `milestone-2`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest`, the nine coupled-pass steps they need (`ScStart` … `ScFinish`; `ScXenon`, `ScBoron`, `ScLoopInit` stay planned) and `BalanceChecks`, `FieldOutput`, `RunRecord`, the problem-input nodes, `LatticeGeneration`, `CrossSectionModel`, `EigenvalueSolve` and its four changed steps, `CoolantChannel` and `NodeCoolantState` implemented; `Coupling` implemented by the parent rule (`TransientStep`, `TimeStepControl` planned). |
 | 2026-12-07 | Proposal 3 adopted by the Captain with one constant α per absorber zone and group, no α(ζ) table (§1.2). 2.5 started on `milestone-2.5` (from `milestone-2`); contract frozen (§3 2.5): problem input contract §6a and §9 (rod banks, constant positions; validation items renumbered 10–13), output contract §5a; TM §8.1 and §8.2 amended (evaluation of the elevations, constant α, the convex form, the quantities mixed and their group weights). Freeze-time changes: α sits with each bank's absorber zones in the reactor document instead of the settings (§3 2.5); §5 rod rows made concrete for the second core, the row "Withdrawn banks" added. |
 | 2026-12-07 | 2.5 review round 1 (two reviewers, snapshot `a6f7695`): one approves the physics with one test-evidence blocker (RM-1), one requests changes (B1–B5); findings and corrections in the 2.5 review ledger below. No contract change: every correction implements the frozen text. TM §8.1 and §8.2 gain the floating-point limits of the exact-edge and taking-part rules (RM-6, RM-3). |
+| 2026-12-07 | 2.5 re-reviews: round 2 of `d1c1f2b`, the physics reviewer approves (one TM §8.1 wording nit, N-R2-1), the I/O reviewer finds N8–N11 (none a blocker); round 3 of `693b8cd` finds the nit N12; round 4 approves `23dbf4e`. All fixed (ledger below). |
+| 2026-12-07 | 2.5 closed: the first closing local CI run (`ea804d1`) failed at clang-tidy on the rod tests, fixed mechanically in `d95dc90`; the local CI then passed all 14 steps in 2240.6 s. State recorded in §3 2.5; merged into `milestone-2`. `RodBanks`, `RoddedMixing`, `RodKnob` and the nodes 2.5 changed `implemented`; `CuspingCorrection` `planned`. The Captain directed the local CI to test code, not physics: the full-core cases move to release-gcc only, a separate change on `milestone-2`. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -885,7 +919,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | T-10 | — (note) | A test comment said the grids sit at 0.15 m steps | Comment states 0.15 m, then 0.6 m apart | — | Fixed |
 | N1 | — (note) | With `feedback` 1, a Wielandt shift below the floor and a start that fails the thermal hydraulics exit 5, not 2: the settings check runs after the start, which needs the cross sections | None: two independent errors in one input; output §2 does not order them and the run still stops without output naming a real error. Revisit if the solvability check is split | — | Accepted |
 
-**2.5 review ledger** (first review of `a6f7695`, all new; none a scope expansion).
+**2.5 review ledger** (review of `a6f7695` and re-reviews of `d1c1f2b`, `693b8cd`, `23dbf4e`; all new; none a scope expansion).
 
 | Id | Rule | Evidence | Correction | Regression test | Status |
 |---|---|---|---|---|---|
