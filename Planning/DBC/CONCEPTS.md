@@ -40,7 +40,8 @@ Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class PrimaryLoop planned
 class Knobs implemented
-class Parallelism,Tooling,CoreThermalHydraulics,Coupling,NodalLibrary,ProblemInput,Neutronics,Results implemented
+class Parallelism,CoreThermalHydraulics,Coupling,NodalLibrary,ProblemInput,Neutronics,Results implemented
+class Tooling partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -53,7 +54,7 @@ class Parallelism,Tooling,CoreThermalHydraulics,Coupling,NodalLibrary,ProblemInp
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
-| `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
+| `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | partial |
 | `Parallelism` | How the engine spreads independent work over the threads of one machine: the thread count of a run, the work blocks a loop is cut into, the thread pool that runs them and the deterministic reductions that combine them, so that every result is bit-for-bit identical for every thread count. | thread, execution layer, thread-count invariance | implemented |
 
 ### L2 · Problem input (`ProblemInput`)
@@ -605,9 +606,12 @@ classDef planned stroke-dasharray:6 4
 classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 ToolchainPin["Toolchain pin"] -.->|pins compilers and tools for| BuildPresets["Build presets"]
 BuildPresets -->|configured builds| LocalCi["Local CI"]
+BuildPresets -->|release build| PhysicsSuite["Physics suite"]
+PhysicsSuite -->|runs before| LocalCi
 UsageGuard["Usage guard"]
 BuildPresets -.->|switches floating-point traps in| RuntimeChecks["Runtime checks"]
-class UsageGuard,RuntimeChecks,BuildPresets,ToolchainPin,LocalCi implemented
+class UsageGuard,RuntimeChecks,BuildPresets,ToolchainPin implemented
+class LocalCi,PhysicsSuite partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -615,7 +619,8 @@ class UsageGuard,RuntimeChecks,BuildPresets,ToolchainPin,LocalCi implemented
 | `ToolchainPin` | The recorded versions of every compiler and tool the project relies on, and the check that the machine still has them. | toolchain pin | implemented |
 | `UsageGuard` | The check agents run at batch boundaries that reads the cached usage of the model provider and says whether to continue, wait or stop. | usage guard | implemented |
 | `BuildPresets` | Named build configurations: compilers, OpenMP runtimes, warnings as errors, sanitizers (the thread sanitizer with Archer), release and debug. Changed 2026-11-29; was "Named build configurations: compilers, warnings as errors, sanitizers, release and debug." | build preset, sanitizer, OpenMP, Archer | implemented |
-| `LocalCi` | One local script that builds the presets, runs the tests in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters and the concept-map check, and reports pass or fail. The debug and sanitizer presets test the code; the full-core cases (the three-dimensional IAEA benchmark, the second core, BEAVRS) run only in the release preset. Changed 2026-12-07; was "One local script that builds the presets, runs the tests in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters and the concept-map check, and reports pass or fail." (changed 2026-11-30 from "One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail."). | local CI, test job, declared threads | implemented |
+| `LocalCi` | One local script that builds the presets, runs the code tests of every preset in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters and the concept-map check, and reports pass or fail. It runs no physics test. Changed 2026-12-07 (second change); was "… runs the tests in parallel test jobs (…), the formatters, linters and the concept-map check, and reports pass or fail. The debug and sanitizer presets test the code; the full-core cases (the three-dimensional IAEA benchmark, the second core, BEAVRS) run only in the release preset." (changed 2026-12-07 from the same without its last sentence; changed 2026-11-30 from "One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail."). | local CI, code test, test job, declared threads | partial |
+| `PhysicsSuite` | The physics tests, kept out of the local CI and run on the release build before it: at each stage's close the ones the stage's changes can plausibly affect, at the close of the last stage of a project phase all of them. | physics test, physics suite | partial |
 | `RuntimeChecks` | The checks inside the engine that stop a run where it goes wrong: invariant checks in every build, and floating-point traps in debug and sanitizer builds so that a NaN or an infinity stops the program where it is made. | invariant check, floating-point trap | implemented |
 
 ### L2 · Parallel execution (`Parallelism`)
