@@ -12,6 +12,8 @@ core is an 11 x 11 x 14 core at the production tolerances, whose middle axial zo
 radial loading. The second core and the second core at the verification tolerances carry the rod
 banks of milestone 2.5 (ROD_BANKS), withdrawn unless `--bank-position` moves them;
 `second_core_rodded_map` is the second core with A16-AIC at the AIC positions and no banks.
+`verification_core_rod_bank` is the verification core with the rod bank CTR at its centre, and
+`verification_core_rodded_map` the same core with A16-AIC at its centre in the heated layers.
 
 CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
@@ -38,7 +40,7 @@ type Position = tuple[int, int]  # (i, j): x and y index, zero-based (contract ย
 PROBLEM_FILE: Final = "problem.h5"
 COMPOSITION_SET: Final = "second_core"
 # Input compositions, in the order of the library's set: the map values 0 to 5 index them.
-# The rodded compositions A16-AIC and A16-B4C are bound by the second cores only.
+# The rodded compositions A16-AIC and A16-B4C are bound only by the cases with rods or rodded maps.
 INPUT_COMPOSITIONS: Final = ("A16", "B24", "C31", "reflector", "A16-AIC", "A16-B4C")
 VERIFICATION_COMPOSITIONS: Final = INPUT_COMPOSITIONS[:4]
 A16: Final = 0
@@ -89,6 +91,13 @@ ROD_BANKS: Final = (
     _rod_bank("AIC", _AIC_POSITIONS, (340.0,), (A16_AIC,)),
     _rod_bank("B4C", ((3, 3), (3, 7), (7, 3), (7, 7)), (20.0, 320.0), (A16_AIC, A16_B4C)),
 )
+
+# The verification core's rod bank CTR (contract ยง6a, as ROD_BANKS): one bank at the centre
+# (2, 2), where A16 is in every heated layer (VERIFICATION_LOADING). Its tip at step 0 is 20 cm,
+# the bottom of heated layer 1; its one zone, 340 cm long, covers heated layers 1 to 4 at step 0.
+# Layers 0 and 5 are reflector at the centre, which the rodded row leaves unchanged.
+VERIFICATION_CENTRE: Final = (2, 2)
+VERIFICATION_ROD_BANKS: Final = (_rod_bank("CTR", (VERIFICATION_CENTRE,), (340.0,), (A16_AIC,)),)
 
 # BEAVRS specification (rev. 2.0.2), Section 2: fuel assembly parameters, Table 2 (lattice pitch
 # 21.50364 cm, 264 fuel rods, 24 guide tube and 1 instrument tube positions).
@@ -434,12 +443,19 @@ def _documents(
     return CaseDocuments(reactor, state, _settings(tolerances, options))
 
 
-def _verification_core(library: Path, options: Overrides) -> CaseDocuments:
+def _verification_core(
+    library: Path,
+    options: Overrides,
+    *,
+    input_names: Sequence[str] = VERIFICATION_COMPOSITIONS,
+    aic_positions: Sequence[Position] = (),
+) -> CaseDocuments:
     """The 5 x 5 x 6 verification core: heated layers 1 to 4, the 3 x 3 loading, the verification
-    tolerances."""
+    tolerances. A16-AIC is mapped at `aic_positions` in the heated layers (rodded map)."""
     radial = _verification_radial()
     reflector = _reflector_layer(radial)
     layers = [reflector, *([radial] * 4), reflector]
+    layers = _with_aic_in_heated(layers, VERIFICATION_HEATED, aic_positions)
     return _documents(
         library,
         options,
@@ -451,26 +467,39 @@ def _verification_core(library: Path, options: Overrides) -> CaseDocuments:
         thermal_power_w=VERIFICATION_POWER_W,
         core_flow_kg_s=VERIFICATION_FLOW_KG_S,
         tolerances=VERIFICATION_TOLERANCES,
-        input_names=VERIFICATION_COMPOSITIONS,
+        input_names=input_names,
     )
 
 
-def _with_aic(layer: NDArray[np.int64]) -> NDArray[np.int64]:
-    """A copy of an axial layer with A16-AIC at the AIC positions (rodded map)."""
+def _with_aic(layer: NDArray[np.int64], positions: Sequence[Position]) -> NDArray[np.int64]:
+    """A copy of an axial layer with A16-AIC at `positions` (rodded map)."""
     mapped = layer.copy()
-    for i, j in _AIC_POSITIONS:
+    for i, j in positions:
         mapped[j, i] = A16_AIC  # [y][x]
     return mapped
 
 
-def _with_rod_banks(documents: CaseDocuments, options: Overrides) -> CaseDocuments:
-    """The documents with the rod banks of ROD_BANKS, each at its step (withdrawn by default)."""
+def _with_aic_in_heated(
+    layers: Sequence[NDArray[np.int64]], heated: tuple[int, int], positions: Sequence[Position]
+) -> list[NDArray[np.int64]]:
+    """The axial layers with A16-AIC at `positions` in the heated layers `heated`, both ends in."""
+    heated_first, heated_last = heated
+    return [
+        _with_aic(layer, positions) if heated_first <= k <= heated_last else layer
+        for k, layer in enumerate(layers)
+    ]
+
+
+def _with_rod_banks(
+    documents: CaseDocuments, options: Overrides, banks: tuple[pi.RodBank, ...]
+) -> CaseDocuments:
+    """The documents with the rod `banks`, each at its step (withdrawn by default)."""
     if options.no_rod_banks:
         return documents
-    steps = tuple(options.bank_positions.get(bank.name, bank.maximum_step) for bank in ROD_BANKS)
+    steps = tuple(options.bank_positions.get(bank.name, bank.maximum_step) for bank in banks)
     return replace(
         documents,
-        reactor=replace(documents.reactor, rod_banks=ROD_BANKS),
+        reactor=replace(documents.reactor, rod_banks=banks),
         control_signals=pi.ControlSignalsDocument(rod_bank_position=steps),
     )
 
@@ -492,11 +521,7 @@ def _second_core_with(
     a16 = _a16_layer(radial)
     layers = [reflector, *([a16] * 3), *([radial] * 6), *([a16] * 3), reflector]
     if rodded_map:
-        heated_first, heated_last = SECOND_CORE_HEATED
-        layers = [
-            _with_aic(layer) if heated_first <= k <= heated_last else layer
-            for k, layer in enumerate(layers)
-        ]
+        layers = _with_aic_in_heated(layers, SECOND_CORE_HEATED, _AIC_POSITIONS)
     documents = _documents(
         library,
         options,
@@ -510,7 +535,7 @@ def _second_core_with(
         tolerances=tolerances,
         input_names=INPUT_COMPOSITIONS,
     )
-    return documents if rodded_map else _with_rod_banks(documents, options)
+    return documents if rodded_map else _with_rod_banks(documents, options, ROD_BANKS)
 
 
 def _second_core(library: Path, options: Overrides) -> CaseDocuments:
@@ -526,6 +551,19 @@ def _second_core_verification(library: Path, options: Overrides) -> CaseDocument
 def _second_core_rodded_map(library: Path, options: Overrides) -> CaseDocuments:
     """The second core with A16-AIC at the AIC positions of the heated layers, and no banks."""
     return _second_core_with(library, options, PRODUCTION_TOLERANCES, rodded_map=True)
+
+
+def _verification_core_rod_bank(library: Path, options: Overrides) -> CaseDocuments:
+    """The verification core with the rod bank CTR at its centre, withdrawn by default."""
+    documents = _verification_core(library, options, input_names=INPUT_COMPOSITIONS)
+    return _with_rod_banks(documents, options, VERIFICATION_ROD_BANKS)
+
+
+def _verification_core_rodded_map(library: Path, options: Overrides) -> CaseDocuments:
+    """The verification core with A16-AIC at its centre in the heated layers, and no banks."""
+    return _verification_core(
+        library, options, input_names=INPUT_COMPOSITIONS, aic_positions=(VERIFICATION_CENTRE,)
+    )
 
 
 def _missing_thermal_hydraulics(library: Path, options: Overrides) -> CaseDocuments:
@@ -546,6 +584,8 @@ def _missing_core_flow(library: Path, options: Overrides) -> CaseDocuments:
 
 CASES: Final[dict[str, CaseBuilder]] = {
     "verification_core": _verification_core,
+    "verification_core_rod_bank": _verification_core_rod_bank,
+    "verification_core_rodded_map": _verification_core_rodded_map,
     "second_core": _second_core,
     "second_core_rodded_map": _second_core_rodded_map,
     "second_core_verification": _second_core_verification,

@@ -29,7 +29,8 @@ come later; see `Planning/PROJECT_PLAN.md`.
 
 ## Build and test
 
-The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang` and `release-gcc`:
+The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang` and `release-gcc`.
+Their test presets run the code tests:
 
 ```sh
 cmake --preset release-gcc
@@ -37,7 +38,16 @@ cmake --build --preset release-gcc
 ctest --preset release-gcc
 ```
 
-The whole local CI runs formatting, lint, type checks, pytest, every preset and clang-tidy:
+The physics tests (convergence order, benchmark agreement, physical limits, full cores) carry
+the CTest label `physics` and run in the `physics` test preset on the `release-gcc` build;
+`-R <regex>` selects some of them:
+
+```sh
+ctest --preset physics
+```
+
+The whole local CI runs formatting, lint, type checks, pytest, the code tests of every preset
+and clang-tidy:
 
 ```sh
 python3 -m tools.ci.local_ci

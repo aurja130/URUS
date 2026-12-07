@@ -73,17 +73,17 @@
             }
         },
         {
-            "name": "debug-test",
+            "name": "ci-test",
             "hidden": true,
             "inherits": "base-test",
-            "$comment": "Full-core solves (IAEA 3D, BEAVRS, the solving second-core cases, the second-core mirror symmetry) run only in release-gcc; the Debug presets test code (the Captain's decisions, 2026-11-28 and 2026-12-07).",
-            "filter": { "exclude": { "name": "^(IaeaThreeDimensional|BeavrsEndToEnd)\\.|^SecondCoreEndToEnd\\.(ConvergesAtProductionTolerances|EigenvalueFallsAsAbsorberIsInserted|RodBankAtZeroSteps|WithdrawnRodBanks)|^CoupledSteadyStateVerification\\.SecondCoreMirrorSymmetry$" } }
+            "$comment": "The CI presets run the code tests; the physics tests (CTest label physics) run only in the physics preset (the Captain's decision, 2026-12-07).",
+            "filter": { "exclude": { "label": "^physics$" } }
         },
-        { "name": "dev-gcc", "inherits": "debug-test", "configurePreset": "dev-gcc" },
-        { "name": "dev-clang", "inherits": "debug-test", "configurePreset": "dev-clang" },
+        { "name": "dev-gcc", "inherits": "ci-test", "configurePreset": "dev-gcc" },
+        { "name": "dev-clang", "inherits": "ci-test", "configurePreset": "dev-clang" },
         {
             "name": "asan-ubsan-clang",
-            "inherits": "debug-test",
+            "inherits": "ci-test",
             "configurePreset": "asan-ubsan-clang",
             "environment": {
                 "ASAN_OPTIONS": "abort_on_error=1:detect_leaks=1",
@@ -93,12 +93,19 @@
         },
         {
             "name": "tsan-clang",
-            "inherits": "debug-test",
+            "inherits": "ci-test",
             "configurePreset": "tsan-clang",
             "environment": {
                 "TSAN_OPTIONS": "halt_on_error=1:ignore_noninstrumented_modules=1"
             }
         },
-        { "name": "release-gcc", "inherits": "base-test", "configurePreset": "release-gcc" }
+        { "name": "release-gcc", "inherits": "ci-test", "configurePreset": "release-gcc" },
+        {
+            "name": "physics",
+            "inherits": "base-test",
+            "configurePreset": "release-gcc",
+            "$comment": "The physics suite on the release-gcc build (build it first); -R selects individual physics tests.",
+            "filter": { "include": { "label": "^physics$" } }
+        }
     ]
 }

@@ -45,6 +45,10 @@ endif()
 
 # The thread-count sweeps; every other urus run uses NTS_TEST_THREADS threads, or urus's
 # default on a problem of at most two work blocks.
+# Physics tests (plan §9, 2026-12-07): the full-core solves of BEAVRS and the second core. The
+# rest are code tests.
 nts_discover_tests(nts_end_to_end_tests
+    PHYSICS ${NTS_TEST_THREADS}
+            "BeavrsEndToEnd.*:SecondCoreEndToEnd.ConvergesAtProductionTolerances:SecondCoreEndToEnd.EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded"
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
-            ${NTS_TEST_THREADS} "UrusEndToEnd.*:BeavrsEndToEnd.*:SecondCoreEndToEnd.*")
+            ${NTS_TEST_THREADS} "UrusEndToEnd.*:SecondCoreEndToEnd.*")

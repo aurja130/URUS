@@ -345,6 +345,43 @@ def test_verification_core_tolerances_and_feedback(tmp_path: Path) -> None:
     assert coupling.feedback is True
 
 
+def test_verification_rod_bank_is_one_centre_bank_withdrawn_by_default(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "verification_core_rod_bank")
+    assert [bank.name for bank in problem.reactor.rod_banks] == ["CTR"]
+    bank = problem.reactor.rod_banks[0]
+    assert bank.assembly_positions == ((2, 2),)
+    assert bank.zone_length_cm == (340.0,)
+    assert bank.rodded_composition == ((4, -1, -1, -1, -1, -1),)
+    assert bank.tip_elevation_at_step_zero_cm == sc.VERIFICATION_LAYER_CM[0]
+    assert problem.control_signals == pi.ControlSignalsDocument(rod_bank_position=(200.0,))
+
+
+def test_verification_rod_bank_option_moves_it_and_no_rod_banks_removes_it(tmp_path: Path) -> None:
+    banked = _read(tmp_path, "verification_core_rod_bank")
+    moved = _read(tmp_path, "verification_core_rod_bank", "--bank-position", "CTR=0")
+    assert moved.control_signals == pi.ControlSignalsDocument(rod_bank_position=(0.0,))
+    plain = _read(tmp_path, "verification_core_rod_bank", "--no-rod-banks")
+    assert plain.reactor.rod_banks == ()
+    assert plain.control_signals is None
+    assert _differences(banked, plain)
+    assert all(
+        key.startswith(("reactor/rod_banks", "control_signals"))
+        for key in _differences(banked, plain)
+    )
+
+
+def test_verification_rodded_map_maps_a16_aic_at_the_centre_in_heated_layers_only(
+    tmp_path: Path,
+) -> None:
+    rodded_problem = _read(tmp_path, "verification_core_rodded_map")
+    rodded = _map(rodded_problem)
+    assert {tuple(int(v) for v in index) for index in np.argwhere(rodded == sc.A16_AIC)} == {
+        (k, 2, 2) for k in range(1, 5)
+    }
+    assert rodded_problem.reactor.rod_banks == ()
+    assert rodded_problem.control_signals is None
+
+
 # --- command-line options ----------------------------------------------------------------------
 
 _BYPASS_KEYS: Final = {

@@ -769,7 +769,8 @@ production ones; every result carries its convergence state.
 
 ## 6. Gate
 
-On one verified snapshot: every preset builds and its tests pass; the local CI passes; every
+On one verified snapshot: every preset builds and its tests pass; the whole physics suite
+(`ctest --preset physics`) passes, then the local CI passes; every
 §5 case passes, or is reported as not run with its missing reference (Project plan §2 item 2;
 a skipped case is never counted as passed); every capability ran on the second core; the
 BEAVRS hot full power run time is recorded with the machine, preset, thread count and the
@@ -784,8 +785,11 @@ removed.
 
 As in milestone 1 plan §7, with `milestone-2` branched from `main` when this plan is approved
 and sub-milestone branches `milestone-2.<k>` from `milestone-2`, merged with `git merge
---no-ff`. The local CI runs once per sub-milestone, on the snapshot that wraps it up. Usage
-guard at every batch boundary.
+--no-ff`. At each sub-milestone close the orchestrator reasons which physics tests the
+sub-milestone's changes can plausibly affect, records why, runs exactly those (`ctest --preset
+physics -R <regex>`), then the local CI on the snapshot that wraps it up; 2.8, the last, runs
+the whole physics suite instead (Coding standards §8; the Captain's decision, 2026-12-07).
+Usage guard at every batch boundary.
 
 ## 8. Risks
 
@@ -849,6 +853,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-07 | 2.5 closed: the first closing local CI run (`ea804d1`) failed at clang-tidy on the rod tests, fixed mechanically in `d95dc90`; the local CI then passed all 14 steps in 2240.6 s. State recorded in §3 2.5; merged into `milestone-2`. `RodBanks`, `RoddedMixing`, `RodKnob` and the nodes 2.5 changed `implemented`; `CuspingCorrection` `planned`. The Captain directed the local CI to test code, not physics: the full-core cases move to release-gcc only, a separate change on `milestone-2`. |
 | 2026-12-07 | Local CI scope (the Captain's decision): the CI tests code, not physics. The Debug test presets exclude the full-core solves by name, as they did the IAEA 3D tests: `BeavrsEndToEnd.*`, the four solving `SecondCoreEndToEnd` cases (the rod sweep included) and `CoupledSteadyStateVerification.SecondCoreMirrorSymmetry`; the second core's exit-status cases and the verification-core coupled cases stay in every preset. `release-gcc` runs every test, so every §5 case still runs in each closing CI. Mechanical configuration change on `milestone-2`; no review. |
 | 2026-12-07 | Code tests and physics tests separated (the Captain's decision; contract frozen). (1) A physics test judges the method or the physics against a reference: order of convergence, agreement with a benchmark, a physical limit, independence of the iteration, a full-core result. Every other test is a code test. Physics tests carry the CTest label `physics`; the five CI test presets exclude the label and the `physics` test preset runs exactly the labelled tests on the `release-gcc` build. Labelled: `BareHomogeneous.*`, `FundamentalMode.*` (its mode-check and bracket logic stays covered by `UrusEndToEnd.HarmonicParcsRunIsRejectedAsNotTheFundamentalMode`, `UrusEndToEnd.SafeguardedShiftReachesTheFundamentalModeWithAProvenBracket` and `NodalUpdateBracket`), `IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*` and `.FlatLeakageDifferenceFromQuadraticIsReported/*`, `IaeaThreeDimensional.*`, `CoupledSteadyStateVerification` `ZeroPowerLimit`, `ConsistencyAtPower`, `StateIndependentOfIterationHybrid`, `StateIndependentOfIterationFiniteDifference` and `SecondCoreMirrorSymmetry`, `SecondCoreEndToEnd.ConvergesAtProductionTolerances`, `SecondCoreEndToEnd.EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded` and `BeavrsEndToEnd.*`. (2) Code checks that ran on physics-sized problems move to small ones: the two second-core rod bit-identity tests are retired and replaced by verification-core tests with one rod bank at the central A16 position (withdrawn equals no bank, and step 0 equals A16-AIC mapped into the heated layers, each bit for bit). (3) `Kernels/ThreadInvariance` solves a core of 9 node blocks (513 to 576 nodes, so the 2-group vectors span 2 vector blocks) instead of 17, with the mixed faces, excluded columns and non-uniform widths kept. (4) The rule from now (§7): at each sub-milestone close the orchestrator reasons which physics tests the sub-milestone's changes can plausibly affect, runs only those, then the local CI; at the close of a milestone's last sub-milestone, the whole physics suite and the local CI. Acceptance: every preset builds; no CI test preset runs a physics test; `ctest --preset physics` runs the labelled tests and they pass; the new rod tests pass; the local CI passes. One reviewer (configuration and test changes). |
+| 2026-12-07 | Code and physics test split done. One reviewer: no code or configuration blocker; B1 (the `InputWriter` row of `CODE.md` missing the two verification-core rod cases) fixed; notes N1 (rejected: `PhysicsSuite` is cited on all six rows with physics tests), N2 (README fixed: the `physics` preset documented), N3 (the 2026-12-07 scope record superseded by this receipt), N4 (`CoupledSteadyStateVerification.ThreadCountDoesNotChangeTheResult` now declares 8 threads). Physics suite (`ctest --preset physics`, release-gcc): 23/23 passed in 33.5 s wall. Local CI: 14 steps passed in 696.8 s, 1665 code tests in each preset (was 1258.1 s). `LocalCi`, `PhysicsSuite`, `Tooling` implemented. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

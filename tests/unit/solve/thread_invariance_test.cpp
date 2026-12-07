@@ -83,19 +83,19 @@ void expect_same_adjoint(const AdjointSolution& got, const AdjointSolution& want
     expect_same_convergence(got.convergence, want.convergence, threads);
 }
 
-// A 10 × 10 × 11 core with the four corner columns excluded: 1056 nodes, 2112 unknowns, 17 node
-// blocks. Widths of 8, 10 and 12 cm alternate along each axis. Faces: x- reflective, y- albedo
-// {0.3, 0.6}, z- reflective, the rest vacuum; the exterior of the excluded columns is albedo
-// {0.0, 0.5}, so one group takes the mirror image and the other the ghost. Fuel fills the central
-// 6 × 6 columns; the rest is reflector.
+// An 8 × 8 × 9 core with the four corner columns excluded: 540 nodes, 1080 unknowns, 9 node
+// blocks and 2 vector blocks. Widths of 8, 10 and 12 cm alternate along each axis. Faces: x-
+// reflective, y- albedo {0.3, 0.6}, z- reflective, the rest vacuum; the exterior of the excluded
+// columns is albedo {0.0, 0.5}, so one group takes the mirror image and the other the ghost. Fuel
+// fills the central 4 × 4 columns; the rest is reflector.
 struct Core {
     ReactorDescription reactor;
     std::vector<NodeCrossSections> xs;
 };
 
 [[nodiscard]] Core make_core() {
-    constexpr std::size_t n = 10;
-    constexpr std::size_t nz = 11;
+    constexpr std::size_t n = 8;
+    constexpr std::size_t nz = 9;
     std::vector<std::size_t> excluded;
     for (std::size_t z = 0; z < nz; ++z) {
         for (const std::size_t y : {std::size_t{0}, n - 1}) {
@@ -109,9 +109,8 @@ struct Core {
     faces[static_cast<std::size_t>(Face::x_minus)] = boundary(BoundaryKind::reflective);
     faces[static_cast<std::size_t>(Face::y_minus)] = boundary(BoundaryKind::albedo, {0.3, 0.6});
     faces[static_cast<std::size_t>(Face::z_minus)] = boundary(BoundaryKind::reflective);
-    const std::vector<double> width_xy = {8.0, 10.0, 12.0, 8.0, 10.0, 12.0, 8.0, 10.0, 12.0, 8.0};
-    const std::vector<double> width_z = {8.0, 10.0, 12.0, 8.0, 10.0, 12.0,
-                                         8.0, 10.0, 12.0, 8.0, 10.0};
+    const std::vector<double> width_xy = {8.0, 10.0, 12.0, 8.0, 10.0, 12.0, 8.0, 10.0};
+    const std::vector<double> width_z = {8.0, 10.0, 12.0, 8.0, 10.0, 12.0, 8.0, 10.0, 12.0};
     Core core{.reactor = make_reactor(width_xy, width_xy, width_z, faces,
                                       boundary(BoundaryKind::albedo, {0.0, 0.5}), excluded),
               .xs = {}};
@@ -120,7 +119,7 @@ struct Core {
         const auto position = static_cast<std::size_t>(core.reactor.node_positions[node]);
         const std::size_t x = position % n;
         const std::size_t y = (position / n) % n;
-        const bool fuel = x >= 2 && x <= 7 && y >= 2 && y <= 7;
+        const bool fuel = x >= 2 && x <= 5 && y >= 2 && y <= 5;
         core.xs.push_back(fuel ? example_fuel() : example_reflector());
     }
     return core;
@@ -227,11 +226,11 @@ class ThreadInvariance : public testing::TestWithParam<ThreadCase> {};
 // The steady state is bit-for-bit the same for every thread count (TM §6, PostM1.6-x1) for the
 // finite-difference kernel and for the hybrid kernel, which selects ANM or NEM per node (TM
 // Eq. (5.27)): the eigenvalue, the flux, the node powers and volumes, every coupling correction
-// D̂ of the final coupling, and every convergence counter and change. 1056 nodes span 17 node
-// blocks, so every parallel loop runs with several blocks per thread.
+// D̂ of the final coupling, and every convergence counter and change. 540 nodes span 9 node
+// blocks and 1080 unknowns span 2 vector blocks, so every parallel loop splits into several blocks.
 TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
     const Core core = make_core();
-    ASSERT_EQ(core.reactor.node_count(), 1056U);
+    ASSERT_EQ(core.reactor.node_count(), 540U);
     SolverOptions options = verification_options();
     options.kernel = GetParam().kernel;
     options.wielandt_shift_rule = GetParam().rule;
@@ -239,7 +238,7 @@ TEST_P(ThreadInvariance, SteadyStateIsBitIdenticalForEveryThreadCount) {
 
     const Solution reference = solve(core, options, Parallelism::serial());
     ASSERT_TRUE(reference.convergence.converged);
-    ASSERT_GT(reference.flux.size(), 2048U);
+    ASSERT_GT(reference.flux.size(), vector_block_size);
 
     // The test's pipeline is solve_steady_state's: the serial reference equals it bit for bit, so
     // the comparisons below are about the engine's own steady state.

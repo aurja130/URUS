@@ -408,13 +408,13 @@ TEST_F(SecondCoreEndToEnd, MissingCoreFlowExitsTwo) {
     expect_no_output(run, "missing_core_flow.h5", "core_flow: dataset is missing");
 }
 
-TEST_F(SecondCoreEndToEnd, WithdrawnRodBanksLeaveTheSolutionBitIdentical) {
+TEST_F(SecondCoreEndToEnd, VerificationCoreWithdrawnRodBankLeavesTheSolutionBitIdentical) {
     // TM §8.2: a bank whose tip lies above the core rods no node, so the run is that of the core
     // without banks, bit for bit; only the /rods/ group (output contract §5a) is added.
-    const RunResult with_banks =
-        solve("second_core", "withdrawn", "--bank-position AIC=200 --bank-position B4C=200");
-    const RunResult without_banks = solve("second_core", "no_banks", "--no-rod-banks");
-    ASSERT_EQ(with_banks.status, status_ok) << with_banks.err;
+    const RunResult with_bank = solve("verification_core_rod_bank", "withdrawn", "");
+    const RunResult without_banks =
+        solve("verification_core_rod_bank", "no_banks", "--no-rod-banks");
+    ASSERT_EQ(with_bank.status, status_ok) << with_bank.err;
     ASSERT_EQ(without_banks.status, status_ok) << without_banks.err;
 
     const H5::H5File withdrawn_file((root_ / "withdrawn.h5").string(), H5F_ACC_RDONLY);
@@ -427,20 +427,23 @@ TEST_F(SecondCoreEndToEnd, WithdrawnRodBanksLeaveTheSolutionBitIdentical) {
     expect_same_solution(withdrawn, plain);
 }
 
-TEST_F(SecondCoreEndToEnd, RodBankAtZeroStepsMatchesTheRoddedMapBitForBit) {
-    // TM Eq. (8.1): AIC at step 0 has its tip at 20 cm, so its zone fully covers layers 1 to 12
-    // at the AIC positions, where the rodded map of the core has the A16-AIC composition with
+TEST_F(SecondCoreEndToEnd, VerificationCoreRodBankAtZeroStepsMatchesTheRoddedMapBitForBit) {
+    // TM Eq. (8.1): CTR at step 0 has its tip at 20 cm, the bottom of heated layer 1, so its zone
+    // covers heated layers 1 to 4 at (2, 2), where the rodded map has the A16-AIC composition with
     // w = 1; the mixing of one participant is the composition itself (TM §8.2).
     const RunResult banked =
-        solve("second_core", "aic_zero", "--bank-position AIC=0 --bank-position B4C=200");
-    const RunResult mapped = solve("second_core_rodded_map", "rodded_map", "");
+        solve("verification_core_rod_bank", "ctr_zero", "--bank-position CTR=0");
+    const RunResult mapped = solve("verification_core_rodded_map", "rodded_map", "");
     ASSERT_EQ(banked.status, status_ok) << banked.err;
     ASSERT_EQ(mapped.status, status_ok) << mapped.err;
 
-    const H5::H5File banked_file((root_ / "aic_zero.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File banked_file((root_ / "ctr_zero.h5").string(), H5F_ACC_RDONLY);
     const H5::H5File mapped_file((root_ / "rodded_map.h5").string(), H5F_ACC_RDONLY);
     const H5::Group banked_root = banked_file.openGroup("/");
     const H5::Group mapped_root = mapped_file.openGroup("/");
+    EXPECT_TRUE(banked_root.nameExists("rods"));
+    EXPECT_FALSE(mapped_root.nameExists("rods"));
+
     expect_same_solution(banked_root, mapped_root);
 }
 

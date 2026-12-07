@@ -43,7 +43,12 @@ target_link_libraries(nts_verification_tests
 # The NESTLE test took 1258 s under load in release, close to the default 1500 s ctest timeout;
 # the explicit 3600 s gives headroom for the discovered tests of this executable. The suites
 # that solve a core solve it on NTS_TEST_THREADS threads.
+# Physics tests (plan §9, 2026-12-07): order of convergence, benchmark agreement, physical
+# limits, independence of the iteration and the second-core symmetry. The rest are code tests.
 nts_discover_tests(nts_verification_tests
-    THREADS ${NTS_TEST_THREADS}
-            "BareHomogeneous.*:CmfdProperties.*:FundamentalMode.*:Iaea*:NodalSlab.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
+    PHYSICS ${NTS_TEST_THREADS}
+            "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry"
+    THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
+            ${NTS_TEST_THREADS}
+            "CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
     PROPERTIES TIMEOUT 3600)

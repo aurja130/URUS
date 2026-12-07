@@ -49,7 +49,9 @@ flowchart LR
 The gate of every milestone, engine or data, on one verified snapshot (`.omp/AGENTS.md`,
 Review and Deliver):
 
-1. Every affected build preset builds; the local CI passes, including the concept-map check.
+1. Every affected build preset builds; the whole physics suite passes, then the local CI
+   passes, including the concept-map check (the local CI runs the code tests only; the
+   Captain's decision, 2026-12-07).
 2. Every benchmark family the milestone names in §3 or §4 has been run as a test or a
    recorded run, with its reference, its tolerance justified in the milestone plan, and the
    convergence state of TM §18.4 attached. A benchmark whose reference cannot be obtained is
@@ -436,3 +438,4 @@ each one is due.
 | 2026-12-01 | Milestone 2 started. The Captain's Start decisions (§5.4): P3 yes, P4 milestone 2, P5 yes with the edit of `VISION.md` §6 and §8, P8 yes (§6). TM §21 O12 amended for P3. |
 | 2026-12-01 | The Captain approved the milestone 2 plan (`MILESTONE_2/MILESTONE_2_PLAN.md`), sub-milestones 2.1–2.8, with its Proposals 1–5 left open, each decided by its due point (plan §1.2). Proposal 2, if adopted, changes the Prerequisites line of Milestone 2 above. |
 | 2026-12-06 | DM1.1 and DM1.2 done. The Captain's DM1.2 decisions: the Doppler weight ω_D = 0.42 (TM §14.6, O9); the branch grid gains the fuel node 1800 K (1,080 branch states per composition, 16,200 production runs); η_c = 0.038 stays. |
+| 2026-12-07 | The Captain separated code tests from physics tests: the local CI runs the code tests; the physics tests run in their own suite, at each sub-milestone close the ones its changes can plausibly affect and at a milestone's close all of them, before the local CI (§2 item 1; Coding standards §8). |

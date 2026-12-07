@@ -33,14 +33,17 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
 tests in parallel, as many jobs at once as the machine has hardware threads (at least 2);
-`ctest --preset P -j N` sets another count. One preset does not certify another. The Debug
-presets test the code; the full-core cases run only in `release-gcc`, and the four Debug test
-presets exclude them by name: the IAEA 3D verification tests (`IaeaThreeDimensional.*`, about
-ten minutes single-threaded in release; the Captain's decision, 2026-11-28), the second core
-(the solving cases of `SecondCoreEndToEnd`, the rod sweep included; its exit-status cases stay
-in every preset), BEAVRS (`BeavrsEndToEnd.*`) and the second-core mirror symmetry
-(`CoupledSteadyStateVerification.SecondCoreMirrorSymmetry`) (the Captain's decision,
-2026-12-07). Every other test runs in every preset.
+`ctest --preset P -j N` sets another count. One preset does not certify another. The five
+presets run the code tests; a physics test (order of convergence, agreement with a benchmark, a
+physical limit, independence of the iteration, a full-core result) carries the CTest label
+`physics`, which they exclude (the Captain's decision, 2026-12-07). A test is labelled in its
+executable's `nts_discover_tests` call (`PHYSICS <count> <filter>`); every new test is a code
+test unless it judges the method or the physics against a reference. A code check never needs a
+physics-sized problem: it runs on the smallest problem that exercises the property.
+
+The `physics` test preset runs the physics suite on the `release-gcc` build:
+`cmake --build --preset release-gcc`, then `ctest --preset physics`, with `-R <regex>` to run
+individual physics tests.
 
 ## 2. Names and layout
 
@@ -141,7 +144,13 @@ writes). clang-tidy fails when the database lacks any engine source of ours; a c
 file fails. `--list` names the steps; `--only STEP` runs a subset; when it leaves a step out it
 prints `SKIP` for it and does not end with "local CI passed". A skipped step is never reported
 as passed. Each preset's tests run in parallel at the test presets' job count; `--jobs N`
-passes another count to ctest.
+passes another count to ctest. The local CI runs no physics test.
+
+At a sub-milestone close the orchestrator first reasons which physics tests the
+sub-milestone's changes can plausibly affect, records that reasoning, runs exactly those
+(`ctest --preset physics -R <regex>`), and then runs the local CI. At the close of a
+milestone's last sub-milestone it runs the whole physics suite (`ctest --preset physics`) and
+then the local CI (the Captain's decision, 2026-12-07).
 
 ## 9. License
 
