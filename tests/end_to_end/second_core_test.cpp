@@ -466,11 +466,11 @@ TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFoll
         const bool at_node_edge = step == 60 || step == 80 || step == 100;
         EXPECT_EQ(partly_rodded, !at_node_edge) << "step " << step;
         EXPECT_EQ(rods.nameExists("cusping_note"), partly_rodded) << "step " << step;
-        EXPECT_EQ(run.out.find("rod cusping uncorrected:") != std::string::npos, partly_rodded)
+        EXPECT_EQ(run.out.contains("rod cusping uncorrected:"), partly_rodded)
             << "step " << step << ": " << run.out;
     }
     for (std::size_t i = 1; i < k_values.size(); ++i) {
-        EXPECT_LE(k_values[i], k_values[i - 1]) << "step " << (100 - 5 * static_cast<int>(i));
+        EXPECT_LE(k_values[i], k_values[i - 1]) << "step " << (100 - (5 * static_cast<int>(i)));
     }
 }
 

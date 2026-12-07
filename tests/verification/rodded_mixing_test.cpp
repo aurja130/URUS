@@ -323,7 +323,7 @@ void expect_node_near(const NodeCrossSections& actual, const NodeCrossSections& 
     expect_near_relative(actual.decay_constant_per_s, expected.decay_constant_per_s);
     expect_near_relative(actual.discontinuity_factor, expected.discontinuity_factor);
     ASSERT_EQ(actual.fission_per_cm.has_value(), expected.fission_per_cm.has_value());
-    if (expected.fission_per_cm) {
+    if (expected.fission_per_cm && actual.fission_per_cm) {
         expect_near_relative(*actual.fission_per_cm, *expected.fission_per_cm);
     }
 }
@@ -408,8 +408,8 @@ TEST(RoddedMixing, FullyInsertedBankEqualsAbsorberNodes) {
 
 TEST(RoddedMixing, HalfInsertedAbsorberWithUnitAlpha) {
     const Problem problem = make_problem(fuel_input, {single_zone_bank(5.0, 10.0)}, {0.0});
-    const std::vector<Term> terms = {Term{fuel_input, {0.5, 0.5}},
-                                     Term{absorber_a_input, {0.5, 0.5}}};
+    const std::vector<Term> terms = {Term{.input = fuel_input, .weight = {0.5, 0.5}},
+                                     Term{.input = absorber_a_input, .weight = {0.5, 0.5}}};
     for (std::size_t n = 0; n < 2; ++n) {
         expect_node_near(node_of(problem, n), expected_node(terms, true));
     }
@@ -418,8 +418,8 @@ TEST(RoddedMixing, HalfInsertedAbsorberWithUnitAlpha) {
 TEST(RoddedMixing, HalfInsertedAbsorberWithAlphaWeightsFlux) {
     const Problem problem =
         make_problem(fuel_input, {single_zone_bank(5.0, 10.0, {0.6, 0.8})}, {0.0});
-    const std::vector<Term> terms = {Term{fuel_input, {0.7, 0.6}},
-                                     Term{absorber_a_input, {0.3, 0.4}}};
+    const std::vector<Term> terms = {Term{.input = fuel_input, .weight = {0.7, 0.6}},
+                                     Term{.input = absorber_a_input, .weight = {0.3, 0.4}}};
     for (std::size_t n = 0; n < 2; ++n) {
         expect_node_near(node_of(problem, n), expected_node(terms, true));
     }
@@ -431,11 +431,11 @@ TEST(RoddedMixing, TwoZonesInOneNodeMixAllCompositions) {
                                     {static_cast<std::int64_t>(absorber_b_input), -1, -1}},
                                    {{0.6, 0.8}, volume_weighting});
     const Problem problem = make_problem(fuel_input, {bank}, {0.0});
-    const std::vector<Term> lower = {Term{fuel_input, {0.62, 0.56}},
-                                     Term{absorber_a_input, {0.18, 0.24}},
-                                     Term{absorber_b_input, {0.2, 0.2}}};
-    const std::vector<Term> upper = {Term{fuel_input, {0.5, 0.5}},
-                                     Term{absorber_b_input, {0.5, 0.5}}};
+    const std::vector<Term> lower = {Term{.input = fuel_input, .weight = {0.62, 0.56}},
+                                     Term{.input = absorber_a_input, .weight = {0.18, 0.24}},
+                                     Term{.input = absorber_b_input, .weight = {0.2, 0.2}}};
+    const std::vector<Term> upper = {Term{.input = fuel_input, .weight = {0.5, 0.5}},
+                                     Term{.input = absorber_b_input, .weight = {0.5, 0.5}}};
     expect_node_near(node_of(problem, 0), expected_node(lower, true));
     expect_node_near(node_of(problem, 1), expected_node(upper, true));
 }
@@ -450,8 +450,8 @@ TEST(RoddedMixing, NonActingCompositionLeavesNodeUnchanged) {
 
 TEST(RoddedMixing, MissingFissionInAbsorberRemovesMixedFission) {
     const Problem problem = make_problem(fuel_input, {single_zone_bank(5.0, 10.0)}, {0.0}, false);
-    const std::vector<Term> terms = {Term{fuel_input, {0.5, 0.5}},
-                                     Term{absorber_a_input, {0.5, 0.5}}};
+    const std::vector<Term> terms = {Term{.input = fuel_input, .weight = {0.5, 0.5}},
+                                     Term{.input = absorber_a_input, .weight = {0.5, 0.5}}};
     for (std::size_t n = 0; n < 2; ++n) {
         expect_node_near(node_of(problem, n), expected_node(terms, false));
     }

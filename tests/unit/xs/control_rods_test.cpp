@@ -34,7 +34,7 @@ ReactorDescription make_reactor() {
 // only; zone 1 (30 cm) does not act. Zone 0 has α = 0.6 in group 1 and 1 in group 2.
 // Bank B at (1, 0): tip at 40 cm, step 1 cm. Zone 1 (10 cm) acts on input 1 only, with α = 0.6.
 std::vector<RodBank> make_banks() {
-    RodBank bank_a{
+    const RodBank bank_a{
         .name = "A",
         .assembly_positions = {std::array<std::size_t, 2>{0, 0}},
         .step_length_cm = 1.5,
@@ -44,7 +44,7 @@ std::vector<RodBank> make_banks() {
         .rodded_composition = {{1, -1}, {-1, -1}},
         .flux_weighting_factor = {{0.6, 1.0}, {0.6, 0.6}},
     };
-    RodBank bank_b{
+    const RodBank bank_b{
         .name = "B",
         .assembly_positions = {std::array<std::size_t, 2>{1, 0}},
         .step_length_cm = 1.0,

@@ -1268,30 +1268,34 @@ TEST(RunRecord, ConvergenceRatioIsTheForwardValueAndZeroForTheAdjoint) {
               0.0);
 }
 
+namespace {
+
 // Two rod banks of the test reactor (three by two by two nodes of 1 cm): "A" in one zone at
 // assembly (0, 0) and "B" in two zones at (1, 0), the upper zone of B acting on no composition.
 // Position (2, 0) holds no bank. At the positions {0.5, 1.0} the tips lie at 0.5 cm and 1.0 cm:
 // A covers [0.5, 1.5] (ζ = 1/2 in both layers, w = ζ); B's zone 0 covers [1.0, 1.5] (ζ = 1/2 in
 // layer 1, w = 0.5 ζ = 1/4) and its zone 1 covers [1.5, 2.5] (ζ = 1/2 in layer 1, w = 0).
 std::vector<nts::RodBank> rod_test_banks() {
-    nts::RodBank a{.name = "A",
-                   .assembly_positions = {{0, 0}},
-                   .step_length_cm = 1.0,
-                   .tip_elevation_at_step_zero_cm = 0.0,
-                   .maximum_step = 10.0,
-                   .zone_length_cm = {1.0},
-                   .rodded_composition = {{0}},
-                   .flux_weighting_factor = {{1.0, 1.0}}};
-    nts::RodBank b{.name = "B",
-                   .assembly_positions = {{1, 0}},
-                   .step_length_cm = 1.0,
-                   .tip_elevation_at_step_zero_cm = 0.0,
-                   .maximum_step = 10.0,
-                   .zone_length_cm = {0.5, 1.0},
-                   .rodded_composition = {{0}, {-1}},
-                   .flux_weighting_factor = {{0.5, 0.5}, {1.0, 1.0}}};
+    const nts::RodBank a{.name = "A",
+                         .assembly_positions = {{0, 0}},
+                         .step_length_cm = 1.0,
+                         .tip_elevation_at_step_zero_cm = 0.0,
+                         .maximum_step = 10.0,
+                         .zone_length_cm = {1.0},
+                         .rodded_composition = {{0}},
+                         .flux_weighting_factor = {{1.0, 1.0}}};
+    const nts::RodBank b{.name = "B",
+                         .assembly_positions = {{1, 0}},
+                         .step_length_cm = 1.0,
+                         .tip_elevation_at_step_zero_cm = 0.0,
+                         .maximum_step = 10.0,
+                         .zone_length_cm = {0.5, 1.0},
+                         .rodded_composition = {{0}, {-1}},
+                         .flux_weighting_factor = {{0.5, 0.5}, {1.0, 1.0}}};
     return {a, b};
 }
+
+} // namespace
 
 TEST(RodOutput, WritesBanksFractionsAndWeightsOfEveryNode) {
     const nts::ReactorDescription reactor = test_reactor();
