@@ -284,6 +284,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | profile run | A lattice calculation with the pellet split into rings at the temperatures of a radial pellet temperature profile, whose eigenvalue, placed on uniform-temperature runs with the same data, gives the effective fuel temperature and the Doppler weight. | O9; DM1 plan §5.1 |
 | pilot | One assembly composition at one branch state taken through the whole chain at production settings: OpenMC run, library writer, library file, the engine's validation and the infinite-medium check; it also measures the run time. | Project plan §4, DM1 scope 3 |
 | reproducibility pin | The recorded set every run of a library shares: OpenMC build, nuclear data files by checksum, model code commit, statistics and tallies; runs added later must match it. | DM1 plan §2.4; Captain, 2026-12-01 |
+| source entropy | The Shannon entropy of a batch's fission-source sites binned on the pin mesh; it settles once the fission source has converged, so a flat entropy over the active batches shows the inactive batches were enough. | DM1 plan §2.3, §6 DM1.4 |
+| one-node check | The engine solving a problem of one node with reflective faces at one library entry's branch state: its eigenvalue must equal the infinite-medium eigenvalue of the entry's two-group data, which shows the engine read the entry as written. | DM1 plan §6 DM1.4 |
+| smoke run | A lattice calculation with a few thousand particles per batch that tests a campaign's chain on the machine before the real runs; its results never enter a library. | DM1 sizing README |
 
 ## Plant states and measurements
 

@@ -367,6 +367,59 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Acceptance.** Through the writer into a one-composition library the engine reads; C2 at
   both runs; the source entropy flat over the active batches; the measured run time gives the
   production estimate, presented again if it differs from 23 min by more than 20 %.
+- **Contract frozen 2026-12-07.** Nodes `LatticeGeneration` and `LibraryContract` `partial`,
+  and with them `NodalLibrary`.
+- **Runs, made precise.** Campaign `pilot`: A16 at the sizing nominal state (fuel 900 K,
+  moderator 580 K, 0.71187 g/cm³, 975 ppm; the state the sizing replicas ran at, so the
+  pilot's k can be set against them), seeds 1 and 2, each seed derived from its run id as in
+  every campaign; the §2.3 statistics (100,000 particles per batch, 40 inactive and 100 active
+  batches, iterated fission probability, library tallies, source entropy on the pin mesh).
+  Two runners of 16 threads at nice 18 on banyan, under 1 h.
+- **Builds.**
+  - The production statistics as one set of constants in `campaign.py`, used by `pilot` and
+    later by the production campaign.
+  - The reproducibility pin (§2.4), read by the runner before a pinned campaign starts and
+    recorded in each run's `done.json`: the OpenMC conda package (name, version, build,
+    channel) and a SHA-256 over the environment's package list, both from the environment's
+    `conda-meta`, with the `openmc` executable inside that environment; the SHA-256 of the
+    nuclear data's `manifest.json`; the submodule commit, with no modified tracked file; the
+    statistics. A pinned campaign does not start without a complete pin; a smoke run records
+    the pin when complete and otherwise none (it never enters a library). `start_campaign.sh`
+    verifies the nuclear data before a pinned campaign. Each `done.json` also records the
+    load average at the run's start and end, which qualifies the measured run time.
+  - The library writer records the pin in `/provenance/lattice` (contract §6, additive):
+    `model_commit` from the runs instead of `unrecorded`, and `openmc_package`,
+    `environment_sha256`, `nuclear_data_sha256`; it stops when the runs of one library
+    disagree on any of them or when some runs recorded a pin and others did not.
+  - A pilot analysis in the submodule: one one-composition library per run through the writer;
+    C2 per run; the entropy checks below; the run time and the production estimate; the
+    pilot's k against the sizing replicas at the same state, reported.
+  - A one-node check in `tools/`: for one library entry, a problem input of one node with
+    reflective faces at the entry's branch state, solved by `urus`; the engine's eigenvalue
+    against the infinite-medium eigenvalue of the entry's two-group data.
+- **Tests.** Submodule: the pin read from a synthetic `conda-meta` and from a clean and a
+  dirty git tree, each incomplete pin refused; the `pilot` run list (two runs, production
+  statistics, distinct seeds); the entropy checks on synthetic series (flat passes, a drift
+  fails, a late convergence fails); the production estimate's arithmetic; the writer's pin
+  provenance (agreeing runs written, disagreeing or mixed runs stopped). `tools/`: the one-node
+  input read back; its eigenvalue formula by hand. No engine code changes, so no physics test
+  is affected.
+- **Acceptance, made precise.**
+  - C1: `urus` solves the one-node problem of each run's library with no error diagnostic and
+    converged; the engine's eigenvalue equals the entry's infinite-medium eigenvalue within
+    1e-10 relative (the same balance solved on one node with reflective faces, at the
+    verification eigenvalue tolerance 1e-12).
+  - C2 at both runs: |z| ≤ 5 (the per-entry bound of C2; its rms and mean bounds need many
+    entries and apply to the production library).
+  - Source entropy, per run, over the active batches 41–140: the least-squares drift over the
+    100 batches lies within 3 standard errors, the standard error widened for the lag-1
+    autocorrelation of the residuals (n_eff = n (1 − ρ₁)/(1 + ρ₁)); and the entropy enters
+    the band of the active mean ± 4 active standard deviations by batch 40 and stays in it
+    (a 100-batch normal series leaves a 4σ band with probability 0.6 %).
+  - Run time: the mean wall time per run gives the production estimate (16,200 runs on 24
+    runners), with the load average it ran under; presented again if the run time differs
+    from 23 min by more than 20 %.
+  - The pin's values recorded in §2.4 for DM1.5.
 
 ### DM1.5 Production runs and library
 
@@ -439,3 +492,4 @@ updated.
 | 2026-12-06 | §1.3: the ANSI/ANS-5.1-1979 group constants were found in Schrock 1979 and JAERI-M 8998, and the transcription checked against Schrock's Table 2; the L8 constants proposed to the Captain. |
 | 2026-12-06 | L8 approved by the Captain: equilibrium start, no capture correction (§1.1, §1.3). DM1.3 started; its contract frozen (§6), library contract version 2 written (§4.1 summarises it; `albedo` moved to DM1.6 as an additive change); §4.2 L8 check made precise. |
 | 2026-12-06 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |
+| 2026-12-07 | DM1.4 started; its contract frozen (§6): the `pilot` campaign at the sizing nominal state, the reproducibility pin recorded by the runner and the writer (library contract §6, additive), the pilot analysis and the one-node check. |

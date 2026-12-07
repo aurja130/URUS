@@ -238,7 +238,11 @@ extracted from (row of `/provenance/runs`).
 `pin_pitch_cm`, `slice_height_cm`, `edge_strip_cm`, `detector_half_width_cm`,
 `pellet_radius_cm`; integer attributes `pins_per_side`, `fuel_pins`; string attributes
 `detector_nuclide`, `fission_yield_source`, `model_commit` (the submodule commit the runs
-recorded, or `unrecorded` for runs that did not record it).
+recorded, or `unrecorded` for runs that did not record it). Runs that recorded the
+reproducibility pin (DM1 plan §2.4) add string attributes `openmc_package` (the OpenMC conda
+package as `name version build channel`), `environment_sha256` (SHA-256 over the campaign
+environment's package list) and `nuclear_data_sha256` (SHA-256 of the nuclear data's
+`manifest.json`); every run of the library recorded the same values, else the writer stops.
 
 The writer may add further provenance (§7.4).
 
@@ -397,3 +401,4 @@ format version.
 | 2026-11-18 | First version, written at the start of sub-milestone 1.2. |
 | 2026-12-06 | Format version 2, frozen at the start of DM1.3: $\Sigma_a$ net of the (n,xn) gain; the optional quantities `beta_effective`, `corner_discontinuity_factor`, `form_function`, `detector_cross_section`, `detector_form_function`, `sigma_a_Xe135`, `sigma_a_Sm149`, `fission_yield`, `decay_heat_fraction`; the root groups `decay_heat` and `decay_chains`; the `method` value `tally, reported upper bound`; the lattice writer (§7.5). The reflector albedo is added by DM1.6 as an additive change. |
 | 2026-12-06 | Clarified in DM1.3 before any version-2 file existed (no format change): delayed-group bins 7 and 8 of a lattice run hold non-delayed data and are written as zero (§7.5; the frozen text said they score nothing); `Sigma_s21` of a lattice set carries the method `tally, reported upper bound`; energy groups in diagnostics are named 1 and 2, as the engine has done since version 1 (§5; the frozen text called every index zero-based); the standard deviation of a lattice $\Sigma_a$ is that of the absorption tally (§7.5; the frozen text propagated the (n,xn) term's two estimates as independent, which overstated it twentyfold); the present library's boron is rounded to 1e-6 ppm, as its writer has always done, and a lattice run's is not (§7.2; the text was silent). |
+| 2026-12-07 | Additive, in DM1.4 (no format change): `/provenance/lattice` records the reproducibility pin of runs that recorded it (§6): `model_commit` from the runs, and `openmc_package`, `environment_sha256`, `nuclear_data_sha256`. |
