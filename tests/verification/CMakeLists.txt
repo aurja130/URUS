@@ -11,6 +11,7 @@ add_executable(nts_verification_tests
     ${PROJECT_SOURCE_DIR}/tests/unit/io/problem_fixture.cpp
     ${PROJECT_SOURCE_DIR}/tests/unit/solve/core_fixture.cpp
     cross_section_interpolation_test.cpp
+    rodded_mixing_test.cpp
     bare_homogeneous_test.cpp
     cmfd_properties_test.cpp
     coolant_channel_test.cpp

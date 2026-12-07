@@ -11,11 +11,13 @@
 #include "nts/io/problem_reading.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/water_properties.hpp"
+#include "nts/xs/control_rods.hpp"
 
 #include <H5Cpp.h>
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +26,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -144,8 +147,9 @@ constexpr std::size_t node_field_count = 4;    // doppler, density, temperature,
 constexpr std::array<std::string_view, input_document_count> document_names{
     "reactor", "operating_state", "control_signals", "settings"};
 constexpr std::array<bool, input_document_count> document_required{true, true, false, false};
-constexpr std::array<std::string_view, 5> reactor_members{
-    "geometry", "boundary_conditions", "library", "compositions", "thermal_hydraulics"};
+constexpr std::array<std::string_view, 6> reactor_members{
+    "geometry",     "boundary_conditions", "library",
+    "compositions", "thermal_hydraulics",  "rod_banks"};
 constexpr std::array<std::string_view, 4> geometry_members{"width_x", "width_y", "width_z",
                                                            "composition_map"};
 constexpr std::array<std::string_view, face_count + 1> boundary_members{
@@ -183,10 +187,14 @@ constexpr std::array<std::string_view, 28> settings_members{"kernel",
                                                             "doppler_weight",
                                                             "pellet_rings",
                                                             "clad_rings"};
-// The members each document may hold (§2); the control signals document holds none.
+// The members of the control signals document (§9) and of a rod bank group (§6a).
+constexpr std::array<std::string_view, 1> control_signals_members{"rod_bank_position"};
+constexpr std::array<std::string_view, 8> rod_bank_members{
+    "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
+    "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
+// The members each document may hold (§2).
 constexpr std::array<std::span<const std::string_view>, input_document_count> document_members{
-    reactor_members, operating_state_members, std::span<const std::string_view>{},
-    settings_members};
+    reactor_members, operating_state_members, control_signals_members, settings_members};
 constexpr std::int64_t minimum_iteration_count = 1;
 
 constexpr std::size_t index_of(InputDocument document) {
@@ -798,17 +806,601 @@ resolve_compositions(Reporter& reporter, const NodalLibrary& library, const std:
     return bound;
 }
 
-// Contract §5: each used input composition that resolved is valid (§4). The compositions some
-// node is made of are grouped by library set, each set's list unique and ascending. An input
-// composition that did not resolve is not checked.
+// ----- Rod banks (§6a, check 10) and control signals (§9, check 12) ---------------------------
+
+// The bank index that the group name `name` spells: decimal, with no leading zero.
+std::optional<std::size_t> bank_index_of(const std::string& name) {
+    if (name.empty() || (name.size() > 1 && name.front() == '0')) {
+        return std::nullopt;
+    }
+    std::size_t index = 0;
+    const char* const last = name.data() + name.size();
+    const auto [end, error] = std::from_chars(name.data(), last, index);
+    if (error != std::errc{} || end != last) {
+        return std::nullopt;
+    }
+    return index;
+}
+
+// An array dataset: its shape, and its values in row-major order.
+template <typename T> struct ArrayData {
+    std::vector<std::size_t> shape;
+    std::vector<T> values;
+};
+
+// The float64 dataset `name` of `group`, its values in `units`; nullopt when unusable (diagnosed).
+// The shape is checked by the caller.
+std::optional<ArrayData<double>> read_float_array(Reporter& reporter, const H5::Group& group,
+                                                  const std::string& path, std::string_view name,
+                                                  std::string_view units) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset =
+        open_dataset(reporter, group, path, std::string(name));
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (!is_float64(*dataset)) {
+        reporter.add(location, "not a float64 dataset");
+        return std::nullopt;
+    }
+    static_cast<void>(check_units(reporter, *dataset, location, units));
+    ArrayData<double> array{.shape = dimensions(*dataset), .values = {}};
+    if (!guarded_read(reporter, location, [&] { array.values = read_doubles(*dataset); })) {
+        return std::nullopt;
+    }
+    return array;
+}
+
+// The integer dataset `name` of `group`; nullopt when unusable (diagnosed). The shape is checked
+// by the caller.
+std::optional<ArrayData<std::int64_t>> read_integer_array(Reporter& reporter,
+                                                          const H5::Group& group,
+                                                          const std::string& path,
+                                                          std::string_view name) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset =
+        open_dataset(reporter, group, path, std::string(name));
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_INTEGER) {
+        reporter.add(location, "not an integer dataset");
+        return std::nullopt;
+    }
+    std::optional<std::vector<std::int64_t>> values;
+    if (!guarded_read(reporter, location, [&] { values = read_integers(*dataset); })) {
+        return std::nullopt;
+    }
+    if (!values) {
+        reporter.add(location, "a value exceeds the signed 64-bit range");
+        return std::nullopt;
+    }
+    return ArrayData<std::int64_t>{.shape = dimensions(*dataset), .values = std::move(*values)};
+}
+
+// The name of a rod bank: a non-empty string scalar; nullopt when unusable (diagnosed).
+std::optional<std::string> read_bank_name(Reporter& reporter, const H5::Group& group,
+                                          const std::string& path) {
+    const std::string location = child_location(path, "name");
+    const std::optional<H5::DataSet> dataset = open_scalar(reporter, group, path, "name");
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return std::nullopt;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return std::nullopt;
+    }
+    std::optional<std::string> name = single_element(reporter, location, texts);
+    if (name && name->empty()) {
+        reporter.add(location, "the name is empty");
+        return std::nullopt;
+    }
+    return name;
+}
+
+// Whether the position (i, j) holds a node in some layer of the map. Precondition: the widths and
+// the map are usable.
+bool holds_node(const ReactorDescription& reactor, std::size_t i, std::size_t j) {
+    for (std::size_t k = 0; k < reactor.nz(); ++k) {
+        if (reactor.composition_map[(((k * reactor.ny()) + j) * reactor.nx()) + i] !=
+            excluded_position) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The assembly positions of bank `bank` (§6a): each row (i, j) non-negative, inside the reactor,
+// holding a node in some layer, and in no other bank; `holders` maps each position read so far to
+// its bank. The negative indices and the repeats need neither the widths nor the map; the bounds
+// need the widths, and the holding of a node the widths and the map. Without the widths the
+// positions are unusable (nullopt) after those checks. nullopt when unusable (diagnosed).
+std::optional<std::vector<std::array<std::size_t, 2>>>
+read_assembly_positions(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        std::size_t bank, const GeometryUsability& geometry,
+                        const ReactorDescription& reactor,
+                        std::map<std::array<std::size_t, 2>, std::size_t>& holders) {
+    const std::string location = child_location(path, "assembly_positions");
+    const std::optional<ArrayData<std::int64_t>> array =
+        read_integer_array(reporter, group, path, "assembly_positions");
+    if (!array) {
+        return std::nullopt;
+    }
+    const std::vector<std::size_t>& shape = array->shape;
+    if (shape.size() != 2 || shape[0] == 0 || shape[1] != 2) {
+        reporter.add(location, std::format("shape {} is not [n][2] with n >= 1", join(shape)));
+        return std::nullopt;
+    }
+    std::vector<std::array<std::size_t, 2>> positions;
+    EntryReporter entries(reporter, location);
+    for (std::size_t n = 0; n < shape[0]; ++n) {
+        const std::int64_t i = array->values[2 * n];
+        const std::int64_t j = array->values[(2 * n) + 1];
+        const auto entry = [bank, n] { return std::format("rod bank {} index {}", bank, n); };
+        if (i < 0 || j < 0) {
+            entries.add(entry, [i, j] {
+                return std::format("position ({}, {}) has a negative index", i, j);
+            });
+            continue;
+        }
+        const auto ii = static_cast<std::size_t>(i);
+        const auto jj = static_cast<std::size_t>(j);
+        if (geometry.widths && (std::cmp_greater_equal(ii, reactor.nx()) ||
+                                std::cmp_greater_equal(jj, reactor.ny()))) {
+            entries.add(entry, [i, j, &reactor] {
+                return std::format("position ({}, {}) is outside the {} by {} reactor", i, j,
+                                   reactor.nx(), reactor.ny());
+            });
+            continue;
+        }
+        if (geometry.widths && geometry.map && !holds_node(reactor, ii, jj)) {
+            entries.add(
+                entry, [ii, jj] { return std::format("position ({}, {}) holds no node", ii, jj); });
+            continue;
+        }
+        const auto [holder, inserted] = holders.try_emplace({ii, jj}, bank);
+        if (!inserted) {
+            entries.add(entry, [ii, jj, owner = holder->second] {
+                return std::format("position ({}, {}) is already in rod bank {}", ii, jj, owner);
+            });
+            continue;
+        }
+        positions.push_back({ii, jj});
+    }
+    entries.finish();
+    if (!geometry.widths) {
+        return std::nullopt;
+    }
+    return positions;
+}
+
+// The zone lengths of bank `bank`, Z >= 1 values, each finite and positive (§6a); nullopt when
+// unusable (diagnosed).
+std::optional<std::vector<double>> read_zone_lengths(Reporter& reporter, const H5::Group& group,
+                                                     const std::string& path, std::size_t bank) {
+    const std::string location = child_location(path, "zone_length");
+    const std::optional<ArrayData<double>> array =
+        read_float_array(reporter, group, path, "zone_length", unit_cm);
+    if (!array) {
+        return std::nullopt;
+    }
+    if (array->shape.size() != 1 || array->shape[0] == 0) {
+        reporter.add(location, std::format("shape {} is not [Z] with Z >= 1", join(array->shape)));
+        return std::nullopt;
+    }
+    EntryReporter entries(reporter, location);
+    for (std::size_t a = 0; a < array->values.size(); ++a) {
+        const double length = array->values[a];
+        if (!is_finite_positive(length)) {
+            entries.add([bank, a] { return std::format("rod bank {} zone {}", bank, a); },
+                        [length] {
+                            return std::format("{} {} is not {}", length, unit_cm,
+                                               positive_rule.text);
+                        });
+        }
+    }
+    entries.finish();
+    return array->values;
+}
+
+// Reports the rodded composition entry `value` of bank `bank`, zone `zone`, input composition
+// `input`, unless it is -1 or an input composition index below K (§6a).
+void check_rodded_entry(EntryReporter& entries, std::size_t bank, std::size_t zone,
+                        std::size_t input, std::int64_t value,
+                        std::optional<std::size_t> composition_count) {
+    const bool usable =
+        value == excluded_position ||
+        (value >= 0 && (!composition_count || std::cmp_less(value, *composition_count)));
+    if (usable) {
+        return;
+    }
+    entries.add(
+        [bank, zone, input] {
+            return std::format("rod bank {} zone {} input composition {}", bank, zone, input);
+        },
+        [value, composition_count] {
+            return composition_count
+                       ? std::format("{} is not -1 or an input composition index in [0, {})", value,
+                                     *composition_count)
+                       : std::format("{} is not -1 or an input composition index", value);
+        });
+}
+
+// The rodded compositions of bank `bank`, [Z][K] (§6a): each entry -1 or an input composition
+// index below K. The shape is checked against Z and K when they are known; nullopt when unusable.
+std::optional<std::vector<std::vector<std::int64_t>>>
+read_rodded_composition(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        std::size_t bank, std::optional<std::size_t> zones,
+                        std::optional<std::size_t> composition_count) {
+    const std::string location = child_location(path, "rodded_composition");
+    const std::optional<ArrayData<std::int64_t>> array =
+        read_integer_array(reporter, group, path, "rodded_composition");
+    if (!array) {
+        return std::nullopt;
+    }
+    const std::vector<std::size_t>& shape = array->shape;
+    const bool rank_ok = shape.size() == 2 && shape[1] != 0;
+    const bool zones_ok = !zones || (rank_ok && shape[0] == *zones);
+    const bool inputs_ok = !composition_count || (rank_ok && shape[1] == *composition_count);
+    if (!rank_ok || !zones_ok || !inputs_ok) {
+        reporter.add(location, std::format("shape {} is not [{}][{}]", join(shape),
+                                           zones ? std::to_string(*zones) : std::string{"Z"},
+                                           composition_count ? std::to_string(*composition_count)
+                                                             : std::string{"K"}));
+        return std::nullopt;
+    }
+    const std::size_t columns = shape[1];
+    std::vector<std::vector<std::int64_t>> rows(
+        shape[0], std::vector<std::int64_t>(columns, excluded_position));
+    EntryReporter entries(reporter, location);
+    for (std::size_t a = 0; a < rows.size(); ++a) {
+        for (std::size_t c = 0; c < columns; ++c) {
+            rows[a][c] = array->values[(a * columns) + c];
+            check_rodded_entry(entries, bank, a, c, rows[a][c], composition_count);
+        }
+    }
+    entries.finish();
+    return rows;
+}
+
+// The flux-weighting factors of bank `bank`, [Z][2] (§6a): absent means 1 everywhere; each present
+// one in (0, 1]. The shape is checked against [Z][2] when Z is known. Without Z the factors are
+// checked only when the shape is [n][2], and the bank is then unusable (nullopt). nullopt when
+// unusable (diagnosed).
+std::optional<std::vector<std::array<double, energy_group_count>>>
+read_flux_weighting(Reporter& reporter, const H5::Group& group, const std::string& path,
+                    std::size_t bank, std::optional<std::size_t> zones) {
+    std::vector<std::array<double, energy_group_count>> factors(zones.value_or(0));
+    for (std::array<double, energy_group_count>& factor : factors) {
+        factor.fill(1.0);
+    }
+    if (!group.nameExists("flux_weighting_factor")) {
+        if (!zones) {
+            return std::nullopt;
+        }
+        return factors;
+    }
+    const std::string location = child_location(path, "flux_weighting_factor");
+    const std::optional<ArrayData<double>> array =
+        read_float_array(reporter, group, path, "flux_weighting_factor", unit_dimensionless);
+    if (!array) {
+        return std::nullopt;
+    }
+    const std::vector<std::size_t>& shape = array->shape;
+    const bool rank_ok = shape.size() == 2 && shape[0] != 0 && shape[1] == energy_group_count;
+    if (!rank_ok || (zones && shape[0] != *zones)) {
+        reporter.add(location, zones ? std::format("shape {} is not [{}][{}]", join(shape), *zones,
+                                                   energy_group_count)
+                                     : std::format("shape {} is not [n][{}] with n >= 1",
+                                                   join(shape), energy_group_count));
+        return std::nullopt;
+    }
+    std::vector<std::array<double, energy_group_count>> values(shape[0]);
+    EntryReporter entries(reporter, location);
+    for (std::size_t a = 0; a < shape[0]; ++a) {
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            const double value = array->values[(a * energy_group_count) + g];
+            if (!half_open_unit_rule.holds(value)) {
+                entries.add(
+                    [bank, a, g] {
+                        return std::format("rod bank {} zone {} group {}", bank, a, g + 1);
+                    },
+                    [value] {
+                        return std::format("{} {} is not {}", value, unit_dimensionless,
+                                           half_open_unit_rule.text);
+                    });
+            } else {
+                values[a][g] = value;
+            }
+        }
+    }
+    entries.finish();
+    if (!zones) {
+        return std::nullopt;
+    }
+    return values;
+}
+
+// One rod bank as read (§6a): its fields, each as far as it was readable. `usable` holds when no
+// diagnostic concerns the bank and every field was read; `maximum_known` when maximum_step is
+// usable, which the bounds of the positions (§9) need.
+struct RodBankRead {
+    RodBank bank;
+    bool usable = false;
+    bool maximum_known = false;
+};
+
+// The rod banks of the reactor document as read (§6a): B, the number of bank groups (0 when
+// unknown), and the banks in order.
+struct RodBankReading {
+    std::size_t count = 0;
+    std::vector<RodBankRead> banks;
+};
+
+// Rod bank `bank`, the group `group` at `path` (§6a, check 10): its members, name, positions, step
+// and tip, maximum step, zones, rodded compositions and flux-weighting factors. Each field is set
+// when it was readable; `usable` says whether the whole bank is.
+RodBankRead read_rod_bank(Reporter& reporter, const H5::Group& group, const std::string& path,
+                          std::size_t bank, const GeometryUsability& geometry,
+                          const ReactorDescription& reactor,
+                          std::optional<std::size_t> composition_count,
+                          std::map<std::array<std::size_t, 2>, std::size_t>& holders) {
+    const std::size_t before = reporter.count();
+    check_members(reporter, group, path, rod_bank_members);
+    const std::optional<std::string> name = read_bank_name(reporter, group, path);
+    const std::optional<std::vector<std::array<std::size_t, 2>>> positions =
+        read_assembly_positions(reporter, group, path, bank, geometry, reactor, holders);
+    const std::optional<double> step =
+        read_ruled_scalar(reporter, group, path, "step_length", unit_cm, positive_rule);
+    const std::optional<double> tip = read_ruled_scalar(
+        reporter, group, path, "tip_elevation_at_step_zero", unit_cm, finite_rule);
+    const std::optional<double> maximum =
+        read_ruled_scalar(reporter, group, path, "maximum_step", unit_dimensionless, positive_rule);
+    const std::optional<std::vector<double>> zone_length =
+        read_zone_lengths(reporter, group, path, bank);
+    std::optional<std::size_t> zones;
+    if (zone_length) {
+        zones = zone_length->size();
+    }
+    const std::optional<std::vector<std::vector<std::int64_t>>> rodded =
+        read_rodded_composition(reporter, group, path, bank, zones, composition_count);
+    const std::optional<std::vector<std::array<double, energy_group_count>>> flux =
+        read_flux_weighting(reporter, group, path, bank, zones);
+    RodBankRead result;
+    RodBank& out = result.bank;
+    if (name) {
+        out.name = *name;
+    }
+    if (positions) {
+        out.assembly_positions = *positions;
+    }
+    if (step) {
+        out.step_length_cm = *step;
+    }
+    if (tip) {
+        out.tip_elevation_at_step_zero_cm = *tip;
+    }
+    if (maximum) {
+        out.maximum_step = *maximum;
+        result.maximum_known = true;
+    }
+    if (zone_length) {
+        out.zone_length_cm = *zone_length;
+    }
+    if (rodded) {
+        out.rodded_composition = *rodded;
+    }
+    if (flux) {
+        out.flux_weighting_factor = *flux;
+    }
+    result.usable = reporter.count() == before && name && positions && step && tip && maximum &&
+                    zone_length && rodded && flux;
+    return result;
+}
+
+// The bank indices that the group names `names` of the rod banks group `groups` at `path` spell,
+// sorted (§6a). Names that are no bank group are diagnosed. Empty when unusable or no bank group.
+std::vector<std::size_t> bank_group_indices(Reporter& reporter, const H5::Group& groups,
+                                            const std::string& path,
+                                            const std::vector<std::string>& names) {
+    std::vector<std::size_t> indices;
+    for (const std::string& name : names) {
+        const std::string location = child_location(path, name);
+        if (detail::is_external_link(groups, name)) {
+            reporter.add(location,
+                         "an external link; only the four documents of the problem input may be "
+                         "linked");
+            continue;
+        }
+        const std::optional<std::size_t> index = bank_index_of(name);
+        if (!index || !is_child(groups, name, H5O_TYPE_GROUP)) {
+            reporter.add(location, "not a rod bank group; the groups are named 0 to B-1");
+            continue;
+        }
+        indices.push_back(*index);
+    }
+    std::ranges::sort(indices);
+    if (indices.empty()) {
+        reporter.add(path, "no rod bank group; B >= 1 groups are required");
+    }
+    return indices;
+}
+
+// The names of the rod banks `banks` are unique (§6a); a repeated name is diagnosed at the later
+// bank's name. An empty name is diagnosed at check 10 already and is not compared.
+void check_unique_bank_names(Reporter& reporter, const std::string& path,
+                             const std::vector<RodBankRead>& banks) {
+    for (std::size_t b = 0; b < banks.size(); ++b) {
+        const std::string& name = banks[b].bank.name;
+        for (std::size_t c = 0; c < b; ++c) {
+            if (!name.empty() && name == banks[c].bank.name) {
+                reporter.add(child_location(child_location(path, std::to_string(b)), "name"),
+                             std::format("name '{}' is already used by rod bank {}", name, c));
+                break;
+            }
+        }
+    }
+}
+
+// Check 10 (§6a): the rod banks of the reactor document, in order 0 to B-1. Without the group the
+// reading has no banks. The count is 0 when the groups are unusable (diagnosed), and the banks
+// are then not read; the checks that need the widths are skipped when those are unusable, the
+// diagnosis being at check 4. Positions must be distinct across the banks.
+RodBankReading read_rod_banks(Reporter& reporter, const Document& reactor,
+                              const GeometryUsability& geometry,
+                              const ReactorDescription& description,
+                              std::optional<std::size_t> composition_count) {
+    RodBankReading reading;
+    if (!reactor.root || !reactor.root->nameExists("rod_banks")) {
+        return reading;
+    }
+    const std::string path = child_location(reactor.root_path, "rod_banks");
+    const std::optional<H5::Group> groups =
+        open_group(reporter, *reactor.root, reactor.root_path, "rod_banks");
+    if (!groups) {
+        return reading;
+    }
+    std::vector<std::string> names;
+    if (!guarded_read(reporter, path, [&] { names = member_names(*groups); })) {
+        return reading;
+    }
+    const std::vector<std::size_t> indices = bank_group_indices(reporter, *groups, path, names);
+    if (indices.empty()) {
+        return reading;
+    }
+    for (std::size_t b = 0; b < indices.size(); ++b) {
+        if (indices[b] != b) {
+            reporter.add(path, "the rod bank groups are not named 0 to B-1 without gaps");
+            return reading;
+        }
+    }
+    reading.count = indices.size();
+
+    std::map<std::array<std::size_t, 2>, std::size_t> holders;
+    for (std::size_t b = 0; b < reading.count; ++b) {
+        const std::string bank_name = std::to_string(b);
+        const std::optional<H5::Group> bank_group = open_group(reporter, *groups, path, bank_name);
+        if (bank_group) {
+            reading.banks.push_back(read_rod_bank(reporter, *bank_group,
+                                                  child_location(path, bank_name), b, geometry,
+                                                  description, composition_count, holders));
+        } else {
+            reading.banks.emplace_back();
+        }
+    }
+    check_unique_bank_names(reporter, path, reading.banks);
+    return reading;
+}
+
+// Check 12 (§9): the rod_bank_position dataset of the control signals document. Without rod banks
+// it is rejected; with them it is required: a float64 dataset in units '1', of shape [B] when B is
+// known. Each value is finite; when B is known, each value is also at least 0 and at most the
+// maximum_step of its bank when that is usable (check 10). nullopt when unusable (diagnosed). The
+// values are checked for finiteness only when B is unknown, which is diagnosed at check 10.
+std::optional<std::vector<double>>
+read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Document& control,
+                        bool rod_banks_present, const RodBankReading& banks) {
+    if (!rod_banks_present) {
+        if (control.root && control.root->nameExists("rod_bank_position")) {
+            reporter.add(child_location(control.root_path, "rod_bank_position"),
+                         "dataset is rejected without rod banks");
+        }
+        return std::vector<double>{};
+    }
+    if (!control.root) {
+        if (!root.nameExists("control_signals")) {
+            reporter.add("/control_signals/rod_bank_position",
+                         "dataset is missing; required with rod banks");
+        }
+        return std::nullopt;
+    }
+    const std::string location = child_location(control.root_path, "rod_bank_position");
+    if (!control.root->nameExists("rod_bank_position")) {
+        reporter.add(location, "dataset is missing; required with rod banks");
+        return std::nullopt;
+    }
+    const std::optional<H5::DataSet> dataset =
+        open_dataset(reporter, *control.root, control.root_path, "rod_bank_position");
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (!is_float64(*dataset)) {
+        reporter.add(location, "not a float64 dataset");
+        return std::nullopt;
+    }
+    const bool count_known = banks.count > 0;
+    const std::vector<std::size_t> shape = dimensions(*dataset);
+    static_cast<void>(check_units(reporter, *dataset, location, unit_dimensionless));
+    const bool shape_ok = count_known ? shape.size() == 1 && shape[0] == banks.count
+                                      : shape.size() == 1 && shape[0] != 0;
+    if (!shape_ok) {
+        reporter.add(location, count_known
+                                   ? std::format("shape {} is not [{}]", join(shape), banks.count)
+                                   : std::format("shape {} is not [n] with n >= 1", join(shape)));
+        return std::nullopt;
+    }
+    std::vector<double> positions;
+    if (!guarded_read(reporter, location, [&] { positions = read_doubles(*dataset); })) {
+        return std::nullopt;
+    }
+    bool ok = count_known;
+    EntryReporter entries(reporter, location);
+    for (std::size_t b = 0; b < positions.size(); ++b) {
+        const double position = positions[b];
+        if (!std::isfinite(position)) {
+            entries.add([b] { return std::format("rod bank {}", b); },
+                        [position] {
+                            return std::format("{} {} is not finite", position, unit_dimensionless);
+                        });
+            ok = false;
+        } else if (count_known && banks.banks[b].maximum_known &&
+                   (position < 0.0 || position > banks.banks[b].bank.maximum_step)) {
+            entries.add([b] { return std::format("rod bank {}", b); },
+                        [position, maximum = banks.banks[b].bank.maximum_step] {
+                            return std::format("{} steps is not in [0, {}]", position, maximum);
+                        });
+            ok = false;
+        }
+    }
+    entries.finish();
+    if (!ok) {
+        return std::nullopt;
+    }
+    return positions;
+}
+
+// Check 5 (§5): each used input composition that resolved is valid (§4). The compositions some
+// node is made of, and those some rod bank names as rodded, are grouped by library set, each set's
+// list unique and ascending. An input composition that did not resolve is not checked.
 void check_used_compositions(Reporter& reporter, const NodalLibrary& library,
                              const ReactorDescription& reactor,
-                             const std::vector<std::optional<BoundComposition>>& bound) {
+                             const std::vector<std::optional<BoundComposition>>& bound,
+                             const std::vector<RodBank>& rod_banks) {
     std::vector<std::vector<std::size_t>> used(library.composition_sets.size());
     for (const std::size_t position : reactor.node_positions) {
         const auto input = static_cast<std::size_t>(reactor.composition_map[position]);
         if (const std::optional<BoundComposition>& entry = bound[input]; entry) {
             used[entry->set].push_back(entry->composition);
+        }
+    }
+    for (const RodBank& bank : rod_banks) {
+        for (const std::vector<std::int64_t>& row : bank.rodded_composition) {
+            for (const std::int64_t value : row) {
+                if (value < 0) {
+                    continue;
+                }
+                const auto input = static_cast<std::size_t>(value);
+                if (input >= bound.size()) {
+                    continue;
+                }
+                if (const std::optional<BoundComposition>& composition = bound[input]) {
+                    used[composition->set].push_back(composition->composition);
+                }
+            }
         }
     }
     for (std::size_t set = 0; set < used.size(); ++set) {
@@ -831,7 +1423,7 @@ std::vector<std::optional<BoundComposition>>
 read_compositions(Reporter& reporter, const std::optional<H5::Group>& group,
                   const std::string& path, const std::optional<NodalLibrary>& library,
                   const GeometryUsability& geometry, const ReactorDescription& reactor,
-                  LibraryBinding& binding) {
+                  LibraryBinding& binding, const std::vector<RodBank>& rod_banks) {
     const bool names_ok = read_input_compositions(reporter, group, path, binding);
     if (!names_ok || !library) {
         return {};
@@ -839,7 +1431,7 @@ read_compositions(Reporter& reporter, const std::optional<H5::Group>& group,
     std::vector<std::optional<BoundComposition>> bound =
         resolve_compositions(reporter, *library, path, binding.compositions);
     if (geometry.map) {
-        check_used_compositions(reporter, *library, reactor, bound);
+        check_used_compositions(reporter, *library, reactor, bound, rod_banks);
     }
     return bound;
 }
@@ -1132,54 +1724,99 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
     return values;
 }
 
-// Check 12 (§7 library coverage): the node-state field `field`, at the node positions, lies
-// within the axis of its
-// composition set. A node whose input composition does not resolve, or whose set has no such axis,
-// is not checked. Reported at `location`, at most the listed limit of entries.
+// Checks `value` of `field` against the axis of the composition set `set`, at the position
+// `position`; `rodded` names the rodded input composition checked, empty for the node's own.
+void check_axis(EntryReporter& entries, const NodeField& field, double value,
+                const CompositionSet& set, std::size_t position, const ReactorDescription& reactor,
+                const std::string& rodded) {
+    const auto axis = std::ranges::find(set.axes, field.axis, &AxisPoints::axis);
+    if (axis == set.axes.end() || axis->points.empty()) {
+        return;
+    }
+    const bool below = std::isless(value, axis->points.front());
+    const bool above = std::isgreater(value, axis->points.back());
+    if (!below && !above) {
+        return;
+    }
+    const double limit = below ? axis->points.front() : axis->points.back();
+    const std::string_view relation = below ? "below the first point" : "above the last point";
+    entries.add([&reactor, position] { return position_entry(reactor, position); },
+                [&field, &set, value, limit, relation, &rodded] {
+                    return std::format(
+                        "{} {} is {} {} {} of axis {} of composition set '{}'{}; table "
+                        "clamps are not allowed",
+                        value, field.units, relation, limit, field.units,
+                        state_axis_name(field.axis), set.name, rodded);
+                });
+}
+
+// Whether the node's own composition takes part (§6a): its unrodded weight is positive in some
+// group. `node_rods` is the node's rods, nullptr at a node no bank acts at.
+bool own_composition_takes_part(const NodeRods* node_rods) {
+    if (node_rods == nullptr) {
+        return true;
+    }
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        if (unrodded_weight(*node_rods, g) > 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Check 13 (§7 library coverage): the node-state field `field` lies within the axis of each
+// composition taking part at a node: the node's own composition, and at a node a rod bank acts on,
+// each rodded composition taking part (`rods`, §6a). A composition that does not resolve, or whose
+// set has no such axis, is not checked. Reported at `location`, at most the listed limit of
+// entries.
 void check_field_coverage(Reporter& reporter, const std::string& location, const NodeField& field,
                           const std::vector<double>& values, const NodalLibrary& library,
                           const std::vector<std::optional<BoundComposition>>& bound,
-                          const ReactorDescription& reactor) {
+                          const ReactorDescription& reactor,
+                          const std::optional<RodWeights>& rods) {
     EntryReporter entries(reporter, location);
+    std::size_t rod = 0;
     for (std::size_t node = 0; node < values.size(); ++node) {
         const std::size_t position = reactor.node_positions[node];
         const auto input = static_cast<std::size_t>(reactor.composition_map[position]);
-        const std::optional<BoundComposition>& composition = bound[input];
-        if (!composition) {
+        const NodeRods* node_rods = nullptr;
+        if (rods && rod < rods->nodes.size() && rods->nodes[rod].node == node) {
+            node_rods = &rods->nodes[rod];
+            ++rod;
+        }
+        const std::optional<BoundComposition>& own = bound[input];
+        if (own && own_composition_takes_part(node_rods)) {
+            check_axis(entries, field, values[node], library.composition_sets[own->set], position,
+                       reactor, "");
+        }
+        if (node_rods == nullptr) {
             continue;
         }
-        const CompositionSet& set = library.composition_sets[composition->set];
-        const auto axis = std::ranges::find(set.axes, field.axis, &AxisPoints::axis);
-        if (axis == set.axes.end() || axis->points.empty()) {
-            continue;
+        for (const ZoneWeight& zone : node_rods->zones) {
+            const bool taking_part =
+                std::ranges::any_of(zone.flux_weight, [](double w) { return w > 0.0; });
+            if (zone.rodded_composition < 0 || !taking_part) {
+                continue;
+            }
+            const auto composition = static_cast<std::size_t>(zone.rodded_composition);
+            if (bound[composition]) {
+                check_axis(entries, field, values[node],
+                           library.composition_sets[bound[composition]->set], position, reactor,
+                           std::format(" for rodded input composition {}", composition));
+            }
         }
-        const double value = values[node];
-        const bool below = std::isless(value, axis->points.front());
-        const bool above = std::isgreater(value, axis->points.back());
-        if (!below && !above) {
-            continue;
-        }
-        const double limit = below ? axis->points.front() : axis->points.back();
-        const std::string_view relation = below ? "below the first point" : "above the last point";
-        entries.add([&reactor, position] { return position_entry(reactor, position); },
-                    [&field, &set, value, limit, relation] {
-                        return std::format(
-                            "{} {} is {} {} {} of axis {} of composition set '{}'; table "
-                            "clamps are not allowed",
-                            value, field.units, relation, limit, field.units,
-                            state_axis_name(field.axis), set.name);
-                    });
     }
     entries.finish();
 }
 
-// Check 12 (§7 library coverage): unless table clamps are allowed, each node-state field that was
-// within the axes of the composition sets of the nodes it is at. Nothing is checked when the
-// library, the compositions or the node states are unusable.
+// Check 13 (§7 library coverage): unless table clamps are allowed, each node-state field that was
+// within the axes of the compositions taking part at the nodes it is at. Nothing is checked when
+// the library, the compositions or the node states are unusable.
 void check_library_coverage(Reporter& reporter, const Document& state, const NodeValues& values,
                             bool allow_table_clamps, const std::optional<NodalLibrary>& library,
                             const std::vector<std::optional<BoundComposition>>& bound,
-                            const ReactorDescription& reactor) {
+                            const ReactorDescription& reactor,
+                            const std::optional<RodWeights>& rods) {
     if (allow_table_clamps || !library || bound.empty()) {
         return;
     }
@@ -1187,7 +1824,7 @@ void check_library_coverage(Reporter& reporter, const Document& state, const Nod
         const std::optional<std::vector<double>>& field_values = values[f];
         if (field_values) {
             check_field_coverage(reporter, child_location(state.root_path, node_fields[f].name),
-                                 node_fields[f], *field_values, *library, bound, reactor);
+                                 node_fields[f], *field_values, *library, bound, reactor, rods);
         }
     }
 }
@@ -1435,10 +2072,21 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         std::optional<NodalLibrary> library;
         read_library(reactor_reporter, groups.library, child_location(reactor.root_path, "library"),
                      reactor.file, input.binding, library);
+        // The rod banks are read before the compositions: the rodded compositions they name are
+        // used compositions (§5, §6a). Their diagnostics are reported at check 10.
+        const bool rod_banks_present = reactor.root && reactor.root->nameExists("rod_banks");
+        Reporter rod_reporter(reactor.file.string());
+        const RodBankReading rod_reading =
+            read_rod_banks(rod_reporter, reactor, geometry, input.reactor, composition_count);
+        std::vector<RodBank> rod_bank_values;
+        rod_bank_values.reserve(rod_reading.banks.size());
+        for (const RodBankRead& bank : rod_reading.banks) {
+            rod_bank_values.push_back(bank.bank);
+        }
         const std::vector<std::optional<BoundComposition>> bound =
             read_compositions(reactor_reporter, groups.compositions,
                               child_location(reactor.root_path, "compositions"), library, geometry,
-                              input.reactor, input.binding);
+                              input.reactor, input.binding, rod_bank_values);
         reporter.append(reactor_reporter.take());
 
         // Check 8 (§8): the settings document, read first since `feedback` selects the document
@@ -1454,19 +2102,46 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
             th_reporter, reactor, geometry, input.reactor, input.coupling_options.feedback);
         reporter.append(th_reporter.take());
 
-        // Check 10 (§7): the operating state document.
+        // Check 10 (§6a): the rod banks, reported in the reactor document's file. They are set
+        // when every bank is usable, which holds whenever the problem has no diagnostics.
+        const bool rod_banks_usable =
+            !rod_reading.banks.empty() &&
+            std::ranges::all_of(rod_reading.banks,
+                                [](const RodBankRead& bank) { return bank.usable; });
+        reporter.append(rod_reporter.take());
+        if (rod_banks_usable) {
+            input.rod_banks = rod_bank_values;
+        }
+
+        // Check 11 (§7): the operating state document.
         Reporter state_reporter(operating.file.string());
         const NodeValues node_values =
             read_operating_state(state_reporter, operating, geometry, input.reactor,
                                  input.coupling_options.feedback, input.operating_state);
         reporter.append(state_reporter.take());
 
-        // Check 11 (§9): the control signals document has no members, checked at check 3.
+        // Check 12 (§9): the control signals document. Its positions are checked against the
+        // bounds of the banks (check 10); the positions are used only when all of them are usable.
+        const std::filesystem::path& control_file =
+            control_signals.file.empty() ? file : control_signals.file;
+        Reporter control_reporter(control_file.string());
+        const std::optional<std::vector<double>> rod_positions = read_rod_bank_positions(
+            control_reporter, root, control_signals, rod_banks_present, rod_reading);
+        reporter.append(control_reporter.take());
+        if (rod_positions) {
+            input.control_signals.rod_bank_position = *rod_positions;
+        }
 
-        // Check 12 (§10): the node states against the library's axes.
+        // Check 13 (§7 library coverage): the rodded compositions are checked at the nodes they
+        // take part at (§6a), when the banks, their positions and the geometry are usable.
+        std::optional<RodWeights> rods;
+        if (rod_banks_usable && rod_positions && geometry.widths && geometry.map &&
+            composition_count) {
+            rods = rod_weights(input.reactor, input.rod_banks, *rod_positions);
+        }
         Reporter coverage_reporter(operating.file.string());
         check_library_coverage(coverage_reporter, operating, node_values, input.allow_table_clamps,
-                               library, bound, input.reactor);
+                               library, bound, input.reactor, rods);
         reporter.append(coverage_reporter.take());
 
         if (reporter.count() > 0) {

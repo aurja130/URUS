@@ -60,7 +60,7 @@ rewritten in the same commit.
 |---|---|---|---|---|
 | Proposal 5: coupled convergence test | TM §18.2 tests (4.10) and the moderator density. This plan also tests the Doppler temperature, which the concept node `ConvergenceTest` already names, with the same relative test; TM §18.2 is amended at the 2.4 freeze | TM §18.2 as written, the Doppler temperature change only reported | Start of 2.4 | Adopted 2026-12-06 by the Captain (a departure from PARCS; its rationale is written into TM §18.2 at the 2.4 freeze) |
 | Proposal 4: the second core of Project plan §2 item 3 | A core written for the purpose with `tools/inputs/`: 69 assembly positions in a 9 × 9 map with the corners excluded, a reflector ring, quarter symmetry, three axial zones with non-uniform node heights, two rod banks, a different power density, flow and bypass fraction. Data source (adopted): until DM1.6 closes, the fuel and rodded compositions come from a small committed subset of the DM1 development library (cross sections only, written by a subset option of the library writer in `external/BEAVRS_minimal`), and the reflector is one made-up composition, labelled as such; when DM1.6 closes, a committed subset of the production library and the DM1.6 reflector set replace them, with the top and bottom reflector node heights set to the BEAVRS axial mesh (library albedos come with 2.8). It carries verification checks only (no reference solution): iteration-parameter independence, balances, symmetry, the boron and xenon consistency checks of §5 | The NEACRP rod-ejection benchmark's steady states, which have published critical boron and power distributions: the specification is a milestone 3 Close item not in `Resources/`; its derivative-form cross sections (PARCS Eq. (9.2)) are linear in √T_F, which a multilinear table in T_D reproduces only approximately | Start of 2.4 | Adopted 2026-12-06 by the Captain, with the data source above |
-| Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping | Start of 2.5 | Open |
+| Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping | Start of 2.5 | Adopted 2026-12-07 by the Captain with one constant α per absorber zone and group from the input, default 1; no α(ζ) table (§3 2.5) |
 | Proposal 2: build 2.6 and 2.7 before DM1 closes | Build and verify the critical boron search and equilibrium xenon and samarium on verification problems and on the development library (17,280 runs at 1e6, the full branch grid, the library tallies, no reflectors), once DM1.3 has written it under library contract version 2. Only the BEAVRS comparisons (2.8) wait for the production library and the reflector models. Project plan §3, Milestone 2 Prerequisites, changes from "DM1 closed before scope item 6" to "DM1.3 before 2.6 and 2.7 close; DM1 closed and the DM2 node references before 2.8", recorded in Project plan §7 | Keep the Project plan rule: 2.6 and 2.7 start only after DM1.7, which idles the engine work for the length of the production campaign (about 8.6 days of runs on banyan [INFERENCE], DM1 plan §2.5, plus DM1.4, DM1.6 and DM1.7) | Start of 2.6; moot if DM1 has closed by then | Open |
 | Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm | Start of 2.8; whether the bias is computed, when 2.7 closes, so that the depletion runs finish before 2.8 | Open |
 
@@ -560,22 +560,107 @@ exercised; exit status 5 exercised.
 
 ### 2.5 Rod banks
 
-**State.** Not started.
+**State.** Done 2026-12-07 on `milestone-2.5` (from `milestone-2`), merged into `milestone-2`;
+Proposal 3 adopted the same day with one constant α per absorber zone and group, no α(ζ) table;
+contract frozen 2026-12-07 and unchanged at review (every correction implements the frozen
+text; TM §8.1 and §8.2 gained round-off notes, RM-3, RM-6, N-R2-1). Measured at close: rodded
+fraction and mixing within 1e-15 absolute and 1e-14 relative, the limits bit for bit; the
+second core with the AIC bank at step 0 bit-identical with `second_core_rodded_map`, and with
+both banks withdrawn bit-identical with `--no-rod-banks`, in k, every node field and both
+convergence states (dev-gcc, verification tolerances). AIC sweep (release-gcc `a6f7695`, mixing
+unchanged since, 8 threads, production tolerances ε_k 5e-6, L2 5e-5, L∞ 5e-4, fields 5e-4,
+rods 1e-3 K, channel 1e-10; B₄C at 200; every run converged, exit 0):
+
+| AIC step | k | Partly rodded nodes | Passes | Outer iterations | Last δk | Residual |
+|---|---|---|---|---|---|---|
+| 200 | 1.0399246245 | 0 | 9 | 41 | 1.66e-6 | 7.1e-7 |
+| 100 | 1.0315017773 | 0 | 10 | 41 | 1.22e-6 | 4.8e-7 |
+| 95 | 1.0299075866 | 5 | 10 | 41 | 1.32e-6 | 4.9e-7 |
+| 90 | 1.0288373093 | 5 | 10 | 42 | 1.39e-6 | 4.9e-7 |
+| 85 | 1.0280723701 | 5 | 10 | 43 | 1.46e-6 | 5.0e-7 |
+| 80 | 1.0275001670 | 0 | 10 | 43 | 1.51e-6 | 5.1e-7 |
+| 75 | 1.0260887703 | 5 | 11 | 50 | 4.97e-7 | 4.0e-7 |
+| 70 | 1.0251610246 | 5 | 11 | 51 | 4.50e-7 | 4.5e-7 |
+| 65 | 1.0245087140 | 5 | 11 | 52 | 3.57e-7 | 4.7e-7 |
+| 60 | 1.0240273130 | 0 | 11 | 52 | 3.67e-7 | 4.7e-7 |
+| 0 | 1.0220206649 | 0 | 11 | 53 | 1.32e-7 | 1.4e-6 |
+
+Step 200 equals the 2.4 production k 1.039924624460 to ten digits. k is non-increasing; the worth
+of 5 steps shrinks within each 30 cm node and jumps on entering the next (1.59e-3, 1.07e-3,
+7.6e-4, 5.7e-4, then 1.41e-3, …): uncorrected rod cusping, as Proposal 3 expects. The DBC
+checker sets a parent to its highest child, so `ControlRods` is `implemented` while its
+`CuspingCorrection` stays `planned` (milestone 5). Gates: four review rounds, RodReviewPhysics
+approved `d1c1f2b` and RodReviewIO `23dbf4e` (ledger in §9); the clang-tidy findings the first
+closing CI run found in the rod tests were fixed in `d95dc90` (mechanical);
+`python3 -m tools.ci.local_ci` on `d95dc90` passed all 14 steps in 2240.6 s (dev-gcc 269.5 s,
+dev-clang 266.1 s, asan-ubsan-clang 662.3 s, tsan-clang 780.9 s, release-gcc 59.9 s,
+clang-tidy 189.3 s; 1684 tests in each Debug preset, 1687 in release-gcc, none failed).
 
 **Builds.** `RodBanks` (TM §8.1): banks of assemblies, step length, tip elevation at step 0,
 absorber zones (BEAVRS §2.3.5: B₄C above Ag-In-Cd), the rodded fraction (8.1) per node and
 zone. `RoddedMixing` (TM §8.2): (8.2) per zone and group on every reaction cross section and
-on 1/(3D), the radial discontinuity factors mixed with the same weights; w = α ζ with α as in
-Proposal 3, stored between solutions with ζ current. `RodKnob`: constant bank positions; their
-schedules come with milestone 3.
+on 1/(3D), the discontinuity factors of all six faces mixed with the same weights;
+w = α ζ with one constant input α per zone and group (Proposal 3 as adopted). `RodKnob`:
+constant bank positions; their schedules come with milestone 3. The cusping correction
+(`CuspingCorrection`) comes with milestone 5.
 
-**Contract.** Problem input version 3, additive: reactor `rod_banks` (banks, assemblies, step
-length, tip elevation, absorber zones and the rodded input composition of each unrodded one);
-the control signals document holds constant bank positions; settings gain α or α(ζ) per zone
-and group. Output: ζ and w per node and zone.
+**Contract.** The file formats are frozen in the contracts; the engine interfaces below. TM
+§8.1 and §8.2 amended at this freeze: the evaluation of the tip and zone elevations and of the
+node edges, the constant α with w = ζ at ζ ∈ {0, 1}, the convex form of (8.2), the quantities
+it covers and the weights of Σ_12, β_k and λ_k [OURS].
+
+- Problem input format version 3, additive (`docs/contracts/problem_input.md` §6a, §9, §10,
+  written at this freeze): the reactor's optional group `rod_banks`, per bank a name, its
+  assembly positions, the step length (cm), the tip elevation at step 0 (cm from the `z_minus`
+  face), the maximum step, the zone lengths (zone 0 the tip), the rodded input composition of
+  each zone and input composition (−1: unchanged), and the optional flux-weighting factor α per
+  zone and group in (0, 1], default 1. α sits with the bank, not in the settings as this
+  section said before the freeze: every setting is a scalar, and α belongs to an absorber
+  material. The control signals document holds `rod_bank_position` (steps), required exactly
+  when the reactor has banks. Validation item 10 checks the banks; items 11–13 are the
+  operating state, the control signals and the library coverage, which covers every
+  composition taking part in a rodded node. The engine types (`src/nts/io/problem.hpp`):
+  `RodBank` (the members of §6a, cm; `flux_weighting_factor` filled with 1 when absent) and
+  `ControlSignals { std::vector<double> rod_bank_position; }`; `ProblemInput` gains
+  `std::vector<RodBank> rod_banks` and `ControlSignals control_signals`.
+- Rods (`src/nts/xs/control_rods.hpp`): `tip_elevation_cm(bank, s)`, `rodded_fraction(z_b, z_t,
+  z_lo, z_hi)` (TM (8.1)) and `rod_weights(reactor, banks, positions)`, which returns per bank
+  the tip elevation and, for every node at a bank position, ζ_a, the applied w_{a,g} and the
+  rodded composition of each zone, whether the node is partly rodded, and the count of partly
+  rodded nodes. The node edges are the cumulative `width_z` sums in layer order.
+- Cross sections (`src/nts/xs/cross_section_model.hpp`): `evaluate_cross_sections` keeps its
+  signatures and mixes the rodded nodes (problem input contract §6a): the convex form over
+  the compositions taking part, each interpolated at the node's state; D from the mixed
+  1/(3D), the removal after mixing, Σ_f only when every composition taking part has it, the
+  clamp of each axis the first among them in the order unrodded, zone 0, …; a node with one
+  composition taking part takes its interpolated data unchanged. Without rod banks every node
+  is evaluated as before, bit for bit.
+- Output format version 3, additive (`docs/contracts/output.md` §5a): the root group `rods/`
+  with the bank names, positions and tip elevations, ζ and w per zone and node, the count of
+  partly rodded nodes and the rod cusping note, which `urus` also prints (P4);
+  `methods/rod_mixing`. `write_output` gains `const std::optional<RodOutput>& rods`, with
+  `RodOutput` the banks, the positions and the `RodWeights`.
+- Problem input writer (`tools/inputs/problem_input.py`): `RodBank` and
+  `ReactorDocument.rod_banks`, `ControlSignalsDocument.rod_bank_position`; it writes and does
+  not validate.
+- Second core (`tools/inputs/second_core.py`) [OURS]: the input compositions gain `A16-AIC`
+  (4) and `A16-B4C` (5) of the library set `second_core`. Two banks on the zone-2 A16
+  positions of `ROD_BANKS`: `AIC`, one zone of 340 cm of `A16-AIC`; `B4C`, a 20 cm `A16-AIC`
+  tip below 320 cm of `A16-B4C` (after BEAVRS §2.3.5). Both: step 1.5 cm, the tip at step 0 at
+  20 cm (the bottom of the heated length), maximum step 200 (tip at 320 cm, the top of the
+  heated length), α 1, rodded composition only for A16 (−1 for every other composition). The
+  cases `second_core` and `second_core_verification` carry both banks at step 200, fully
+  withdrawn: every fuel node unrodded, so their results do not change. CLI options
+  `--bank-position NAME=STEP` (repeatable) and `--no-rod-banks`; the case
+  `second_core_rodded_map` is `second_core` without banks, its map holding `A16-AIC` at the
+  `AIC` bank's positions in the heated layers 1–12. `verification_core` keeps no banks.
+- Non-goals: the BEAVRS rod inputs (2.8); the cusping correction and the three-node α
+  (milestone 5); rod schedules (milestone 3); any change of the thermal-hydraulic channel by
+  the rods.
 
 **Acceptance.** The rod cases of §5. Every output with a partly rodded node carries the note
-that rod cusping is uncorrected (P4).
+that rod cusping is uncorrected (P4). Every problem input error of contract §10 items 10 and
+12 exercised, and the rodded compositions of item 13.
 
 ### 2.6 Critical boron
 
@@ -664,10 +749,11 @@ production ones; every result carries its convergence state.
 | Feedback off | The end-to-end problems of milestone 1 (IAEA 3D finite difference and hybrid, BEAVRS on the present library) written as version 3 with `feedback` 0, against the outputs of the engine at `5c6d678` from version 2 inputs | Bit-identical k, fluxes, powers and convergence state | Added at the 2.4 freeze: no code path of a stated-state run changes. Checked once on the closing snapshot, recorded in the State |
 | Thread count, coupled | The verification core with `feedback` 1 at 1, 2, 4 and 8 threads | Bit-identical k, fields, channel results and convergence state | Added at the 2.4 freeze: coding standards §6, deterministic reductions |
 | Reflector states and initial shapes | The field exchange on a hand layout: axial reflector nodes below and above, radial reflector nodes with and without a bypass; the flat and cosine shapes against their closed forms | States equal (bit for bit) to the edge or cell state the rule names; shapes 1e-14 relative, their sums P_th within 1e-14 | Added at the 2.4 freeze: copies, and closed-form integrals of a cosine |
-| Rodded fraction | (8.1) by hand: tip on a node boundary, inside a node, two zones in one node, withdrawn above the core | Exact (1e-15 absolute) | Arithmetic on the input elevations |
-| Rodded mixing limits | ζ = 0 and 1 against the unrodded and rodded compositions; flat flux at half insertion against half ΔΣ (TM Appendix C item 5) | 1e-14 relative | One multiply-add per entry |
-| Fully inserted bank | The same core with the rodded composition in the map | Bit-identical k and fluxes | Same cross sections, same solve |
-| k against bank position | Second core, the bank stepped through two nodes | k non-increasing with insertion; the cusp reported, no tolerance | P4: the cusping error is known and uncorrected until milestone 5 |
+| Rodded fraction | (8.1) by hand: tip on a node boundary, inside a node, two zones in one node, withdrawn above the core, a zone reaching below the `z_minus` face; tip elevation z_tip(0) + s Δz_step | Exact (1e-15 absolute) | Arithmetic on the input elevations |
+| Rodded mixing limits | ζ = 0 and 1 against the unrodded and rodded compositions (bit for bit, TM §8.2); flat flux at half insertion against half ΔΣ (TM Appendix C item 5); α ≠ 1 at ζ = 1/2 against w = α/2 by hand, two zones in one node, every quantity of TM §8.2 including the six faces' discontinuity factors | 1e-14 relative; the limits bit for bit | One multiply-add per entry; the limits copy one composition |
+| Fully inserted bank | Second core, bank `AIC` at step 0, against `second_core_rodded_map` (the rodded composition in the map) | Bit-identical k, fluxes, node states and convergence state | Same cross sections, same solve. Added at the 2.5 freeze: bit identity holds at any tolerances, so the production ones are used |
+| Withdrawn banks | Second core with both banks at step 200 against the same core without banks (`--no-rod-banks`) | Bit-identical k, fluxes, node states and convergence state | Added at the 2.5 freeze: a withdrawn bank leaves every fuel node unrodded, and the rods change no other code path |
+| k against bank position | Second core at the production tolerances, bank `AIC` from step 100 to 60 in steps of 5 (tip 170 to 110 cm, through layers 5 and 6), `B4C` at 200 | k non-increasing with insertion; the cusp note present exactly at the positions with the tip inside a node (not steps 60, 80, 100), no tolerance on its size | P4: the cusping error is known and uncorrected until milestone 5. Successive positions differ by tens of pcm [INFERENCE], far above ε_k = 5e-6 |
 | Critical boron, infinite medium | Closed form: k∞ linear in Σ_a(C_B), library data linear in boron | 1e-9 ppm | Multilinear tables reproduce linear data exactly (milestone 1 §5); ε_B = 1e-8 ppm |
 | Critical boron, consistency | A fixed-boron run at the found concentration | |k − k_target| ≤ 1e-10; the found C_B independent of start and worth estimate within 1e-6 ppm | 100 × ε_k and 100 × ε_B |
 | Equilibrium xenon and samarium | (10.3) evaluated in the reference script from the run's node fluxes and data | 1e-12 relative per node | Closed form |
@@ -757,6 +843,10 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-06 | 2.4 implementation-time changes. §3 2.4: the made-up reflector's Σ_a1 is 1e-6 cm⁻¹, not 0 (the library contract requires Σ_a > 0). The verification core's heated layers are 25, 35, 30 and 30 cm: with a 45 cm layer among 30 cm ones the nodal iteration of the hybrid, NEM and ANM kernels diverges on it already with feedback off (fission source not positive after 60–90 outer iterations, 190 dominance-loss faces; finite differences converge; a 40 cm layer converges in 788 outer iterations, uniform fuel or equal layers converge), so the case stays inside what the milestone-1 nodal iteration solves; the observation goes to the Captain at the 2.4 report. The BEAVRS coupled problems set power relaxation 0.5 [OURS]: without relaxation hot full power oscillates (after 200 passes the moderator density changes by 8 % and the Doppler temperature by 24 % per pass); with 0.5 it converges in 13 passes. §5 zero-power row: the core energy balance is not checked at 1e-6 W, where the coolant heat is round-off (about 1e-7 W). |
 | 2026-12-06 | 2.4 review round 1 (two reviewers, snapshot `be42565`): both request changes (blockers B1, T-1); findings and corrections in the 2.4 review ledger below. Problem input contract §6 clarified, format version 3 kept: z_t adds each heated layer's height in metres in layer order, the edges of the channel's cells (B1). The second-core library's made-up reflector carries inv_v1 5e-8 and inv_v2 2.5e-6 s cm⁻¹ [OURS] (not read by a steady solve); the library was regenerated from the committed writer so its `generator_commit` names `f60949c` (it named `c062778…-dirty`), every dataset unchanged. |
 | 2026-12-06 | 2.4 re-review of `acd6465`: both approved, no new blocker; two text slips noted and fixed (TESTS row 25 cited §10 item 8 for item 9; a verification-test comment cited problem input contract §7 for the settings, now §8). 2.4 closed: local CI passed (14 steps, 1844.9 s), State recorded in §3 2.4; merged into `milestone-2`. `FieldExchange`, `SteadyCoupledSolve`, `ConvergenceTest`, the nine coupled-pass steps they need (`ScStart` … `ScFinish`; `ScXenon`, `ScBoron`, `ScLoopInit` stay planned) and `BalanceChecks`, `FieldOutput`, `RunRecord`, the problem-input nodes, `LatticeGeneration`, `CrossSectionModel`, `EigenvalueSolve` and its four changed steps, `CoolantChannel` and `NodeCoolantState` implemented; `Coupling` implemented by the parent rule (`TransientStep`, `TimeStepControl` planned). |
+| 2026-12-07 | Proposal 3 adopted by the Captain with one constant α per absorber zone and group, no α(ζ) table (§1.2). 2.5 started on `milestone-2.5` (from `milestone-2`); contract frozen (§3 2.5): problem input contract §6a and §9 (rod banks, constant positions; validation items renumbered 10–13), output contract §5a; TM §8.1 and §8.2 amended (evaluation of the elevations, constant α, the convex form, the quantities mixed and their group weights). Freeze-time changes: α sits with each bank's absorber zones in the reactor document instead of the settings (§3 2.5); §5 rod rows made concrete for the second core, the row "Withdrawn banks" added. |
+| 2026-12-07 | 2.5 review round 1 (two reviewers, snapshot `a6f7695`): one approves the physics with one test-evidence blocker (RM-1), one requests changes (B1–B5); findings and corrections in the 2.5 review ledger below. No contract change: every correction implements the frozen text. TM §8.1 and §8.2 gain the floating-point limits of the exact-edge and taking-part rules (RM-6, RM-3). |
+| 2026-12-07 | 2.5 re-reviews: round 2 of `d1c1f2b`, the physics reviewer approves (one TM §8.1 wording nit, N-R2-1), the I/O reviewer finds N8–N11 (none a blocker); round 3 of `693b8cd` finds the nit N12; round 4 approves `23dbf4e`. All fixed (ledger below). |
+| 2026-12-07 | 2.5 closed: the first closing local CI run (`ea804d1`) failed at clang-tidy on the rod tests, fixed mechanically in `d95dc90`; the local CI then passed all 14 steps in 2240.6 s. State recorded in §3 2.5; merged into `milestone-2`. `RodBanks`, `RoddedMixing`, `RodKnob` and the nodes 2.5 changed `implemented`; `CuspingCorrection` `planned`. The Captain directed the local CI to test code, not physics: the full-core cases move to release-gcc only, a separate change on `milestone-2`. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -828,3 +918,31 @@ about 4.5e5 at full flow, 15.5 MPa.
 | T-9 | §5 rows (BENCHMARKS agrees with the plan) | The BENCHMARKS tolerance line gave 1e-12 and 1e-10 where §5 and the test use 1e-10 and 1e-8, and named the verification core "the second-core map" | Tolerance and comment rewritten from §5 | — | Fixed |
 | T-10 | — (note) | A test comment said the grids sit at 0.15 m steps | Comment states 0.15 m, then 0.6 m apart | — | Fixed |
 | N1 | — (note) | With `feedback` 1, a Wielandt shift below the floor and a start that fails the thermal hydraulics exit 5, not 2: the settings check runs after the start, which needs the cross sections | None: two independent errors in one input; output §2 does not order them and the run still stops without output naming a real error. Revisit if the solvability check is split | — | Accepted |
+
+**2.5 review ledger** (review of `a6f7695` and re-reviews of `d1c1f2b`, `693b8cd`, `23dbf4e`; all new; none a scope expansion).
+
+| Id | Rule | Evidence | Correction | Regression test | Status |
+|---|---|---|---|---|---|
+| RM-1 | §5 rows "Fully inserted bank" and "Withdrawn banks" (bit-identical k, fluxes, node states and convergence state) | The two end-to-end cases compared k, flux and power, the withdrawn one three convergence values; no node state and no coupled convergence state | Both compare k, every node field, every convergence and coupled-convergence member bit for bit | `SecondCoreEndToEnd.WithdrawnRodBanksLeaveTheSolutionBitIdentical`, `RodBankAtZeroStepsMatchesTheRoddedMapBitForBit` | Fixed |
+| B1 | §10 item 10 (checks needing the compositions skipped when unusable); no out-of-bounds read | With `library_set` missing, K is unknown, a `rodded_composition` of any column count passed and `rod_weights` read `rodded_composition[a][input]` past the row (heap overread during validation) | Rods formed only when K is known; `rod_weights` asserts the index | `RodTest.DoesNotCheckARoddedCompositionWithoutTheInputCompositionCount` | Fixed |
+| B2 | §10 (item-10 entries written `rod bank <b>` before the element entry) | Entries read `index n`, `zone a`, … without the bank | Prefix on every item-10 entry | Seven tests updated; `RodTest.RejectsANonPositiveZoneLengthOfABankOtherThanTheFirst` (bank 1) | Fixed |
+| B3 | §10 ("all of them on every run"; item 10 skips only what needs the map or the compositions; item 12) | Unusable widths dropped every bank check and the positions check; unknown B (bank names with a gap) silenced a missing `rod_bank_position` | Banks read without the widths (positions: type and shape only); positions required, typed, in units and finite when B is unknown | `RodTest.ChecksTheBankWhenTheWidthsAreUnusable`, `RequiresThePositionsOfBanksWithGapsInTheirNames` | Fixed |
+| B4 | §10 (the file is the file that holds the object) | With no control signals document, the missing-positions diagnostic had an empty file | The problem input file | `RodTest.RejectsRodBanksWithoutTheControlSignalsDocument` asserts the file | Fixed |
+| B5 | §3 2.5 Acceptance (every error of items 10 and 12 exercised) | Positions of the wrong shape or type or repeated in one bank, a rodded composition at K, positions of the wrong type or units, an external link, a leading-zero group name, a name not a scalar string, the units of every bank dataset untested | One test each, location, entry and message | The `RodTest` tests added 2026-12-07 (TESTS) | Fixed |
+| N1 | §10 item 12 (type, shape, units, values) | The shape was checked before the type | Type first | `RodTest.RejectsRodBankPositionsThatAreNotFloat64BeforeTheirShape` | Fixed |
+| N2 | §10 item 10 | α went unchecked when `zone_length` was unusable | α read always; its shape against [Z][2] only when Z is known | `RodTest.ChecksTheFluxWeightingWhileTheZoneLengthIsUnusable` | Fixed |
+| RM-2/N3 | Contract §6a (a node's clamp is the first among the compositions taking part, unrodded first) | Correct in code; no set in the tests had a state axis, so no order was pinned | — | Four `RoddedMixingClamps` tests | Fixed |
+| RM-3 | TM §8.2 Evaluation (weight > 0) | Two zones covering a node can sum to 1 − 2⁻⁵³, so the unrodded composition takes part with u_g ≈ 1.1e-16 (its clamp, coverage, Σ_f); the copy rule is unaffected | TM §8.2 states the floating-point reading; no code change | `ControlRodsUnroddedWeight.IsTheExactResidueOfTheZoneSumInZoneOrder` | Fixed |
+| RM-4 | — (note) | A non-acting zone reports ζ with w = 0: as output §5a specifies | None | `ActingZonesCarryAlphaTimesFractionAndNonActingZonesReportOnly` | Accepted |
+| RM-5 | — (note) | Both bounds skipped with an unusable maximum: §10 item 12 as written; finiteness always checked | None | `RodTest.ReportsANotANumberPositionOfABankWithoutAUsableMaximum`, `DoesNotBoundANegativePositionOfABankWithoutAUsableMaximum` (N6) | Accepted |
+| RM-6 | TM §8.1 Evaluation | A zone edge from zone 2 on, or a tip not exactly representable, can miss an equal node edge by one rounding and mark the next node partly rodded; the 2.5 inputs (half-integer cm) are exact | TM §8.1 states the limit; 2.8 builds BEAVRS tips (1.58193 cm steps) to coincide bit for bit | — | Accepted for 2.8 |
+| RM-7 | Coding standards (one rule, one place) | The taking-part rule was written in the mixing and in the coverage check | `unrodded_weight` in the rods module, used by both | As RM-3 | Fixed |
+| RM-8 | — (note) | `rod_weights` recomputed each coupled pass; O(nodes), negligible | None; milestone 3 needs it per time step | — | Accepted |
+| N4 | — (note) | The raw-layout pytest did not check `name` as a scalar string | Asserted | `test_rod_banks_raw_layout_matches_contract_section_6a` | Fixed |
+| N5 | — (note) | No output test of a node reached only by a non-acting zone | Test | `CountsNoPartlyRoddedNodeOfANonActingZone` | Fixed |
+| N-R2-1 | TM §8.1 Evaluation (re-review of `d1c1f2b`, new, from the RM-6 text) | The RM-6 sentence named only zone edges from zone 2 and inexact tips; zone 0's top with tip 0, length 0.3 cm and layers 0.1, 0.2 cm misses the node edge 0.30000000000000004 | Any tip, zone edge or node edge formed from values or sums not exact in binary | — (text) | Fixed |
+| N8 | §10 ("all of them on every run"; item 10 unique positions) (re-review, new, from the B3 correction) | With unusable widths, a negative index and a repeated position went unreported | Negative indices (new message "has a negative index") and repeats checked without the widths; upper bounds and node holding behind widths and map | `RodTest.RejectsANegativeAssemblyIndexWithoutTheWidths`, `RejectsAPositionRepeatedWithinABankWithoutTheWidths`, `RejectsAPositionSharedByTwoBanksWithoutTheWidths` | Fixed |
+| N9 | §10 items 10, 12 (shapes) (re-review, new) | With Z or B unknown, α or the positions of the wrong rank went unreported | Rank checked when the extent is unknown ("is not [n][2]", "is not [n]") | `RodTest.RejectsAFluxWeightingFactorOfTheWrongShapeWithoutZones`, `RejectsRodBankPositionsOfTheWrongRankWithoutTheBankCount` | Fixed |
+| N10 | §10 item 12 (units) (re-review, new) | A wrongly shaped `rod_bank_position` did not report its units | Units checked before the shape return | `RodTest.ReportsTheUnitsAndTheShapeOfRodBankPositions` | Fixed |
+| N11 | §3 2.5 Acceptance (re-review, new) | A bank group as an external link, a dataset named `0`, a missing bank dataset, a non-integer `rodded_composition` and `rod_banks` as a dataset untested | One test each | `RodTest.RejectsARodBankGroupThatIsAnExternalLink`, `RejectsADatasetNamedAsABankGroup`, `RejectsABankWithoutItsStepLength`, `RejectsARoddedCompositionThatIsNotAnIntegerDataset`, `RejectsRodBanksThatAreADataset` | Fixed |
+| N12 | §6a (Z, B ≥ 1), §10 items 10, 12 (re-review of `693b8cd`, new, nit) | With Z or B unknown, α of shape [0][2] or positions of shape [0] passed the rank check | First extent ≥ 1 required ("with n >= 1") | `RodTest.RejectsAnEmptyFluxWeightingFactorWithoutZones`, `RejectsEmptyRodBankPositionsWithoutTheBankCount` | Fixed |

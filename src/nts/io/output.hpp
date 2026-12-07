@@ -12,6 +12,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <array>
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -96,6 +98,24 @@ struct ThermalHydraulicOutput {
     const couple::ThermalHydraulicState& state;
 };
 
+// Output contract §5a and §6 (`methods/rod_mixing`): the rod banks of the run, their positions
+// (steps) and the rod weights they were evaluated with. Present exactly when the reactor has rod
+// banks.
+struct RodOutput {
+    std::span<const RodBank> banks;
+    std::span<const double> positions;
+    const RodWeights& weights;
+};
+
+// Output contract §5a: the cusping note of a run with partly rodded nodes; `urus` prints the same
+// text after the eigenvalue.
+inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {
+    return std::format("rod cusping uncorrected: {} partly rodded nodes mixed with w = alpha zeta "
+                       "and input alpha (TM §8.2); the cusping correction (TM §8.3) comes with "
+                       "milestone 5",
+                       partly_rodded_nodes);
+}
+
 // Writes output contract §3-§6 for `reactor`, `state` and `node_states` (the node states the
 // final cross sections were evaluated at) to `file`: first to a temporary file in the same
 // directory, renamed onto `file` when complete. Returns an error message naming the file on
@@ -104,11 +124,13 @@ struct ThermalHydraulicOutput {
 // state.volume_cm3.size() == node_states.size() == reactor.node_count(); state.adjoint.has_value()
 // == record.adjoint_convergence.has_value(); thermal_hydraulics.has_value() ==
 // record.coupling_options.feedback; record.classification.exit_status is valid, not_converged or
-// clamped.
+// clamped; rods is present exactly when the reactor has rod banks, and then holds at least one
+// bank.
 [[nodiscard]] std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
              const RunRecord& record,
-             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics);
+             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
+             const std::optional<RodOutput>& rods);
 
 } // namespace nts

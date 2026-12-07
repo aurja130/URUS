@@ -5,15 +5,18 @@
 
 Both cores are written with `problem_input.py` against the second-core library
 (`external/BEAVRS_minimal/second_core_library.hdf5`, nodal library format 2, composition set
-`second_core`), with the input compositions `A16`, `B24`, `C31` and `reflector` in that order.
-Both run the steady coupled solve (`feedback` 1, TM §18.2). The verification core is a 5 x 5 x 6
-test at the verification tolerances; the second core is an 11 x 11 x 14 core at the production
-tolerances, whose middle axial zone holds the radial loading. ROD_BANKS are the rod-bank positions
-for milestone 2.5; they are not written into the 2.4 problems.
+`second_core`), with the input compositions `A16`, `B24`, `C31` and `reflector` in that order,
+then `A16-AIC` and `A16-B4C` for the rod banks. Both run the steady coupled solve (`feedback` 1,
+TM §18.2). The verification core is a 5 x 5 x 6 test at the verification tolerances; the second
+core is an 11 x 11 x 14 core at the production tolerances, whose middle axial zone holds the
+radial loading. The second core and the second core at the verification tolerances carry the rod
+banks of milestone 2.5 (ROD_BANKS), withdrawn unless `--bank-position` moves them;
+`second_core_rodded_map` is the second core with A16-AIC at the AIC positions and no banks.
 
 CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
-[--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]` writes
+[--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
+[--bank-position NAME=STEP]... [--no-rod-banks]` writes
 `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's values.
 """
 
@@ -21,7 +24,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
@@ -34,28 +37,57 @@ type Position = tuple[int, int]  # (i, j): x and y index, zero-based (contract �
 
 PROBLEM_FILE: Final = "problem.h5"
 COMPOSITION_SET: Final = "second_core"
-# Input compositions, in the order of the library's set: the map values 0 to 3 index them.
-# The rodded compositions (A16-AIC, A16-B4C) are not bound in 2.4 (see ROD_BANKS).
-INPUT_COMPOSITIONS: Final = ("A16", "B24", "C31", "reflector")
+# Input compositions, in the order of the library's set: the map values 0 to 5 index them.
+# The rodded compositions A16-AIC and A16-B4C are bound by the second cores only.
+INPUT_COMPOSITIONS: Final = ("A16", "B24", "C31", "reflector", "A16-AIC", "A16-B4C")
+VERIFICATION_COMPOSITIONS: Final = INPUT_COMPOSITIONS[:4]
 A16: Final = 0
 B24: Final = 1
 C31: Final = 2
 REFLECTOR: Final = 3
+A16_AIC: Final = 4
+A16_B4C: Final = 5
 EXCLUDED: Final = -1  # composition map value of an excluded position (contract §3)
 
 
-@dataclass(frozen=True)
-class RodBank:
-    """A rod bank of milestone 2.5: the library composition of its rods and its positions."""
+# Rod banks of milestone 2.5 (contract §6a) on the 11 x 11 map of the second core: the steps and
+# the tip of every bank are [OURS] values of this core; zone 0 is the lowest (the tip).
+ROD_STEP_CM: Final = 1.5
+ROD_TIP_AT_STEP_ZERO_CM: Final = 20.0
+ROD_MAXIMUM_STEP: Final = 200.0  # steps: the tip is withdrawn to 320 cm
+ROD_UNCHANGED: Final = -1  # rodded composition of a zone that leaves an input composition as is
+ROD_FLUX_WEIGHT: Final = (1.0, 1.0)  # [OURS] alpha of groups 1 and 2 in every zone
+# Zero-based (i, j) of the AIC rods.
+_AIC_POSITIONS: Final = ((5, 5), (5, 3), (3, 5), (7, 5), (5, 7))
 
-    composition: str  # a library composition of `second_core`, not bound in 2.4
-    positions: tuple[Position, ...]  # zone-2 A16 positions of the second core
+
+def _rodded_row(composition: int) -> tuple[int, ...]:
+    """The rodded row of one zone: `composition` replaces A16 (index 0), the rest are unchanged."""
+    return (composition, *(ROD_UNCHANGED,) * (len(INPUT_COMPOSITIONS) - 1))
 
 
-# Milestone 2.5 rod banks, zero-based (i, j) on the 11 x 11 map of the second core.
+def _rod_bank(
+    name: str,
+    positions: tuple[Position, ...],
+    zone_length_cm: tuple[float, ...],
+    zone_compositions: tuple[int, ...],
+) -> pi.RodBank:
+    """A rod bank at `positions`, one zone per entry of `zone_compositions`, zone 0 the tip."""
+    return pi.RodBank(
+        name=name,
+        assembly_positions=positions,
+        step_length_cm=ROD_STEP_CM,
+        tip_elevation_at_step_zero_cm=ROD_TIP_AT_STEP_ZERO_CM,
+        maximum_step=ROD_MAXIMUM_STEP,
+        zone_length_cm=zone_length_cm,
+        rodded_composition=tuple(_rodded_row(composition) for composition in zone_compositions),
+        flux_weighting_factor=(ROD_FLUX_WEIGHT,) * len(zone_compositions),
+    )
+
+
 ROD_BANKS: Final = (
-    RodBank("A16-AIC", ((5, 5), (5, 3), (3, 5), (7, 5), (5, 7))),
-    RodBank("A16-B4C", ((3, 3), (3, 7), (7, 3), (7, 7))),
+    _rod_bank("AIC", _AIC_POSITIONS, (340.0,), (A16_AIC,)),
+    _rod_bank("B4C", ((3, 3), (3, 7), (7, 3), (7, 7)), (20.0, 320.0), (A16_AIC, A16_B4C)),
 )
 
 # BEAVRS specification (rev. 2.0.2), Section 2: fuel assembly parameters, Table 2 (lattice pitch
@@ -166,6 +198,9 @@ class Overrides:
     initial_power_shape: pi.InitialPowerShape | None = None
     thermal_power_w: float | None = None
     no_bypass: bool = False
+    # bank name -> step
+    bank_positions: Mapping[str, float] = field(default_factory=dict[str, float])
+    no_rod_banks: bool = False
 
 
 NO_OVERRIDES: Final = Overrides()
@@ -178,6 +213,7 @@ class CaseDocuments:
     reactor: pi.ReactorDocument
     state: pi.OperatingState
     settings: pi.SettingsDocument
+    control_signals: pi.ControlSignalsDocument | None = None
 
 
 type CaseBuilder = Callable[[Path, Overrides], CaseDocuments]
@@ -320,6 +356,7 @@ def _reactor(
     heated: tuple[int, int],
     grids_above_heated_m: Sequence[float],
     options: Overrides,
+    input_names: Sequence[str],
 ) -> pi.ReactorDocument:
     """The reactor document: vacuum on every face and on the exterior, one assembly type."""
     size_y, size_x = radial.shape
@@ -339,7 +376,7 @@ def _reactor(
     )
     compositions = tuple(
         pi.InputComposition(library_set=COMPOSITION_SET, library_composition=name)
-        for name in INPUT_COMPOSITIONS
+        for name in input_names
     )
     return pi.ReactorDocument(
         reactor=geometry,
@@ -381,9 +418,12 @@ def _documents(
     thermal_power_w: float,
     core_flow_kg_s: float,
     tolerances: Tolerances,
+    input_names: Sequence[str],
 ) -> CaseDocuments:
     """The documents of a coupled core: the reactor, its operating state and its settings."""
-    reactor = _reactor(library, radial, layers, layer_cm, heated, grids_above_heated_m, options)
+    reactor = _reactor(
+        library, radial, layers, layer_cm, heated, grids_above_heated_m, options, input_names
+    )
     state = pi.OperatingState(
         thermal_power_w=_pick(options.thermal_power_w, thermal_power_w),
         boron_ppm=BORON_PPM,
@@ -411,16 +451,53 @@ def _verification_core(library: Path, options: Overrides) -> CaseDocuments:
         thermal_power_w=VERIFICATION_POWER_W,
         core_flow_kg_s=VERIFICATION_FLOW_KG_S,
         tolerances=VERIFICATION_TOLERANCES,
+        input_names=VERIFICATION_COMPOSITIONS,
     )
 
 
-def _second_core_with(library: Path, options: Overrides, tolerances: Tolerances) -> CaseDocuments:
-    """The 11 x 11 x 14 second core: A16 in zones 1 and 3, the radial loading in zone 2."""
+def _with_aic(layer: NDArray[np.int64]) -> NDArray[np.int64]:
+    """A copy of an axial layer with A16-AIC at the AIC positions (rodded map)."""
+    mapped = layer.copy()
+    for i, j in _AIC_POSITIONS:
+        mapped[j, i] = A16_AIC  # [y][x]
+    return mapped
+
+
+def _with_rod_banks(documents: CaseDocuments, options: Overrides) -> CaseDocuments:
+    """The documents with the rod banks of ROD_BANKS, each at its step (withdrawn by default)."""
+    if options.no_rod_banks:
+        return documents
+    steps = tuple(options.bank_positions.get(bank.name, bank.maximum_step) for bank in ROD_BANKS)
+    return replace(
+        documents,
+        reactor=replace(documents.reactor, rod_banks=ROD_BANKS),
+        control_signals=pi.ControlSignalsDocument(rod_bank_position=steps),
+    )
+
+
+def _second_core_with(
+    library: Path,
+    options: Overrides,
+    tolerances: Tolerances,
+    *,
+    rodded_map: bool = False,
+) -> CaseDocuments:
+    """The 11 x 11 x 14 second core: A16 in zones 1 and 3, the radial loading in zone 2.
+
+    The rod banks are added unless `rodded_map`, which maps A16-AIC at the AIC positions of the
+    heated layers instead and carries no banks.
+    """
     radial = _second_core_radial()
     reflector = _reflector_layer(radial)
     a16 = _a16_layer(radial)
     layers = [reflector, *([a16] * 3), *([radial] * 6), *([a16] * 3), reflector]
-    return _documents(
+    if rodded_map:
+        heated_first, heated_last = SECOND_CORE_HEATED
+        layers = [
+            _with_aic(layer) if heated_first <= k <= heated_last else layer
+            for k, layer in enumerate(layers)
+        ]
+    documents = _documents(
         library,
         options,
         radial=radial,
@@ -431,7 +508,9 @@ def _second_core_with(library: Path, options: Overrides, tolerances: Tolerances)
         thermal_power_w=SECOND_CORE_POWER_W,
         core_flow_kg_s=SECOND_CORE_FLOW_KG_S,
         tolerances=tolerances,
+        input_names=INPUT_COMPOSITIONS,
     )
+    return documents if rodded_map else _with_rod_banks(documents, options)
 
 
 def _second_core(library: Path, options: Overrides) -> CaseDocuments:
@@ -442,6 +521,11 @@ def _second_core(library: Path, options: Overrides) -> CaseDocuments:
 def _second_core_verification(library: Path, options: Overrides) -> CaseDocuments:
     """The second core at the verification tolerances (the symmetry check)."""
     return _second_core_with(library, options, VERIFICATION_TOLERANCES)
+
+
+def _second_core_rodded_map(library: Path, options: Overrides) -> CaseDocuments:
+    """The second core with A16-AIC at the AIC positions of the heated layers, and no banks."""
+    return _second_core_with(library, options, PRODUCTION_TOLERANCES, rodded_map=True)
 
 
 def _missing_thermal_hydraulics(library: Path, options: Overrides) -> CaseDocuments:
@@ -463,6 +547,7 @@ def _missing_core_flow(library: Path, options: Overrides) -> CaseDocuments:
 CASES: Final[dict[str, CaseBuilder]] = {
     "verification_core": _verification_core,
     "second_core": _second_core,
+    "second_core_rodded_map": _second_core_rodded_map,
     "second_core_verification": _second_core_verification,
     "missing_thermal_hydraulics": _missing_thermal_hydraulics,
     "invalid_coupling_option": _invalid_coupling_option,
@@ -484,15 +569,35 @@ def write_case(
         known = ", ".join(sorted(CASES))
         raise ValueError(f"unknown case {case_name!r}; known cases: {known}")
     documents = CASES[case_name](library.resolve(), options)
+    banks = {bank.name for bank in documents.reactor.rod_banks}
+    if options.no_rod_banks and options.bank_positions:
+        raise ValueError("--bank-position and --no-rod-banks cannot be combined")
+    for name in options.bank_positions:
+        if name not in banks:
+            known = ", ".join(sorted(banks)) or "none"
+            raise ValueError(f"case {case_name!r} has no rod bank {name!r}; known banks: {known}")
     output_dir.mkdir(parents=True, exist_ok=True)
     problem_path = output_dir / PROBLEM_FILE
     problem = pi.ProblemInput(
         reactor=documents.reactor,
         operating_state=pi.OperatingStateDocument(operating_state=documents.state),
         settings=documents.settings,
+        control_signals=documents.control_signals,
     )
     pi.write_problem_input(problem, problem_path)
     return problem_path
+
+
+def _bank_position(text: str) -> tuple[str, float]:
+    """A `NAME=STEP` option value: the rod bank name and its step."""
+    name, separator, step = text.partition("=")
+    if not separator or not name:
+        raise argparse.ArgumentTypeError(f"expected NAME=STEP, got {text!r}")
+    try:
+        value = float(step)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"expected NAME=STEP, got {text!r}") from error
+    return name, value
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -517,6 +622,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--thermal-power-w", type=float)
     parser.add_argument("--no-bypass", action="store_true")
+    parser.add_argument(
+        "--bank-position",
+        action="append",
+        type=_bank_position,
+        metavar="NAME=STEP",
+        help="position of a rod bank in steps, repeatable; the banks are withdrawn by default",
+    )
+    parser.add_argument("--no-rod-banks", action="store_true")
     args = parser.parse_args(argv)
     options = Overrides(
         kernel=args.kernel,
@@ -525,8 +638,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         initial_power_shape=args.initial_power_shape,
         thermal_power_w=args.thermal_power_w,
         no_bypass=args.no_bypass,
+        bank_positions=dict(args.bank_position or ()),
+        no_rod_banks=args.no_rod_banks,
     )
-    print(write_case(args.case, args.output_dir, args.library, options))
+    try:
+        print(write_case(args.case, args.output_dir, args.library, options))
+    except ValueError as error:
+        parser.error(str(error))
     return 0
 
 

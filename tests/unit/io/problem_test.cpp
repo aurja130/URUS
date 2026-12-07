@@ -282,7 +282,7 @@ TEST_F(ProblemTest, RejectsADocumentWhoseFormatVersionIsUnsupported) {
 TEST_F(ProblemTest, ReportsTheDefectsOfThreeSectionsInContractOrder) {
     // Geometry (§3): width_x[1] is not positive.
     problem().groups["reactor"].groups["geometry"].datasets["width_x"].numbers[1] = -1.0;
-    // Operating state (§7): boron is not non-negative. Checked after the settings (§10 item 10).
+    // Operating state (§7): boron is not non-negative. Checked after the settings (§10 item 11).
     problem().groups["operating_state"].datasets["boron"] = float64_scalar(-1.0, "ppm");
     // Settings (§8): an unknown kernel.
     FixtureGroup& settings = problem().groups["settings"];

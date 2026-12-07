@@ -167,6 +167,70 @@ void print_convergence_state(const H5::Group& root) {
                  scalar_int(coupled, "zircaloy_clamped_rings"));
 }
 
+// Two fields of the same size are equal, with NaN (the excluded positions) equal to NaN.
+void expect_same_values(const std::vector<double>& actual, const std::vector<double>& expected,
+                        const std::string& name) {
+    ASSERT_EQ(actual.size(), expected.size()) << name;
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+        if (std::isnan(expected[i])) {
+            EXPECT_TRUE(std::isnan(actual[i])) << name << " at " << i;
+        } else {
+            EXPECT_EQ(actual[i], expected[i]) << name << " at " << i;
+        }
+    }
+}
+
+// A scalar double of two runs, equal bit for bit (NaN equal to NaN).
+void expect_same_scalar(const H5::Group& actual, const H5::Group& expected,
+                        const std::string& name) {
+    expect_same_values({scalar_double(actual, name)}, {scalar_double(expected, name)}, name);
+}
+
+// The solution of two runs, equal bit for bit: k_eff, every node field of output contract §5 and
+// every convergence dataset of §6 (the coupled one with feedback 1).
+void expect_same_solution(const H5::Group& actual, const H5::Group& expected) {
+    expect_same_scalar(actual.openGroup("eigenvalue"), expected.openGroup("eigenvalue"), "k_eff");
+    const H5::Group actual_fields = actual.openGroup("fields");
+    const H5::Group expected_fields = expected.openGroup("fields");
+    for (const std::string name :
+         {"flux", "power", "power_density", "doppler_temperature", "moderator_temperature",
+          "moderator_density", "boron", "fuel_centreline_temperature", "fuel_surface_temperature",
+          "clad_surface_temperature"}) {
+        expect_same_values(doubles(actual_fields, name), doubles(expected_fields, name), name);
+    }
+
+    const H5::Group actual_record = actual.openGroup("run_record");
+    const H5::Group expected_record = expected.openGroup("run_record");
+    const H5::Group actual_convergence = actual_record.openGroup("convergence");
+    const H5::Group expected_convergence = expected_record.openGroup("convergence");
+    for (const std::string name : {"converged", "outer_iterations", "inner_iterations",
+                                   "nodal_updates", "skipped_face_updates", "dominance_loss_faces",
+                                   "eigenvalue_bracket_proven", "non_positive_flux_entries"}) {
+        EXPECT_EQ(scalar_int(actual_convergence, name), scalar_int(expected_convergence, name))
+            << name;
+    }
+    for (const std::string name :
+         {"eigenvalue_change", "fission_source_l2_change", "fission_source_linf_change", "residual",
+          "coupling_correction_change", "eigenvalue_lower_bound", "eigenvalue_upper_bound",
+          "largest_coupling_correction_ratio"}) {
+        expect_same_scalar(actual_convergence, expected_convergence, name);
+    }
+    const H5::Group actual_coupled = actual_record.openGroup("coupled_convergence");
+    const H5::Group expected_coupled = expected_record.openGroup("coupled_convergence");
+    for (const std::string name :
+         {"coupled_passes", "fields_converged", "flow_iterations", "channel_sweeps",
+          "fuel_rod_iterations", "uo2_clamped_rings", "zircaloy_clamped_rings",
+          "friction_out_of_range", "dittus_boelter_out_of_range", "thom_out_of_range",
+          "two_phase_cells", "nucleate_boiling_cells"}) {
+        EXPECT_EQ(scalar_int(actual_coupled, name), scalar_int(expected_coupled, name)) << name;
+    }
+    for (const std::string name :
+         {"moderator_density_change", "doppler_temperature_change", "flow_change",
+          "pressure_drop_spread", "channel_pressure_change", "fuel_rod_temperature_change"}) {
+        expect_same_scalar(actual_coupled, expected_coupled, name);
+    }
+}
+
 class SecondCoreEndToEnd : public testing::Test {
 protected:
     void SetUp() override {
@@ -183,18 +247,34 @@ protected:
         static_cast<void>(fs::remove_all(root_, ignored));
     }
 
-    // Writes the case `case_name` of tools/inputs/second_core.py into root_/<case_name>, against
+    // Writes the case `case_name` of tools/inputs/second_core.py into root_/<directory>, against
     // the second-core library, with the writer's `options`. Returns the problem input's path
     // relative to root_.
-    std::string write_second_core(const std::string& case_name, const std::string& options) {
+    std::string write_case(const std::string& case_name, const std::string& directory,
+                           const std::string& options) {
         const std::string command =
             std::format("cd {} && {} -m tools.inputs.second_core {} {} --library {} {}",
                         shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE), case_name,
-                        shell_quote((root_ / case_name).string()),
+                        shell_quote((root_ / directory).string()),
                         shell_quote(NTS_SECOND_CORE_LIBRARY), options);
-        const RunResult written = run_shell(command, "write_" + case_name);
+        const RunResult written = run_shell(command, "write_" + directory);
         EXPECT_EQ(written.status, status_ok) << written.err;
-        return case_name + "/" + std::string(problem_file);
+        return directory + "/" + std::string(problem_file);
+    }
+
+    // The case `case_name` written into root_/<case_name>.
+    std::string write_second_core(const std::string& case_name, const std::string& options) {
+        return write_case(case_name, case_name, options);
+    }
+
+    // Writes the case into root_/<directory> with the writer's `options` and runs urus on it, the
+    // output being root_/<directory>.h5.
+    RunResult solve(const std::string& case_name, const std::string& directory,
+                    const std::string& options) {
+        const std::string input = write_case(case_name, directory, options);
+        return run_urus(std::format("{} -o {}.h5 --threads {}", shell_quote(input), directory,
+                                    NTS_TEST_THREADS),
+                        directory);
     }
 
     // Runs urus from root_, the working directory, with `arguments` as given.
@@ -320,12 +400,78 @@ TEST_F(SecondCoreEndToEnd, MissingThermalHydraulicsExitsTwo) {
 }
 
 TEST_F(SecondCoreEndToEnd, MissingCoreFlowExitsTwo) {
-    // Problem input contract §10 item 10: the operating state with feedback 1 holds core_flow.
+    // Problem input contract §10 item 11: the operating state with feedback 1 holds core_flow.
     const std::string input = write_second_core("missing_core_flow", "");
     const RunResult run = run_urus(std::format("{} -o missing_core_flow.h5", shell_quote(input)),
                                    "missing_core_flow");
     EXPECT_EQ(run.status, status_rejected) << run.err;
     expect_no_output(run, "missing_core_flow.h5", "core_flow: dataset is missing");
+}
+
+TEST_F(SecondCoreEndToEnd, WithdrawnRodBanksLeaveTheSolutionBitIdentical) {
+    // TM §8.2: a bank whose tip lies above the core rods no node, so the run is that of the core
+    // without banks, bit for bit; only the /rods/ group (output contract §5a) is added.
+    const RunResult with_banks =
+        solve("second_core", "withdrawn", "--bank-position AIC=200 --bank-position B4C=200");
+    const RunResult without_banks = solve("second_core", "no_banks", "--no-rod-banks");
+    ASSERT_EQ(with_banks.status, status_ok) << with_banks.err;
+    ASSERT_EQ(without_banks.status, status_ok) << without_banks.err;
+
+    const H5::H5File withdrawn_file((root_ / "withdrawn.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File plain_file((root_ / "no_banks.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group withdrawn = withdrawn_file.openGroup("/");
+    const H5::Group plain = plain_file.openGroup("/");
+    EXPECT_TRUE(withdrawn.nameExists("rods"));
+    EXPECT_FALSE(plain.nameExists("rods"));
+
+    expect_same_solution(withdrawn, plain);
+}
+
+TEST_F(SecondCoreEndToEnd, RodBankAtZeroStepsMatchesTheRoddedMapBitForBit) {
+    // TM Eq. (8.1): AIC at step 0 has its tip at 20 cm, so its zone fully covers layers 1 to 12
+    // at the AIC positions, where the rodded map of the core has the A16-AIC composition with
+    // w = 1; the mixing of one participant is the composition itself (TM §8.2).
+    const RunResult banked =
+        solve("second_core", "aic_zero", "--bank-position AIC=0 --bank-position B4C=200");
+    const RunResult mapped = solve("second_core_rodded_map", "rodded_map", "");
+    ASSERT_EQ(banked.status, status_ok) << banked.err;
+    ASSERT_EQ(mapped.status, status_ok) << mapped.err;
+
+    const H5::H5File banked_file((root_ / "aic_zero.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File mapped_file((root_ / "rodded_map.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group banked_root = banked_file.openGroup("/");
+    const H5::Group mapped_root = mapped_file.openGroup("/");
+    expect_same_solution(banked_root, mapped_root);
+}
+
+TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded) {
+    // TM §8.2 without the cusping correction of TM §8.3: insertion lowers k monotonically, and
+    // the cusping note (output contract §5a) appears exactly when a node is partly rodded. The
+    // tip is at a node edge at steps 60, 80 and 100 (tips at 110, 140 and 170 cm), so no node is
+    // partly rodded there.
+    std::vector<double> k_values;
+    for (int step = 100; step >= 60; step -= 5) {
+        const std::string directory = std::format("aic_{}", step);
+        const RunResult run =
+            solve("second_core", directory,
+                  std::format("--bank-position AIC={} --bank-position B4C=200", step));
+        ASSERT_EQ(run.status, status_ok) << run.err;
+
+        const H5::H5File file((root_ / (directory + ".h5")).string(), H5F_ACC_RDONLY);
+        const H5::Group root = file.openGroup("/");
+        k_values.push_back(scalar_double(root.openGroup("eigenvalue"), "k_eff"));
+
+        const H5::Group rods = root.openGroup("rods");
+        const bool partly_rodded = scalar_int(rods, "partly_rodded_nodes") > 0;
+        const bool at_node_edge = step == 60 || step == 80 || step == 100;
+        EXPECT_EQ(partly_rodded, !at_node_edge) << "step " << step;
+        EXPECT_EQ(rods.nameExists("cusping_note"), partly_rodded) << "step " << step;
+        EXPECT_EQ(run.out.contains("rod cusping uncorrected:"), partly_rodded)
+            << "step " << step << ": " << run.out;
+    }
+    for (std::size_t i = 1; i < k_values.size(); ++i) {
+        EXPECT_LE(k_values[i], k_values[i - 1]) << "step " << (100 - (5 * static_cast<int>(i)));
+    }
 }
 
 } // namespace

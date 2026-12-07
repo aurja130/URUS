@@ -220,16 +220,84 @@ def test_bypass_area_and_perimeter_scale_with_the_reflector_ring(tmp_path: Path)
     assert thermal.bypass_wetted_perimeter_m == pytest.approx(0.3 * ring)
 
 
-def test_rod_banks_are_mirror_symmetric_zone_2_a16_positions() -> None:
+_AIC_POSITIONS: Final = ((5, 5), (5, 3), (3, 5), (7, 5), (5, 7))
+_B4C_POSITIONS: Final = ((3, 3), (3, 7), (7, 3), (7, 7))
+
+
+def _usage_error(tmp_path: Path, case: str, *options: str) -> int:
+    with pytest.raises(SystemExit) as info:
+        sc.main([case, str(tmp_path / "out"), "--library", str(_library(tmp_path)), *options])
+    return int(cast("int", info.value.code))
+
+
+def test_rod_banks_are_mirror_symmetric_zone_2_fuel_positions(tmp_path: Path) -> None:
     fuel = _fuel_positions()
-    for bank in sc.ROD_BANKS:
-        positions = set(bank.positions)
+    banks = _read(tmp_path, "second_core").reactor.rod_banks
+    assert {bank.name: set(bank.assembly_positions) for bank in banks} == {
+        "AIC": set(_AIC_POSITIONS),
+        "B4C": set(_B4C_POSITIONS),
+    }
+    for bank in banks:
+        positions = set(bank.assembly_positions)
         assert positions <= fuel
-        mirrored_x = {(10 - i, j) for i, j in positions}
-        mirrored_y = {(i, 10 - j) for i, j in positions}
-        assert positions == mirrored_x
-        assert positions == mirrored_y
-    assert {b.composition for b in sc.ROD_BANKS} == {"A16-AIC", "A16-B4C"}
+        assert positions == {(10 - i, j) for i, j in positions}
+        assert positions == {(i, 10 - j) for i, j in positions}
+
+
+def test_rod_bank_geometry_and_rodded_rows_follow_section_6a(tmp_path: Path) -> None:
+    banks = {bank.name: bank for bank in _read(tmp_path, "second_core").reactor.rod_banks}
+    aic, b4c = banks["AIC"], banks["B4C"]
+    assert aic.zone_length_cm == (340.0,)
+    assert aic.rodded_composition == ((4, -1, -1, -1, -1, -1),)
+    assert b4c.zone_length_cm == (20.0, 320.0)
+    assert b4c.rodded_composition == ((4, -1, -1, -1, -1, -1), (5, -1, -1, -1, -1, -1))
+    for bank in (aic, b4c):
+        assert bank.step_length_cm == 1.5
+        assert bank.tip_elevation_at_step_zero_cm == 20.0
+        assert bank.maximum_step == 200.0
+        assert bank.flux_weighting_factor == ((1.0, 1.0),) * len(bank.zone_length_cm)
+
+
+@pytest.mark.parametrize("case", ["second_core", "second_core_verification"])
+def test_rod_banks_are_withdrawn_at_maximum_step_by_default(tmp_path: Path, case: str) -> None:
+    problem = _read(tmp_path, case)
+    assert [bank.name for bank in problem.reactor.rod_banks] == ["AIC", "B4C"]
+    assert problem.control_signals == pi.ControlSignalsDocument(rod_bank_position=(200.0, 200.0))
+
+
+def test_bank_position_option_moves_only_its_bank(tmp_path: Path) -> None:
+    base = _read(tmp_path, "second_core")
+    moved = _read(tmp_path, "second_core", "--bank-position", "B4C=30")
+    assert _differences(base, moved) == {"control_signals/rod_bank_position"}
+    assert moved.control_signals == pi.ControlSignalsDocument(rod_bank_position=(200.0, 30.0))
+
+
+def test_no_rod_banks_option_writes_neither_banks_nor_positions(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core", "--no-rod-banks")
+    assert problem.reactor.rod_banks == ()
+    assert problem.control_signals is None
+
+
+def test_rodded_map_changes_only_a16_aic_at_aic_positions_in_heated_layers(
+    tmp_path: Path,
+) -> None:
+    base = _map(_read(tmp_path, "second_core"))
+    rodded_problem = _read(tmp_path, "second_core_rodded_map")
+    rodded = _map(rodded_problem)
+    changed = base != rodded
+    assert {tuple(int(v) for v in index) for index in np.argwhere(changed)} == {
+        (k, j, i) for k in range(1, 13) for i, j in _AIC_POSITIONS
+    }
+    assert np.all(rodded[changed] == sc.A16_AIC)
+    assert rodded_problem.reactor.rod_banks == ()
+    assert rodded_problem.control_signals is None
+
+
+def test_bank_options_reject_invalid_combinations_with_usage_error(tmp_path: Path) -> None:
+    assert _usage_error(tmp_path, "second_core", "--bank-position", "NOPE=10") == 2
+    assert _usage_error(tmp_path, "verification_core", "--bank-position", "AIC=10") == 2
+    assert _usage_error(tmp_path, "second_core", "--bank-position", "AIC=10", "--no-rod-banks") == 2
+    assert _usage_error(tmp_path, "second_core", "--bank-position", "AIC") == 2
 
 
 # --- verification core -------------------------------------------------------------------------

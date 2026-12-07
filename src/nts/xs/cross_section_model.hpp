@@ -5,7 +5,8 @@
 #pragma once
 
 // The cross-section model: node data interpolated from the library at the node state
-// (TM §7.1, §7.2, §7.4 steps 1 and 4; rods and poisons are not modelled yet).
+// (TM §7.1, §7.2, §7.4 steps 1 and 4), mixed at the rodded nodes (TM §8.2); poisons are not
+// modelled yet.
 
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
@@ -44,6 +45,7 @@ using StateClamps = std::array<ClampSide, state_axis_count>;
 
 struct InterpolatedComposition {
     NodeCrossSections cross_sections;
+    std::array<double, energy_group_count> inverse_three_diffusion_per_cm{}; // 1/(3D_g) (TM §7.1)
     StateClamps clamps{};
 };
 

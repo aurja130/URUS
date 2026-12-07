@@ -13,6 +13,7 @@
 #include "nts/solve/steady_state.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -215,7 +217,7 @@ std::expected<void, std::string> write_test(const std::filesystem::path& file,
                                             const nts::SteadyState& state,
                                             const nts::RunRecord& record) {
     const std::vector<nts::NodeState> nodes = test_node_states(reactor);
-    return nts::write_output(file, reactor, state, nodes, record, std::nullopt);
+    return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt);
 }
 
 // Writes the output of a feedback 1 run with the given layout and thermal-hydraulic results.
@@ -226,7 +228,8 @@ std::expected<void, std::string> write_coupled(const std::filesystem::path& file
                                                const nts::couple::CoreLayout& layout,
                                                const nts::couple::ThermalHydraulicState& thermal) {
     const nts::ThermalHydraulicOutput output{.layout = layout, .state = thermal};
-    return nts::write_output(file, reactor, state, thermal.node_states, record, output);
+    return nts::write_output(file, reactor, state, thermal.node_states, record, output,
+                             std::nullopt);
 }
 
 std::int64_t int_attribute(const H5::H5Object& object, const char* name) {
@@ -1263,4 +1266,170 @@ TEST(RunRecord, ConvergenceRatioIsTheForwardValueAndZeroForTheAdjoint) {
     EXPECT_EQ(double_dataset(run_record.openGroup("adjoint_convergence"),
                              "largest_coupling_correction_ratio"),
               0.0);
+}
+
+namespace {
+
+// Two rod banks of the test reactor (three by two by two nodes of 1 cm): "A" in one zone at
+// assembly (0, 0) and "B" in two zones at (1, 0), the upper zone of B acting on no composition.
+// Position (2, 0) holds no bank. At the positions {0.5, 1.0} the tips lie at 0.5 cm and 1.0 cm:
+// A covers [0.5, 1.5] (ζ = 1/2 in both layers, w = ζ); B's zone 0 covers [1.0, 1.5] (ζ = 1/2 in
+// layer 1, w = 0.5 ζ = 1/4) and its zone 1 covers [1.5, 2.5] (ζ = 1/2 in layer 1, w = 0).
+std::vector<nts::RodBank> rod_test_banks() {
+    const nts::RodBank a{.name = "A",
+                         .assembly_positions = {{0, 0}},
+                         .step_length_cm = 1.0,
+                         .tip_elevation_at_step_zero_cm = 0.0,
+                         .maximum_step = 10.0,
+                         .zone_length_cm = {1.0},
+                         .rodded_composition = {{0}},
+                         .flux_weighting_factor = {{1.0, 1.0}}};
+    const nts::RodBank b{.name = "B",
+                         .assembly_positions = {{1, 0}},
+                         .step_length_cm = 1.0,
+                         .tip_elevation_at_step_zero_cm = 0.0,
+                         .maximum_step = 10.0,
+                         .zone_length_cm = {0.5, 1.0},
+                         .rodded_composition = {{0}, {-1}},
+                         .flux_weighting_factor = {{0.5, 0.5}, {1.0, 1.0}}};
+    return {a, b};
+}
+
+} // namespace
+
+TEST(RodOutput, WritesBanksFractionsAndWeightsOfEveryNode) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::RodBank> banks = rod_test_banks();
+    const std::vector<double> positions{0.5, 1.0};
+    const nts::RodWeights weights = nts::rod_weights(reactor, banks, positions);
+    const nts::RodOutput rods{.banks = banks, .positions = positions, .weights = weights};
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(
+        nts::write_output(file, reactor, state, nodes, test_record(state, {}), std::nullopt, rods)
+            .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group group = h5.openGroup("rods");
+    EXPECT_EQ(string_array(group, "bank_name", 2), (std::vector<std::string>{"A", "B"}));
+    EXPECT_EQ(double_array(group, "bank_position", 2), positions);
+    EXPECT_EQ(string_attribute(group.openDataSet("bank_position"), "units"), "1");
+    EXPECT_EQ(double_array(group, "tip_elevation", 2), (std::vector<double>{0.5, 1.0}));
+    EXPECT_EQ(string_attribute(group.openDataSet("tip_elevation"), "units"), "cm");
+
+    constexpr std::size_t zone_max = 2;
+    EXPECT_EQ(dims_of(group.openDataSet("rodded_fraction")),
+              (std::vector<hsize_t>{zone_max, 2, 2, 3}));
+    EXPECT_EQ(dims_of(group.openDataSet("flux_weight")),
+              (std::vector<hsize_t>{zone_max, nts::energy_group_count, 2, 2, 3}));
+    EXPECT_EQ(string_attribute(group.openDataSet("rodded_fraction"), "units"), "1");
+    EXPECT_EQ(string_attribute(group.openDataSet("flux_weight"), "units"), "1");
+
+    // Positions (k * 2 + j) * 3 + i: A at 0 and 6, B at 1 and 7, no bank at 2, 3, 4, 5, 8, 9, 10;
+    // 11 excluded. Zone 1 of A does not exist and is 0.
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<double> expected_fraction{
+        0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.0, nan, // zone 0
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, nan, // zone 1
+    };
+    const std::vector<double> zone_0_weight{0.5, 0.0,  0.0, 0.0, 0.0, 0.0,
+                                            0.5, 0.25, 0.0, 0.0, 0.0, nan};
+    const std::vector<double> zone_1_weight{0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                            0.0, 0.0, 0.0, 0.0, 0.0, nan};
+    std::vector<double> expected_weight;
+    for (const std::vector<double>* zone : {&zone_0_weight, &zone_1_weight}) {
+        for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+            expected_weight.insert(expected_weight.end(), zone->begin(), zone->end());
+        }
+    }
+    const auto expect_same = [](const std::vector<double>& actual,
+                                const std::vector<double>& expected) {
+        ASSERT_EQ(actual.size(), expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            if (std::isnan(expected[i])) {
+                EXPECT_TRUE(std::isnan(actual[i])) << "entry " << i;
+            } else {
+                EXPECT_EQ(actual[i], expected[i]) << "entry " << i;
+            }
+        }
+    };
+    expect_same(double_array(group, "rodded_fraction", zone_max * position_count),
+                expected_fraction);
+    expect_same(
+        double_array(group, "flux_weight", zone_max * nts::energy_group_count * position_count),
+        expected_weight);
+
+    // A's two nodes and B's upper node hold an acting zone of 0 < ζ < 1.
+    EXPECT_EQ(int_dataset(group, "partly_rodded_nodes"), 3);
+    EXPECT_EQ(string_dataset(group, "cusping_note"),
+              "rod cusping uncorrected: 3 partly rodded nodes mixed with w = alpha zeta and input "
+              "alpha (TM §8.2); the cusping correction (TM §8.3) comes with milestone 5");
+
+    const H5::Group methods = h5.openGroup("run_record").openGroup("methods");
+    EXPECT_EQ(string_dataset(methods, "rod_mixing"),
+              "rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant "
+              "input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction");
+}
+
+TEST(RodOutput, WritesNoCuspingNoteWithoutPartlyRoddedNodes) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::RodBank> banks = rod_test_banks();
+    // Both tips at the top face: no node is rodded.
+    const std::vector<double> positions{2.0, 2.0};
+    const nts::RodWeights weights = nts::rod_weights(reactor, banks, positions);
+    const nts::RodOutput rods{.banks = banks, .positions = positions, .weights = weights};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
+                                  test_record(state, {}), std::nullopt, rods)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group group = h5.openGroup("rods");
+    EXPECT_EQ(int_dataset(group, "partly_rodded_nodes"), 0);
+    EXPECT_FALSE(group.nameExists("cusping_note"));
+    EXPECT_TRUE(h5.openGroup("run_record").openGroup("methods").nameExists("rod_mixing"));
+}
+
+// A zone whose rodded composition is -1 for the node's input composition does not act there, so
+// its partly inserted tip makes no partly rodded node and no cusping note.
+TEST(RodOutput, CountsNoPartlyRoddedNodeOfANonActingZone) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::RodBank> banks{nts::RodBank{.name = "B",
+                                                       .assembly_positions = {{1, 0}},
+                                                       .step_length_cm = 1.0,
+                                                       .tip_elevation_at_step_zero_cm = 0.0,
+                                                       .maximum_step = 10.0,
+                                                       .zone_length_cm = {1.0},
+                                                       .rodded_composition = {{-1}},
+                                                       .flux_weighting_factor = {{1.0, 1.0}}}};
+    const std::vector<double> positions{0.5};
+    const nts::RodWeights weights = nts::rod_weights(reactor, banks, positions);
+    const nts::RodOutput rods{.banks = banks, .positions = positions, .weights = weights};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
+                                  test_record(state, {}), std::nullopt, rods)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group group = h5.openGroup("rods");
+    EXPECT_EQ(int_dataset(group, "partly_rodded_nodes"), 0);
+    EXPECT_FALSE(group.nameExists("cusping_note"));
+}
+
+TEST(RodOutput, WritesNoRodsGroupAndNoMixingMethodWithoutRods) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    EXPECT_FALSE(h5.nameExists("rods"));
+    EXPECT_FALSE(h5.openGroup("run_record").openGroup("methods").nameExists("rod_mixing"));
 }

@@ -24,6 +24,7 @@ add_executable(nts_unit_tests
     io/problem_document_test.cpp
     io/problem_geometry_test.cpp
     io/problem_position_test.cpp
+    io/problem_rods_test.cpp
     io/problem_state_test.cpp
     io/problem_test.cpp
     io/problem_thermal_hydraulics_test.cpp
@@ -45,6 +46,7 @@ add_executable(nts_unit_tests
     th/iapws_transport_test.cpp
     th/if97_test.cpp
     th/water_properties_test.cpp
+    xs/control_rods_test.cpp
     xs/cross_section_model_test.cpp
 )
 target_link_libraries(nts_unit_tests

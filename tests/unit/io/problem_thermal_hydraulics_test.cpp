@@ -3,7 +3,7 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 // The thermal-hydraulic description (docs/contracts/problem_input.md §6), the feedback 1
-// operating state (§7) and the settings rules of the coupled solve (§8, §10 items 8 to 10).
+// operating state (§7) and the settings rules of the coupled solve (§8, §10 items 8, 9 and 11).
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/io/problem.hpp"

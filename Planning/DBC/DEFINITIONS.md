@@ -56,10 +56,14 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | critical boron | The uniform boron concentration that makes the core exactly critical, found by a search. | TM §6.3 |
 | boron | Soluble boron in the coolant, in ppm by mass. | TM §0.5, §7.1 |
 | rod bank | A group of control rods moving together, its position given in steps; each rod is a stack of absorber zones. | TM §8.1 |
+| bank position | Where a rod bank stands, in steps from step 0; its tip is at the tip elevation at step 0 plus the position times the step length, and the maximum step is fully withdrawn. Constant in a steady run. | TM §8.1; Problem input contract §6a, §9, 2026-12-07 |
 | rodded fraction | The fraction of a node's height occupied by an absorber zone. | TM §8.2 |
+| rodded composition | The composition a node of a given unrodded composition becomes where an absorber zone fills it, named per zone in the input; a zone with none leaves that composition unchanged and does not act on the node. | TM §8.2; Problem input contract §6a, 2026-12-07 |
+| partly rodded node | A node in which an absorber zone that acts on it fills more than nothing and less than all of the height; its result carries the rod cusping error. | TM §8.2, §8.3; Problem input contract §6a, 2026-12-07 |
 | flux weight | The share of a partly rodded node's reaction rates in its rodded part, from the axial flux shape. | TM §8.2 |
-| flux-weighting factor | α in the flux weight w = α ζ: the ratio of the rodded part's average flux to the node's, per absorber zone and group; 1 is volume weighting. In milestone 2 from the input, one value or a table in ζ, default 1. | PARCS Eq. (9.4); TM §8.2; Milestone 2 plan §1.2 Proposal 3 (draft, 2026-12-01) |
+| flux-weighting factor | α in the flux weight w = α ζ: the ratio of the rodded part's average flux to the node's, per absorber zone and group; 1 is volume weighting. In milestone 2 one constant input value per absorber zone and group in (0, 1], default 1; a fully rodded or unrodded node is not weighted. Changed 2026-12-07; was "… In milestone 2 from the input, one value or a table in ζ, default 1." | PARCS Eq. (9.4); TM §8.2; Milestone 2 plan §1.2 Proposal 3, adopted 2026-12-07 |
 | absorber zone | One axial section of a control rod with one absorber material, such as the Ag-In-Cd tip below the B₄C of a BEAVRS rod. | TM §8.1; BEAVRS §2.3.5 |
+| cusping note | The statement in the output, and on standard output, that a result has partly rodded nodes mixed without the cusping correction, with their count. | P4; Output contract §5a, 2026-12-07 |
 | rod cusping | The artificial bump in reactivity against tip position that comes from volume-weighting a partly rodded node. | TM §8.3 |
 | three-node problem | The axial problem across a partly rodded node and its two neighbours that removes rod cusping. Fine-mesh finite differences first, at 40 meshes per node by default; the kernel form is adopted only after it passes its two tests. | D5 conditional, 2026-11-16; TM §8.3 |
 | adjoint flux | The solution of the transposed steady problem; the importance of a neutron at a place and energy. | TM §9.1 |

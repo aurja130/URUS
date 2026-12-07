@@ -14,6 +14,7 @@
 #include "nts/solve/steady_state.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <H5Cpp.h>
@@ -50,6 +51,10 @@ constexpr std::string_view boron_units = "ppm";
 constexpr std::string_view mass_flow_units = "kg s^-1";
 constexpr std::string_view enthalpy_units = "J kg^-1";
 constexpr std::string_view pressure_units = "Pa";
+constexpr std::string_view length_units = "cm";
+constexpr std::string_view rod_mixing_method =
+    "rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha "
+    "(TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction";
 
 // Output contract §6, methods/.
 // TM Eqs. (4.8)-(4.12) with the safeguarded rule; (4.8)-(4.9) with the parcs rule.
@@ -278,6 +283,63 @@ void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
         write_double_array(group, "clad_surface_temperature",
                            scatter_node_values(reactor, rods.clad_surface_temperature_k),
                            position_dims(reactor), temperature_units);
+    }
+}
+
+// Output contract §5a: the rod banks as used, their positions and tip elevations, and the rodded
+// fraction and flux weight of every zone at every position; NaN at excluded positions, 0 where no
+// bank or zone acts.
+void write_rods(const H5::H5File& file, const ReactorDescription& reactor, const RodOutput& rods) {
+    constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+    const H5::Group group = file.createGroup("rods");
+    const std::size_t bank_count = rods.banks.size();
+    const std::size_t positions = reactor.position_count();
+    std::size_t zone_max = 0;
+    std::vector<std::string> names;
+    names.reserve(bank_count);
+    for (const RodBank& bank : rods.banks) {
+        zone_max = std::max(zone_max, bank.zone_length_cm.size());
+        names.push_back(bank.name);
+    }
+    const std::vector<hsize_t> bank_dims{static_cast<hsize_t>(bank_count)};
+    write_string_array(group, "bank_name", names);
+    write_double_array(group, "bank_position", rods.positions, bank_dims, dimensionless_units);
+    write_double_array(group, "tip_elevation", rods.weights.tip_elevation_cm, bank_dims,
+                       length_units);
+
+    std::vector<double> fraction(zone_max * positions, not_a_number);
+    std::vector<double> weight(zone_max * energy_group_count * positions, not_a_number);
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        for (std::size_t zone = 0; zone < zone_max; ++zone) {
+            fraction[(zone * positions) + position] = 0.0;
+            for (std::size_t group_index = 0; group_index < energy_group_count; ++group_index) {
+                weight[(((zone * energy_group_count) + group_index) * positions) + position] = 0.0;
+            }
+        }
+    }
+    for (const NodeRods& node : rods.weights.nodes) {
+        const std::size_t position = reactor.node_positions[node.node];
+        for (std::size_t zone = 0; zone < node.zones.size(); ++zone) {
+            const ZoneWeight& applied = node.zones[zone];
+            fraction[(zone * positions) + position] = applied.rodded_fraction;
+            for (std::size_t group_index = 0; group_index < energy_group_count; ++group_index) {
+                weight[(((zone * energy_group_count) + group_index) * positions) + position] =
+                    applied.flux_weight[group_index];
+            }
+        }
+    }
+    std::vector<hsize_t> fraction_dims = position_dims(reactor);
+    fraction_dims.insert(fraction_dims.begin(), static_cast<hsize_t>(zone_max));
+    std::vector<hsize_t> weight_dims = position_dims(reactor);
+    weight_dims.insert(weight_dims.begin(), static_cast<hsize_t>(energy_group_count));
+    weight_dims.insert(weight_dims.begin(), static_cast<hsize_t>(zone_max));
+    write_double_array(group, "rodded_fraction", fraction, fraction_dims, dimensionless_units);
+    write_double_array(group, "flux_weight", weight, weight_dims, dimensionless_units);
+    const std::size_t partly = rods.weights.partly_rodded_node_count;
+    write_scalar_int(group, "partly_rodded_nodes", static_cast<std::int64_t>(partly));
+    if (partly > 0) {
+        write_scalar_string(group, "cusping_note", rod_cusping_note(partly));
     }
 }
 
@@ -511,7 +573,8 @@ void write_coupled_convergence(const H5::Group& run_record, const ConvergenceSta
 
 // Output contract §6.
 void write_run_record(const H5::H5File& file, const RunRecord& record,
-                      const std::optional<ThermalHydraulicOutput>& thermal_hydraulics) {
+                      const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
+                      const std::optional<RodOutput>& rods) {
     const H5::Group group = file.createGroup("run_record");
     const RunClassification& classification = record.classification;
     write_int_attribute(group, "valid", classification.valid ? 1 : 0);
@@ -530,6 +593,9 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
     write_methods(group, record);
+    if (rods) {
+        write_scalar_string(group.openGroup("methods"), "rod_mixing", rod_mixing_method);
+    }
     write_provenance(group, record);
 }
 
@@ -633,7 +699,9 @@ std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
              const RunRecord& record,
-             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics) {
+             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
+             const std::optional<RodOutput>& rods) {
+    NTS_ASSERT(!rods || !rods->banks.empty(), "write_output: rod output present without rod banks");
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
     NTS_ASSERT(state.power_w.size() == reactor.node_count() &&
@@ -669,10 +737,13 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         write_int_attribute(output, "format_version", output_format_version);
         write_eigenvalue(output, state);
         write_fields(output, reactor, state, node_states, thermal_hydraulics);
+        if (rods) {
+            write_rods(output, reactor, *rods);
+        }
         if (thermal_hydraulics) {
             write_thermal_hydraulics(output, reactor, *thermal_hydraulics);
         }
-        write_run_record(output, record, thermal_hydraulics);
+        write_run_record(output, record, thermal_hydraulics, rods);
         output.close();
         std::filesystem::rename(temporary, file);
     } catch (const H5::Exception& exception) {

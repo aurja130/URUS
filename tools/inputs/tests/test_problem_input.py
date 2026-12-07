@@ -407,6 +407,7 @@ def _assert_same(actual: pi.ProblemInput, expected: pi.ProblemInput) -> None:
     assert_array_equal(got.composition_map, want.composition_map, strict=True)
     assert _faces(got) == _faces(want)
     assert actual.reactor.library == expected.reactor.library
+    assert actual.reactor.rod_banks == expected.reactor.rod_banks
     _assert_thermal_same(actual.reactor.thermal_hydraulics, expected.reactor.thermal_hydraulics)
     state = actual.operating_state.operating_state
     want_state = expected.operating_state.operating_state
@@ -722,6 +723,84 @@ def test_empty_control_signals_round_trip(tmp_path: Path) -> None:
     assert actual.control_signals == pi.ControlSignalsDocument()
     with h5py.File(str(tmp_path / "problem.h5"), "r") as file:
         assert set(_group(file, "control_signals").keys()) == set()
+
+
+def _rod_bank(flux: tuple[tuple[float, float], ...] | None) -> pi.RodBank:
+    return pi.RodBank(
+        name="AIC",
+        assembly_positions=((1, 0), (2, 2)),
+        step_length_cm=1.5,
+        tip_elevation_at_step_zero_cm=20.0,
+        maximum_step=200.0,
+        zone_length_cm=(20.0, 320.0),
+        rodded_composition=((4, -1, -1, -1, -1, -1), (5, -1, -1, -1, -1, -1)),
+        flux_weighting_factor=flux,
+    )
+
+
+def _rod_problem(flux: tuple[tuple[float, float], ...] | None) -> pi.ProblemInput:
+    base = _minimal_problem()
+    return dataclasses.replace(
+        base,
+        reactor=dataclasses.replace(base.reactor, rod_banks=(_rod_bank(flux),)),
+        control_signals=pi.ControlSignalsDocument(rod_bank_position=(200.0,)),
+    )
+
+
+@pytest.mark.parametrize("flux", [None, ((0.5, 1.0), (1.0, 0.25))])
+def test_rod_banks_round_trip(tmp_path: Path, flux: tuple[tuple[float, float], ...] | None) -> None:
+    expected = _rod_problem(flux)
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+def test_rod_banks_raw_layout_matches_contract_section_6a(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_rod_problem(((0.5, 1.0), (1.0, 0.25))), path)
+    with h5py.File(str(path), "r") as file:
+        banks = _group(_group(file, "reactor"), "rod_banks")
+        assert set(banks.keys()) == {"0"}
+        bank = _group(banks, "0")
+        assert set(bank.keys()) == {
+            "name",
+            "assembly_positions",
+            "step_length",
+            "tip_elevation_at_step_zero",
+            "maximum_step",
+            "zone_length",
+            "rodded_composition",
+            "flux_weighting_factor",
+        }
+        name = _dataset(bank, "name")
+        assert name.shape == ()
+        assert name.dtype.kind == "O"
+        assert name.asstr()[()] == "AIC"
+        assert _dataset(bank, "assembly_positions").dtype.kind == "i"
+        assert _dataset(bank, "assembly_positions").shape == (2, 2)
+        _check_node_dataset(bank, "step_length", (), "cm")
+        _check_node_dataset(bank, "tip_elevation_at_step_zero", (), "cm")
+        _check_node_dataset(bank, "maximum_step", (), "1")
+        _check_node_dataset(bank, "zone_length", (2,), "cm")
+        assert _dataset(bank, "rodded_composition").dtype.kind == "i"
+        assert _dataset(bank, "rodded_composition").shape == (2, 6)
+        _check_node_dataset(bank, "flux_weighting_factor", (2, 2), "1")
+        _check_node_dataset(_group(file, "control_signals"), "rod_bank_position", (1,), "1")
+
+
+def test_absent_flux_weighting_factor_is_not_written(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_rod_problem(None), path)
+    with h5py.File(str(path), "r") as file:
+        bank = _group(_group(_group(file, "reactor"), "rod_banks"), "0")
+        assert "flux_weighting_factor" not in bank
+
+
+def test_problem_without_rod_banks_writes_no_rod_group(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_minimal_problem(), path)
+    with h5py.File(str(path), "r") as file:
+        assert "rod_banks" not in _group(file, "reactor")
+        assert "control_signals" not in file
+    assert pi.read_problem_input(path).reactor.rod_banks == ()
 
 
 def test_rewrite_replaces_the_previous_file(tmp_path: Path) -> None:

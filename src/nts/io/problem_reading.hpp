@@ -227,6 +227,10 @@ inline bool is_finite_non_negative(double value) {
     return std::isfinite(value) && value >= 0.0;
 }
 
+inline bool is_finite_value(double value) {
+    return std::isfinite(value);
+}
+
 inline bool is_finite_positive(double value) {
     return std::isfinite(value) && value > 0.0;
 }
@@ -242,6 +246,7 @@ inline bool is_half_open_unit(double value) {
 constexpr FloatRule non_negative_rule{.text = "finite and non-negative",
                                       .holds = is_finite_non_negative};
 constexpr FloatRule positive_rule{.text = "finite and positive", .holds = is_finite_positive};
+constexpr FloatRule finite_rule{.text = "finite", .holds = is_finite_value};
 constexpr FloatRule open_unit_rule{.text = "in (0, 1)", .holds = is_open_unit};
 constexpr FloatRule half_open_unit_rule{.text = "in (0, 1]", .holds = is_half_open_unit};
 

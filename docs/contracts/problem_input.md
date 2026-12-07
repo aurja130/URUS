@@ -7,8 +7,9 @@ is written inside the problem input or in a **document file** of its own that th
 input links to, so one reactor serves many operating states and settings. Version 1 (one file,
 written in sub-milestone 1.3) and version 2 (frozen at the start of sub-milestone 1.3a,
 milestone 1 plan §3) are no longer read; version 3 was frozen at the start of sub-milestone
-2.4 (milestone 2 plan §3 2.4). Later milestones add rods, the loop and the knob schedules as
-additive changes (§11). Terms: `Planning/DBC/DEFINITIONS.md`.
+2.4 (milestone 2 plan §3 2.4). Sub-milestone 2.5 adds the rod banks (§6a) and their constant
+positions (§9); later milestones add the loop and the knob schedules as additive changes (§11).
+Terms: `Planning/DBC/DEFINITIONS.md`.
 
 The Python problem input writer in `tools/inputs/` writes it and does not validate; the
 engine reads and validates it (`src/nts/io/problem.hpp`) and is the authority.
@@ -80,8 +81,8 @@ A document whose `document` or `format_version` is missing or wrong is not read 
 ## 3. Reactor: geometry
 
 The reactor document holds the groups `geometry` (§3), `boundary_conditions` (§4), `library`
-and `compositions` (§5), all required, the group `thermal_hydraulics` (§6), optional, and
-nothing else.
+and `compositions` (§5), all required, the groups `thermal_hydraulics` (§6) and `rod_banks`
+(§6a), optional, and nothing else.
 
 `/geometry/`:
 
@@ -136,9 +137,9 @@ input's.
 
 Input composition c is composition `library_composition[c]` of set `library_set[c]`. Several
 input compositions may name the same library composition. An input composition is **used**
-when some node is made of it. Every input composition must resolve; a used one must also have
-every entry valid (library contract §4, per composition in use). An unused one is not checked
-for validity.
+when some node is made of it or some rod bank names it as a rodded composition (§6a). Every
+input composition must resolve; a used one must also have every entry valid (library contract
+§4, per composition in use). An unused one is not checked for validity.
 
 ## 6. Reactor: thermal-hydraulic description
 
@@ -199,6 +200,51 @@ channel position of the type, must be > 0 (TM §15.2); the hydraulic diameter is
 wetted perimeter of all rods and tubes, the heated perimeter that of the fuel rods. Every
 assembly type is used by some channel position; an unused type is an error.
 
+## 6a. Reactor: rod banks
+
+`/rod_banks/` describes the control rods (TM §8.1, §8.2). It is optional; without it the core
+has no rods. It holds B ≥ 1 groups named `0`, `1`, … `B−1` (decimal, no leading zeros), one per
+**rod bank**, and nothing else. A bank is a set of assembly positions whose rods move together;
+each rod is a stack of Z **absorber zones**, zone 0 the lowest, the tip.
+
+`/rod_banks/<b>/`:
+
+| Dataset | Type and shape | Units | Rule |
+|---|---|---|---|
+| `name` | string scalar | — | non-empty; no two banks share a name |
+| `assembly_positions` | integer `[n][2]`, n ≥ 1 | — | each row (i, j) with 0 ≤ i < nx, 0 ≤ j < ny, holding a node in at least one layer; no position twice in one bank or in two banks |
+| `step_length` | float64 scalar | `cm` | finite, > 0: Δz_step, the tip's travel per step |
+| `tip_elevation_at_step_zero` | float64 scalar | `cm` | finite: z_tip(0), measured from the `z_minus` bounding face |
+| `maximum_step` | float64 scalar | `1` | finite, > 0: the largest bank position, fully withdrawn |
+| `zone_length` | float64 `[Z]`, Z ≥ 1 | `cm` | each finite, > 0: L_a |
+| `rodded_composition` | integer `[Z][K]` | — | entry [a][c]: the input composition a node made of input composition c becomes where zone a fills it, or −1: zone a leaves composition c unchanged |
+| `flux_weighting_factor` | float64 `[Z][2]` | `1` | optional: α_{a,g}, each finite, 0 < α ≤ 1; absent means 1 everywhere (volume weighting) |
+
+**Geometry (TM §8.1).** At position s steps (§9) the tip is at z_tip = z_tip(0) + s Δz_step;
+zone a runs from z_a^lo = z_tip + Σ_{b<a} L_b (summed in zone order) to z_a^hi = z_a^lo + L_a.
+A node's edges are the cumulative sums of `width_z` in layer order from the `z_minus` face, and
+its **rodded fraction** ζ_a is TM Eq. (8.1) with numerator and denominator formed from those
+edges. A zone may reach below the `z_minus` face or above the `z_plus` face; the part outside
+fills nothing.
+
+**Mixing (TM §8.2, constant α).** At a node of a bank position made of composition c, zone a
+**acts** when `rodded_composition[a][c]` ≥ 0. The **flux weight** of an acting zone is
+w_{a,g} = α_{a,g} ζ_a for 0 < ζ_a < 1 and ζ_a for ζ_a ∈ {0, 1}; that of a zone that does not
+act is 0. The node's data are u_g X^U + Σ_a w_{a,g} X^{R_a} over the zones with w > 0, with
+u_g = max(0, 1 − Σ_a w_{a,g}), X^U composition c and X^{R_a} the rodded composition, each
+interpolated at the node's state (TM §7.1), for every quantity TM §8.2 names, with the weights
+of the quantity's energy group: Σ_12 takes the fast group's, β_k and λ_k the thermal group's
+(TM §8.2). A composition
+**takes part** in the node when its weight u_g or w_{a,g} is > 0 in either group. A node is
+**partly rodded** when an acting zone has 0 < ζ_a < 1; its result carries the rod cusping
+error, reported in the output (output contract §5a). Σ_f is present at a node only when every
+composition taking part has it. A node's clamp on a state axis (TM §7.2) is the first clamp
+among the compositions taking part, in the order unrodded, zone 0, zone 1, …. A node in which
+one composition takes part keeps that composition's interpolated data unchanged, bit for bit.
+
+Mapping a composition to itself (`rodded_composition[a][c]` = c) is allowed and mixes it with
+itself. A reflector with no rodded data takes −1.
+
 ## 7. Operating state
 
 The operating state document's root carries the string attribute `source`, which says where
@@ -235,12 +281,14 @@ moves h by v(1 − βT)Δp, about 200 J kg⁻¹ or 0.04 K].
 
 **Library coverage.** Every stated node state lies within the tables of its composition: on
 each state axis the node's composition set has, the value is at least the axis's first point
-and at most its last (library contract §3.1). A field is not checked against an axis the set
-does not have. A value outside is an input error unless the setting `allow_table_clamps` is 1
-(§8); then the cross-section model clamps it to the nearest end point and counts it
-(TM §7.2). With `feedback` 1 only `boron` is stated and checked; the computed T_D, ρ_m and T_m
-are clamped and counted whatever the setting, and a converged result with a clamp in its
-final state is reported as clamped (output contract §2).
+and at most its last (library contract §3.1). At a node with rods, every composition taking
+part (§6a) at the bank positions of §9 is checked the same way. A field is not checked against
+an axis the set does not have. A value outside is an input error unless the setting
+`allow_table_clamps` is 1 (§8); then the cross-section model clamps it to the nearest end
+point and counts it, once per node and axis (TM §7.2). With `feedback` 1 only `boron` is
+stated and checked; the computed T_D, ρ_m and T_m are clamped and counted whatever the setting,
+and a converged result with a clamp in its final state is reported as clamped (output
+contract §2).
 
 ## 8. Settings
 
@@ -311,7 +359,14 @@ about 1e-3 pcm at a Doppler coefficient of a few pcm per kelvin [INFERENCE].
 ## 9. Control signals
 
 The control signals document will hold the knob schedules (milestones 3 and 4). Version 3
-accepts only an empty one: a document with no members.
+holds the constant positions of the rod banks, the rod knob of this version:
+
+| Dataset | Type and shape | Units | Rule |
+|---|---|---|---|
+| `rod_bank_position` | float64 `[B]` | `1` | s_b, the position of bank b in steps (§6a); each finite, 0 ≤ s_b ≤ `maximum_step` of its bank; required when the reactor has rod banks, rejected otherwise |
+
+A reactor with rod banks therefore needs the control signals document. Without rod banks the
+document may be absent or empty.
 
 ## 10. Validation and diagnostics
 
@@ -350,14 +405,25 @@ not listed. The rules checked, in this order, all of them on every run:
    shapes, units, values, the model-dependent members, the geometry rules, the flow area and
    the grid elevations, and unused assembly types. Checks that need the widths or the map
    are skipped when those are unusable.
-10. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
+10. Rod banks (§6a): group names, types, shapes, units, values; positions against the map,
+    unique names and positions; `rodded_composition` against K. Checks that need the map or
+    the compositions are skipped when those are unusable.
+11. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
     node-state array; a dataset `feedback` rejects; the inlet temperature against T_sat(p)
     only when the pressure is valid.
-11. Control signals (§9): its members are its root's, reported at item 3.
-12. Library coverage (§7), unless `allow_table_clamps` is 1: per stated node-state field, at
-    every node whose composition resolves, each value outside an axis of its set, naming the
-    node position, the axis, the side and the end point. Skipped when the library, the map or
-    that field is unusable.
+12. Control signals (§9): unknown members of its root are reported at item 3;
+    `rod_bank_position` missing with rod banks, present without them, its type, shape, units
+    and values. The bounds are skipped for a bank whose `maximum_step` is unusable.
+13. Library coverage (§7), unless `allow_table_clamps` is 1: per stated node-state field, at
+    every node whose compositions taking part resolve, each value outside an axis of their
+    sets, naming the node position, the axis, the side, the end point and, for a rodded
+    composition, the input composition. Skipped when the library, the map or that field is
+    unusable; the rodded compositions are skipped when the rod banks or their positions are.
+
+Entries of item 10 are written `rod bank <b>` before the element entry, an element of
+`assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
+<c>`, of `zone_length` as `zone <a>`, of `flux_weighting_factor` as `zone <a> group <g>`
+(g = 1, 2); an element of `rod_bank_position` as `rod bank <b>`.
 
 Shape checks that need the map dimensions are skipped when the widths are unusable, and
 per-node checks when the map is; the failures that caused the skip are reported. An
@@ -391,3 +457,4 @@ changes and of the problem input.
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): the `initial_state` document becomes the `operating_state` document (§7), whose members depend on the new setting `feedback`: with 0 the node states are stated as in version 2; with 1 the system pressure, inlet temperature, core flow and inlet boron are given and the node states are computed by the steady coupled solve (TM §18.2); the reactor gains the optional `thermal_hydraulics` group (§6); the coupling options join the settings (§8); validation reads the settings before the thermal-hydraulic description and the operating state (§10); sections from §6 on are renumbered. Version 2 is no longer read: every input writer and test input is migrated in the same commit. |
 | 2026-12-06 | Text only, format version 3 kept, from the first implementation: §8 says the coupling options are checked whatever `feedback` is (they were "read only when `feedback` is 1", which left open whether an invalid one is an error with `feedback` 0; it is). |
 | 2026-12-06 | Text only, format version 3 kept, from the 2.4 review: §6 states how z_t is evaluated, z_b plus each heated layer's height converted to m and added in layer order, the sum that forms the channel's cell edges (milestone 2 plan §9, blocker B1). "z_b plus the widths, converted to m" left the order open; summing in cm and converting once can exceed the channel's top by one rounding, so a grid at that z_t passed validation and failed the run. |
+| 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the reactor's optional group `rod_banks` (§6a), with one constant flux-weighting factor per absorber zone and group (Proposal 3 adopted); the control signals document holds `rod_bank_position` (§9), required exactly when the reactor has rod banks; an input composition named as a rodded composition is used (§5); library coverage checks the compositions taking part in a rodded node (§7); validation gains the rod banks as item 10, and the operating state, control signals and library coverage become items 11–13 (§10). An input without rod banks keeps its meaning and its result bit for bit. |
