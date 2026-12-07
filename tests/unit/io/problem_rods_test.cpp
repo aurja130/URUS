@@ -758,7 +758,8 @@ TEST_F(RodTest, RejectsAFluxWeightingFactorOfTheWrongShapeWithoutZones) {
     const auto diagnostics = rejected();
     expect_at(diagnostics, "/reactor/rod_banks/0/zone_length",
               "shape [1, 1] is not [Z] with Z >= 1");
-    expect_at(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor", "shape [2] is not [n][2]");
+    expect_at(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor",
+              "shape [2] is not [n][2] with n >= 1");
 }
 
 TEST_F(RodTest, RejectsRodBankPositionsOfTheWrongRankWithoutTheBankCount) {
@@ -769,7 +770,28 @@ TEST_F(RodTest, RejectsRodBankPositionsOfTheWrongRankWithoutTheBankCount) {
     const auto diagnostics = rejected();
     expect_at(diagnostics, "/reactor/rod_banks",
               "the rod bank groups are not named 0 to B-1 without gaps");
-    expect_at(diagnostics, "/control_signals/rod_bank_position", "shape [1, 1] is not [n]");
+    expect_at(diagnostics, "/control_signals/rod_bank_position",
+              "shape [1, 1] is not [n] with n >= 1");
+}
+
+TEST_F(RodTest, RejectsAnEmptyFluxWeightingFactorWithoutZones) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["zone_length"] = float64_array({30.0}, {1, 1}, "cm");
+    bank.datasets["flux_weighting_factor"] = float64_array(std::vector<double>{}, {0, 2}, "1");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/flux_weighting_factor",
+              "shape [0, 2] is not [n][2] with n >= 1");
+}
+
+TEST_F(RodTest, RejectsEmptyRodBankPositionsWithoutTheBankCount) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    reactor().groups["rod_banks"].groups["2"] = aic_bank();
+    control_signals().datasets["rod_bank_position"] =
+        float64_array(std::vector<double>{}, {0}, "1");
+
+    expect_at(rejected(), "/control_signals/rod_bank_position", "shape [0] is not [n] with n >= 1");
 }
 
 TEST_F(RodTest, ReportsTheUnitsAndTheShapeOfRodBankPositions) {

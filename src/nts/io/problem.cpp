@@ -1091,12 +1091,12 @@ read_flux_weighting(Reporter& reporter, const H5::Group& group, const std::strin
         return std::nullopt;
     }
     const std::vector<std::size_t>& shape = array->shape;
-    const bool rank_ok = shape.size() == 2 && shape[1] == energy_group_count;
+    const bool rank_ok = shape.size() == 2 && shape[0] != 0 && shape[1] == energy_group_count;
     if (!rank_ok || (zones && shape[0] != *zones)) {
-        reporter.add(
-            location,
-            zones ? std::format("shape {} is not [{}][{}]", join(shape), *zones, energy_group_count)
-                  : std::format("shape {} is not [n][{}]", join(shape), energy_group_count));
+        reporter.add(location, zones ? std::format("shape {} is not [{}][{}]", join(shape), *zones,
+                                                   energy_group_count)
+                                     : std::format("shape {} is not [n][{}] with n >= 1",
+                                                   join(shape), energy_group_count));
         return std::nullopt;
     }
     std::vector<std::array<double, energy_group_count>> values(shape[0]);
@@ -1335,12 +1335,12 @@ read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Documen
     const bool count_known = banks.count > 0;
     const std::vector<std::size_t> shape = dimensions(*dataset);
     static_cast<void>(check_units(reporter, *dataset, location, unit_dimensionless));
-    const bool shape_ok =
-        count_known ? shape.size() == 1 && shape[0] == banks.count : shape.size() == 1;
+    const bool shape_ok = count_known ? shape.size() == 1 && shape[0] == banks.count
+                                      : shape.size() == 1 && shape[0] != 0;
     if (!shape_ok) {
         reporter.add(location, count_known
                                    ? std::format("shape {} is not [{}]", join(shape), banks.count)
-                                   : std::format("shape {} is not [n]", join(shape)));
+                                   : std::format("shape {} is not [n] with n >= 1", join(shape)));
         return std::nullopt;
     }
     std::vector<double> positions;
