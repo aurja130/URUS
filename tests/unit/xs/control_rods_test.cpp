@@ -208,5 +208,19 @@ TEST(ControlRodsNodeEdges, TipOnNodeEdgeGivesExactZeroAboveAndExactOverlapInside
     EXPECT_NEAR(middle->zones[0].rodded_fraction, 20.0 / 30.0, 1e-15);
 }
 
+// TM Eq. (8.2): the unrodded weight is 1 - Σ_a w_{a,g} summed in zone order. Zones of 0.8 cm and
+// 100 cm cover the node [0, 10] cm with fractions 0.08 and 0.9199999999999999, whose sum rounds
+// to 0.9999999999999999, so the unrodded weight is the tiny positive residue, not zero.
+TEST(ControlRodsUnroddedWeight, IsTheExactResidueOfTheZoneSumInZoneOrder) {
+    NodeRods node;
+    node.zones.resize(2);
+    node.zones[0].flux_weight = {rodded_fraction(0.0, 10.0, 0.0, 0.8),
+                                 rodded_fraction(0.0, 10.0, 0.0, 0.8)};
+    node.zones[1].flux_weight = {rodded_fraction(0.0, 10.0, 0.8, 100.8),
+                                 rodded_fraction(0.0, 10.0, 0.8, 100.8)};
+    EXPECT_EQ(unrodded_weight(node, 0), 1.0 - (0.08 + 0.9199999999999999));
+    EXPECT_GT(unrodded_weight(node, 1), 0.0);
+}
+
 } // namespace
 } // namespace nts::test

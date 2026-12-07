@@ -180,6 +180,57 @@ void expect_same_values(const std::vector<double>& actual, const std::vector<dou
     }
 }
 
+// A scalar double of two runs, equal bit for bit (NaN equal to NaN).
+void expect_same_scalar(const H5::Group& actual, const H5::Group& expected,
+                        const std::string& name) {
+    expect_same_values({scalar_double(actual, name)}, {scalar_double(expected, name)}, name);
+}
+
+// The solution of two runs, equal bit for bit: k_eff, every node field of output contract §5 and
+// every convergence dataset of §6 (the coupled one with feedback 1).
+void expect_same_solution(const H5::Group& actual, const H5::Group& expected) {
+    expect_same_scalar(actual.openGroup("eigenvalue"), expected.openGroup("eigenvalue"), "k_eff");
+    const H5::Group actual_fields = actual.openGroup("fields");
+    const H5::Group expected_fields = expected.openGroup("fields");
+    for (const std::string name :
+         {"flux", "power", "power_density", "doppler_temperature", "moderator_temperature",
+          "moderator_density", "boron", "fuel_centreline_temperature", "fuel_surface_temperature",
+          "clad_surface_temperature"}) {
+        expect_same_values(doubles(actual_fields, name), doubles(expected_fields, name), name);
+    }
+
+    const H5::Group actual_record = actual.openGroup("run_record");
+    const H5::Group expected_record = expected.openGroup("run_record");
+    const H5::Group actual_convergence = actual_record.openGroup("convergence");
+    const H5::Group expected_convergence = expected_record.openGroup("convergence");
+    for (const std::string name : {"converged", "outer_iterations", "inner_iterations",
+                                   "nodal_updates", "skipped_face_updates", "dominance_loss_faces",
+                                   "eigenvalue_bracket_proven", "non_positive_flux_entries"}) {
+        EXPECT_EQ(scalar_int(actual_convergence, name), scalar_int(expected_convergence, name))
+            << name;
+    }
+    for (const std::string name :
+         {"eigenvalue_change", "fission_source_l2_change", "fission_source_linf_change", "residual",
+          "coupling_correction_change", "eigenvalue_lower_bound", "eigenvalue_upper_bound",
+          "largest_coupling_correction_ratio"}) {
+        expect_same_scalar(actual_convergence, expected_convergence, name);
+    }
+    const H5::Group actual_coupled = actual_record.openGroup("coupled_convergence");
+    const H5::Group expected_coupled = expected_record.openGroup("coupled_convergence");
+    for (const std::string name :
+         {"coupled_passes", "fields_converged", "flow_iterations", "channel_sweeps",
+          "fuel_rod_iterations", "uo2_clamped_rings", "zircaloy_clamped_rings",
+          "friction_out_of_range", "dittus_boelter_out_of_range", "thom_out_of_range",
+          "two_phase_cells", "nucleate_boiling_cells"}) {
+        EXPECT_EQ(scalar_int(actual_coupled, name), scalar_int(expected_coupled, name)) << name;
+    }
+    for (const std::string name :
+         {"moderator_density_change", "doppler_temperature_change", "flow_change",
+          "pressure_drop_spread", "channel_pressure_change", "fuel_rod_temperature_change"}) {
+        expect_same_scalar(actual_coupled, expected_coupled, name);
+    }
+}
+
 class SecondCoreEndToEnd : public testing::Test {
 protected:
     void SetUp() override {
@@ -373,21 +424,7 @@ TEST_F(SecondCoreEndToEnd, WithdrawnRodBanksLeaveTheSolutionBitIdentical) {
     EXPECT_TRUE(withdrawn.nameExists("rods"));
     EXPECT_FALSE(plain.nameExists("rods"));
 
-    EXPECT_EQ(scalar_double(withdrawn.openGroup("eigenvalue"), "k_eff"),
-              scalar_double(plain.openGroup("eigenvalue"), "k_eff"));
-    expect_same_values(doubles(withdrawn.openGroup("fields"), "flux"),
-                       doubles(plain.openGroup("fields"), "flux"), "flux");
-    expect_same_values(doubles(withdrawn.openGroup("fields"), "power"),
-                       doubles(plain.openGroup("fields"), "power"), "power");
-    const H5::Group withdrawn_convergence =
-        withdrawn.openGroup("run_record").openGroup("convergence");
-    const H5::Group plain_convergence = plain.openGroup("run_record").openGroup("convergence");
-    EXPECT_EQ(scalar_double(withdrawn_convergence, "residual"),
-              scalar_double(plain_convergence, "residual"));
-    EXPECT_EQ(scalar_int(withdrawn_convergence, "outer_iterations"),
-              scalar_int(plain_convergence, "outer_iterations"));
-    EXPECT_EQ(scalar_int(withdrawn_convergence, "nodal_updates"),
-              scalar_int(plain_convergence, "nodal_updates"));
+    expect_same_solution(withdrawn, plain);
 }
 
 TEST_F(SecondCoreEndToEnd, RodBankAtZeroStepsMatchesTheRoddedMapBitForBit) {
@@ -404,12 +441,7 @@ TEST_F(SecondCoreEndToEnd, RodBankAtZeroStepsMatchesTheRoddedMapBitForBit) {
     const H5::H5File mapped_file((root_ / "rodded_map.h5").string(), H5F_ACC_RDONLY);
     const H5::Group banked_root = banked_file.openGroup("/");
     const H5::Group mapped_root = mapped_file.openGroup("/");
-    EXPECT_EQ(scalar_double(banked_root.openGroup("eigenvalue"), "k_eff"),
-              scalar_double(mapped_root.openGroup("eigenvalue"), "k_eff"));
-    expect_same_values(doubles(banked_root.openGroup("fields"), "flux"),
-                       doubles(mapped_root.openGroup("fields"), "flux"), "flux");
-    expect_same_values(doubles(banked_root.openGroup("fields"), "power"),
-                       doubles(mapped_root.openGroup("fields"), "power"), "power");
+    expect_same_solution(banked_root, mapped_root);
 }
 
 TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded) {

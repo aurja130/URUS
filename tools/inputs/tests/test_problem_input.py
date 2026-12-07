@@ -770,6 +770,10 @@ def test_rod_banks_raw_layout_matches_contract_section_6a(tmp_path: Path) -> Non
             "rodded_composition",
             "flux_weighting_factor",
         }
+        name = _dataset(bank, "name")
+        assert name.shape == ()
+        assert name.dtype.kind == "O"
+        assert name.asstr()[()] == "AIC"
         assert _dataset(bank, "assembly_positions").dtype.kind == "i"
         assert _dataset(bank, "assembly_positions").shape == (2, 2)
         _check_node_dataset(bank, "step_length", (), "cm")

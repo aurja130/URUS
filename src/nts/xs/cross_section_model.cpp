@@ -270,11 +270,7 @@ std::vector<Participant> participants_of(const Problem& problem, std::size_t inp
     participants.reserve(rods.zones.size() + 1);
     std::array<double, energy_group_count> unrodded{};
     for (std::size_t g = 0; g < energy_group_count; ++g) {
-        double rodded_sum = 0.0;
-        for (const ZoneWeight& zone : rods.zones) {
-            rodded_sum += zone.flux_weight[g];
-        }
-        unrodded[g] = std::max(0.0, 1.0 - rodded_sum);
+        unrodded[g] = unrodded_weight(rods, g);
     }
     if (unrodded[0] > 0.0 || unrodded[1] > 0.0) {
         participants.push_back(

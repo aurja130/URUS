@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,7 @@ using nts::RodBank;
 using nts::test::all_text;
 using nts::test::FixtureAxis;
 using nts::test::FixtureDataset;
+using nts::test::FixtureExternalLink;
 using nts::test::FixtureGroup;
 using nts::test::FixtureSet;
 using nts::test::FixtureType;
@@ -220,7 +222,7 @@ TEST_F(RodTest, RejectsAnAssemblyPositionOutsideTheReactor) {
     reactor().groups["rod_banks"].groups["0"] = bank;
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
-    expect_entry(rejected(), "/reactor/rod_banks/0/assembly_positions", "index 0",
+    expect_entry(rejected(), "/reactor/rod_banks/0/assembly_positions", "rod bank 0 index 0",
                  "position (3, 0) is outside the 3 by 2 reactor");
 }
 
@@ -230,7 +232,7 @@ TEST_F(RodTest, RejectsAnAssemblyPositionThatHoldsNoNode) {
     reactor().groups["rod_banks"].groups["0"] = bank;
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
-    expect_entry(rejected(), "/reactor/rod_banks/0/assembly_positions", "index 0",
+    expect_entry(rejected(), "/reactor/rod_banks/0/assembly_positions", "rod bank 0 index 0",
                  "position (0, 0) holds no node");
 }
 
@@ -241,7 +243,7 @@ TEST_F(RodTest, RejectsAnAssemblyPositionSharedByTwoBanks) {
     reactor().groups["rod_banks"].groups["1"] = second;
     control_signals().datasets["rod_bank_position"] = float64_array({10.0, 10.0}, {2}, "1");
 
-    expect_entry(rejected(), "/reactor/rod_banks/1/assembly_positions", "index 0",
+    expect_entry(rejected(), "/reactor/rod_banks/1/assembly_positions", "rod bank 1 index 0",
                  "position (1, 0) is already in rod bank 0");
 }
 
@@ -261,7 +263,7 @@ TEST_F(RodTest, RejectsANonPositiveZoneLength) {
     reactor().groups["rod_banks"].groups["0"] = bank;
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
-    expect_entry(rejected(), "/reactor/rod_banks/0/zone_length", "zone 0",
+    expect_entry(rejected(), "/reactor/rod_banks/0/zone_length", "rod bank 0 zone 0",
                  "0 cm is not finite and positive");
 }
 
@@ -282,7 +284,7 @@ TEST_F(RodTest, RejectsARoddedCompositionOutsideTheInputCompositions) {
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
     expect_entry(rejected(), "/reactor/rod_banks/0/rodded_composition",
-                 "zone 0 input composition 1",
+                 "rod bank 0 zone 0 input composition 1",
                  "-2 is not -1 or an input composition index in [0, 2)");
 }
 
@@ -303,10 +305,10 @@ TEST_F(RodTest, RejectsFluxWeightingFactorsOutsideZeroToOne) {
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
     const auto diagnostics = rejected();
-    expect_entry(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor", "zone 0 group 1",
-                 "0 1 is not in (0, 1]");
-    expect_entry(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor", "zone 0 group 2",
-                 "1.5 1 is not in (0, 1]");
+    expect_entry(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor",
+                 "rod bank 0 zone 0 group 1", "0 1 is not in (0, 1]");
+    expect_entry(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor",
+                 "rod bank 0 zone 0 group 2", "1.5 1 is not in (0, 1]");
 }
 
 TEST_F(RodTest, RejectsANotANumberFluxWeightingFactor) {
@@ -315,8 +317,8 @@ TEST_F(RodTest, RejectsANotANumberFluxWeightingFactor) {
     reactor().groups["rod_banks"].groups["0"] = bank;
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
-    expect_entry(rejected(), "/reactor/rod_banks/0/flux_weighting_factor", "zone 0 group 1",
-                 "nan 1 is not in (0, 1]");
+    expect_entry(rejected(), "/reactor/rod_banks/0/flux_weighting_factor",
+                 "rod bank 0 zone 0 group 1", "nan 1 is not in (0, 1]");
 }
 
 TEST_F(RodTest, RejectsANonPositiveStepLength) {
@@ -409,8 +411,12 @@ TEST_F(RodTest, RejectsRodBankPositionsWithoutRodBanks) {
 TEST_F(RodTest, RejectsRodBanksWithoutTheControlSignalsDocument) {
     reactor().groups["rod_banks"].groups["0"] = aic_bank();
 
-    expect_at(rejected(), "/control_signals/rod_bank_position",
+    const auto diagnostics = rejected();
+    expect_at(diagnostics, "/control_signals/rod_bank_position",
               "dataset is missing; required with rod banks");
+    const std::string file = problem_file().string();
+    EXPECT_TRUE(std::ranges::all_of(diagnostics, [&file](const auto& d) { return d.file == file; }))
+        << all_text(diagnostics);
 }
 
 // ----- Item 13: library coverage of the rodded compositions and §5 ---------------------------
@@ -468,6 +474,242 @@ TEST_F(RodTest, DiagnosesAnInvalidRoddedCompositionAsUsed) {
         diagnostics, "/composition_sets/rod_set/valid",
         "composition 1 'reflector', fuel_temperature[0] = 600 K, boron[0] = 0 ppm",
         "entry is invalid (valid = 0) in a composition the problem uses; rules broken: none"))
+        << all_text(diagnostics);
+}
+
+// ----- Review fixes: prefixes, units, links and the failure paths of the readers ------------
+
+TEST_F(RodTest, RejectsAnAssemblyPositionsArrayOfTheWrongShape) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["assembly_positions"].shape = {1, 3};
+    bank.datasets["assembly_positions"].numbers = {1.0, 0.0, 2.0};
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/assembly_positions",
+              "shape [1, 3] is not [n][2] with n >= 1");
+}
+
+TEST_F(RodTest, RejectsAssemblyPositionsThatAreNotIntegers) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["assembly_positions"].type = FixtureType::float64;
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/assembly_positions", "not an integer dataset");
+}
+
+TEST_F(RodTest, RejectsAnAssemblyPositionRepeatedWithinOneBank) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["assembly_positions"].shape = {2, 2};
+    bank.datasets["assembly_positions"].numbers = {1.0, 0.0, 1.0, 0.0};
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_entry(rejected(), "/reactor/rod_banks/0/assembly_positions", "rod bank 0 index 1",
+                 "position (1, 0) is already in rod bank 0");
+}
+
+TEST_F(RodTest, RejectsARoddedCompositionAtTheInputCompositionCount) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["rodded_composition"].numbers = {2.0, -1.0};
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_entry(rejected(), "/reactor/rod_banks/0/rodded_composition",
+                 "rod bank 0 zone 0 input composition 0",
+                 "2 is not -1 or an input composition index in [0, 2)");
+}
+
+TEST_F(RodTest, RejectsANonPositiveZoneLengthOfABankOtherThanTheFirst) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    FixtureGroup second = aic_bank();
+    second.datasets["name"] = string_scalar("B4C");
+    second.datasets["assembly_positions"].numbers = {2.0, 1.0};
+    second.datasets["zone_length"] = float64_array({0.0}, {1}, "cm");
+    reactor().groups["rod_banks"].groups["1"] = second;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0, 10.0}, {2}, "1");
+
+    expect_entry(rejected(), "/reactor/rod_banks/1/zone_length", "rod bank 1 zone 0",
+                 "0 cm is not finite and positive");
+}
+
+TEST_F(RodTest, RejectsAStepLengthOfTheWrongUnits) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["step_length"] = float64_scalar(1.5, "mm");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/step_length@units",
+              "units 'mm' are not the accepted 'cm'");
+}
+
+TEST_F(RodTest, RejectsAZoneLengthOfTheWrongUnits) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["zone_length"] = float64_array({30.0}, {1}, "m");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/zone_length@units",
+              "units 'm' are not the accepted 'cm'");
+}
+
+TEST_F(RodTest, RejectsAFluxWeightingFactorOfTheWrongUnits) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["flux_weighting_factor"] = float64_array({1.0, 1.0}, {1, 2}, "cm");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/flux_weighting_factor@units",
+              "units 'cm' are not the accepted '1'");
+}
+
+TEST_F(RodTest, RejectsATipElevationOfTheWrongUnits) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["tip_elevation_at_step_zero"] = float64_scalar(20.0, "m");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/tip_elevation_at_step_zero@units",
+              "units 'm' are not the accepted 'cm'");
+}
+
+TEST_F(RodTest, RejectsAMaximumStepOfTheWrongUnits) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["maximum_step"] = float64_scalar(200.0, "cm");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/maximum_step@units",
+              "units 'cm' are not the accepted '1'");
+}
+
+TEST_F(RodTest, RejectsARodBankPositionOfTheWrongUnits) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "cm");
+
+    expect_at(rejected(), "/control_signals/rod_bank_position@units",
+              "units 'cm' are not the accepted '1'");
+}
+
+TEST_F(RodTest, RejectsABankNameThatIsNotAStringDataset) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["name"] = float64_scalar(1.0, "1");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/name", "not a string dataset");
+}
+
+TEST_F(RodTest, RejectsABankNameThatIsNotAScalar) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["name"] = string_array({"AIC", "B4C"});
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/name", "shape [2] is not a scalar");
+}
+
+TEST_F(RodTest, RejectsABankGroupNameWithALeadingZero) {
+    reactor().groups["rod_banks"].groups["01"] = aic_bank();
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/01",
+              "not a rod bank group; the groups are named 0 to B-1");
+}
+
+TEST_F(RodTest, RejectsAnExternalLinkAsABankMember) {
+    FixtureGroup bank = aic_bank();
+    bank.external_links["extra"] = FixtureExternalLink{.file = "other.h5", .object = "/"};
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    expect_at(rejected(), "/reactor/rod_banks/0/extra",
+              "an external link; only the four documents of the problem input may be linked");
+}
+
+TEST_F(RodTest, RejectsRodBankPositionsThatAreNotFloat64BeforeTheirShape) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    FixtureDataset positions;
+    positions.type = FixtureType::int64;
+    positions.shape = {2};
+    positions.numbers = {10.0, 10.0};
+    control_signals().datasets["rod_bank_position"] = positions;
+
+    expect_at(rejected(), "/control_signals/rod_bank_position", "not a float64 dataset");
+}
+
+TEST_F(RodTest, ChecksTheFluxWeightingWhileTheZoneLengthIsUnusable) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["zone_length"] = float64_array({30.0}, {1, 1}, "cm");
+    bank.datasets["flux_weighting_factor"] = float64_array({1.5, 1.0}, {1, 2}, "1");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+
+    const auto diagnostics = rejected();
+    expect_at(diagnostics, "/reactor/rod_banks/0/zone_length",
+              "shape [1, 1] is not [Z] with Z >= 1");
+    expect_entry(diagnostics, "/reactor/rod_banks/0/flux_weighting_factor",
+                 "rod bank 0 zone 0 group 1", "1.5 1 is not in (0, 1]");
+}
+
+TEST_F(RodTest, ChecksTheBankWhenTheWidthsAreUnusable) {
+    geometry().datasets["width_x"] = float64_array({-1.0, 1.0, 1.0}, {3}, "cm");
+    FixtureGroup bank = aic_bank();
+    bank.datasets["step_length"] = float64_scalar(-1.5, "cm");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals();
+
+    const auto diagnostics = rejected();
+    expect_at(diagnostics, "/reactor/rod_banks/0/step_length",
+              "-1.5 cm is not finite and positive");
+    expect_at(diagnostics, "/control_signals/rod_bank_position",
+              "dataset is missing; required with rod banks");
+}
+
+TEST_F(RodTest, RequiresThePositionsOfBanksWithGapsInTheirNames) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    reactor().groups["rod_banks"].groups["2"] = aic_bank();
+    control_signals();
+
+    expect_at(rejected(), "/control_signals/rod_bank_position",
+              "dataset is missing; required with rod banks");
+}
+
+TEST_F(RodTest, DoesNotCheckARoddedCompositionWithoutTheInputCompositionCount) {
+    reactor().groups["compositions"].datasets.erase("library_set");
+    FixtureGroup bank = aic_bank();
+    bank.datasets["assembly_positions"].numbers = {2.0, 1.0};
+    bank.datasets["rodded_composition"].shape = {1, 1};
+    bank.datasets["rodded_composition"].numbers = {-1.0};
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+    fuel_temperature(partly_rodded_node, 950.0);
+
+    const auto diagnostics = rejected();
+    expect_at(diagnostics, "/reactor/compositions/library_set", "dataset is missing");
+    EXPECT_FALSE(has_location(diagnostics, "/operating_state/doppler_temperature"))
+        << all_text(diagnostics);
+}
+
+TEST_F(RodTest, ReportsANotANumberPositionOfABankWithoutAUsableMaximum) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["maximum_step"] = float64_scalar(-1.0, "1");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({not_a_number}, {1}, "1");
+
+    expect_entry(rejected(), "/control_signals/rod_bank_position", "rod bank 0",
+                 "nan 1 is not finite");
+}
+
+TEST_F(RodTest, DoesNotBoundANegativePositionOfABankWithoutAUsableMaximum) {
+    FixtureGroup bank = aic_bank();
+    bank.datasets["maximum_step"] = float64_scalar(-1.0, "1");
+    reactor().groups["rod_banks"].groups["0"] = bank;
+    control_signals().datasets["rod_bank_position"] = float64_array({-1.0}, {1}, "1");
+
+    const auto diagnostics = rejected();
+    EXPECT_FALSE(has_location(diagnostics, "/control_signals/rod_bank_position"))
         << all_text(diagnostics);
 }
 

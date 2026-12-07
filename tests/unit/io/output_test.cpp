@@ -1390,6 +1390,34 @@ TEST(RodOutput, WritesNoCuspingNoteWithoutPartlyRoddedNodes) {
     EXPECT_TRUE(h5.openGroup("run_record").openGroup("methods").nameExists("rod_mixing"));
 }
 
+// A zone whose rodded composition is -1 for the node's input composition does not act there, so
+// its partly inserted tip makes no partly rodded node and no cusping note.
+TEST(RodOutput, CountsNoPartlyRoddedNodeOfANonActingZone) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::RodBank> banks{nts::RodBank{.name = "B",
+                                                       .assembly_positions = {{1, 0}},
+                                                       .step_length_cm = 1.0,
+                                                       .tip_elevation_at_step_zero_cm = 0.0,
+                                                       .maximum_step = 10.0,
+                                                       .zone_length_cm = {1.0},
+                                                       .rodded_composition = {{-1}},
+                                                       .flux_weighting_factor = {{1.0, 1.0}}}};
+    const std::vector<double> positions{0.5};
+    const nts::RodWeights weights = nts::rod_weights(reactor, banks, positions);
+    const nts::RodOutput rods{.banks = banks, .positions = positions, .weights = weights};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
+                                  test_record(state, {}), std::nullopt, rods)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group group = h5.openGroup("rods");
+    EXPECT_EQ(int_dataset(group, "partly_rodded_nodes"), 0);
+    EXPECT_FALSE(group.nameExists("cusping_note"));
+}
+
 TEST(RodOutput, WritesNoRodsGroupAndNoMixingMethodWithoutRods) {
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);

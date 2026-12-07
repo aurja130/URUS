@@ -84,6 +84,15 @@ double rodded_fraction(double node_bottom_cm, double node_top_cm, double zone_bo
     return std::max(0.0, inside) / (node_top_cm - node_bottom_cm);
 }
 
+double unrodded_weight(const NodeRods& node, std::size_t group) {
+    NTS_ASSERT(group < energy_group_count, "the group is in the model");
+    double rodded_sum = 0.0;
+    for (const ZoneWeight& zone : node.zones) {
+        rodded_sum += zone.flux_weight[group];
+    }
+    return std::max(0.0, 1.0 - rodded_sum);
+}
+
 RodWeights rod_weights(const ReactorDescription& reactor, std::span<const RodBank> banks,
                        std::span<const double> positions_steps) {
     NTS_ASSERT(positions_steps.size() == banks.size(), "there is one bank position per bank");
@@ -129,6 +138,8 @@ RodWeights rod_weights(const ReactorDescription& reactor, std::span<const RodBan
             weight.rodded_fraction = rodded_fraction(bottom_cm, top_cm, zone[0], zone[1]);
             // The zone acts on this node only when its rodded composition for the node's input
             // composition is set (contract §6a); a zone that does not act reports ζ and no weight.
+            NTS_ASSERT(input < rod.rodded_composition[a].size(),
+                       "the zone has a rodded composition for every input");
             const std::int64_t rodded = rod.rodded_composition[a][input];
             if (rodded >= 0) {
                 weight.rodded_composition = rodded;

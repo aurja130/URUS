@@ -37,10 +37,10 @@ struct ZoneWeight {
 
 // The bank at one node's assembly position and its zones there.
 struct NodeRods {
-    std::size_t node = 0;           // node index (problem input contract §3 order)
-    std::size_t bank = 0;           // index into the rod banks
-    std::vector<ZoneWeight> zones;  // every zone of the bank, in zone order
-    bool partly_rodded = false;     // an acting zone with 0 < ζ_a < 1
+    std::size_t node = 0;          // node index (problem input contract §3 order)
+    std::size_t bank = 0;          // index into the rod banks
+    std::vector<ZoneWeight> zones; // every zone of the bank, in zone order
+    bool partly_rodded = false;    // an acting zone with 0 < ζ_a < 1
 };
 
 struct RodWeights {
@@ -56,5 +56,9 @@ struct RodWeights {
 [[nodiscard]] RodWeights rod_weights(const ReactorDescription& reactor,
                                      std::span<const RodBank> banks,
                                      std::span<const double> positions_steps);
+
+// The unrodded weight u_g = max(0, 1 - Σ_a w_{a,g}) of one node and group (TM Eq. (8.2)): the
+// sum of the zones' flux weights of `group` is taken in zone order.
+[[nodiscard]] double unrodded_weight(const NodeRods& node, std::size_t group);
 
 } // namespace nts

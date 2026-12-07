@@ -126,14 +126,19 @@ double value_of(Quantity quantity, std::size_t input, std::size_t component) {
            (1.0 + (0.25 * static_cast<double>(input)) + (0.07 * static_cast<double>(component)));
 }
 
-// A composition set without axes: one state, the compositions `inputs` in order. Σ_f is held
-// only when `fission` is set.
+// A composition set over `axes` (none: one state) with the compositions `inputs` in order. Every
+// state of a composition holds the same values, so only the clamps depend on the state. Σ_f is
+// held only when `fission` is set.
 CompositionSet make_set(const std::string& name, const std::vector<std::size_t>& inputs,
-                        bool fission) {
+                        bool fission, std::vector<nts::AxisPoints> axes = {}) {
     CompositionSet set;
     set.name = name;
+    set.axes = std::move(axes);
     set.state_count = 1;
-    set.valid.assign(inputs.size(), 1);
+    for (const nts::AxisPoints& axis : set.axes) {
+        set.state_count *= axis.points.size();
+    }
+    set.valid.assign(inputs.size() * set.state_count, 1);
     for (const std::size_t input : inputs) {
         set.composition_names.push_back(std::format("input {}", input));
     }
@@ -162,8 +167,10 @@ CompositionSet make_set(const std::string& name, const std::vector<std::size_t>&
         QuantityTable table;
         table.components = components;
         for (const std::size_t input : inputs) {
-            for (std::size_t c = 0; c < components; ++c) {
-                table.value.push_back(value_of(quantity, input, c));
+            for (std::size_t state = 0; state < set.state_count; ++state) {
+                for (std::size_t c = 0; c < components; ++c) {
+                    table.value.push_back(value_of(quantity, input, c));
+                }
             }
         }
         table.std_dev.assign(table.value.size(), 0.0);
@@ -347,6 +354,39 @@ RodBank single_zone_bank(double tip_cm, double length_cm,
                      {alpha});
 }
 
+// The boron axis of a composition set over [low_ppm, high_ppm] (contract §3.1).
+std::vector<nts::AxisPoints> boron_axis(double low_ppm, double high_ppm) {
+    return {nts::AxisPoints{.axis = nts::StateAxis::boron, .points = {low_ppm, high_ppm}}};
+}
+
+// The problem with its composition sets over the given axes: set 0 holds the fuel, set 1 the
+// absorber A and set 2 the absorber B, and every input is bound to its own set.
+Problem with_boron_sets(Problem problem, std::vector<nts::AxisPoints> fuel_axes,
+                        std::vector<nts::AxisPoints> a_axes, std::vector<nts::AxisPoints> b_axes) {
+    problem.library = NodalLibrary{};
+    problem.library.composition_sets.push_back(
+        make_set("fuel", {fuel_input}, true, std::move(fuel_axes)));
+    problem.library.composition_sets.push_back(
+        make_set("absorber a", {absorber_a_input}, true, std::move(a_axes)));
+    problem.library.composition_sets.push_back(
+        make_set("absorber b", {absorber_b_input}, true, std::move(b_axes)));
+    problem.compositions = {
+        BoundComposition{.set = 0, .composition = 0},
+        BoundComposition{.set = 1, .composition = 0},
+        BoundComposition{.set = 2, .composition = 0},
+    };
+    return problem;
+}
+
+// The field at boron `boron_ppm`, every other state value at its default.
+nts::CrossSectionField field_at_boron(const Problem& problem, double boron_ppm) {
+    std::vector<NodeState> states(problem.input.reactor.node_count());
+    for (NodeState& state : states) {
+        state.boron_ppm = boron_ppm;
+    }
+    return nts::evaluate_cross_sections(problem, states);
+}
+
 } // namespace
 
 TEST(RoddedMixing, WithdrawnBankLeavesEveryNodeUnchanged) {
@@ -415,4 +455,62 @@ TEST(RoddedMixing, MissingFissionInAbsorberRemovesMixedFission) {
     for (std::size_t n = 0; n < 2; ++n) {
         expect_node_near(node_of(problem, n), expected_node(terms, false));
     }
+}
+
+// TM §7.2; contract §6a: a rodded node's clamp on an axis is the first clamp among its
+// participants in the order unrodded, zone 0, zone 1, ..., and each clamped node counts once.
+constexpr std::size_t boron_axis_index = static_cast<std::size_t>(nts::StateAxis::boron);
+
+TEST(RoddedMixingClamps, UnroddedClampComesBeforeAbsorberClamp) {
+    const Problem problem =
+        with_boron_sets(make_problem(fuel_input, {single_zone_bank(5.0, 10.0)}, {0.0}),
+                        boron_axis(0.0, 200.0), boron_axis(400.0, 500.0), boron_axis(0.0, 1.0));
+    const nts::CrossSectionField field = field_at_boron(problem, 300.0);
+    for (std::size_t n = 0; n < 2; ++n) {
+        EXPECT_EQ(field.clamps[n][boron_axis_index], nts::ClampSide::above) << "node " << n;
+    }
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][0], 0U);
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][1], 2U);
+}
+
+TEST(RoddedMixingClamps, UnroddedClampBelowComesFirstWhenAbsorberClampsAbove) {
+    const Problem problem =
+        with_boron_sets(make_problem(fuel_input, {single_zone_bank(5.0, 10.0)}, {0.0}),
+                        boron_axis(400.0, 500.0), boron_axis(0.0, 200.0), boron_axis(0.0, 1.0));
+    const nts::CrossSectionField field = field_at_boron(problem, 300.0);
+    for (std::size_t n = 0; n < 2; ++n) {
+        EXPECT_EQ(field.clamps[n][boron_axis_index], nts::ClampSide::below) << "node " << n;
+    }
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][0], 2U);
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][1], 0U);
+}
+
+TEST(RoddedMixingClamps, OnlyTheClampingZoneSetsTheClampOfTheNode) {
+    // Zone 0 (absorber A) lies inside the axis and zone 1 (absorber B) clamps below it; the
+    // unrodded composition does not clamp, so zone 1's side is the node's.
+    const RodBank bank = make_bank(5.0, {3.0, 7.0},
+                                   {{static_cast<std::int64_t>(absorber_a_input), -1, -1},
+                                    {static_cast<std::int64_t>(absorber_b_input), -1, -1}},
+                                   {{0.6, 0.8}, volume_weighting});
+    const Problem problem =
+        with_boron_sets(make_problem(fuel_input, {bank}, {0.0}), boron_axis(0.0, 1000.0),
+                        boron_axis(0.0, 1000.0), boron_axis(400.0, 500.0));
+    const nts::CrossSectionField field = field_at_boron(problem, 300.0);
+    for (std::size_t n = 0; n < 2; ++n) {
+        EXPECT_EQ(field.clamps[n][boron_axis_index], nts::ClampSide::below) << "node " << n;
+    }
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][0], 2U);
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][1], 0U);
+}
+
+TEST(RoddedMixingClamps, FullyInsertedNodeKeepsTheClampOfItsAbsorber) {
+    const Problem problem =
+        with_boron_sets(make_problem(fuel_input, {single_zone_bank(0.0, 100.0, {0.6, 0.8})}, {0.0}),
+                        boron_axis(0.0, 200.0), boron_axis(400.0, 500.0), boron_axis(0.0, 1.0));
+    const nts::CrossSectionField field = field_at_boron(problem, 300.0);
+    for (std::size_t n = 0; n < 2; ++n) {
+        EXPECT_EQ(field.clamps[n][boron_axis_index], nts::ClampSide::below) << "node " << n;
+    }
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][0], 2U);
+    EXPECT_EQ(field.clamp_counts[boron_axis_index][1], 0U);
 }

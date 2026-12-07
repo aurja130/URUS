@@ -1126,7 +1126,12 @@ $z_a^\text{lo}=z_\text{tip}+\sum_{b<a}L_b$, summed in zone order, to
 $z_a^\text{hi}=z_a^\text{lo}+L_a$. The node edges are the cumulative sums of the layer heights
 in layer order from the `z_minus` face, and the denominator of (8.1) is formed from the same
 edges as the numerator, so a zone that covers the node gives $\zeta_a=1$ exactly and a tip on a
-node edge gives 0 or 1 exactly.
+node edge gives 0 or 1 exactly. These are floating-point sums: a zone edge from zone 2 on, or
+any edge of a tip that is not representable exactly, can miss a node edge it equals in exact
+arithmetic by one rounding, and the next node is then partly rodded at round-off (and counted
+as such). Elevations in integer or half-integer cm, as in the second core, are exact; an input
+whose tips must sit on node edges (BEAVRS, step 1.58193 cm) is built so the sums coincide
+bit for bit (2.5 review, RM-6).
 
 ### 8.2 Homogenization of a partially rodded node [PARCS]
 
@@ -1167,7 +1172,11 @@ $\alpha=1$ it is continuous in the tip position. $\alpha\le1$ keeps $\sum_a w_{a
 **Evaluation [OURS].** (8.2) is evaluated in the convex form
 $X=u_g X^U+\sum_a w_{a,g}X^{R_a}$ with $u_g=\max\!\big(0,\,1-\sum_a w_{a,g}\big)$, equal to
 (8.2) in exact arithmetic, over the compositions with weight $>0$ (the unrodded one, then the
-zones in zone order). A node in which one composition takes part keeps that composition's
+zones in zone order). The weight is the floating-point one: in a node covered by two zones
+whose weights sum to 1 in exact arithmetic, the sum can round below 1 and the unrodded
+composition then takes part with $u_g$ of the order of $10^{-16}$; its data move the result
+only at round-off, but it counts as taking part for the clamps, the library coverage and
+$\Sigma_f$ (2.5 review, RM-3). A node in which one composition takes part keeps that composition's
 interpolated data unchanged, so that $w=1$ reproduces the rodded data and $w=0$ the unrodded
 data bit for bit. $X$ runs over $\Sigma_a$,
 $\Sigma_{12}$, $\nu\Sigma_f$, $\kappa\Sigma_f$, $\Sigma_f$, $1/(3D)$ (before $D$ is formed),
