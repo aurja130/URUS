@@ -420,6 +420,14 @@ and records it here; at its close, the nodes go to `implemented`.
     runners), with the load average it ran under; presented again if the run time differs
     from 23 min by more than 20 %.
   - The pin's values recorded in §2.4 for DM1.5.
+- **Built 2026-12-07; waiting for the runs.** The `pilot` campaign with the production
+  statistics, the reproducibility pin in the runner and the writer, the pilot analysis and the
+  one-node check are built and reviewed (one review round; blockers: tracked bytecode in the
+  submodule that made every fresh clone look modified, now untracked; an analysis that passed
+  with a run missing or at other statistics, now refused). The one-node check on the
+  development library: engine eigenvalue equal to the infinite-medium eigenvalue within
+  2.2e-16 relative, converged in 2 outer iterations (BENCHMARKS "Pilot"). The two runs wait for
+  machine time on banyan.
 
 ### DM1.5 Production runs and library
 

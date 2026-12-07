@@ -54,7 +54,7 @@ DM1 work is committed in `external/BEAVRS_minimal`; this repository records the 
 | DM1.1 Sizing closure | Done 2026-12-06 (results 2026-12-01; plan §6 DM1.1): the production grid meets the accuracy criterion of the branch grid at ρ ≥ 0.5 g/cm³; worst intervals T_mod 500–550 K +45 ± 19 pcm, ρ 0.5–0.6 +43 ± 6 pcm, boron 975–1500 ppm +38 ± 16 pcm; the four scan points above 50 pcm fall below it on their replicas |
 | DM1.2 Doppler weight, fuel axis and second photon run | Done 2026-12-06 (plan §6 DM1.2): ω_D = 0.4225 ± 0.0106, the Captain set 0.42; the fuel node 1800 K added (A16-B4C reached −50 ± 25 pcm at 1800 K); η_c = 0.0364 at 0.5 g/cm³, 0.038 stays |
 | DM1.3 Library contract version 2 and the lattice library writer | Done 2026-12-06 (plan §6 DM1.3): the library writer writes lattice libraries of format version 2 and the engine reads them; the development library (15 compositions × 1152 states) is accepted by the engine with every entry valid, C2 z rms 0.974; the present library reproduced bit-identical. Open: discontinuity factors of C31-06 and C31-15, which lack eight-fold symmetry (§3) |
-| DM1.4 Pilot | In progress since 2026-12-07 (plan §6 DM1.4, contract frozen): the `pilot` campaign, the reproducibility pin, the pilot analysis and the one-node check are built first; the two runs need the Captain's machine time on banyan (§2) |
+| DM1.4 Pilot | In progress since 2026-12-07 (plan §6 DM1.4, contract frozen): the `pilot` campaign, the reproducibility pin, the pilot analysis and the one-node check are built and reviewed (2026-12-07); the two runs need the Captain's machine time on banyan (§2) |
 | DM1.5 Production runs and library | Not started |
 | DM1.6 Reflector models | Not started |
 | DM1.7 Closing checks and archive | Not started |
