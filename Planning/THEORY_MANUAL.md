@@ -1126,8 +1126,8 @@ $z_a^\text{lo}=z_\text{tip}+\sum_{b<a}L_b$, summed in zone order, to
 $z_a^\text{hi}=z_a^\text{lo}+L_a$. The node edges are the cumulative sums of the layer heights
 in layer order from the `z_minus` face, and the denominator of (8.1) is formed from the same
 edges as the numerator, so a zone that covers the node gives $\zeta_a=1$ exactly and a tip on a
-node edge gives 0 or 1 exactly. These are floating-point sums: a zone edge from zone 2 on, or
-any edge of a tip that is not representable exactly, can miss a node edge it equals in exact
+node edge gives 0 or 1 exactly. These are floating-point sums: any tip, zone edge or node edge
+formed from values or sums that are not exact in binary can miss an edge it equals in exact
 arithmetic by one rounding, and the next node is then partly rodded at round-off (and counted
 as such). Elevations in integer or half-integer cm, as in the second core, are exact; an input
 whose tips must sit on node edges (BEAVRS, step 1.58193 cm) is built so the sums coincide

@@ -26,6 +26,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -913,16 +914,16 @@ bool holds_node(const ReactorDescription& reactor, std::size_t i, std::size_t j)
     return false;
 }
 
-// The assembly positions of bank `bank` (§6a): each row (i, j) inside the reactor, holding a node
-// in some layer, and in no other bank; `owner` holds the bank of each position read so far. The
-// bounds and the owners need the widths, and the holding of a node the map: without the widths
-// only the type and the shape are checked, and the positions are unusable (nullopt). nullopt when
-// unusable (diagnosed).
+// The assembly positions of bank `bank` (§6a): each row (i, j) non-negative, inside the reactor,
+// holding a node in some layer, and in no other bank; `holders` maps each position read so far to
+// its bank. The negative indices and the repeats need neither the widths nor the map; the bounds
+// need the widths, and the holding of a node the widths and the map. Without the widths the
+// positions are unusable (nullopt) after those checks. nullopt when unusable (diagnosed).
 std::optional<std::vector<std::array<std::size_t, 2>>>
 read_assembly_positions(Reporter& reporter, const H5::Group& group, const std::string& path,
                         std::size_t bank, const GeometryUsability& geometry,
                         const ReactorDescription& reactor,
-                        std::vector<std::optional<std::size_t>>& owner) {
+                        std::map<std::array<std::size_t, 2>, std::size_t>& holders) {
     const std::string location = child_location(path, "assembly_positions");
     const std::optional<ArrayData<std::int64_t>> array =
         read_integer_array(reporter, group, path, "assembly_positions");
@@ -934,42 +935,46 @@ read_assembly_positions(Reporter& reporter, const H5::Group& group, const std::s
         reporter.add(location, std::format("shape {} is not [n][2] with n >= 1", join(shape)));
         return std::nullopt;
     }
-    if (!geometry.widths) {
-        return std::nullopt;
-    }
-    const auto nx = static_cast<std::int64_t>(reactor.nx());
-    const auto ny = static_cast<std::int64_t>(reactor.ny());
     std::vector<std::array<std::size_t, 2>> positions;
     EntryReporter entries(reporter, location);
     for (std::size_t n = 0; n < shape[0]; ++n) {
         const std::int64_t i = array->values[2 * n];
         const std::int64_t j = array->values[(2 * n) + 1];
         const auto entry = [bank, n] { return std::format("rod bank {} index {}", bank, n); };
-        if (i < 0 || j < 0 || i >= nx || j >= ny) {
-            entries.add(entry, [i, j, nx, ny] {
-                return std::format("position ({}, {}) is outside the {} by {} reactor", i, j, nx,
-                                   ny);
+        if (i < 0 || j < 0) {
+            entries.add(entry, [i, j] {
+                return std::format("position ({}, {}) has a negative index", i, j);
             });
             continue;
         }
         const auto ii = static_cast<std::size_t>(i);
         const auto jj = static_cast<std::size_t>(j);
-        if (geometry.map && !holds_node(reactor, ii, jj)) {
+        if (geometry.widths && (std::cmp_greater_equal(ii, reactor.nx()) ||
+                                std::cmp_greater_equal(jj, reactor.ny()))) {
+            entries.add(entry, [i, j, &reactor] {
+                return std::format("position ({}, {}) is outside the {} by {} reactor", i, j,
+                                   reactor.nx(), reactor.ny());
+            });
+            continue;
+        }
+        if (geometry.widths && geometry.map && !holds_node(reactor, ii, jj)) {
             entries.add(
                 entry, [ii, jj] { return std::format("position ({}, {}) holds no node", ii, jj); });
             continue;
         }
-        std::optional<std::size_t>& holder = owner[(jj * reactor.nx()) + ii];
-        if (holder) {
-            entries.add(entry, [ii, jj, &holder] {
-                return std::format("position ({}, {}) is already in rod bank {}", ii, jj, *holder);
+        const auto [holder, inserted] = holders.try_emplace({ii, jj}, bank);
+        if (!inserted) {
+            entries.add(entry, [ii, jj, owner = holder->second] {
+                return std::format("position ({}, {}) is already in rod bank {}", ii, jj, owner);
             });
             continue;
         }
-        holder = bank;
         positions.push_back({ii, jj});
     }
     entries.finish();
+    if (!geometry.widths) {
+        return std::nullopt;
+    }
     return positions;
 }
 
@@ -1086,12 +1091,12 @@ read_flux_weighting(Reporter& reporter, const H5::Group& group, const std::strin
         return std::nullopt;
     }
     const std::vector<std::size_t>& shape = array->shape;
-    if (zones && shape != std::vector<std::size_t>{*zones, energy_group_count}) {
-        reporter.add(location, std::format("shape {} is not [{}][{}]", join(shape), *zones,
-                                           energy_group_count));
-        return std::nullopt;
-    }
-    if (shape.size() != 2 || shape[1] != energy_group_count) {
+    const bool rank_ok = shape.size() == 2 && shape[1] == energy_group_count;
+    if (!rank_ok || (zones && shape[0] != *zones)) {
+        reporter.add(
+            location,
+            zones ? std::format("shape {} is not [{}][{}]", join(shape), *zones, energy_group_count)
+                  : std::format("shape {} is not [n][{}]", join(shape), energy_group_count));
         return std::nullopt;
     }
     std::vector<std::array<double, energy_group_count>> values(shape[0]);
@@ -1143,12 +1148,12 @@ RodBankRead read_rod_bank(Reporter& reporter, const H5::Group& group, const std:
                           std::size_t bank, const GeometryUsability& geometry,
                           const ReactorDescription& reactor,
                           std::optional<std::size_t> composition_count,
-                          std::vector<std::optional<std::size_t>>& owner) {
+                          std::map<std::array<std::size_t, 2>, std::size_t>& holders) {
     const std::size_t before = reporter.count();
     check_members(reporter, group, path, rod_bank_members);
     const std::optional<std::string> name = read_bank_name(reporter, group, path);
     const std::optional<std::vector<std::array<std::size_t, 2>>> positions =
-        read_assembly_positions(reporter, group, path, bank, geometry, reactor, owner);
+        read_assembly_positions(reporter, group, path, bank, geometry, reactor, holders);
     const std::optional<double> step =
         read_ruled_scalar(reporter, group, path, "step_length", unit_cm, positive_rule);
     const std::optional<double> tip = read_ruled_scalar(
@@ -1275,14 +1280,14 @@ RodBankReading read_rod_banks(Reporter& reporter, const Document& reactor,
     }
     reading.count = indices.size();
 
-    std::vector<std::optional<std::size_t>> owner(description.nx() * description.ny());
+    std::map<std::array<std::size_t, 2>, std::size_t> holders;
     for (std::size_t b = 0; b < reading.count; ++b) {
         const std::string bank_name = std::to_string(b);
         const std::optional<H5::Group> bank_group = open_group(reporter, *groups, path, bank_name);
         if (bank_group) {
             reading.banks.push_back(read_rod_bank(reporter, *bank_group,
                                                   child_location(path, bank_name), b, geometry,
-                                                  description, composition_count, owner));
+                                                  description, composition_count, holders));
         } else {
             reading.banks.emplace_back();
         }
@@ -1329,11 +1334,15 @@ read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Documen
     }
     const bool count_known = banks.count > 0;
     const std::vector<std::size_t> shape = dimensions(*dataset);
-    if (count_known && (shape.size() != 1 || shape[0] != banks.count)) {
-        reporter.add(location, std::format("shape {} is not [{}]", join(shape), banks.count));
+    static_cast<void>(check_units(reporter, *dataset, location, unit_dimensionless));
+    const bool shape_ok =
+        count_known ? shape.size() == 1 && shape[0] == banks.count : shape.size() == 1;
+    if (!shape_ok) {
+        reporter.add(location, count_known
+                                   ? std::format("shape {} is not [{}]", join(shape), banks.count)
+                                   : std::format("shape {} is not [n]", join(shape)));
         return std::nullopt;
     }
-    static_cast<void>(check_units(reporter, *dataset, location, unit_dimensionless));
     std::vector<double> positions;
     if (!guarded_read(reporter, location, [&] { positions = read_doubles(*dataset); })) {
         return std::nullopt;
