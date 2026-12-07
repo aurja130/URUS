@@ -750,7 +750,7 @@ TEST_F(DocumentTest, ExternalLinkAtANamedGroupIsNotFollowed) {
     })) << all_text(diagnostics);
 }
 
-// Settings diagnostics (item 9) come before library coverage diagnostics (item 11).
+// Settings diagnostics (item 8) come before library coverage diagnostics (item 13).
 TEST_F(DocumentTest, SettingsDiagnosticsPrecedeCoverageDiagnostics) {
     set_option("kernel", string_scalar("bogus"));
     operating_state().datasets["doppler_temperature"] = float64_scalar(2000.0, "K");

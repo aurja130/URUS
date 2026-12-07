@@ -16,6 +16,7 @@
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <algorithm>
@@ -265,14 +266,27 @@ int run_urus(int argc, char** argv) {
         thermal_output.emplace(nts::ThermalHydraulicOutput{.layout = forward->layout,
                                                            .state = *forward->thermal_hydraulics});
     }
+    // The rod weights of the run's rod banks at the control positions (output contract §5a).
+    std::optional<nts::RodWeights> rod_weights_value;
+    std::optional<nts::RodOutput> rods;
+    if (!problem.input.rod_banks.empty()) {
+        rod_weights_value = nts::rod_weights(problem.input.reactor, problem.input.rod_banks,
+                                             problem.input.control_signals.rod_bank_position);
+        rods.emplace(nts::RodOutput{.banks = problem.input.rod_banks,
+                                    .positions = problem.input.control_signals.rod_bank_position,
+                                    .weights = *rod_weights_value});
+    }
     const std::expected<void, std::string> written = nts::write_output(
-        output_file, problem.input.reactor, state, node_states, record, thermal_output);
+        output_file, problem.input.reactor, state, node_states, record, thermal_output, rods);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
     }
 
     std::println("k_eff = {:.10f}", state.k_eff);
+    if (rod_weights_value && rod_weights_value->partly_rodded_node_count > 0) {
+        std::println("{}", nts::rod_cusping_note(rod_weights_value->partly_rodded_node_count));
+    }
     std::println("converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",
                  state.convergence.converged, state.convergence.outer_iterations,
                  state.convergence.eigenvalue_change);

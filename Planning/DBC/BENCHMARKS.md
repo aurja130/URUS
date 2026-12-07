@@ -43,6 +43,12 @@ Run in sub-milestone 1.6, with quadratic transverse leakage; the 3D cases only i
 **Reference:** The table itself, and data linear in every axis (linear in 1/(3D) for the diffusion coefficients).
 **Tolerance:** Every table point and linear data within 1e-14 relative (a multilinear evaluation rounds within a few machine epsilons); every state outside the table counted as a clamp, exactly, per node, axis and side; an axis of length one clamps every other value.
 
+## Rodded node mixing
+**Concepts:** `RoddedMixing`, `RodBanks`, `RodKnob`, `CrossSectionModel`
+**Comments:** 2026-12-07, orchestrator: milestone 2.5, TM §8.1–8.2 with constant input α (Proposal 3), no cusping correction. Run as `tests/unit/xs/control_rods_test.cpp`, `tests/verification/rodded_mixing_test.cpp` and the rod cases of `tests/end_to_end/second_core_test.cpp`.
+**Reference:** The rodded fraction: the overlap of node and zone intervals by hand. The mix: TM Eq. (8.2) (PARCS Eq. (9.4)) evaluated by hand on designed compositions, Σ_12 with the fast weight and β, λ with the thermal weight; its limits are the unrodded composition (withdrawn) and the rodded one (fully inserted). The core: the second core with the AIC bank at step 0 against `second_core_rodded_map` (A16-AIC in the AIC columns, no banks), withdrawn banks against `--no-rod-banks`, and k against AIC bank position from step 100 down to 60 in steps of 5 with B4C at 200.
+**Tolerance:** Rodded fraction 1e-15 absolute and exactly 0 or 1 when a zone misses or covers a node (one subtraction and division of cm lengths). Mixed data 1e-14 relative (a few roundings of a convex sum). The limits and both core comparisons bit for bit: a single participant is copied, not mixed, so no rounding enters. k non-increasing as the bank goes in (absorber added, no cusping correction to undo it); the cusping note present exactly when a node is partly rodded, so absent at steps 60, 80 and 100 where the tip lies on a node edge.
+
 ## Rod cusping
 **Concepts:** `ControlRods`, `CuspingCorrection`, `RoddedMixing`
 **Comments:** 2026-11-16, orchestrator: the two tests that decide whether the kernel form of the three-node problem replaces fine-mesh finite differences (D5, TM §8.3). Not run.

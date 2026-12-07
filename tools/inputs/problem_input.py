@@ -26,7 +26,7 @@ fields with `numpy.testing`.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -220,6 +220,26 @@ class ThermalHydraulics:
 
 
 @dataclass(frozen=True)
+class RodBank:
+    """A rod bank (contract §6a, TM §8.1): the assembly positions whose rods move together.
+
+    Each rod is a stack of absorber zones, zone 0 the lowest. `rodded_composition[a][c]` is the
+    input composition that zone a makes of input composition c, or -1 when zone a leaves c
+    unchanged. `flux_weighting_factor[a]` is (alpha_{a,1}, alpha_{a,2}); None is not written, and
+    the engine then takes every alpha as 1.
+    """
+
+    name: str
+    assembly_positions: tuple[tuple[int, int], ...]  # (i, j), zero-based
+    step_length_cm: float  # cm
+    tip_elevation_at_step_zero_cm: float  # cm, from the z_minus face
+    maximum_step: float  # 1
+    zone_length_cm: tuple[float, ...]  # cm, zone 0 the lowest
+    rodded_composition: tuple[tuple[int, ...], ...]  # [zone][input composition]
+    flux_weighting_factor: tuple[tuple[float, float], ...] | None = None  # [zone]: (alpha1, alpha2)
+
+
+@dataclass(frozen=True)
 class OperatingState:
     """Node states of the operating state document (contract §7). An array is [z][y][x].
 
@@ -280,12 +300,13 @@ class CouplingOptions:
 
 @dataclass(frozen=True)
 class ReactorDocument:
-    """The reactor document: geometry, boundary conditions, library, compositions (§3-§6)."""
+    """The reactor document: geometry, boundary conditions, library, compositions (§3-§6a)."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.REACTOR
     reactor: ReactorDescription
     library: LibraryBinding
     thermal_hydraulics: ThermalHydraulics | None = None
+    rod_banks: tuple[RodBank, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -298,9 +319,10 @@ class OperatingStateDocument:
 
 @dataclass(frozen=True)
 class ControlSignalsDocument:
-    """The control signals document (contract §9). Format version 3 writes it empty."""
+    """The control signals document (contract §9): the constant rod bank positions, in steps."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
+    rod_bank_position: tuple[float, ...] | None = None  # 1, one per rod bank (contract §9)
 
 
 @dataclass(frozen=True)
@@ -445,7 +467,9 @@ def read_problem_input(path: Path) -> ProblemInput:
             operating_state=OperatingStateDocument(
                 operating_state=_read_operating_state(operating_state),
             ),
-            control_signals=None if control_signals is None else ControlSignalsDocument(),
+            control_signals=(
+                None if control_signals is None else _read_control_signals(control_signals)
+            ),
             settings=None if settings is None else _read_settings(settings),
         )
 
@@ -495,13 +519,21 @@ def _fill_document(root: _Group, document: Document) -> None:
             _write_library(root, document.library)
             if document.thermal_hydraulics is not None:
                 _write_thermal_hydraulics(root, document.thermal_hydraulics)
+            if document.rod_banks:
+                _write_rod_banks(root, document.rod_banks)
         case OperatingStateDocument():
             root.attrs["source"] = OPERATING_STATE_SOURCE
             _write_operating_state(root, document.operating_state)
         case SettingsDocument():
             _write_settings(root, document)
         case ControlSignalsDocument():
-            pass
+            if document.rod_bank_position is not None:
+                _put(
+                    root,
+                    "rod_bank_position",
+                    np.asarray(document.rod_bank_position, dtype=np.float64),
+                    units="1",
+                )
 
 
 def _put(
@@ -652,6 +684,29 @@ def _write_assembly_type(group: _Group, assembly: AssemblyType) -> None:
         )
     _put_float_if(group, "fuel_emissivity", assembly.fuel_emissivity, units="1")
     _put_float_if(group, "clad_emissivity", assembly.clad_emissivity, units="1")
+
+
+def _write_rod_banks(root: _Group, banks: Sequence[RodBank]) -> None:
+    group = root.create_group("rod_banks")
+    for index, bank in enumerate(banks):
+        _write_rod_bank(group.create_group(str(index)), bank)
+
+
+def _write_rod_bank(group: _Group, bank: RodBank) -> None:
+    _put(group, "name", bank.name, dtype=h5py.string_dtype())
+    _put(group, "assembly_positions", np.asarray(bank.assembly_positions, dtype=np.int64))
+    _put_float(group, "step_length", bank.step_length_cm, units="cm")
+    _put_float(group, "tip_elevation_at_step_zero", bank.tip_elevation_at_step_zero_cm, units="cm")
+    _put_float(group, "maximum_step", bank.maximum_step, units="1")
+    _put(group, "zone_length", np.asarray(bank.zone_length_cm, dtype=np.float64), units="cm")
+    _put(group, "rodded_composition", np.asarray(bank.rodded_composition, dtype=np.int64))
+    if bank.flux_weighting_factor is not None:
+        _put(
+            group,
+            "flux_weighting_factor",
+            np.asarray(bank.flux_weighting_factor, dtype=np.float64),
+            units="1",
+        )
 
 
 def _write_operating_state(root: _Group, state: OperatingState) -> None:
@@ -868,6 +923,7 @@ def _read_reactor_document(root: _Group) -> ReactorDocument:
         reactor=_read_reactor(root),
         library=_read_library(root),
         thermal_hydraulics=None if thermal is None else _read_thermal_hydraulics(thermal),
+        rod_banks=_read_rod_banks(root),
     )
 
 
@@ -951,6 +1007,47 @@ def _read_assembly_type(group: _Group) -> AssemblyType:
         fuel_emissivity=_optional_float(group, "fuel_emissivity"),
         clad_emissivity=_optional_float(group, "clad_emissivity"),
     )
+
+
+def _int_rows(group: _Group, name: str) -> tuple[tuple[int, ...], ...]:
+    """A two-dimensional integer dataset as rows of ints."""
+    values = np.asarray(_dataset(group, name)[()], dtype=np.int64)
+    if values.ndim != 2:
+        raise ValueError(f"{name} must be a two-dimensional array")
+    return tuple(tuple(int(value) for value in row) for row in values)
+
+
+def _read_rod_banks(root: _Group) -> tuple[RodBank, ...]:
+    """The rod banks of `/rod_banks/`, in the order of their group names; () when absent."""
+    if "rod_banks" not in root:
+        return ()
+    group = _group(root, "rod_banks")
+    return tuple(_read_rod_bank(_group(group, name)) for name in sorted(group.keys(), key=int))
+
+
+def _read_rod_bank(group: _Group) -> RodBank:
+    weights: tuple[tuple[float, float], ...] | None = None
+    if "flux_weighting_factor" in group:
+        factors = np.asarray(_dataset(group, "flux_weighting_factor")[()], dtype=np.float64)
+        if factors.ndim != 2 or factors.shape[1] != 2:
+            raise ValueError("flux_weighting_factor must have shape [Z][2]")
+        weights = tuple((float(alpha1), float(alpha2)) for alpha1, alpha2 in factors)
+    return RodBank(
+        name=_text(_dataset(group, "name")[()]),
+        assembly_positions=tuple((i, j) for i, j in _int_rows(group, "assembly_positions")),
+        step_length_cm=_float_scalar(group, "step_length"),
+        tip_elevation_at_step_zero_cm=_float_scalar(group, "tip_elevation_at_step_zero"),
+        maximum_step=_float_scalar(group, "maximum_step"),
+        zone_length_cm=_float_tuple(group, "zone_length"),
+        rodded_composition=_int_rows(group, "rodded_composition"),
+        flux_weighting_factor=weights,
+    )
+
+
+def _read_control_signals(group: _Group) -> ControlSignalsDocument:
+    if "rod_bank_position" not in group:
+        return ControlSignalsDocument()
+    return ControlSignalsDocument(rod_bank_position=_float_tuple(group, "rod_bank_position"))
 
 
 def _read_operating_state(root: _Group) -> OperatingState:

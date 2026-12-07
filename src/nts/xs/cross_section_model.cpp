@@ -7,6 +7,7 @@
 #include "nts/common/invariant.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/xs/control_rods.hpp"
 
 #include <algorithm>
 #include <array>
@@ -155,10 +156,10 @@ double combine(const CompositionSet& set, Quantity quantity, std::size_t composi
     return sum;
 }
 
-// The diffusion coefficient D_g (TM §7.1): the table holds D, and 1/(3D) is the quantity that is
-// interpolated over the corners (TM Eq. (7.2)) before D is recovered from it.
-double interpolated_diffusion(const CompositionSet& set, Quantity quantity, std::size_t composition,
-                              const Corners& corners) {
+// The interpolated 1/(3D_g) of one group (TM §7.1): the table holds D, and 1/(3D) is the quantity
+// that is interpolated over the corners (TM Eq. (7.2)) before D is recovered from it.
+double interpolated_inverse_diffusion(const CompositionSet& set, Quantity quantity,
+                                      std::size_t composition, const Corners& corners) {
     const QuantityTable& table = required_table(set, quantity);
     double inverse_sum = 0.0;
     for (std::size_t i = 0; i < corners.count; ++i) {
@@ -167,15 +168,18 @@ double interpolated_diffusion(const CompositionSet& set, Quantity quantity, std:
         inverse_sum += corner.weight / (3.0 * table.value[entry]);
     }
     NTS_ASSERT(inverse_sum > 0.0, "the corner weights and the diffusion coefficients are positive");
-    return 1.0 / (3.0 * inverse_sum);
+    return inverse_sum;
 }
 
-// Fills every field of one node from the corners of its state (TM §7.1, §7.2).
+// Fills every field of one node from the corners of its state (TM §7.1, §7.2); the interpolated
+// 1/(3D_g) is kept for the mixing of rodded nodes (TM Eq. (8.2)).
 void fill_cross_sections(const CompositionSet& set, std::size_t composition, const Corners& corners,
-                         NodeCrossSections& node) {
+                         NodeCrossSections& node,
+                         std::array<double, energy_group_count>& inverse_three_diffusion) {
     for (std::size_t g = 0; g < energy_group_count; ++g) {
-        node.diffusion_cm[g] =
-            interpolated_diffusion(set, diffusion_quantities[g], composition, corners);
+        inverse_three_diffusion[g] =
+            interpolated_inverse_diffusion(set, diffusion_quantities[g], composition, corners);
+        node.diffusion_cm[g] = 1.0 / (3.0 * inverse_three_diffusion[g]);
         node.absorption_per_cm[g] = combine(set, absorption_quantities[g], composition, 0, corners);
         node.nu_fission_per_cm[g] = combine(set, nu_fission_quantities[g], composition, 0, corners);
         node.kappa_fission_j_per_cm[g] =
@@ -232,14 +236,160 @@ InterpolatedComposition interpolate_composition(const CompositionSet& set, std::
         result.clamps[static_cast<std::size_t>(set.axes[a].axis)] = weights[a].side;
     }
     const Corners corners = corners_of(set, weights);
-    fill_cross_sections(set, composition, corners, result.cross_sections);
+    fill_cross_sections(set, composition, corners, result.cross_sections,
+                        result.inverse_three_diffusion_per_cm);
     return result;
 }
+
+namespace {
+
+// One composition taking part in a rodded node (TM Eq. (8.2)): its data at the node state and
+// its weight per energy group.
+struct Participant {
+    InterpolatedComposition data;
+    std::array<double, energy_group_count> weight{};
+};
+
+// The data of input composition `input` at `state`; the input composition is bound to a
+// composition of the library (contract §5).
+InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
+                                          const NodeState& state) {
+    NTS_ASSERT(input < problem.compositions.size(), "the input composition is bound");
+    const BoundComposition& bound = problem.compositions[input];
+    NTS_ASSERT(bound.set < problem.library.composition_sets.size(), "the set is in the library");
+    return interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
+                                   state);
+}
+
+// The compositions taking part in a node (TM Eq. (8.2); contract §6a): the unrodded composition
+// with u_g = max(0, 1 - Σ_a w_{a,g}) when some u_g is positive, then each acting zone with a
+// positive weight in either group, in zone order.
+std::vector<Participant> participants_of(const Problem& problem, std::size_t input,
+                                         const NodeRods& rods, const NodeState& state) {
+    std::vector<Participant> participants;
+    participants.reserve(rods.zones.size() + 1);
+    std::array<double, energy_group_count> unrodded{};
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        double rodded_sum = 0.0;
+        for (const ZoneWeight& zone : rods.zones) {
+            rodded_sum += zone.flux_weight[g];
+        }
+        unrodded[g] = std::max(0.0, 1.0 - rodded_sum);
+    }
+    if (unrodded[0] > 0.0 || unrodded[1] > 0.0) {
+        participants.push_back(
+            {.data = interpolate_input(problem, input, state), .weight = unrodded});
+    }
+    for (const ZoneWeight& zone : rods.zones) {
+        const bool acting = zone.rodded_composition >= 0;
+        const bool weighted = zone.flux_weight[0] > 0.0 || zone.flux_weight[1] > 0.0;
+        if (acting && weighted) {
+            const auto rodded = static_cast<std::size_t>(zone.rodded_composition);
+            participants.push_back(
+                {.data = interpolate_input(problem, rodded, state), .weight = zone.flux_weight});
+        }
+    }
+    return participants;
+}
+
+// The sum of the participants' values of one quantity, weighted by the weight of `group` and
+// summed in participant order (TM Eq. (8.2)).
+template <typename Value>
+double mix(const std::vector<Participant>& participants, std::size_t group, Value value) {
+    double sum = 0.0;
+    for (const Participant& participant : participants) {
+        sum += participant.weight[group] * value(participant);
+    }
+    return sum;
+}
+
+// The data of a rodded node (TM Eq. (8.2)). A single participant is taken unchanged. Otherwise
+// Σ_a, νΣ_f, κΣ_f, 1/v, Σ_f and the discontinuity factors are mixed with the weight of their
+// group, Σ_12 with w_{a,1}, β_k and λ_k with w_{a,2}, and 1/(3D) is mixed before D is formed.
+// Removal is formed after mixing.
+InterpolatedComposition mix_participants(const std::vector<Participant>& participants) {
+    NTS_ASSERT(!participants.empty(), "a rodded node has a composition taking part");
+    if (participants.size() == 1) {
+        return participants.front().data;
+    }
+    InterpolatedComposition mixed;
+    NodeCrossSections& node = mixed.cross_sections;
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        mixed.inverse_three_diffusion_per_cm[g] = mix(participants, g, [g](const Participant& p) {
+            return p.data.inverse_three_diffusion_per_cm[g];
+        });
+        NTS_ASSERT(mixed.inverse_three_diffusion_per_cm[g] > 0.0, "the mixed 1/(3D) is positive");
+        node.diffusion_cm[g] = 1.0 / (3.0 * mixed.inverse_three_diffusion_per_cm[g]);
+        node.absorption_per_cm[g] = mix(participants, g, [g](const Participant& p) {
+            return p.data.cross_sections.absorption_per_cm[g];
+        });
+        node.nu_fission_per_cm[g] = mix(participants, g, [g](const Participant& p) {
+            return p.data.cross_sections.nu_fission_per_cm[g];
+        });
+        node.kappa_fission_j_per_cm[g] = mix(participants, g, [g](const Participant& p) {
+            return p.data.cross_sections.kappa_fission_j_per_cm[g];
+        });
+        node.inverse_velocity_s_per_cm[g] = mix(participants, g, [g](const Participant& p) {
+            return p.data.cross_sections.inverse_velocity_s_per_cm[g];
+        });
+    }
+    node.down_scatter_per_cm = mix(participants, 0, [](const Participant& p) {
+        return p.data.cross_sections.down_scatter_per_cm;
+    });
+    // TM Eq. (3.5) and fill_cross_sections: the removal is formed from the mixed data.
+    node.removal_per_cm[0] = node.absorption_per_cm[0] + node.down_scatter_per_cm;
+    node.removal_per_cm[1] = node.absorption_per_cm[1];
+    for (std::size_t k = 0; k < delayed_group_count; ++k) {
+        node.delayed_fraction[k] = mix(participants, 1, [k](const Participant& p) {
+            return p.data.cross_sections.delayed_fraction[k];
+        });
+        node.decay_constant_per_s[k] = mix(participants, 1, [k](const Participant& p) {
+            return p.data.cross_sections.decay_constant_per_s[k];
+        });
+    }
+    for (std::size_t c = 0; c < face_count * energy_group_count; ++c) {
+        node.discontinuity_factor[c] =
+            mix(participants, c % energy_group_count, [c](const Participant& p) {
+                return p.data.cross_sections.discontinuity_factor[c];
+            });
+    }
+    // Σ_f is mixed only when every participant has it (contract §5).
+    const bool fission_everywhere = std::ranges::all_of(participants, [](const Participant& p) {
+        return p.data.cross_sections.fission_per_cm.has_value();
+    });
+    if (fission_everywhere) {
+        std::array<double, energy_group_count> fission{};
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            fission[g] = mix(participants, g, [g](const Participant& p) {
+                return (*p.data.cross_sections.fission_per_cm)[g];
+            });
+        }
+        node.fission_per_cm = fission;
+    }
+    // A clamped axis of the node is clamped for the first participant that clamps it.
+    for (const Participant& participant : participants) {
+        for (std::size_t a = 0; a < state_axis_count; ++a) {
+            if (mixed.clamps[a] == ClampSide::none) {
+                mixed.clamps[a] = participant.data.clamps[a];
+            }
+        }
+    }
+    return mixed;
+}
+
+} // namespace
 
 CrossSectionField evaluate_cross_sections(const Problem& problem,
                                           std::span<const NodeState> node_states) {
     const ReactorDescription& reactor = problem.input.reactor;
     NTS_ASSERT(node_states.size() == reactor.node_count(), "there is one node state per node");
+    // The rod weights at the bank positions (TM §8.1, §8.2); none without rod banks.
+    RodWeights rods;
+    if (!problem.input.rod_banks.empty()) {
+        rods = rod_weights(reactor, problem.input.rod_banks,
+                           problem.input.control_signals.rod_bank_position);
+    }
+    std::size_t next_rod_node = 0; // rods.nodes is in node order
 
     CrossSectionField field;
     field.nodes.reserve(reactor.node_count());
@@ -247,13 +397,15 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
     for (std::size_t node = 0; node < reactor.node_count(); ++node) {
         const std::size_t position = reactor.node_positions[node];
         NTS_ASSERT(reactor.composition_map[position] >= 0, "a node position holds a composition");
-        const auto input_index = static_cast<std::size_t>(reactor.composition_map[position]);
-        NTS_ASSERT(input_index < problem.compositions.size(), "the input composition is bound");
-        const BoundComposition& bound = problem.compositions[input_index];
-        NTS_ASSERT(bound.set < problem.library.composition_sets.size(),
-                   "the set is in the library");
-        const InterpolatedComposition interpolated = interpolate_composition(
-            problem.library.composition_sets[bound.set], bound.composition, node_states[node]);
+        const auto input = static_cast<std::size_t>(reactor.composition_map[position]);
+        InterpolatedComposition interpolated;
+        if (next_rod_node < rods.nodes.size() && rods.nodes[next_rod_node].node == node) {
+            interpolated = mix_participants(
+                participants_of(problem, input, rods.nodes[next_rod_node], node_states[node]));
+            ++next_rod_node;
+        } else {
+            interpolated = interpolate_input(problem, input, node_states[node]);
+        }
         field.nodes.push_back(interpolated.cross_sections);
         field.clamps.push_back(interpolated.clamps);
         count_clamps(interpolated.clamps, field.clamp_counts);
