@@ -90,6 +90,24 @@ struct ThermalHydraulicDescription {
     std::vector<AssemblyType> assembly_types; // in index order
 };
 
+// ----- Rod banks (§6a) ---------------------------------------------------------------------
+
+// A rod bank (§6a, TM §8.1). Elevations in cm from the z_minus bounding face; zone 0 is the tip,
+// the lowest zone.
+struct RodBank {
+    std::string name;
+    std::vector<std::array<std::size_t, 2>> assembly_positions; // (i, j), in input order
+    double step_length_cm = 0.0;                                // Δz_step, > 0
+    double tip_elevation_at_step_zero_cm = 0.0;                 // z_tip(0)
+    double maximum_step = 0.0;                                  // > 0, fully withdrawn
+    std::vector<double> zone_length_cm;                         // L_a, per zone
+    // [zone][input composition]: the rodded input composition, or -1 (the zone leaves that
+    // composition unchanged).
+    std::vector<std::vector<std::int64_t>> rodded_composition;
+    // α_{a,g} per zone, 0 < α <= 1; filled with 1 when the input omits it.
+    std::vector<std::array<double, energy_group_count>> flux_weighting_factor;
+};
+
 // ----- Library binding (§5) ----------------------------------------------------------------
 
 struct InputComposition {
@@ -125,6 +143,12 @@ struct OperatingState {
     double thermal_power_w = 0.0;
     std::vector<NodeState> node_states;            // per node; empty with feedback 1
     std::optional<CoreConditions> core_conditions; // set with feedback 1 only
+};
+
+// ----- Control signals (§9) ----------------------------------------------------------------
+
+struct ControlSignals {
+    std::vector<double> rod_bank_position; // s_b in steps, one per rod bank; empty without banks
 };
 
 // ----- Solver options (§8) -----------------------------------------------------------------
@@ -195,7 +219,9 @@ struct ProblemInput {
     // The thermal-hydraulic description (§6); set in the reactor document's file.
     std::optional<ThermalHydraulicDescription> thermal_hydraulics;
     LibraryBinding binding;           // library_file resolved against the reactor document's file
+    std::vector<RodBank> rod_banks;   // the reactor document (§6a); empty without rods
     OperatingState operating_state;   // the operating state document (§7)
+    ControlSignals control_signals;   // the control signals document (§9)
     SolverOptions solver_options;     // the settings document (§8)
     CouplingOptions coupling_options; // the settings document (§8)
     bool allow_table_clamps = false;  // the settings document (§8)

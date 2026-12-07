@@ -62,6 +62,7 @@ or 5 an existing `<output>` is left untouched.
 | `eigenvalue` | group | §4 |
 | `fields` | group | §5 |
 | `thermal_hydraulics` | group, present exactly when the setting `feedback` is 1 | §5 |
+| `rods` | group, present exactly when the reactor has rod banks | §5a |
 | `run_record` | group | §6 |
 
 ## 4. Eigenvalue
@@ -128,6 +129,26 @@ forward iteration, D̂ frozen: (VM)ᵀφ* = λ(VF)ᵀφ* (TM Eq. (9.1), PARCS §
 TM Eq. (4.7) and V the diagonal of node volumes. It is dimensionless, scaled so that its
 fast-group mean weighted by the forward fission source is 1:
 Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m.
+
+## 5a. Rods
+
+`/rods/`, present exactly when the reactor has rod banks (problem input contract §6a): the
+banks as used and the rodded fraction and flux weight of every node. Z_max is the largest
+number of absorber zones of a bank. At a node, entry a belongs to zone a of the bank at the
+node's assembly position.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `bank_name` | string `[B]` | — | the banks' names, in bank order |
+| `bank_position` | float64 `[B]` | `1` | s_b, the bank positions in steps (problem input contract §9) |
+| `tip_elevation` | float64 `[B]` | `cm` | z_tip = z_tip(0) + s_b Δz_step, from the `z_minus` face |
+| `rodded_fraction` | float64 `[Z_max][nz][ny][nx]` | `1` | ζ_a, TM Eq. (8.1); 0 at a node without a bank and for a zone the bank does not have; NaN at excluded positions |
+| `flux_weight` | float64 `[Z_max][2][nz][ny][nx]` | `1` | w_{a,g} as applied (problem input contract §6a): 0 for a zone that does not act on the node; 0 and NaN as for `rodded_fraction` |
+| `partly_rodded_nodes` | integer scalar | — | nodes with an acting zone of 0 < ζ_a < 1 |
+| `cusping_note` | string scalar, present exactly when `partly_rodded_nodes` > 0 | — | `rod cusping uncorrected: <n> partly rodded nodes mixed with w = alpha zeta and input alpha (TM §8.2); the cusping correction (TM §8.3) comes with milestone 5` |
+
+`urus` also prints the cusping note, when there is one, on standard output after the
+eigenvalue.
 
 ## 6. Run record
 
@@ -217,6 +238,7 @@ when `feedback` is 0. Settings carry no `units`.
 | `adjoint_iteration` | `Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)` under the `safeguarded` rule; `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)` under `parcs`; present exactly when an adjoint was solved (§4) |
 | `coupling` | `stated node states` with `feedback` 0; `Picard iteration of node powers and node states (TM §18.2)` with `feedback` 1 |
 | `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
+| `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
 
 **`provenance/`**:
 
@@ -268,3 +290,4 @@ removed member) needs a new format version.
 | 2026-12-01 | Format version 2 kept, no dataset added: `convergence/eigenvalue_lower_bound` and `eigenvalue_upper_bound` of a solve the outer iteration limit stopped right after a nodal update are the bracket of the rebuilt matrix at the returned flux, the matrix the residual is taken on; of a solve stopped because the fission source stayed not positive at the first outer iteration after a nodal update, the bracket of the rebuilt matrix at the flux of the iteration before (both were 0 and +inf); `eigenvalue_bracket_proven` refers to that matrix (TM §4.7; milestone 1 plan §3 1.10). |
 | 2026-12-01 | Format version 2 kept, no dataset added (additive reason strings): `run_record` reasons `not converged: eigenvalue not positive at outer iteration <i>` and `not converged: adjoint eigenvalue not positive at outer iteration <i>`, exit status 3, for a solve stopped because TM Eq. (4.9) gave an eigenvalue that is not positive, which aborted the engine before (TM §4.4; milestone 1 plan §3 PostM1.10-x1). |
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): exit status 5 (thermal-hydraulic failure, no output); `fields/` gains the node states always and the rod temperatures with `feedback` 1; the root group `thermal_hydraulics/` and `run_record/coupled_convergence/` with `feedback` 1; `convergence/converged` also requires the field test with `feedback` 1; `convergence/largest_coupling_correction_ratio`; `options/` holds every setting of problem input contract version 3; `methods/coupling` and `methods/inlet_flow_split`; `provenance/solve_wall_time`; `provenance/document_files` names the `operating_state` document; a reflector node with κΣ_f > 0 under `feedback` 1 is rejected with status 2. |
+| 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the root group `rods/` (§5a), present exactly when the reactor has rod banks, with the bank positions, the rodded fractions, the flux weights and, when a node is partly rodded, the rod cusping note, which `urus` also prints; `methods/rod_mixing`. |

@@ -1119,6 +1119,15 @@ $$
 \tag{8.1}
 $$
 
+**Evaluation [OURS].** The tip of a bank at position $s$ steps is
+$z_\text{tip}=z_\text{tip}(0)+s\,\Delta z_\text{step}$, $z$ measured from the `z_minus` face.
+Zone 0 is the tip zone, the lowest; zone `a` runs from
+$z_a^\text{lo}=z_\text{tip}+\sum_{b<a}L_b$, summed in zone order, to
+$z_a^\text{hi}=z_a^\text{lo}+L_a$. The node edges are the cumulative sums of the layer heights
+in layer order from the `z_minus` face, and the denominator of (8.1) is formed from the same
+edges as the numerator, so a zone that covers the node gives $\zeta_a=1$ exactly and a tip on a
+node edge gives 0 or 1 exactly.
+
 ### 8.2 Homogenization of a partially rodded node [PARCS]
 
 PARCS Eq. (9.4), written per absorber zone:
@@ -1146,6 +1155,34 @@ $w_{a,g}$: the cross sections of a node always use the current rodded fraction,
 $w_{a,g}=\alpha_{a,g}\,\zeta_a(t_n)$, with $\alpha_{a,g}=1$ for a node or absorber zone the
 tip has just entered (PARCS Eq. (9.4): the fraction is current, the factor lagged). A stored
 $w$ would freeze the rod between nodal updates.
+
+**Constant factor (milestone 2; Proposal 3 adopted 2026-12-07).** Until the three-node
+problem (§8.3) computes $\alpha$, each absorber zone of a bank carries one input value
+$\alpha_{a,g}$ per energy group, $0<\alpha\le1$, default 1 (volume weighting); there is no
+table in $\zeta$. The weight is $w_{a,g}=\alpha_{a,g}\zeta_a$ for $0<\zeta_a<1$ and
+$w_{a,g}=\zeta_a$ for $\zeta_a\in\{0,1\}$: a fully rodded or unrodded node is never
+weighted. With $\alpha\ne1$, $w$ therefore jumps where the tip enters and leaves a node; with
+$\alpha=1$ it is continuous in the tip position. $\alpha\le1$ keeps $\sum_a w_{a,g}\le1$.
+
+**Evaluation [OURS].** (8.2) is evaluated in the convex form
+$X=u_g X^U+\sum_a w_{a,g}X^{R_a}$ with $u_g=\max\!\big(0,\,1-\sum_a w_{a,g}\big)$, equal to
+(8.2) in exact arithmetic, over the compositions with weight $>0$ (the unrodded one, then the
+zones in zone order). A node in which one composition takes part keeps that composition's
+interpolated data unchanged, so that $w=1$ reproduces the rodded data and $w=0$ the unrodded
+data bit for bit. $X$ runs over $\Sigma_a$,
+$\Sigma_{12}$, $\nu\Sigma_f$, $\kappa\Sigma_f$, $\Sigma_f$, $1/(3D)$ (before $D$ is formed),
+$1/v$, the discontinuity factors of all six faces, and $\beta_k$ and $\lambda_k$; the removal
+cross section is formed after mixing. The axial faces carry 1 in every library of this
+project (library contract §7.3: no factors; §7.5: 1 on z±). The kinetics data $\beta_k$,
+$\lambda_k$ are mixed with the
+same weights so that the rule is one rule; the steady state does not use them, and
+milestone 3 settles their weighting. A quantity of energy group $g$ takes $w_{a,g}$;
+$\Sigma_{12}$, a fast-group reaction, takes $w_{a,1}$; $\beta_k$ and $\lambda_k$, which belong
+to no group, take the thermal weights $w_{a,2}$, thermal fission producing most of the
+delayed neutrons of a PWR. A zone acts on a node only where the input names a
+rodded composition for the node's own composition; elsewhere (a reflector without rodded
+data) the zone leaves the node unchanged and its weight is 0. The model does not change the
+thermal-hydraulic channel of a rodded assembly (the guide tubes are already in its flow area).
 
 Volume weighting ignores that the flux is depressed in the rodded part, so it overstates the
 absorption of a partially rodded node. The error grows and shrinks again each time
