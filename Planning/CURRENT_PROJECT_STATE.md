@@ -54,7 +54,7 @@ DM1 work is committed in `external/BEAVRS_minimal`; this repository records the 
 | DM1.1 Sizing closure | Done 2026-12-06 (results 2026-12-01; plan §6 DM1.1): the production grid meets the accuracy criterion of the branch grid at ρ ≥ 0.5 g/cm³; worst intervals T_mod 500–550 K +45 ± 19 pcm, ρ 0.5–0.6 +43 ± 6 pcm, boron 975–1500 ppm +38 ± 16 pcm; the four scan points above 50 pcm fall below it on their replicas |
 | DM1.2 Doppler weight, fuel axis and second photon run | Done 2026-12-06 (plan §6 DM1.2): ω_D = 0.4225 ± 0.0106, the Captain set 0.42; the fuel node 1800 K added (A16-B4C reached −50 ± 25 pcm at 1800 K); η_c = 0.0364 at 0.5 g/cm³, 0.038 stays |
 | DM1.3 Library contract version 2 and the lattice library writer | Done 2026-12-06 (plan §6 DM1.3): the library writer writes lattice libraries of format version 2 and the engine reads them; the development library (15 compositions × 1152 states) is accepted by the engine with every entry valid, C2 z rms 0.974; the present library reproduced bit-identical. Open: discontinuity factors of C31-06 and C31-15, which lack eight-fold symmetry (§3) |
-| DM1.4 Pilot | Done 2026-12-15 (plan §6 DM1.4): the two pilot runs (A16 at the nominal state, production statistics, under the reproducibility pin, run 2026-12-08 on banyan) pass the one-node check (2.2e-16 relative), C2 (z −0.019 and +0.107) and the source-entropy checks; the pin recorded in plan §2.4. Run time 968 s, 30 % below the estimate: production 7.6 days at the pilot's rate, 10.8 days kept for planning until the Captain decides (plan §2.5) |
+| DM1.4 Pilot | Done 2026-12-15 (plan §6 DM1.4): the two pilot runs (A16 at the nominal state, production statistics, under the reproducibility pin, run 2026-12-08 on banyan) pass the one-node check (2.2e-16 relative), C2 (z −0.019 and +0.107) and the source-entropy checks; the pin recorded in plan §2.4. Run time 968 s, 30 % below the estimate: production 7.6 days at the pilot's rate; the Captain kept 10.8 days for planning for now (2026-12-15, plan §2.5) |
 | DM1.5 Production runs and library | Not started |
 | DM1.6 Reflector models | Not started |
 | DM1.7 Closing checks and archive | Not started |
@@ -85,7 +85,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
 | DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
-| DM1 | Run | Machine time for the production runs and reflector models (production about 10.8 days, 7.6 at the pilot's rate; plan §2.5) | Scope 4 | Open |
+| DM1 | Run | Machine time for the production runs and reflector models (production planned at about 10.8 days, the Captain's choice 2026-12-15; 7.6 at the pilot's rate; plan §2.5) | Scope 4 | Open |
 | DM1 | Decide | Where the production library file lives: the submodule if it compresses below 50 MB, else Zenodo with its checksum in the submodule | Scope 4 (DM1.5) | Open |
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |

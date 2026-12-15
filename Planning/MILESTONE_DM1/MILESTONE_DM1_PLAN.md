@@ -149,8 +149,8 @@ stopped early still leaves a complete coarser library.
 The pilot (2026-12-08, 2 runners × 16 threads, banyan load average about 400 from other work):
 mean 968 s per run, 30 % below the estimate (active 82–91 s and inactive 21–24 s per 1e6
 histories, start-up 11–12 s); at that rate 16,200 runs on 24 runners take 7.6 days. Two
-runners do not measure the contention of 24, which the development-library rates do; the
-10.8 days stay the planning figure [INFERENCE] until the Captain decides (§6 DM1.4).
+runners do not measure the contention of 24, which the development-library rates do. The
+Captain kept 10.8 days as the planning figure [INFERENCE] for now (2026-12-15).
 
 ## 3. Reflector models (L11)
 
@@ -530,3 +530,4 @@ updated.
 | 2026-12-06 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |
 | 2026-12-07 | DM1.4 started; its contract frozen (§6): the `pilot` campaign at the sizing nominal state, the reproducibility pin recorded by the runner and the writer (library contract §6, additive), the pilot analysis and the one-node check. |
 | 2026-12-15 | DM1.4 done (§6): the pilot runs (2026-12-08) pass C1, C2 and the entropy checks; the pin recorded in §2.4; the run time 30 % below the estimate, so the production estimate is presented again (§2.5: 7.6 days at the pilot's rate, 10.8 days kept for planning). |
+| 2026-12-15 | The Captain keeps 10.8 days as the production planning figure for now (§2.5). |
