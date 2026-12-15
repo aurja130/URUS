@@ -292,7 +292,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | smoke run | A lattice calculation with a few thousand particles per batch that tests a campaign's chain on the machine before the real runs; its results never enter a library. | DM1 sizing README |
 | production campaign | The lattice calculations of the production library: the 15 compositions on the branch grid at the statistics target, 16,200 runs under the reproducibility pin, the coarse tier first, with the model of the pilot. | DM1 plan §6 DM1.5, 2026-12-15 |
 | per-run check | The check every finished production run passes before its data enter a library: statepoint checksum, reproducibility pin and statistics as recorded, a source entropy without drift (drift within 5 of its widened standard deviations) and settled in the active batches (each within 5.5 standard deviations of their mean), and its one-entry library valid in every entry. | DM1 plan §6 DM1.5, 2026-12-15 |
-| orientation check | The test that the faces and corners an assembly's layout symmetry makes equal really agree: in C31-06 and C31-15 the side strips and corners deviate from their means, in their standard deviations, no more than in the eight-fold symmetric compositions, where the symmetry is exact. | DM1 plan §6 DM1.5, 2026-12-15 |
+| orientation check | The test that the faces and corners an assembly's layout symmetry makes equal really agree: in C31-06 and C31-15 the side strips and corners deviate from their means, in their standard deviations, by no more than 1.25 times as much as in the eight-fold symmetric composition that deviates most, where the symmetry is exact and every deviation is noise. | DM1 plan §6 DM1.5, 2026-12-15 |
 
 ## Plant states and measurements
 

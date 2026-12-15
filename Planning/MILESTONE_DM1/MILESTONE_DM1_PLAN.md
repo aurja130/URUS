@@ -520,15 +520,20 @@ and records it here; at its close, the nodes go to `implemented`.
     C31-06 and C31-15 as closely as in the 13 eight-fold symmetric compositions, where the
     symmetry is exact and every difference is noise. Per run composition, the rms over all
     its entries and both groups of the side-strip (corner) z of the writer report (library
-    contract §7.5) is at most the largest such rms among the eight-fold symmetric
+    contract §7.5) is at most 1.25 times the largest such rms among the eight-fold symmetric
     compositions of the same library. Measured 2026-12-15 on 60 random development-library
     runs per composition: eight-fold symmetric side strips 1.08–1.29, corners 0.93–1.07;
     C31-06 and C31-15 under their layout symmetry side strips 1.22 and 1.02, corners 1.06 and
-    1.08; averaged over all four faces their side strips would give 12.4 and 15.8, so the
-    check sees a wrong symmetry. This replaces the bound written 2026-12-15 before the
-    measurement, rms ≤ 1.2: the z treats the strips as independent, which they are not (a
-    batch's source tilt moves opposite strips apart), and that bound fails on eight-fold
-    symmetric compositions (A16-AIC 1.27, B24-AIC 1.29, C31-AIC 1.29).
+    1.08; averaged over all four faces their side strips would give 12.4 and 15.8 and their
+    corners 1.95 and 1.94, so the check sees a wrong symmetry. The factor 1.25: the rms is
+    above one by a composition-dependent amount (the spread among the symmetric compositions
+    is a factor 1.19 for side strips and 1.15 for corners), so without a margin C31-06 or
+    C31-15 at the noise level would exceed the largest of the 13 by chance alone, as C31-15's
+    corners do in the measurement; a wrong symmetry gives at least 1.8 times. This replaces
+    the bound written 2026-12-15 before the measurement, rms ≤ 1.2: the z treats the strips
+    as independent, which they are not (a batch's source tilt moves opposite strips apart),
+    and that bound fails on eight-fold symmetric compositions (A16-AIC 1.27, B24-AIC 1.29,
+    C31-AIC 1.29).
 
 ### DM1.6 Reflector models
 
