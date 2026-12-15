@@ -480,9 +480,12 @@ and records it here; at its close, the nodes go to `implemented`.
     1.23 (A16-AIC, A16-B4C); 1.04 (A16); bound 1.54; 1.30. C31-06 1.24; 1.02. C31-15 1.13;
     1.02. Passes.
   - Smoke run on banyan (2 runs, 2,000 particles): the required pin complete, model commit
-    `f4b6e49`. Campaign launched 2026-12-15 11:18 CET, 24 runners × 16 threads at nice 18;
-    banyan's load was about 1,100–1,500 on 384 threads (other users), so the runs may be slower
-    than the planning rate.
+    `f4b6e49`. Campaign launched 2026-12-15 11:18 EST (banyan's clock), 24 runners × 16 threads
+    at nice 18; banyan's load was about 1,100–1,500 on 384 threads (other users). The first runs
+    (A16, 294 K fuel) took 15–25 min each, about 9–10 days for the campaign at that rate. The
+    per-run check on the first 14 copied runs: all pass, entropy drift z rms 0.88, largest
+    |z| 1.71, largest batch deviation 3.15 sd. Copying from banyan ran at about 15–80 KB/s on
+    2026-12-15 (the server's link), against 11 GB of campaign output.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
