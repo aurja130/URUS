@@ -86,8 +86,8 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
 | Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Granted 2026-12-15 by the Captain |
-| Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Open |
-| Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open |
+| Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Done 2026-12-15: the Captain chose Zenodo, CC-BY-4.0, a record of its own, apart from the statepoints. The library does not compress below 50 MB: the development library (15 compositions × 1,152 states) is 159 MB, already gzip-compressed inside HDF5 (an external gzip gives 155 MB), so the production library is projected at about 209 MB. Nothing is uploaded until the Captain ships a real production version; until then the library stays on local disk (`~/Programming/OpenMC_inputs/DM1_production/libraries/`) and the submodule records its sha256 and size. The DOI and the fetch step are worked out and added at the upload |
+| Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open; no upload until the Captain ships a real production version (her instruction 2026-12-15). DM1's close criterion "statepoints on Zenodo with the DOI recorded" and the DM1.7 acceptance wait on it |
 
 ## 2. The production runs
 
@@ -549,3 +549,4 @@ updated.
 | 2026-12-15 | The Captain keeps 10.8 days as the production planning figure for now (§2.5). |
 | 2026-12-15 | The Captain decides the discontinuity factors of C31-06 and C31-15 (option A, §1.1): averaged over the faces and corners the layout symmetry makes equal, rotated compositions per BEAVRS orientation (§2.1, §4.1, §4.2, DM1.3, DM1.5; library contract §7.5). |
 | 2026-12-15 | The Captain grants the machine time for the production runs and the reflector models (§1.3). |
+| 2026-12-15 | The Captain decides where the production library lives: Zenodo, CC-BY-4.0, a record of its own; nothing uploaded, library or statepoints, until she ships a real production version (§1.3). |

@@ -86,8 +86,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Run | Machine time for the pilot | Scope 3 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
 | DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
 | DM1 | Run | Machine time for the production runs and reflector models (production planned at about 10.8 days, the Captain's choice 2026-12-15; 7.6 at the pilot's rate; plan §2.5) | Scope 4 | Granted 2026-12-15 by the Captain |
-| DM1 | Decide | Where the production library file lives: the submodule if it compresses below 50 MB, else Zenodo with its checksum in the submodule | Scope 4 (DM1.5) | Open |
-| DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
+| DM1 | Decide | Where the production library file lives: the submodule if it compresses below 50 MB, else Zenodo with its checksum in the submodule | Scope 4 (DM1.5) | Done 2026-12-15: Zenodo, CC-BY-4.0, a record of its own (projected about 209 MB; the development library's 159 MB is already gzip-compressed inside HDF5). Nothing is uploaded until the Captain ships a real production version; until then the library stays on local disk, with its sha256 and size recorded in the submodule (DM1 plan §1.3) |
+| DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open; no upload until the Captain ships a real production version (her instruction 2026-12-15), so DM1's Zenodo close criterion waits on it |
 | DM2 | Run | Run list | Start | Open |
 | DM2 | Run | Machine time for the runs | Start | Open |
 | 2 | Decide | P3: grid and nozzle loss coefficients now | Start | Done 2026-12-01: yes, core part of O12 before scope 2 |
