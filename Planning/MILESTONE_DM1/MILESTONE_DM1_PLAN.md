@@ -83,8 +83,8 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Approve data | The decay-heat group constants (L8): energy fractions with κ from ENDF/B-VII.1 (U-235 193.405 MeV at 0.0253 eV, U-238 197.266 MeV at 500 keV); equilibrium start; no capture correction | DM1.3 | Done 2026-12-06: approved by the Captain (equilibrium start, no capture correction) |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
-| Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Open |
-| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
+| Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
+| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
 | Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Open |
 | Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open |
 
@@ -130,6 +130,14 @@ before each campaign); the submodule commit of the model; and the statistics and
 densities below 0.5 g/cm³) may join the library only with the same pin and after a consistency
 check: replicas at four existing states agree with the library entries within 3σ.
 
+The pin recorded by the pilot (2026-12-08, both runs agreeing) and required of every DM1.5 and
+DM1.6 run: OpenMC package `openmc 0.15.3 dagmc_nompi_py313h6424856_102 conda-forge`;
+environment SHA-256 `f57411eefdda5d4571e96ec848351b053bd97afd0f258abefd935f879b7e719d`; nuclear
+data manifest SHA-256 `245916a55c793af4f6d62363420da5879a1c7e732416d03508e06ff4f8b217ef`; model
+commit `49b4978eb0d01a2a427fecd5760c89910ef2a480`; the §2.3 statistics. A later model commit
+changes the pin: production then runs on that commit, and the pilot's agreement with it is not
+assumed.
+
 ### 2.5 Compute estimate
 
 From the development library on banyan (24 runners × 16 threads at nice 18): 121 s active
@@ -137,6 +145,12 @@ time per 1e6 histories, 41 s per 1e6 inactive histories, about 15 s start-up. On
 run: about 23 min. 16,200 runs on 24 runners: about 10.8 days [INFERENCE: scaled from the
 development-library means; the pilot measures it]. The coarse tier runs first, so a campaign
 stopped early still leaves a complete coarser library.
+
+The pilot (2026-12-08, 2 runners × 16 threads, banyan load average about 400 from other work):
+mean 968 s per run, 30 % below the estimate (active 82–91 s and inactive 21–24 s per 1e6
+histories, start-up 11–12 s); at that rate 16,200 runs on 24 runners take 7.6 days. Two
+runners do not measure the contention of 24, which the development-library rates do; the
+10.8 days stay the planning figure [INFERENCE] until the Captain decides (§6 DM1.4).
 
 ## 3. Reflector models (L11)
 
@@ -420,14 +434,28 @@ and records it here; at its close, the nodes go to `implemented`.
     runners), with the load average it ran under; presented again if the run time differs
     from 23 min by more than 20 %.
   - The pin's values recorded in §2.4 for DM1.5.
-- **Built 2026-12-07; waiting for the runs.** The `pilot` campaign with the production
-  statistics, the reproducibility pin in the runner and the writer, the pilot analysis and the
-  one-node check are built and reviewed (one review round; blockers: tracked bytecode in the
-  submodule that made every fresh clone look modified, now untracked; an analysis that passed
-  with a run missing or at other statistics, now refused). The one-node check on the
-  development library: engine eigenvalue equal to the infinite-medium eigenvalue within
-  2.2e-16 relative, converged in 2 outer iterations (BENCHMARKS "Pilot"). The two runs wait for
-  machine time on banyan.
+- **Done 2026-12-15** (runs 2026-12-08 on banyan, analysed 2026-12-15; nodes `implemented`;
+  BENCHMARKS "Pilot"). Built and reviewed 2026-12-07 (one review round; blockers: tracked
+  bytecode in the submodule that made every fresh clone look modified, now untracked; an
+  analysis that passed with a run missing or at other statistics, now refused). Runs copied
+  to `~/Programming/OpenMC_inputs/DM1_pilot/pilot` (rsync checksum pass clean; 2/2 statepoints
+  match their recorded SHA-256), libraries in `DM1_pilot/libraries`.
+  - Runs: both at 100,000 particles, 40 inactive and 100 active batches; `A16_pilot_s1`
+    k∞ = 0.98977 ± 0.00027, `A16_pilot_s2` 0.98960 ± 0.00031; the two pins agree (§2.4).
+  - C1: one entry per library, `urus` converged in 2 outer and 2 inner iterations, no error;
+    engine k = k∞ of the entry within 2.2e-16 relative (tolerance 1e-10): pass, both.
+  - C2: z = −0.019 (s1) and +0.107 (s2) against each run's own k; |z| ≤ 5: pass.
+  - Source entropy (pin mesh, 264 fuel pins; flat source log₂ 264 = 8.044 bits): active mean
+    8.0404 bits, standard deviation 0.00034, both runs. Drift over the 100 active batches
+    9.7e-5 (s1) and 2.6e-4 (s2) against 3 widened standard errors 3.5e-4: pass. Inside the 4σ
+    band from batch 1 (largest inactive deviation 2.4σ and 3.4σ): the starting source is
+    already close to the near-flat fundamental mode of an assembly with reflective faces.
+  - Run time: mean 968.1 s against 1380 s (−29.8 %), more than 20 %: presented again (§2.5).
+    Production estimate at the pilot's rate 7.6 days; at the development-library rate 10.8.
+  - The pilot's k against the sizing replicas at the same state (0.98991 ± 0.00006), reported:
+    z = −0.49 and −0.98.
+  - Physics tests: none run; no engine code changed in DM1.4 (`tools/library` and the
+    submodule only). Local CI on the closing snapshot: all 14 steps passed, 1042.8 s.
 
 ### DM1.5 Production runs and library
 
@@ -501,3 +529,4 @@ updated.
 | 2026-12-06 | L8 approved by the Captain: equilibrium start, no capture correction (§1.1, §1.3). DM1.3 started; its contract frozen (§6), library contract version 2 written (§4.1 summarises it; `albedo` moved to DM1.6 as an additive change); §4.2 L8 check made precise. |
 | 2026-12-06 | DM1.3 done (§6): writer and reader approved, the development library written and read by the engine, the present library reproduced. The asymmetric compositions C31-06 and C31-15 to the Captain. |
 | 2026-12-07 | DM1.4 started; its contract frozen (§6): the `pilot` campaign at the sizing nominal state, the reproducibility pin recorded by the runner and the writer (library contract §6, additive), the pilot analysis and the one-node check. |
+| 2026-12-15 | DM1.4 done (§6): the pilot runs (2026-12-08) pass C1, C2 and the entropy checks; the pin recorded in §2.4; the run time 30 % below the estimate, so the production estimate is presented again (§2.5: 7.6 days at the pilot's rate, 10.8 days kept for planning). |
