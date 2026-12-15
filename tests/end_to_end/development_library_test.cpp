@@ -93,7 +93,14 @@ TEST(DevelopmentLibrary, HoldsTheBeavrsAssembliesSetWithItsAxes) {
     ASSERT_TRUE(read.has_value()) << all_text(read.error());
     const nts::CompositionSet& set = read->composition_sets.front();
     EXPECT_EQ(set.name, "beavrs_assemblies");
-    EXPECT_EQ(set.composition_count(), 15U);
+    // The 13 eight-fold symmetric run compositions and one rotated composition per BEAVRS
+    // orientation of C31-06 and C31-15 (library contract §7.5).
+    const std::vector<std::string> compositions{
+        "A16",      "A16-AIC",  "A16-B4C",  "B24",     "B24-12",  "B24-16",  "B24-AIC",
+        "B24-B4C",  "C31",      "C31-06E",  "C31-06N", "C31-06S", "C31-06W", "C31-15NE",
+        "C31-15NW", "C31-15SE", "C31-15SW", "C31-16",  "C31-20",  "C31-AIC", "C31-B4C"};
+    EXPECT_EQ(set.composition_names, compositions);
+    EXPECT_EQ(set.composition_count(), 21U);
     ASSERT_EQ(set.axes.size(), 4U);
     const std::array<std::string_view, 4> names{"fuel_temperature", "moderator_density",
                                                 "moderator_temperature", "boron"};

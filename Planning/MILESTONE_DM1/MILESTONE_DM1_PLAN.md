@@ -7,7 +7,7 @@ starts (§6). The approval releases the OpenMC runs of §6 in their order, each 
 the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
 2026-12-06, its contract frozen (§6), and done 2026-12-06 with one decision open (§6 DM1.3).
 DM1.4 started 2026-12-07 and done 2026-12-15. DM1.5 started 2026-12-15, its contract frozen
-(§6).
+(§6); its code done and the production campaign running on banyan since 2026-12-15.
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -469,6 +469,20 @@ and records it here; at its close, the nodes go to `implemented`.
 
 - **Contract frozen 2026-12-15** at the start of the session; nodes `LatticeGeneration`,
   `BranchGrid` and `AssemblyOrientation` `partial`.
+- **Progress 2026-12-15.**
+  - Code: submodule commit `f4b6e49` (campaign, required pin, per-run check `check_production`,
+    writer change of §7.5, purpose filter), reviewed and approved per slice; tests 190 passed.
+  - Development library rewritten: `~/Programming/OpenMC_inputs/DM1_devlib/devlib_v2_oriented.h5`
+    (SHA-256 `755b6aec…dcb090`, 215,293,605 bytes; the old `devlib_v2.h5` kept). 21 compositions
+    × 1,152 states, 0 of 24,192 entries invalid, C2 z rms 0.977, max |z| 4.31. The engine's
+    development-library test (21 compositions by name) passes on it, 9 of 9.
+  - Orientation check on it (side strips; corners, rms z): largest eight-fold symmetric
+    1.23 (A16-AIC, A16-B4C); 1.04 (A16); bound 1.54; 1.30. C31-06 1.24; 1.02. C31-15 1.13;
+    1.02. Passes.
+  - Smoke run on banyan (2 runs, 2,000 particles): the required pin complete, model commit
+    `f4b6e49`. Campaign launched 2026-12-15 11:18 CET, 24 runners × 16 threads at nice 18;
+    banyan's load was about 1,100–1,500 on 384 threads (other users), so the runs may be slower
+    than the planning rate.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
@@ -483,7 +497,7 @@ and records it here; at its close, the nodes go to `implemented`.
   (`dm1_sizing/lattice_model.py`, `dm1_sizing/pellet_profile.py`, `beavrs/`) are identical
   to those of the pilot's commit `49b4978`. Adding the campaign changes the model commit, not
   the model, so the pilot's agreement still holds; each run records its own commit. A smoke
-  run (`--particles`) warns instead, as in the pilot.
+  run (`--smoke-particles`) warns instead, as in the pilot.
 - **Per-run check** (a new check script, run on the copies on the laptop as runs finish).
   Each run: statepoint SHA-256 equal to its `done.json`; pin equal to the required pin, one
   model commit across the campaign; the §2.3 statistics; source entropy with drift z =
