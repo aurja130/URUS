@@ -61,6 +61,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | DM1.2 fuel axis (2026-12-06) | The branch grid gains the fuel node 1800 K: 294, 600, 1200, 1800, 2500 K | 1,080 states per composition, 16,200 production runs (§2.2, §2.5) |
 | DM1.2 η_c (2026-12-06) | η_c = 0.038 stays (0.0364 at 0.5 g/cm³, inside the 0.003 threshold) | No engine input changes |
 | L8 (2026-12-06) | The ANSI/ANS-5.1-1979 group constants, 23 groups each for U-235 and U-238, energy fractions with κ from ENDF/B-VII.1; equilibrium start; no capture correction | 46 decay-heat groups in the library file (contract version 2, §4.1); TM §12.3 |
+| Discontinuity factors (2026-12-15) | Option A: side and corner factors per face and corner, averaged only over the faces and corners the assembly's layout symmetry makes equal; the writer derives one rotated composition per BEAVRS orientation for C31-06 and C31-15 (face, corner and pin data moved by the rotation). Follows the per-face factors of PARCS Eq. (4.99) | Library contract §7.5; 21 library compositions from the 15 run compositions, no extra runs, no engine change; DM1.5 builds the writer change; milestone 2's BEAVRS input names the rotated compositions |
 
 ### 1.2 Proposed in this plan, decided with its approval (2026-12-01)
 
@@ -95,7 +96,10 @@ DM1.3 and runs after DM1.5 on the same machine.
 Fifteen assembly compositions (BEAVRS cycle 1, NUREG Table 2-3, with the rodded variants of
 L6): A16, B24, B24-12, B24-16, C31, C31-06, C31-15, C31-16, C31-20, and A16, B24, C31 each
 rodded with Ag-In-Cd and with B₄C. A composition name is the assembly type, its burnable
-absorber count and, rodded, the absorber.
+absorber count and, rodded, the absorber. C31-06 and C31-15 lack eight-fold symmetry; the
+library holds them as rotated compositions, one per BEAVRS orientation (C31-06N, C31-06S,
+C31-06E, C31-06W; C31-15NE, C31-15NW, C31-15SE, C31-15SW), 21 library compositions in all
+(library contract §7.5; decided 2026-12-15).
 
 ### 2.2 Branch grid
 
@@ -218,9 +222,10 @@ is its summary. Changes against version 1:
 - The `lambda` rule widens: λ_k > 0 also where β_eff,k > 0.
 - `std_dev.method` gains `tally, reported upper bound` (B6).
 - The lattice writer's definitions (contract §7.5): side and corner factors from the edge
-  strips, form functions from the pin kappa-fission, detector and poison data per unit
-  node-average density, yields and decay-heat fractions mixed by the fission shares of U-235
-  (with U-234 and U-236) and U-238.
+  strips, averaged over the faces and corners the layout symmetry makes equal, with rotated
+  compositions for layouts without eight-fold symmetry (2026-12-15); form functions from the
+  pin kappa-fission, detector and poison data per unit node-average density, yields and
+  decay-heat fractions mixed by the fission shares of U-235 (with U-234 and U-236) and U-238.
 - The present library stays at version 1; the engine reads both.
 - `albedo` [2] for reflector compositions is added in DM1.6 as an additive change (contract
   §8), with the reflector part of the writer.
@@ -229,14 +234,14 @@ is its summary. Changes against version 1:
 
 | Item | From | Library quantity | Check in DM1.3 |
 |---|---|---|---|
-| L1 | Edge-strip flux over the assembly-mean flux | `discontinuity_factor` (all faces equal by symmetry) | Faces agree within σ; the factor at the nominal state against the sizing value |
+| L1 | Edge-strip flux over the assembly-mean flux | `discontinuity_factor`, averaged over the faces the layout symmetry makes equal (2026-12-15; before: all faces equal by symmetry) | Faces agree within σ; the factor at the nominal state against the sizing value |
 | L2 | ν-scatter matrix, TM Eq. 3.5 | `Sigma_s12` effective, `Sigma_s21` | As version 1 |
 | L3 | Fission tally | `Sigma_f1`, `Sigma_f2` | ν = νΣf/Σf within 2.4–2.9 |
 | L6 | Rodded compositions | Their own compositions | Rod worth sign and size against the sizing runs |
 | L7 | Trace Xe-135 and Sm-149 tallies; fission per uranium isotope with the obtained yields | Microscopic absorption, effective yields | Yields within the isotope values they mix |
 | L8 | Obtained and approved data (TM §12.3) | `/decay_heat`, `decay_heat_fraction` | The 46 groups reproduce Schrock 1979 Table 2 (operating time 1e13 s) within 0.05 %; Σα_i between the U-235 and U-238 values |
 | L9 | Iterated fission probability | `beta_effective` | Ratio to physical β within the sizing range (0.90–0.96) |
-| L10 | Pin mesh, corner squares, detector tallies | Form functions, corner factors, detector data | Form functions average to one; symmetric within σ |
+| L10 | Pin mesh, corner squares, detector tallies | Form functions, corner factors (averaged over the corners the layout symmetry makes equal, 2026-12-15), detector data | Form functions average to one; symmetric within σ under the layout symmetry |
 | L12 | Every tally | `std_dev` with its method | Finite and ≥ 0 in valid entries |
 | L13 | Units and provenance | As version 1, plus the reproducibility pin | Engine reads it |
 | L14 | Entry rules | `valid` | Every invalid entry named in the writer's report |
@@ -366,9 +371,10 @@ and records it here; at its close, the nodes go to `implemented`.
     is IFP noise at 1e6 histories, so L9 is decided on the production library. L10 form
     functions average to one within 3e-15, symmetric within 5.2–6.9σ largest in the 13
     symmetric compositions, not in C31-06 and C31-15. L12–L14 by the reader and the report.
-  - **Open, the Captain's decision:** C31-06 and C31-15 need face-dependent discontinuity
-    factors and the assembly's orientation in the core, or the face mean is accepted as an
-    approximation (TM §19.3). Needed before DM1.5 writes the production library.
+  - **Decided 2026-12-15** (the Captain, option A): C31-06 and C31-15 get side and corner
+    factors per face and corner, averaged over the faces and corners their layout symmetry
+    makes equal, and one rotated composition per BEAVRS orientation (library contract §7.5,
+    TM §19.3). DM1.5 builds the writer change before it writes the production library.
   - Gates on the closing snapshot: local CI passed (14 steps: format, lint, basedpyright,
     pytest, DBC, five presets built and tested, clang-tidy); the submodule's pytest 69
     passed. The development-library tests form their own executable, always built and
@@ -459,10 +465,20 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.5 Production runs and library
 
+- **Builds.** The writer change of library contract §7.5 (2026-12-15): layout symmetry, side
+  and corner factors averaged over the faces and corners it makes equal, rotated compositions.
+  Writer tests: the layout symmetry of every BEAVRS pattern (eight symmetries for the
+  eight-fold symmetric ones, two for the 6- and 15-absorber patterns); each rotated
+  composition's layout equals its BEAVRS pattern's; faces, corners and pin cells moved by each
+  of the eight symmetries on a constructed entry; eight-fold symmetric compositions written as
+  before the change. The development library rewritten with the changed writer (21
+  compositions) and the engine's development-library test updated to them.
 - **Runs.** The 16,200 runs, coarse tier first, each checked when it finishes (statepoint
   checksum, entropy, every library cross section positive and finite).
 - **Acceptance.** The production library passes the engine's validation and C1–C3; the
-  production branch grid replaces the present grid in `BranchGrid`'s meaning.
+  production branch grid replaces the present grid in `BranchGrid`'s meaning. In every
+  composition, C31-06 and C31-15 included, the side strips and corners that the layout
+  symmetry makes equal agree: rms z against their means ≤ 1.2 (the C2 rule for unit-normal z).
 
 ### DM1.6 Reflector models
 
@@ -531,3 +547,4 @@ updated.
 | 2026-12-07 | DM1.4 started; its contract frozen (§6): the `pilot` campaign at the sizing nominal state, the reproducibility pin recorded by the runner and the writer (library contract §6, additive), the pilot analysis and the one-node check. |
 | 2026-12-15 | DM1.4 done (§6): the pilot runs (2026-12-08) pass C1, C2 and the entropy checks; the pin recorded in §2.4; the run time 30 % below the estimate, so the production estimate is presented again (§2.5: 7.6 days at the pilot's rate, 10.8 days kept for planning). |
 | 2026-12-15 | The Captain keeps 10.8 days as the production planning figure for now (§2.5). |
+| 2026-12-15 | The Captain decides the discontinuity factors of C31-06 and C31-15 (option A, §1.1): averaged over the faces and corners the layout symmetry makes equal, rotated compositions per BEAVRS orientation (§2.1, §4.1, §4.2, DM1.3, DM1.5; library contract §7.5). |

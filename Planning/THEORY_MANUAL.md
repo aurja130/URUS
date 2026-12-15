@@ -2984,10 +2984,14 @@ and L12–L14 as in version 1. L11 (reflector) follows in DM1.6. The development
   over its 9216 strip values) in 13 of the 15 compositions. C31-06 and C31-15 are not
   eight-fold symmetric (their burnable-poison patterns): their thermal strip factors differ
   between faces by up to ±9 % (rms z 10.8 and 13.4, largest 38.5 and 32.0), and their form
-  functions break the symmetry by up to 33σ and 37σ. The face mean the contract stores
-  loses that difference. **Open:** face-dependent factors, which need the assembly's
-  orientation in the core, or the face mean as an accepted approximation (the Captain's
-  call);
+  functions break the symmetry by up to 33σ and 37σ. The face mean of the frozen contract
+  loses that difference. **Decided 2026-12-15** (the Captain): each face and corner keeps
+  its own factor, averaged only over the faces and corners the assembly's layout symmetry
+  makes equal (for C31-06, west with east; for C31-15, west with north and east with south),
+  and the writer derives one rotated composition per BEAVRS orientation, with the factors and
+  form functions moved by the rotation (library contract §7.5). This is the face-dependent
+  factor of the PARCS theory manual, Eq. (4.99), and leaves the 13 symmetric compositions
+  unchanged;
 - effective yields within their isotope values, and the summed decay-heat fractions
   0.0687–0.0716, between the U-235 (0.0682) and U-238 (0.0823) values;
 - $\sum\beta_\text{eff}/\sum\beta$ per composition, mean over the states, 0.882 (A16-B4C) to

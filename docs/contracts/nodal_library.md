@@ -325,9 +325,42 @@ and must match `done.json`'s `state` (fuel and moderator temperature within 1e-9
 and boron within 1e-9 relative, 1e-9 ppm absolute at zero boron), else the writer stops.
 
 **Set.** Axes `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`, each
-the sorted distinct values of the runs. Compositions in sorted name order. Every composition
-must have exactly one run at every branch state of the tensor, else the writer stops and
-names the missing and the repeated entries.
+the sorted distinct values of the runs. Every run composition must have exactly one run at
+every branch state of the tensor, else the writer stops and names the missing and the repeated
+entries. The set's compositions are the run compositions and their rotated compositions (below),
+in sorted name order.
+
+**Layout symmetry and rotated compositions** (the Captain's decision of 2026-12-15). Frame: x+
+is east and y+ north, the frame of the lattice model and of the BEAVRS core map (row 1 north,
+column R west); a problem input that places a rotated composition uses the same frame. The
+layout $L$ of a run composition is the 17×17 map of the positions holding a burnable-absorber
+rod in the BEAVRS assembly definition (`beavrs/assemblies.py`) of its `done.json`
+`composition.pattern`; a pattern without absorber rods (rodded patterns included) has the empty
+layout. Its layout symmetry $S$ is the set of the eight symmetries of the square about its
+centre, in this order: rotations by 0°, 90°, 180° and 270° counterclockwise seen from +z, then
+the reflections x → −x, y → −y, in the south-west–north-east diagonal and in the
+north-west–south-east diagonal, that map $L$ onto itself. An eight-fold symmetric layout has all
+eight; `6N` has two (identity and x → −x), `15NW` two (identity and the north-west–south-east
+diagonal).
+
+- The side and corner factors are averaged over the faces and corners that $S$ maps onto each
+  other (table below).
+- A layout with fewer than eight symmetries gives one composition per distinct image $T(L)$
+  under the eight symmetries; every image must equal the layout of exactly one BEAVRS pattern,
+  else the writer stops. The composition is named the run composition's name followed by the
+  image pattern's orientation letters (the BEAVRS pattern name after its absorber count); the
+  unrotated run composition is not written under its own name. The runs of C31-06 (`6N`) give
+  C31-06N, C31-06W, C31-06S and C31-06E; those of C31-15 (`15NW`) give C31-15NW, C31-15SW,
+  C31-15SE and C31-15NE. An eight-fold symmetric composition is written once, under its name.
+- A rotated composition is obtained by $T$, the first of the eight symmetries in the order above
+  that maps $L$ onto its layout. It carries every quantity of the run composition's entry at the
+  same branch state, with the face, corner and pin quantities moved by $T$: its value at face
+  $T(u)$ (x±, y±; z± unchanged), corner $T(c)$ and pin cell $T(i,j)$ is the run composition's
+  value at $u$, $c$ and $(i,j)$; `std_dev` and `valid` alike. Node-average quantities, detector
+  data and file-level data are copied unchanged.
+
+The 15 run compositions of BEAVRS cycle 1 thus give 21 library compositions; the runs are the
+same.
 
 **Tallies** (names as in `lattice_model.py`). The root-cell openmc.mgxs library gives §7.1.
 With $V=a^2H$ the node volume, the node flux is $\bar\phi_g=\Phi_g/V$, $\Phi_g$ the root-cell
@@ -340,8 +373,8 @@ flux tally. Mesh tallies are reordered to group 1 first.
 | `D1`, `D2`, `nu_Sigma_f`, `kappa_Sigma_f`, `inv_v`, `Sigma_f` | As §7.1, from the mgxs `diffusion-coefficient`, `nu-fission`, `kappa-fission`, `inverse-velocity`, `fission` | `tally, reported upper bound` |
 | `beta`, `lambda` | §7.1 for k = 1…6. ENDF/B-VII.1 has six delayed groups (B8). OpenMC's delayed-group bins 7 and 8 hold values that are not delayed-neutron data (at C31-20, 1200 K, 550 K, 0.71187 g/cm³, 975 ppm: $\beta_7=2.86$, $\beta_8=0.00717$, $\lambda_7=0.0143$ s⁻¹), so the writer stores $\beta_{7,8}=0$ and $\lambda_{7,8}=0$ with standard deviation 0 | §7.1; `lambda` `tally, reported upper bound` |
 | `beta_effective` | OpenMC's iterated-fission-probability kinetics parameters, $\beta_{\text{eff},k}$ for k = 1…8 | `tally, reported upper bound` |
-| `discontinuity_factor` | Faces x±, y±: $f_g=\big(\tfrac14\sum_{s}\Phi^\text{strip}_{g,s}/V_s\big)/\bar\phi_g$ over the four side strips of the `edges` mesh, $V_s=w(a-2w)H$, $w$ the strip width; the same value on all four faces. Faces z±: 1 with standard deviation 0 (the slice has reflective planes) | First-order propagation without correlations |
-| `corner_discontinuity_factor` | The same over the four corner squares, $V_c=w^2H$; the same value at all four corners | First-order propagation without correlations |
+| `discontinuity_factor` | Faces x±, y±: $f_{g,u}=\big(\tfrac{1}{\lvert O_u\rvert}\sum_{s\in O_u}\Phi^\text{strip}_{g,s}/V_s\big)/\bar\phi_g$, $O_u$ the faces $S$ maps face $u$ onto (u included), over the side strips of the `edges` mesh, $V_s=w(a-2w)H$, $w$ the strip width. An eight-fold symmetric layout averages all four faces, the same value on every face; `6N` averages x− with x+ and keeps y− and y+ apart; `15NW` averages x− with y+ and x+ with y−. Faces z±: 1 with standard deviation 0 (the slice has reflective planes). Changed 2026-12-15; was the mean over the four side strips on every face | First-order propagation without correlations |
+| `corner_discontinuity_factor` | The same over the corner squares, $V_c=w^2H$, averaged over the corners $S$ maps onto each other: all four for an eight-fold symmetric layout; `6N` x−y− with x+y− and x−y+ with x+y+; `15NW` x−y− with x+y+, x−y+ and x+y− each alone. Changed 2026-12-15; was the mean over the four corners at every corner | First-order propagation without correlations |
 | `form_function` | $f_g(i,j)=\big(K_g(i,j)/p^2\big)\big/\big(\sum_{i',j'}K_g(i',j')/a^2\big)$, $K_g$ the `pins` mesh tally `kappa-fission` per pin cell; 0 where a pin cell holds no fuel. The area-weighted mean $\sum f_g p^2/a^2$ is 1 | First-order propagation without correlations, numerator and denominator |
 | `detector_cross_section` | $\sigma^d_g=10^{-24}\,R^d_g/\Phi^d_g$ cm², $R^d$ the `detector micro` tally (the detector nuclide's `(n,fission)` per atom, barn), $\Phi^d$ the `detector flux` tally | First-order propagation without correlations |
 | `detector_form_function` | $f^d_g=(\Phi^d_g/V_d)/\bar\phi_g$, $V_d=(2h_d)^2H$, $h_d$ the detector half-width | First-order propagation without correlations |
@@ -381,13 +414,15 @@ groups at equilibrium (TM §12.1). Decided by the Captain 2026-12-06 (L8).
 - **C2** (DM1 plan §7): per entry $k_\text{lib}=(\nu\Sigma_{f1}+\nu\Sigma_{f2}\Sigma_{12}/\Sigma_{a2})/(\Sigma_{a1}+\Sigma_{12})$
   from the stored $\Sigma_a$ and effective $\Sigma_{12}$, and $z=(k_\text{lib}-k_\text{MC})/\sigma_k$
   with the run's k and its standard deviation: mean, rms, max |z| and the count above 3;
-- the four side-strip factors and the four corner factors against their mean, in units of
-  their standard deviations (faces agree within σ);
+- each side-strip and corner factor against the mean over its faces or corners under $S$, in
+  units of their standard deviations (faces and corners that $S$ makes equal agree within σ;
+  a face or corner alone under $S$ is not compared);
 - $\nu=\nu\Sigma_f/\Sigma_f$ per group, range;
 - every effective yield between its two isotope values;
 - $\sum\beta_\text{eff}/\sum\beta$, range;
 - the form functions' area-weighted mean minus one, and their largest deviation from the
-  assembly's eight-fold symmetry in units of σ.
+  layout symmetry $S$ in units of σ;
+- each rotated composition with its run composition and the symmetry $T$.
 
 ## 8. Changes and versions
 
@@ -402,3 +437,4 @@ format version.
 | 2026-12-06 | Format version 2, frozen at the start of DM1.3: $\Sigma_a$ net of the (n,xn) gain; the optional quantities `beta_effective`, `corner_discontinuity_factor`, `form_function`, `detector_cross_section`, `detector_form_function`, `sigma_a_Xe135`, `sigma_a_Sm149`, `fission_yield`, `decay_heat_fraction`; the root groups `decay_heat` and `decay_chains`; the `method` value `tally, reported upper bound`; the lattice writer (§7.5). The reflector albedo is added by DM1.6 as an additive change. |
 | 2026-12-06 | Clarified in DM1.3 before any version-2 file existed (no format change): delayed-group bins 7 and 8 of a lattice run hold non-delayed data and are written as zero (§7.5; the frozen text said they score nothing); `Sigma_s21` of a lattice set carries the method `tally, reported upper bound`; energy groups in diagnostics are named 1 and 2, as the engine has done since version 1 (§5; the frozen text called every index zero-based); the standard deviation of a lattice $\Sigma_a$ is that of the absorption tally (§7.5; the frozen text propagated the (n,xn) term's two estimates as independent, which overstated it twentyfold); the present library's boron is rounded to 1e-6 ppm, as its writer has always done, and a lattice run's is not (§7.2; the text was silent). |
 | 2026-12-07 | Additive, in DM1.4 (no format change): `/provenance/lattice` records the reproducibility pin of runs that recorded it (§6): `model_commit` from the runs, and `openmc_package`, `environment_sha256`, `nuclear_data_sha256`. |
+| 2026-12-15 | Writer change decided by the Captain before any production file (no format change: shapes, units and entry rules unchanged): the side and corner factors are averaged over the faces and corners the layout symmetry makes equal instead of over all four, which leaves eight-fold symmetric compositions unchanged; a layout without eight-fold symmetry is written as one rotated composition per BEAVRS orientation, its face, corner and pin data moved by the symmetry (§7.5). The development library was written before the change. |
