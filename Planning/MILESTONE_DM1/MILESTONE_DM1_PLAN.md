@@ -6,6 +6,8 @@ hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when 
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
 the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
 2026-12-06, its contract frozen (§6), and done 2026-12-06 with one decision open (§6 DM1.3).
+DM1.4 started 2026-12-07 and done 2026-12-15. DM1.5 started 2026-12-15, its contract frozen
+(§6).
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -234,7 +236,7 @@ is its summary. Changes against version 1:
 
 | Item | From | Library quantity | Check in DM1.3 |
 |---|---|---|---|
-| L1 | Edge-strip flux over the assembly-mean flux | `discontinuity_factor`, averaged over the faces the layout symmetry makes equal (2026-12-15; before: all faces equal by symmetry) | Faces agree within σ; the factor at the nominal state against the sizing value |
+| L1 | Edge-strip flux over the assembly-mean flux | `discontinuity_factor`, averaged over the faces the layout symmetry makes equal (2026-12-15; before: all faces equal by symmetry) | Faces the layout symmetry makes equal agree as closely as in the eight-fold symmetric compositions (the orientation check of §6 DM1.5); the factor at the nominal state against the sizing value |
 | L2 | ν-scatter matrix, TM Eq. 3.5 | `Sigma_s12` effective, `Sigma_s21` | As version 1 |
 | L3 | Fission tally | `Sigma_f1`, `Sigma_f2` | ν = νΣf/Σf within 2.4–2.9 |
 | L6 | Rodded compositions | Their own compositions | Rod worth sign and size against the sizing runs |
@@ -465,20 +467,68 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.5 Production runs and library
 
-- **Builds.** The writer change of library contract §7.5 (2026-12-15): layout symmetry, side
-  and corner factors averaged over the faces and corners it makes equal, rotated compositions.
-  Writer tests: the layout symmetry of every BEAVRS pattern (eight symmetries for the
-  eight-fold symmetric ones, two for the 6- and 15-absorber patterns); each rotated
-  composition's layout equals its BEAVRS pattern's; faces, corners and pin cells moved by each
-  of the eight symmetries on a constructed entry; eight-fold symmetric compositions written as
-  before the change. The development library rewritten with the changed writer (21
-  compositions) and the engine's development-library test updated to them.
-- **Runs.** The 16,200 runs, coarse tier first, each checked when it finishes (statepoint
-  checksum, entropy, every library cross section positive and finite).
-- **Acceptance.** The production library passes the engine's validation and C1–C3; the
-  production branch grid replaces the present grid in `BranchGrid`'s meaning. In every
-  composition, C31-06 and C31-15 included, the side strips and corners that the layout
-  symmetry makes equal agree: rms z against their means ≤ 1.2 (the C2 rule for unit-normal z).
+- **Contract frozen 2026-12-15** at the start of the session; nodes `LatticeGeneration`,
+  `BranchGrid` and `AssemblyOrientation` `partial`.
+- **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
+  branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
+  batches, library tallies, iterated fission probability, one seed per run identifier), run
+  identifiers `<composition>_prod_tf<K>_tm<K>_rho<g/cm³>_b<ppm>`. Order: the coarse tier
+  first (fuel 294, 600, 1200, 2500 K; moderator 294, 400, 500, 600 K; density 0.5, 0.71187,
+  0.9, 1.01 g/cm³; boron 0, 975, 2000, 2500 ppm: 256 states, 3,840 runs, about 2.6 days at
+  the planning rate), compositions in turn, purpose `production coarse`; then the other 824
+  states (12,360 runs), compositions in turn, purpose `production fine`. Banyan, 24 runners ×
+  16 threads at nice 18, as the development library.
+- **Required pin.** The `production` runner refuses to start unless the OpenMC package, the
+  environment SHA-256 and the nuclear-data SHA-256 equal those of §2.4, and the model files
+  (`dm1_sizing/lattice_model.py`, `dm1_sizing/pellet_profile.py`, `beavrs/`) are identical
+  to those of the pilot's commit `49b4978`. Adding the campaign changes the model commit, not
+  the model, so the pilot's agreement still holds; each run records its own commit. A smoke
+  run (`--particles`) warns instead, as in the pilot.
+- **Per-run check** (a new check script, run on the copies on the laptop as runs finish).
+  Each run: statepoint SHA-256 equal to its `done.json`; pin equal to the required pin, one
+  model commit across the campaign; the §2.3 statistics; source entropy with drift z =
+  drift/σ (least-squares drift over the active batches, σ widened for lag-one correlation, as
+  in the pilot) and |z| ≤ 5, and every active batch within 5.5 standard deviations of the
+  active mean; the run's one-entry library valid in every entry (library contract §3.4,
+  which includes every cross section positive and finite). The campaign: rms of the drift z
+  ≤ 1.2 (the C2 rule). Why these bounds: among 16,200 runs, |z| > 5 has probability 0.009 for
+  a unit-normal z, and a batch beyond 5.5σ 3.8e-8 per batch (0.06 runs expected); the
+  pilot's 3σ drift and 4σ band would flag about 44 and 100 runs by chance alone. Measured on
+  400 random development-library runs (40 active batches): drift z rms 1.03, max 3.5;
+  largest active deviation 3.8σ. A run that fails goes to the Captain with its evidence
+  before any library is written from it.
+- **Writer.** The change of library contract §7.5 (2026-12-15): layout symmetry, side and
+  corner factors averaged over the faces and corners it makes equal, rotated compositions;
+  the writer report as §7.5 states it. A purpose filter in the writer's lattice mode, so that
+  the coarse library is written from the coarse-tier runs while the rest run. Writer tests:
+  the layout symmetry of every BEAVRS pattern (eight symmetries for the eight-fold symmetric
+  ones, two for the 6- and 15-absorber patterns); each rotated composition's layout equals
+  its BEAVRS pattern's; faces, corners and pin cells moved by each of the eight symmetries on
+  a constructed entry; eight-fold symmetric compositions written as before the change; the
+  purpose filter.
+- **Development library** rewritten with the changed writer (21 compositions × 1,152
+  states) and the engine's development-library test updated to 21 compositions.
+- **Libraries.** The coarse production library (256 states) when the coarse tier is done;
+  the production library (1,080 states) when all runs are done. Both in
+  `~/Programming/OpenMC_inputs/DM1_production/libraries/` (§1.3: nothing uploaded); the
+  submodule records each file's SHA-256 and size.
+- **Acceptance.**
+  - Every run passes its per-run check, or the Captain has decided on each one that fails.
+  - C1–C3 on the coarse library (reported) and on the production library (the gate).
+  - The production branch grid replaces the present grid in `BranchGrid`'s meaning.
+  - Orientation check: the faces and corners that the layout symmetry makes equal agree in
+    C31-06 and C31-15 as closely as in the 13 eight-fold symmetric compositions, where the
+    symmetry is exact and every difference is noise. Per run composition, the rms over all
+    its entries and both groups of the side-strip (corner) z of the writer report (library
+    contract §7.5) is at most the largest such rms among the eight-fold symmetric
+    compositions of the same library. Measured 2026-12-15 on 60 random development-library
+    runs per composition: eight-fold symmetric side strips 1.08–1.29, corners 0.93–1.07;
+    C31-06 and C31-15 under their layout symmetry side strips 1.22 and 1.02, corners 1.06 and
+    1.08; averaged over all four faces their side strips would give 12.4 and 15.8, so the
+    check sees a wrong symmetry. This replaces the bound written 2026-12-15 before the
+    measurement, rms ≤ 1.2: the z treats the strips as independent, which they are not (a
+    batch's source tilt moves opposite strips apart), and that bound fails on eight-fold
+    symmetric compositions (A16-AIC 1.27, B24-AIC 1.29, C31-AIC 1.29).
 
 ### DM1.6 Reflector models
 
@@ -550,3 +600,4 @@ updated.
 | 2026-12-15 | The Captain decides the discontinuity factors of C31-06 and C31-15 (option A, §1.1): averaged over the faces and corners the layout symmetry makes equal, rotated compositions per BEAVRS orientation (§2.1, §4.1, §4.2, DM1.3, DM1.5; library contract §7.5). |
 | 2026-12-15 | The Captain grants the machine time for the production runs and the reflector models (§1.3). |
 | 2026-12-15 | The Captain decides where the production library lives: Zenodo, CC-BY-4.0, a record of its own; nothing uploaded, library or statepoints, until she ships a real production version (§1.3). |
+| 2026-12-15 | DM1.5 started; its contract frozen (§6): the `production` campaign with its coarse tier and required pin, the per-run check, the writer change with a purpose filter, the development library rewritten. The orientation check replaces the bound rms ≤ 1.2 written earlier that day, which eight-fold symmetric compositions fail (§6 DM1.5, L1 in §4.2); library contract §7.5 defines the writer report's strip z. |

@@ -414,9 +414,12 @@ groups at equilibrium (TM §12.1). Decided by the Captain 2026-12-06 (L8).
 - **C2** (DM1 plan §7): per entry $k_\text{lib}=(\nu\Sigma_{f1}+\nu\Sigma_{f2}\Sigma_{12}/\Sigma_{a2})/(\Sigma_{a1}+\Sigma_{12})$
   from the stored $\Sigma_a$ and effective $\Sigma_{12}$, and $z=(k_\text{lib}-k_\text{MC})/\sigma_k$
   with the run's k and its standard deviation: mean, rms, max |z| and the count above 3;
-- each side-strip and corner factor against the mean over its faces or corners under $S$, in
-  units of their standard deviations (faces and corners that $S$ makes equal agree within σ;
-  a face or corner alone under $S$ is not compared);
+- each side strip and corner against the mean over the faces or corners $S$ maps onto each
+  other, per run composition: per entry, group and strip $s$ of a set $O$ of $n\ge2$ strips,
+  $z_s=(\Phi_s-\bar\Phi_O)/\sqrt{\sigma_s^2(1-2/n)+\sum_{t\in O}\sigma_t^2/n^2}$ with $\Phi$
+  the strip's tally and $\sigma$ its standard deviation, the strips taken as independent
+  (the node flux common to them cancels); the rms over all entries and groups and max |z|,
+  side strips and corners apart. A face or corner alone under $S$ is not compared;
 - $\nu=\nu\Sigma_f/\Sigma_f$ per group, range;
 - every effective yield between its two isotope values;
 - $\sum\beta_\text{eff}/\sum\beta$, range;
@@ -438,3 +441,4 @@ format version.
 | 2026-12-06 | Clarified in DM1.3 before any version-2 file existed (no format change): delayed-group bins 7 and 8 of a lattice run hold non-delayed data and are written as zero (§7.5; the frozen text said they score nothing); `Sigma_s21` of a lattice set carries the method `tally, reported upper bound`; energy groups in diagnostics are named 1 and 2, as the engine has done since version 1 (§5; the frozen text called every index zero-based); the standard deviation of a lattice $\Sigma_a$ is that of the absorption tally (§7.5; the frozen text propagated the (n,xn) term's two estimates as independent, which overstated it twentyfold); the present library's boron is rounded to 1e-6 ppm, as its writer has always done, and a lattice run's is not (§7.2; the text was silent). |
 | 2026-12-07 | Additive, in DM1.4 (no format change): `/provenance/lattice` records the reproducibility pin of runs that recorded it (§6): `model_commit` from the runs, and `openmc_package`, `environment_sha256`, `nuclear_data_sha256`. |
 | 2026-12-15 | Writer change decided by the Captain before any production file (no format change: shapes, units and entry rules unchanged): the side and corner factors are averaged over the faces and corners the layout symmetry makes equal instead of over all four, which leaves eight-fold symmetric compositions unchanged; a layout without eight-fold symmetry is written as one rotated composition per BEAVRS orientation, its face, corner and pin data moved by the symmetry (§7.5). The development library was written before the change. |
+| 2026-12-15 | Clarified at the start of DM1.5 (no format change): the writer report's side-strip and corner comparison is defined on the strip tallies, with the standard deviation of the strip's difference from its set's mean (§7.5); the text said only "in units of their standard deviations". |
