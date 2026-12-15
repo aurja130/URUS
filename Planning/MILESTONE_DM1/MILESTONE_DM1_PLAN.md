@@ -85,7 +85,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
-| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Open |
+| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Granted 2026-12-15 by the Captain |
 | Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Open |
 | Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open |
 
@@ -548,3 +548,4 @@ updated.
 | 2026-12-15 | DM1.4 done (§6): the pilot runs (2026-12-08) pass C1, C2 and the entropy checks; the pin recorded in §2.4; the run time 30 % below the estimate, so the production estimate is presented again (§2.5: 7.6 days at the pilot's rate, 10.8 days kept for planning). |
 | 2026-12-15 | The Captain keeps 10.8 days as the production planning figure for now (§2.5). |
 | 2026-12-15 | The Captain decides the discontinuity factors of C31-06 and C31-15 (option A, §1.1): averaged over the faces and corners the layout symmetry makes equal, rotated compositions per BEAVRS orientation (§2.1, §4.1, §4.2, DM1.3, DM1.5; library contract §7.5). |
+| 2026-12-15 | The Captain grants the machine time for the production runs and the reflector models (§1.3). |

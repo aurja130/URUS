@@ -85,7 +85,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | DM1 | Run | Run list | Scope 3 | Open |
 | DM1 | Run | Machine time for the pilot | Scope 3 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
 | DM1 | Run | Machine time for the development library | Scope 3 | Done: banyan, 2 × AMD EPYC 9684X (192 cores, 384 hardware threads), no root rights; 24 runners × 16 threads at nice 18, 2026-11-28 to 2026-11-30; all 17,280 runs done |
-| DM1 | Run | Machine time for the production runs and reflector models (production planned at about 10.8 days, the Captain's choice 2026-12-15; 7.6 at the pilot's rate; plan §2.5) | Scope 4 | Open |
+| DM1 | Run | Machine time for the production runs and reflector models (production planned at about 10.8 days, the Captain's choice 2026-12-15; 7.6 at the pilot's rate; plan §2.5) | Scope 4 | Granted 2026-12-15 by the Captain |
 | DM1 | Decide | Where the production library file lives: the submodule if it compresses below 50 MB, else Zenodo with its checksum in the submodule | Scope 4 (DM1.5) | Open |
 | DM1 | Obtain | Zenodo record of the DM1 statepoints and the present statepoints, DOI recorded | Close | Open |
 | DM2 | Run | Run list | Start | Open |
