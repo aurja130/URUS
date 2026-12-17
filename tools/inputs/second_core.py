@@ -18,8 +18,10 @@ banks of milestone 2.5 (ROD_BANKS), withdrawn unless `--bank-position` moves the
 CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
-[--bank-position NAME=STEP]... [--no-rod-banks]` writes
-`<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's values.
+[--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
+[--target-eigenvalue K]`
+writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
+values.
 """
 
 from __future__ import annotations
@@ -144,6 +146,7 @@ class Tolerances:
     field: float
     fuel_rod: float
     channel: float
+    boron: float
 
 
 PRODUCTION_TOLERANCES: Final = Tolerances(
@@ -153,6 +156,7 @@ PRODUCTION_TOLERANCES: Final = Tolerances(
     field=5e-4,
     fuel_rod=1e-3,
     channel=1e-10,
+    boron=0.05,
 )
 VERIFICATION_TOLERANCES: Final = Tolerances(
     eigenvalue=1e-12,
@@ -161,6 +165,7 @@ VERIFICATION_TOLERANCES: Final = Tolerances(
     field=1e-10,
     fuel_rod=1e-9,
     channel=1e-12,
+    boron=1e-8,
 )
 
 VERIFICATION_SIZE: Final = 5
@@ -207,6 +212,9 @@ class Overrides:
     initial_power_shape: pi.InitialPowerShape | None = None
     thermal_power_w: float | None = None
     no_bypass: bool = False
+    critical_boron: bool = False
+    target_eigenvalue: float | None = None
+    boron_ppm: float | None = None
     # bank name -> step
     bank_positions: Mapping[str, float] = field(default_factory=dict[str, float])
     no_rod_banks: bool = False
@@ -394,6 +402,18 @@ def _reactor(
     )
 
 
+def _critical_boron(tolerances: Tolerances, options: Overrides) -> pi.CriticalBoronOptions:
+    """The critical boron search of `--critical-boron`, at the case's boron tolerance. Without
+    the flag the search is off and its options are not written."""
+    if not options.critical_boron:
+        return pi.CriticalBoronOptions()
+    return pi.CriticalBoronOptions(
+        critical_boron_search=True,
+        target_eigenvalue=options.target_eigenvalue,
+        boron_tolerance=tolerances.boron,
+    )
+
+
 def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument:
     """The coupled settings: the hybrid kernel and the initial power shape cosine by default."""
     return pi.SettingsDocument(
@@ -412,6 +432,7 @@ def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument
             initial_power_shape=_pick(options.initial_power_shape, pi.InitialPowerShape.COSINE),
             power_relaxation=options.power_relaxation,
         ),
+        critical_boron_options=_critical_boron(tolerances, options),
     )
 
 
@@ -435,7 +456,7 @@ def _documents(
     )
     state = pi.OperatingState(
         thermal_power_w=_pick(options.thermal_power_w, thermal_power_w),
-        boron_ppm=BORON_PPM,
+        boron_ppm=_pick(options.boron_ppm, BORON_PPM),
         system_pressure_pa=SYSTEM_PRESSURE_PA,
         inlet_temperature_k=INLET_TEMPERATURE_K,
         core_flow_kg_s=core_flow_kg_s,
@@ -670,7 +691,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="position of a rod bank in steps, repeatable; the banks are withdrawn by default",
     )
     parser.add_argument("--no-rod-banks", action="store_true")
+    parser.add_argument(
+        "--critical-boron",
+        action="store_true",
+        help="search the boron that makes k_eff the target; the case's boron is the start",
+    )
+    parser.add_argument("--boron", type=float, metavar="PPM", help="the case's boron in ppm")
+    parser.add_argument("--target-eigenvalue", type=float, help="k_target of the search")
     args = parser.parse_args(argv)
+    if args.target_eigenvalue is not None and not args.critical_boron:
+        parser.error("--target-eigenvalue requires --critical-boron")
     options = Overrides(
         kernel=args.kernel,
         nodal_update_period=args.nodal_update_period,
@@ -680,6 +710,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         no_bypass=args.no_bypass,
         bank_positions=dict(args.bank_position or ()),
         no_rod_banks=args.no_rod_banks,
+        critical_boron=args.critical_boron,
+        target_eigenvalue=args.target_eigenvalue,
+        boron_ppm=args.boron,
     )
     try:
         print(write_case(args.case, args.output_dir, args.library, options))

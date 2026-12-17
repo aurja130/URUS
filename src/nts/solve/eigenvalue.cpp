@@ -354,11 +354,12 @@ struct WielandtShift {
            conv.fission_source_linf_change < options.fission_source_linf_tolerance;
 }
 
-// TM §6.1 step 4: the nodal update at the sign-normalised flux of the outer iteration.
+// TM §6.1 step 4: the nodal update at the sign-normalised flux of the outer iteration; `tests_held`
+// is TM Eq. (4.10) at this iteration (the boron step of TM §6.3 reads it).
 [[nodiscard]] NodalUpdate perform_nodal_update(const NodalUpdateHook& nodal_update,
                                                const Eigen::VectorXd& phi,
                                                const Eigen::VectorXd& psi_new, double k,
-                                               const Parallelism& parallelism) {
+                                               bool tests_held, const Parallelism& parallelism) {
     // The hook takes the sign-normalised flux: D̂ is invariant under a sign change of φ.
     Eigen::VectorXd flux_for_update = phi;
     if (sum_of(psi_new, parallelism) < 0.0) {
@@ -366,7 +367,7 @@ struct WielandtShift {
     }
     return nodal_update(std::span<const double>(flux_for_update.data(),
                                                 static_cast<std::size_t>(flux_for_update.size())),
-                        k);
+                        k, tests_held);
 }
 
 // TM §4.7, fundamental-mode check: entries of phi that are not positive (≤ 0 or not finite).
@@ -466,9 +467,10 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
     return {bounds.lowest, bounds.highest};
 }
 
-// Adds the counts of one nodal-update point to `conv` (TM §6.1) and the field changes of its
-// coupled pass (TM §18.2 step 4); returns whether that pass had its fields converged (true when
-// the point ran no coupled pass).
+// Adds the counts of one nodal-update point to `conv` (TM §6.1), the field changes of its coupled
+// pass (TM §18.2 step 4) and its boron step (TM §6.3). Returns whether the next outer iteration may
+// converge: its coupled pass, if any, had its fields converged, and its boron step, if any, passed
+// the boron test.
 [[nodiscard]] bool record_nodal_update(const NodalUpdate& update, ConvergenceState& conv) {
     if (update.coupling_corrections_updated) {
         ++conv.nodal_updates;
@@ -477,28 +479,34 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
         conv.coupling_correction_change = update.record.largest_change;
         conv.largest_coupling_correction_ratio = update.record.largest_coupling_correction_ratio;
     }
-    if (!update.coupled_pass) {
-        return true;
+    bool may_converge = true;
+    if (update.coupled_pass) {
+        ++conv.coupled_passes;
+        conv.moderator_density_change = update.coupled_pass->moderator_density_change;
+        conv.doppler_temperature_change = update.coupled_pass->doppler_temperature_change;
+        conv.fields_converged = update.coupled_pass->fields_converged;
+        may_converge = conv.fields_converged;
     }
-    ++conv.coupled_passes;
-    conv.moderator_density_change = update.coupled_pass->moderator_density_change;
-    conv.doppler_temperature_change = update.coupled_pass->doppler_temperature_change;
-    conv.fields_converged = update.coupled_pass->fields_converged;
-    return conv.fields_converged;
+    if (update.boron_step) {
+        ++conv.boron_steps;
+        conv.boron_step = *update.boron_step;
+        may_converge = may_converge && update.boron_step->converged;
+    }
+    return may_converge;
 }
 
-// After a coupled pass, which may have changed F: the fissile set holds, and ψ = Fφ is
-// recomputed with the new F for the bracket. Without a coupled pass F is unchanged.
-void refresh_fission_source(bool coupled_pass, const CmfdSystem& active,
+// After a coupled pass or a boron step, which may have changed F: the fissile set holds, and
+// ψ = Fφ is recomputed with the new F for the bracket. Without either, F is unchanged.
+void refresh_fission_source(bool f_changed, const CmfdSystem& active,
                             const std::vector<std::size_t>& fissile,
                             const std::vector<bool>& fission_rows, const Eigen::VectorXd& phi,
                             Eigen::VectorXd& psi, const Parallelism& parallelism) {
-    if (!coupled_pass) {
+    if (!f_changed) {
         return;
     }
     NTS_ASSERT(fissile_nodes(active.production) == fissile &&
                    fission_row_mask(active.production) == fission_rows,
-               "a coupled pass must not change the fissile node set");
+               "a coupled pass or boron step must not change the fissile node set");
     parallel_multiply(active.production, phi, psi, parallelism);
 }
 
@@ -539,9 +547,9 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
     // iteration was a nodal update.
     std::int64_t since_update = 0;
     bool after_update = false;
-    // Whether the coupled pass of the last nodal update had its fields converged (true when that
-    // update ran no coupled pass).
-    bool pass_fields_converged = true;
+    // Whether the coupled pass and boron step of the last nodal update allow the next outer
+    // iteration to converge (true when that update ran neither).
+    bool may_converge_after_update = true;
     // TM §4.7: this outer iteration's bracket (Eq. (4.11)), the M-matrix test of the active
     // matrix and, for the safeguarded rule, F w of its bound vector. The M-matrix test and F w
     // restart at each nodal update (matrix change); the bracket is evaluated on the new matrix
@@ -625,20 +633,21 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
         bool updated = false;
         if (!nodal_update) {
             conv.converged = tests_hold;
-        } else if (tests_hold && after_update && pass_fields_converged) {
+        } else if (tests_hold && after_update && may_converge_after_update) {
             conv.converged = true;
         } else if (tests_hold || since_update >= options.nodal_update_period) {
-            NodalUpdate update = perform_nodal_update(nodal_update, phi, psi_new, k, parallelism);
+            NodalUpdate update =
+                perform_nodal_update(nodal_update, phi, psi_new, k, tests_hold, parallelism);
             if (update.stop) {
                 break;
             }
-            pass_fields_converged = record_nodal_update(update, conv);
+            may_converge_after_update = record_nodal_update(update, conv);
             rebuilt = std::move(update.system);
             active = &*rebuilt;
             since_update = 0;
             updated = true;
-            refresh_fission_source(update.coupled_pass.has_value(), *active, fissile, fission_rows,
-                                   phi, psi_new, parallelism);
+            refresh_fission_source(update.coupled_pass.has_value() || update.boron_step.has_value(),
+                                   *active, fissile, fission_rows, phi, psi_new, parallelism);
             std::tie(bracket_lo, bracket_hi) =
                 bracket_after_update(*active, phi, psi_new, fission_rows, options, parallelism,
                                      m_matrix, w, f_w, conv.inner_iterations);

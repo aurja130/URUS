@@ -165,7 +165,7 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
     NodalUpdateHook hook;
     if (options.kernel != KernelChoice::finite_difference) {
         hook = [&reactor, &cross_sections, &options, &coupling,
-                &parallelism](std::span<const double> flux, double k_eff) {
+                &parallelism](std::span<const double> flux, double k_eff, bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(reactor, cross_sections, options, flux,
                                                         k_eff, coupling, parallelism);

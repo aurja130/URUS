@@ -13,6 +13,7 @@ add_executable(nts_verification_tests
     cross_section_interpolation_test.cpp
     rodded_mixing_test.cpp
     bare_homogeneous_test.cpp
+    critical_boron_test.cpp
     cmfd_properties_test.cpp
     coolant_channel_test.cpp
     fuel_rod_test.cpp
@@ -33,6 +34,7 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_IAEA_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/iaea_reference.csv"
     NTS_IAEA_REGION_MAP="${PROJECT_SOURCE_DIR}/tests/verification/iaea_region_map.csv"
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"
+    NTS_CRITICAL_BORON_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/critical_boron_reference.csv"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
     NTS_SECOND_CORE_LIBRARY="${PROJECT_SOURCE_DIR}/external/BEAVRS_minimal/second_core_library.hdf5"

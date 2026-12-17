@@ -437,6 +437,58 @@ def test_no_bypass_removes_the_bypass_area_and_perimeter(tmp_path: Path) -> None
     assert thermal.bypass_wetted_perimeter_m is None
 
 
+def test_critical_boron_flag_turns_the_search_on_and_keeps_the_start_boron(tmp_path: Path) -> None:
+    base = _read(tmp_path, "second_core")
+    problem = _read(tmp_path, "second_core", "--critical-boron")
+    assert problem.settings is not None
+    options = problem.settings.critical_boron_options
+    assert options.critical_boron_search is True
+    assert options.target_eigenvalue is None
+    assert options.boron_tolerance == 0.05
+    assert problem.operating_state.operating_state.boron_ppm == sc.BORON_PPM
+    changed = {
+        "settings/critical_boron_options/critical_boron_search",
+        "settings/critical_boron_options/boron_tolerance",
+    }
+    assert _differences(base, problem) == changed
+
+
+def test_target_eigenvalue_flag_sets_k_target_of_the_search(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core", "--critical-boron", "--target-eigenvalue", "0.98")
+    assert problem.settings is not None
+    assert problem.settings.critical_boron_options.target_eigenvalue == 0.98
+
+
+def test_verification_tolerances_set_the_boron_tolerance_of_the_search(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core_verification", "--critical-boron")
+    assert problem.settings is not None
+    assert problem.settings.solver_options.eigenvalue_tolerance == 1e-12
+    assert problem.settings.critical_boron_options.boron_tolerance == 1e-8
+
+
+def test_critical_boron_options_are_absent_without_the_flag(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core")
+    assert problem.settings is not None
+    assert problem.settings.critical_boron_options == pi.CriticalBoronOptions()
+
+
+def test_target_eigenvalue_without_critical_boron_is_a_usage_error(tmp_path: Path) -> None:
+    assert _usage_error(tmp_path, "second_core", "--target-eigenvalue", "0.98") == 2
+
+
+def test_boron_option_overrides_the_stated_boron_exactly(tmp_path: Path) -> None:
+    base = _read(tmp_path, "second_core")
+    problem = _read(tmp_path, "second_core", "--boron", "512.3")
+    assert problem.operating_state.operating_state.boron_ppm == 512.3
+    assert _differences(base, problem) == {"operating_state/operating_state/boron_ppm"}
+
+
+def test_boron_option_is_the_search_start_with_critical_boron(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core", "--critical-boron", "--boron", "700")
+    assert problem.operating_state.operating_state.boron_ppm == 700.0
+    assert problem.settings.critical_boron_options.critical_boron_search is True
+
+
 # --- error cases -------------------------------------------------------------------------------
 
 

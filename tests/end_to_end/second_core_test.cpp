@@ -477,5 +477,85 @@ TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFoll
     }
 }
 
+TEST_F(SecondCoreEndToEnd, CriticalBoronSearchFindsTheBoronOfTheSecondCore) {
+    // Plan §3 2.6 acceptance: the search of the second core at the production tolerances (ε_k
+    // 5e-6, ε_B 0.05 ppm) ends converged inside the library boron range, at k_target = 1.
+    constexpr int status_converged_with_clamps = 4;
+    constexpr double production_eigenvalue_tolerance = 5e-6;
+    const RunResult run = solve("second_core", "critical_boron", "--critical-boron");
+    ASSERT_TRUE(run.status == status_ok || run.status == status_converged_with_clamps) << run.err;
+
+    const H5::H5File file((root_ / "critical_boron.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group critical = file.openGroup("/").openGroup("critical_boron");
+    const double boron = scalar_double(critical, "boron");
+    EXPECT_GE(boron, 0.0);
+    EXPECT_LE(boron, 2500.0);
+    EXPECT_EQ(scalar_int(critical, "boron_converged"), 1);
+    EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 0);
+    const double deviation = scalar_double(critical, "eigenvalue_deviation");
+    EXPECT_LE(deviation, production_eigenvalue_tolerance);
+    EXPECT_GE(deviation, -production_eigenvalue_tolerance);
+    EXPECT_TRUE(run.out.contains("critical boron:")) << run.out;
+}
+
+TEST_F(SecondCoreEndToEnd, CriticalBoronBelowTheLibraryRangeStopsAtTheRangeEnd) {
+    // Output contract §6: a search that stops at the range end is not converged (exit 3); the
+    // output is written and the reason names the boron of the stop, the range end at 0 ppm.
+    constexpr int status_not_converged = 3;
+    const RunResult run =
+        solve("verification_core", "beyond", "--critical-boron --target-eigenvalue 1.5");
+    ASSERT_EQ(run.status, status_not_converged) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "beyond.h5"));
+
+    const H5::H5File file((root_ / "beyond.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group critical = file.openGroup("/").openGroup("critical_boron");
+    EXPECT_EQ(scalar_double(critical, "boron"), 0.0);
+    EXPECT_EQ(scalar_int(critical, "boron_converged"), 0);
+    EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 1);
+    EXPECT_TRUE((run.out + run.err)
+                    .contains("not converged: critical boron outside the library boron range, "
+                              "stopped at 0 ppm"))
+        << run.out << run.err;
+}
+
+TEST_F(SecondCoreEndToEnd, CriticalBoronSearchAtVerificationTolerances) {
+    // Milestone 2 plan §5, verification tolerances (ε_k 1e-12, ε_B 1e-8 ppm): the search of the
+    // verification second core ends converged; a second start finds the same boron within
+    // 1e-6 ppm; and the fixed-boron run at the found boron has |k − 1| ≤ 1e-10.
+    constexpr int status_converged_with_clamps = 4;
+    constexpr double verification_eigenvalue_tolerance = 1e-12;
+    constexpr double start_independence_ppm = 1e-6;
+    constexpr double consistency_tolerance = 1e-10;
+    const auto converged = [](int status) {
+        return status == status_ok || status == status_converged_with_clamps;
+    };
+    const auto found_boron = [&](const std::string& directory, const std::string& options) {
+        const RunResult run = solve("second_core_verification", directory, options);
+        EXPECT_TRUE(converged(run.status)) << run.err;
+        const H5::H5File file((root_ / (directory + ".h5")).string(), H5F_ACC_RDONLY);
+        const H5::Group critical = file.openGroup("/").openGroup("critical_boron");
+        const double boron = scalar_double(critical, "boron");
+        EXPECT_GE(boron, 0.0);
+        EXPECT_LE(boron, 2500.0);
+        EXPECT_EQ(scalar_int(critical, "boron_converged"), 1);
+        EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 0);
+        EXPECT_LE(std::abs(scalar_double(critical, "eigenvalue_deviation")),
+                  verification_eigenvalue_tolerance);
+        return boron;
+    };
+    const double boron = found_boron("critical_boron_verification", "--critical-boron");
+    const double other_start =
+        found_boron("critical_boron_other_start", "--critical-boron --boron 500");
+    EXPECT_LE(std::abs(boron - other_start), start_independence_ppm);
+
+    const RunResult fixed =
+        solve("second_core_verification", "fixed_boron", std::format("--boron {}", boron));
+    ASSERT_TRUE(converged(fixed.status)) << fixed.err;
+    const H5::H5File file((root_ / "fixed_boron.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    EXPECT_FALSE(root.exists("critical_boron"));
+    EXPECT_LE(std::abs(scalar_double(root.openGroup("eigenvalue"), "k_eff") - 1.0),
+              consistency_tolerance);
+}
 } // namespace
 } // namespace nts::test

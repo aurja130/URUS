@@ -8,6 +8,7 @@
 // fields, the thermal-hydraulic results of a coupled run and the run record.
 
 #include "nts/common/build_info.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -39,14 +40,17 @@ enum class ExitStatus : std::uint8_t {
     thermal_hydraulic_failure = 5
 };
 
-// Output contract §2: first match wins. A forward solve not converged gives not_converged; then a
-// forward positivity stop; then a forward eigenvalue stop; then non-positive forward flux; then an
-// adjoint solve not converged, positivity stop, eigenvalue stop or non-positive adjoint flux
-// (not_converged); otherwise any clamp count > 0 gives clamped; otherwise valid.
+// Output contract §2: first match wins. A forward solve not converged gives not_converged (the
+// range-end stop of the critical boron search has its own reason); then a forward positivity stop;
+// then a forward eigenvalue stop; then non-positive forward flux; then an adjoint solve not
+// converged, positivity stop, eigenvalue stop or non-positive adjoint flux (not_converged);
+// otherwise any clamp count > 0 gives clamped; otherwise valid.
 struct RunClassification {
     ExitStatus exit_status = ExitStatus::valid;
     bool valid = false;
     // "converged"; "not converged: outer iteration limit <n> reached";
+    // "not converged: critical boron outside the library boron range, stopped at <C_B> ppm"
+    // (convergence.boron_range_end_stop; C_B = convergence.boron_step.boron_ppm, format {});
     // "not converged: fission source not positive at outer iteration <i>";
     // "not converged: eigenvalue not positive at outer iteration <i>";
     // "not the fundamental mode: <n> non-positive flux entries" (m_matrix true) or
@@ -89,6 +93,7 @@ struct RunRecord {
     std::size_t threads = 1;        // Parallelism::thread_count() of the run, `provenance/threads`
     double solve_wall_time_s = 0.0; // the solve alone (Vision P8), `provenance/solve_wall_time`
     CouplingOptions coupling_options;
+    CriticalBoronOptions critical_boron; // `options/` (output contract §6)
 };
 
 // Output contract §5: the thermal-hydraulic results of the last coupled pass, with the layout
@@ -125,12 +130,14 @@ inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {
 // == record.adjoint_convergence.has_value(); thermal_hydraulics.has_value() ==
 // record.coupling_options.feedback; record.classification.exit_status is valid, not_converged or
 // clamped; rods is present exactly when the reactor has rod banks, and then holds at least one
-// bank.
+// bank; boron_search is present exactly when record.critical_boron.search (output contract §5b,
+// `critical_boron/`).
 [[nodiscard]] std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
              const RunRecord& record,
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
-             const std::optional<RodOutput>& rods);
+             const std::optional<RodOutput>& rods,
+             const std::optional<couple::CriticalBoronResult>& boron_search);
 
 } // namespace nts

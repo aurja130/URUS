@@ -299,6 +299,20 @@ class CouplingOptions:
 
 
 @dataclass(frozen=True)
+class CriticalBoronOptions:
+    """Critical boron options (contract §8), used when `critical_boron_search` is 1.
+
+    None members are not written: the default applies.
+    """
+
+    critical_boron_search: bool | None = None  # written as the integer 0 or 1
+    target_eigenvalue: float | None = None
+    boron_worth_estimate: float | None = None  # decrease of k_eff per ppm
+    boron_step_limit: float | None = None  # ppm
+    boron_tolerance: float | None = None  # ppm
+
+
+@dataclass(frozen=True)
 class ReactorDocument:
     """The reactor document: geometry, boundary conditions, library, compositions (§3-§6a)."""
 
@@ -332,6 +346,7 @@ class SettingsDocument:
     kind: ClassVar[DocumentKind] = DocumentKind.SETTINGS
     solver_options: SolverOptions = field(default_factory=SolverOptions)
     coupling_options: CouplingOptions = field(default_factory=CouplingOptions)
+    critical_boron_options: CriticalBoronOptions = field(default_factory=CriticalBoronOptions)
     allow_table_clamps: bool | None = None
 
 
@@ -756,6 +771,7 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
     if options.adjoint is not None:
         _put(root, "adjoint", np.asarray(options.adjoint, dtype=np.int64))
     _write_coupling_options(root, settings.coupling_options)
+    _write_critical_boron_options(root, settings.critical_boron_options)
     if settings.allow_table_clamps is not None:
         _put(
             root,
@@ -791,6 +807,23 @@ def _write_coupling_options(root: _Group, options: CouplingOptions) -> None:
         )
     if options.inlet_flow_split is not None:
         _put(root, "inlet_flow_split", options.inlet_flow_split.value, dtype=h5py.string_dtype())
+
+
+def _write_critical_boron_options(root: _Group, options: CriticalBoronOptions) -> None:
+    if options.critical_boron_search is not None:
+        _put(
+            root,
+            "critical_boron_search",
+            np.asarray(options.critical_boron_search, dtype=np.int64),
+        )
+    for name, value in (
+        ("target_eigenvalue", options.target_eigenvalue),
+        ("boron_worth_estimate", options.boron_worth_estimate),
+        ("boron_step_limit", options.boron_step_limit),
+        ("boron_tolerance", options.boron_tolerance),
+    ):
+        if value is not None:
+            _put_float(root, name, value)
 
 
 def _check_format_version(root: _Group) -> None:
@@ -1128,9 +1161,20 @@ def _read_coupling_options(group: _Group) -> CouplingOptions:
     )
 
 
+def _read_critical_boron_options(group: _Group) -> CriticalBoronOptions:
+    return CriticalBoronOptions(
+        critical_boron_search=_optional_flag(group, "critical_boron_search"),
+        target_eigenvalue=_optional_float(group, "target_eigenvalue"),
+        boron_worth_estimate=_optional_float(group, "boron_worth_estimate"),
+        boron_step_limit=_optional_float(group, "boron_step_limit"),
+        boron_tolerance=_optional_float(group, "boron_tolerance"),
+    )
+
+
 def _read_settings(group: _Group) -> SettingsDocument:
     return SettingsDocument(
         solver_options=_read_solver_options(group),
         coupling_options=_read_coupling_options(group),
+        critical_boron_options=_read_critical_boron_options(group),
         allow_table_clamps=_optional_flag(group, "allow_table_clamps"),
     )
