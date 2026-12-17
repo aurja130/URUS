@@ -433,7 +433,8 @@ not listed. The rules checked, in this order, all of them on every run:
     the compositions are skipped when those are unusable.
 11. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
     node-state array; a dataset `feedback` rejects; the inlet temperature against T_sat(p)
-    only when the pressure is valid.
+    only when the pressure is valid; with `critical_boron_search` 1, a `boron` that is not a
+    scalar.
 12. Control signals (§9): unknown members of its root are reported at item 3;
     `rod_bank_position` missing with rod banks, present without them, its type, shape, units
     and values. The bounds are skipped for a bank whose `maximum_step` is unusable.
@@ -443,11 +444,12 @@ not listed. The rules checked, in this order, all of them on every run:
     composition, the input composition. Skipped when the library, the map or that field is
     unusable; the rodded compositions are skipped when the rod banks or their positions are;
     `boron` is skipped when `critical_boron_search` is 1 (item 14 checks it).
-14. Critical boron search (§7), when `critical_boron_search` is 1: at `/operating_state/boron`
-    a `boron` that is not a scalar; at `/settings/critical_boron_search` no `boron` axis among
+14. Critical boron search (§7), when `critical_boron_search` is 1: at
+    `/settings/critical_boron_search` no `boron` axis among
     the sets the input compositions bind, or C_lo > C_hi, naming both; at
     `/operating_state/boron` a start outside [C_lo, C_hi], naming the side and the end. Skipped
-    when the library or an input composition does not resolve, or `boron` is unusable.
+    when the library or an input composition does not resolve, or `boron` is unusable; the
+    start is checked whether or not the map is usable.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -489,3 +491,4 @@ changes and of the problem input.
 | 2026-12-06 | Text only, format version 3 kept, from the 2.4 review: §6 states how z_t is evaluated, z_b plus each heated layer's height converted to m and added in layer order, the sum that forms the channel's cell edges (milestone 2 plan §9, blocker B1). "z_b plus the widths, converted to m" left the order open; summing in cm and converting once can exceed the channel's top by one rounding, so a grid at that z_t passed validation and failed the run. |
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the reactor's optional group `rod_banks` (§6a), with one constant flux-weighting factor per absorber zone and group (Proposal 3 adopted); the control signals document holds `rod_bank_position` (§9), required exactly when the reactor has rod banks; an input composition named as a rodded composition is used (§5); library coverage checks the compositions taking part in a rodded node (§7); validation gains the rod banks as item 10, and the operating state, control signals and library coverage become items 11–13 (§10). An input without rod banks keeps its meaning and its result bit for bit. |
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the critical boron options `critical_boron_search`, `target_eigenvalue`, `boron_worth_estimate`, `boron_step_limit` and `boron_tolerance` (§8); with the search on, `boron` is a scalar start point with `feedback` 0 and 1 alike, inside the boron search range of the bound sets whatever `allow_table_clamps` is (§7); validation item 14 (§10), and item 13 leaves `boron` to it when the search is on. An input without the search keeps its meaning and its result bit for bit. |
+| 2026-12-17 | Text only, at the 2.6 review: a non-scalar `boron` with the search on is reported at item 11, where the reader meets it, not at item 14; item 14 checks the start whether or not the map is usable. No input changes meaning. |

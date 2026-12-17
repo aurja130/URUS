@@ -88,6 +88,13 @@ struct FixtureLibrary {
 [[nodiscard]] FixtureLibrary make_valid_fixture_on_axes(std::vector<FixtureAxis> axes,
                                                         std::size_t compositions = 2);
 
+// The same set as make_valid_fixture, with the boron dependence only in Sigma_a2: every quantity is
+// the same at every state except Sigma_a2, which rises linearly with the boron (relative rate
+// 1e-4 per ppm). A critical boron search converges on this library; make_valid_fixture does not.
+[[nodiscard]] FixtureLibrary make_boron_absorption_fixture(std::size_t compositions = 2,
+                                                           std::vector<double> boron_points = {
+                                                               0.0, 1000.0});
+
 // The same set as make_valid_fixture, as format version 2: it adds the version 2 quantities
 // (contract §3.3) on a pin grid of v2_pins per side, and the /decay_heat and /decay_chains
 // groups (contract §3.5, §3.6).

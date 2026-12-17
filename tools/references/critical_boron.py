@@ -15,7 +15,9 @@ The critical boron C* solves k_inf(C*) = k_target, with
     C* = (Sigma_a2* - a0) / a1.
 
 The boron worth is -dk_inf/dC = Sigma_12 nuSigma_f2 a1 / (Sigma_r1 Sigma_a2(C)^2) per ppm. A case
-with C* < 0 has no critical boron on its boron axis: it exercises the range-end stop of the search.
+with C* < 0 or C* > 200 ppm has no critical boron on its boron axis: it exercises a range-end stop
+of the search. At target 1 the worth at a C* above the axis is at most 1 / C* per ppm
+(Sigma_a2(0) >= 0), below 1e-2.
 
 The cases are written to tests/verification/critical_boron_reference.csv by
 `python3 -m tools.references.critical_boron`; `--print` prints the table instead. The verification
@@ -104,11 +106,13 @@ PWR_FUEL: Final = Medium(
 def build_cases() -> tuple[Case, ...]:
     low_end = replace(PWR_FUEL, sigma_a2_at_zero_per_cm=0.0445, sigma_a2_slope_per_cm_ppm=0.0089)
     beyond = replace(PWR_FUEL, sigma_a2_at_zero_per_cm=0.10)
+    above = replace(PWR_FUEL, sigma_a2_at_zero_per_cm=0.039, sigma_a2_slope_per_cm_ppm=0.0002)
     return (
         Case("pwr_like", 1.0, PWR_FUEL),
         Case("pwr_like_k098", 0.98, PWR_FUEL),
         Case("low_end", 1.0, low_end),
         Case("beyond_range", 1.0, beyond),
+        Case("above_range", 1.0, above),
     )
 
 

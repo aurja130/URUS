@@ -58,16 +58,25 @@ def test_critical_boron_makes_the_infinite_medium_critical() -> None:
         ), case.name
 
 
-def test_boron_worth_at_critical_boron_is_at_least_one_hundredth_per_ppm() -> None:
+def test_boron_worth_at_critical_boron_is_positive_everywhere() -> None:
     for case in cb.build_cases():
+        assert cb.boron_worth(case.medium, cb.critical_boron(case)) > 0.0, case.name
+
+
+def test_boron_worth_at_in_range_critical_boron_is_at_least_one_hundredth_per_ppm() -> None:
+    for case in cb.build_cases():
+        if case.name == "above_range":
+            continue
         assert cb.boron_worth(case.medium, cb.critical_boron(case)) >= 1e-2, case.name
 
 
-def test_critical_boron_lies_inside_the_axis_except_in_the_beyond_range_case() -> None:
+def test_critical_boron_lies_inside_the_axis_except_in_the_two_out_of_range_cases() -> None:
     for case in cb.build_cases():
         boron = cb.critical_boron(case)
         if case.name == "beyond_range":
             assert boron < 0.0
+        elif case.name == "above_range":
+            assert boron > case.boron_axis_high_ppm
         else:
             assert 0.0 < boron < case.boron_axis_high_ppm, case.name
 

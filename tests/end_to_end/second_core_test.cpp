@@ -480,10 +480,9 @@ TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFoll
 TEST_F(SecondCoreEndToEnd, CriticalBoronSearchFindsTheBoronOfTheSecondCore) {
     // Plan §3 2.6 acceptance: the search of the second core at the production tolerances (ε_k
     // 5e-6, ε_B 0.05 ppm) ends converged inside the library boron range, at k_target = 1.
-    constexpr int status_converged_with_clamps = 4;
     constexpr double production_eigenvalue_tolerance = 5e-6;
     const RunResult run = solve("second_core", "critical_boron", "--critical-boron");
-    ASSERT_TRUE(run.status == status_ok || run.status == status_converged_with_clamps) << run.err;
+    ASSERT_EQ(run.status, status_ok) << run.err;
 
     const H5::H5File file((root_ / "critical_boron.h5").string(), H5F_ACC_RDONLY);
     const H5::Group critical = file.openGroup("/").openGroup("critical_boron");
@@ -512,6 +511,12 @@ TEST_F(SecondCoreEndToEnd, CriticalBoronBelowTheLibraryRangeStopsAtTheRangeEnd) 
     EXPECT_EQ(scalar_double(critical, "boron"), 0.0);
     EXPECT_EQ(scalar_int(critical, "boron_converged"), 0);
     EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 1);
+    // TM §18.2 and output contract §6: the stopping pass counts as a coupled pass, and its nodal
+    // update is not recorded (the kept state is the previous pass's). The hybrid kernel is a nodal
+    // kernel, so every recorded pass carries a nodal update.
+    const H5::Group run_record = file.openGroup("/").openGroup("run_record");
+    EXPECT_EQ(scalar_int(run_record.openGroup("coupled_convergence"), "coupled_passes"),
+              scalar_int(run_record.openGroup("convergence"), "nodal_updates") + 1);
     EXPECT_TRUE((run.out + run.err)
                     .contains("not converged: critical boron outside the library boron range, "
                               "stopped at 0 ppm"))
@@ -522,16 +527,12 @@ TEST_F(SecondCoreEndToEnd, CriticalBoronSearchAtVerificationTolerances) {
     // Milestone 2 plan §5, verification tolerances (ε_k 1e-12, ε_B 1e-8 ppm): the search of the
     // verification second core ends converged; a second start finds the same boron within
     // 1e-6 ppm; and the fixed-boron run at the found boron has |k − 1| ≤ 1e-10.
-    constexpr int status_converged_with_clamps = 4;
     constexpr double verification_eigenvalue_tolerance = 1e-12;
     constexpr double start_independence_ppm = 1e-6;
     constexpr double consistency_tolerance = 1e-10;
-    const auto converged = [](int status) {
-        return status == status_ok || status == status_converged_with_clamps;
-    };
     const auto found_boron = [&](const std::string& directory, const std::string& options) {
         const RunResult run = solve("second_core_verification", directory, options);
-        EXPECT_TRUE(converged(run.status)) << run.err;
+        EXPECT_EQ(run.status, status_ok) << run.err;
         const H5::H5File file((root_ / (directory + ".h5")).string(), H5F_ACC_RDONLY);
         const H5::Group critical = file.openGroup("/").openGroup("critical_boron");
         const double boron = scalar_double(critical, "boron");
@@ -550,7 +551,7 @@ TEST_F(SecondCoreEndToEnd, CriticalBoronSearchAtVerificationTolerances) {
 
     const RunResult fixed =
         solve("second_core_verification", "fixed_boron", std::format("--boron {}", boron));
-    ASSERT_TRUE(converged(fixed.status)) << fixed.err;
+    ASSERT_EQ(fixed.status, status_ok) << fixed.err;
     const H5::H5File file((root_ / "fixed_boron.h5").string(), H5F_ACC_RDONLY);
     const H5::Group root = file.openGroup("/");
     EXPECT_FALSE(root.exists("critical_boron"));

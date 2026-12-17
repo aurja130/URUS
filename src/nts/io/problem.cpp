@@ -1523,12 +1523,13 @@ std::vector<double> node_values_of_array(Reporter& reporter, const std::string& 
 // checked always; an array's shape when the widths are usable (the dimensions are known); its
 // values at the node positions when the map is usable too (the nodes are known). The value of
 // each node, in node order, when the field and the map are usable and every value is valid;
-// nullopt otherwise.
+// nullopt otherwise. A usable scalar's value is set in `scalar_value` whether or not the map is.
 std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5::Group& group,
                                                    const std::string& path, const NodeField& field,
                                                    const GeometryUsability& geometry,
                                                    const ReactorDescription& reactor,
-                                                   bool scalar_only) {
+                                                   bool scalar_only,
+                                                   std::optional<double>& scalar_value) {
     const std::string name(field.name);
     const std::string location = child_location(path, name);
     const auto dataset = open_dataset(reporter, group, path, name);
@@ -1575,6 +1576,9 @@ std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5:
         if (!field.rule.holds(*value)) {
             reporter.add(location, field_message(field, *value));
             usable = false;
+        }
+        if (usable) {
+            scalar_value = value;
         }
         per_node.assign(reactor.node_count(), *value);
     } else {
@@ -1659,16 +1663,17 @@ std::optional<double> read_inlet_temperature(Reporter& reporter, const H5::Group
 
 // Check 10 (§7, feedback 1): the core conditions and the inlet boron. The core conditions are set
 // when all four are usable. The boron, a scalar, is returned at every node when it is usable and
-// the map is usable, for the library coverage check.
+// the map is usable, for the library coverage check; it is the start boron when it is usable.
 NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const std::string& path,
                               const GeometryUsability& geometry, const ReactorDescription& reactor,
-                              OperatingState& operating) {
+                              OperatingState& operating, std::optional<double>& start_boron) {
     const std::optional<double> pressure = read_system_pressure(reporter, group, path);
     const std::optional<double> inlet = read_inlet_temperature(reporter, group, path, pressure);
     const std::optional<double> flow =
         read_ruled_scalar(reporter, group, path, "core_flow", unit_kg_per_s, positive_rule);
     const std::optional<double> boron =
         read_ruled_scalar(reporter, group, path, "boron", unit_ppm, non_negative_rule);
+    start_boron = boron;
     if (pressure && inlet && flow && boron) {
         operating.core_conditions = CoreConditions{
             .system_pressure_pa = *pressure,
@@ -1691,7 +1696,7 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
 NodeValues read_operating_state(Reporter& reporter, const Document& state,
                                 const GeometryUsability& geometry,
                                 const ReactorDescription& reactor, bool feedback, bool boron_search,
-                                OperatingState& operating) {
+                                OperatingState& operating, std::optional<double>& start_boron) {
     if (!state.root) {
         return {};
     }
@@ -1708,13 +1713,18 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
     }
     if (feedback) {
         reject_members(reporter, group, state.root_path, stated_node_fields, true);
-        return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating);
+        return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating,
+                                  start_boron);
     }
     reject_members(reporter, group, state.root_path, coupled_fields, false);
     NodeValues values;
     for (std::size_t f = 0; f < node_field_count; ++f) {
+        std::optional<double> scalar;
         values[f] = read_node_field(reporter, group, state.root_path, node_fields[f], geometry,
-                                    reactor, boron_search && f == boron_index);
+                                    reactor, boron_search && f == boron_index, scalar);
+        if (f == boron_index) {
+            start_boron = scalar;
+        }
     }
     std::array<const std::vector<double>*, node_field_count> filled{};
     for (std::size_t f = 0; f < node_field_count; ++f) {
@@ -1865,7 +1875,7 @@ resolved_compositions(const std::vector<std::optional<BoundComposition>>& bound)
 // resolve; the start is checked only when the boron is usable.
 void check_critical_boron_search(Reporter& settings_reporter, const Document& settings,
                                  Reporter& state_reporter, const Document& state,
-                                 const NodeValues& values,
+                                 std::optional<double> start_boron,
                                  const std::optional<NodalLibrary>& library,
                                  const std::optional<std::vector<BoundComposition>>& compositions) {
     if (!library || !compositions) {
@@ -1887,12 +1897,10 @@ void check_critical_boron_search(Reporter& settings_reporter, const Document& se
                         "leave no range",
                         lower, unit_ppm, upper, unit_ppm));
     }
-    const std::optional<std::vector<double>>& boron = values[boron_index];
-    if (!boron) {
+    if (!start_boron) {
         return;
     }
-    // A scalar boron (§7) holds the same value at every node.
-    const double start = boron->front();
+    const double start = *start_boron;
     const std::string boron_location = child_location(state.root_path, "boron");
     if (start < lower) {
         state_reporter.add(boron_location,
@@ -2235,9 +2243,10 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
 
         // Check 11 (§7): the operating state document.
         Reporter state_reporter(operating.file.string());
+        std::optional<double> start_boron;
         const NodeValues node_values = read_operating_state(
             state_reporter, operating, geometry, input.reactor, input.coupling_options.feedback,
-            input.critical_boron.search, input.operating_state);
+            input.critical_boron.search, input.operating_state, start_boron);
         reporter.append(state_reporter.take());
 
         // Check 12 (§9): the control signals document. Its positions are checked against the
@@ -2271,7 +2280,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         Reporter start_reporter(operating.file.string());
         if (input.critical_boron.search) {
             check_critical_boron_search(range_reporter, settings, start_reporter, operating,
-                                        node_values, library, compositions);
+                                        start_boron, library, compositions);
         }
         reporter.append(range_reporter.take());
         reporter.append(start_reporter.take());

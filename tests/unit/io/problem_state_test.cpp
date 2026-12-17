@@ -718,6 +718,14 @@ protected:
     }
 
     void enable_search() { set_option("critical_boron_search", integer_scalar(1)); }
+
+    // The feedback 1 problem: the feedback switch, the thermal-hydraulic description and the
+    // coupled operating state.
+    void make_feedback() {
+        set_option("feedback", integer_scalar(1));
+        nts::test::add_thermal_hydraulics(reactor());
+        nts::test::make_feedback_operating_state(operating_state());
+    }
 };
 
 TEST_F(BoronSearchTest, AcceptsTheDefaultsOfTheCriticalBoronSettings) {
@@ -814,6 +822,79 @@ TEST_F(BoronSearchTest, BoronSearchRangeIsTheIntersectionOfTheBoronAxes) {
     }
     EXPECT_DOUBLE_EQ((*range)[0], 100.0);
     EXPECT_DOUBLE_EQ((*range)[1], 2000.0);
+}
+
+// The start boron is checked although the composition map is unusable: the map error and the
+// item 14 error are both reported.
+TEST_F(BoronSearchTest, ChecksTheStartingBoronWhileTheMapIsUnusable) {
+    bind_compositions({named_set("only", {100.0, 2000.0})}, {"only", "only"});
+    enable_search();
+    geometry().datasets["composition_map"].numbers[0] = -2.0;
+    operating_state().datasets["boron"] = float64_scalar(2500.0, "ppm");
+    const Diagnostics diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/geometry/composition_map",
+                                     "position (0, 0, 0)", "value -2 is below -1"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/boron",
+                               "2500 ppm is above the upper end C_hi = 2000 ppm of the boron "
+                               "search range [100, 2000] ppm"))
+        << all_text(diagnostics);
+}
+
+// With feedback 1 the inlet boron is the start boron: below the range it is reported at its
+// location, and the item 13 check of the first point does not apply while the search is on.
+TEST_F(BoronSearchTest, ChecksTheInletBoronOfAFeedbackProblemAgainstTheRange) {
+    make_feedback();
+    bind_compositions({named_set("wide", {0.0, 2500.0}), named_set("narrow", {100.0, 2000.0})},
+                      {"wide", "narrow"});
+    enable_search();
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "50 ppm is below the lower end C_lo = 100 ppm of the boron search range "
+               "[100, 2000] ppm");
+}
+
+// Table clamps may be allowed, yet the start boron is still checked against the range (§10 item
+// 14).
+TEST_F(BoronSearchTest, ChecksTheStartingBoronWhileTableClampsAreAllowed) {
+    bind_compositions({named_set("only", {100.0, 2000.0})}, {"only", "only"});
+    enable_search();
+    set_option("allow_table_clamps", integer_scalar(1));
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "50 ppm is below the lower end C_lo = 100 ppm of the boron search range "
+               "[100, 2000] ppm");
+}
+
+// The range is the intersection of the boron axes of the bound sets; a set without a boron axis
+// does not take part.
+TEST_F(BoronSearchTest, TakesTheRangeFromTheSetsThatHaveABoronAxis) {
+    bind_compositions({set_without_boron("first"), named_set("second", {100.0, 2000.0})},
+                      {"first", "second"});
+    enable_search();
+    const Problem loaded = accepted();
+    EXPECT_TRUE(loaded.input.critical_boron.search);
+    const std::optional<std::array<double, 2>> range =
+        nts::boron_search_range(loaded.library, loaded.compositions);
+    if (!range) {
+        FAIL() << "no boron search range";
+    }
+    EXPECT_DOUBLE_EQ((*range)[0], 100.0);
+    EXPECT_DOUBLE_EQ((*range)[1], 2000.0);
+}
+
+TEST_F(BoronSearchTest, ReadsTheCriticalBoronSearchMembers) {
+    set_option("target_eigenvalue", number(0.99));
+    set_option("boron_worth_estimate", number(2e-4));
+    set_option("boron_step_limit", number(300.0));
+    set_option("boron_tolerance", number(0.01));
+    const Problem loaded = accepted();
+    const auto& options = loaded.input.critical_boron;
+    EXPECT_DOUBLE_EQ(options.target_eigenvalue, 0.99);
+    EXPECT_DOUBLE_EQ(options.worth_estimate, 2e-4);
+    EXPECT_DOUBLE_EQ(options.step_limit_ppm, 300.0);
+    EXPECT_DOUBLE_EQ(options.tolerance_ppm, 0.01);
 }
 
 } // namespace

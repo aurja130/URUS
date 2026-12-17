@@ -486,7 +486,10 @@ def test_boron_option_overrides_the_stated_boron_exactly(tmp_path: Path) -> None
 def test_boron_option_is_the_search_start_with_critical_boron(tmp_path: Path) -> None:
     problem = _read(tmp_path, "second_core", "--critical-boron", "--boron", "700")
     assert problem.operating_state.operating_state.boron_ppm == 700.0
-    assert problem.settings.critical_boron_options.critical_boron_search is True
+    assert problem.settings is not None
+    options = problem.settings.critical_boron_options
+    assert options is not None
+    assert options.critical_boron_search is True
 
 
 # --- error cases -------------------------------------------------------------------------------

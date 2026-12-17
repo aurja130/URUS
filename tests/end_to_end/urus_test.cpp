@@ -215,17 +215,20 @@ protected:
         static_cast<void>(fs::remove_all(root_, ignored));
     }
 
-    // Writes case `name` into root_/<name> with tools/inputs/cases.py, against the library.
+    // Writes case `name` into root_/<name> with tools/inputs/cases.py, against `library`.
     // Returns the problem input's path relative to root_.
-    std::string write_case(const std::string& name) {
+    std::string write_case_against(const std::string& name, const fs::path& library) {
         const std::string command =
             std::format("cd {} && {} -m tools.inputs.cases {} {} --library {}",
                         shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE), name,
-                        shell_quote((root_ / name).string()), shell_quote(library_.string()));
+                        shell_quote((root_ / name).string()), shell_quote(library.string()));
         const RunResult written = run_shell(command, "write_" + name);
         EXPECT_EQ(written.status, status_ok) << written.err;
         return name + "/" + std::string(problem_file);
     }
+
+    // Writes case `name` against the default library.
+    std::string write_case(const std::string& name) { return write_case_against(name, library_); }
 
     // Runs urus from root_, the working directory, with `arguments` as given.
     RunResult run_urus(const std::string& arguments, const std::string& tag) {
@@ -589,6 +592,44 @@ TEST_F(UrusEndToEnd, AdjointFluxIsNaNExactlyAtTheExcludedPositions) {
     const auto excluded = static_cast<std::size_t>(
         std::ranges::count_if(adjoint_flux, [](double value) { return std::isnan(value); }));
     EXPECT_EQ(excluded, std::size_t{2} * 8 * 2);
+}
+
+TEST_F(UrusEndToEnd, CriticalBoronWithoutFeedbackRecordsTheFoundBoron) {
+    // Output contract §5 and §5b: the search (no feedback) ends converged inside the boron axis at
+    // the target eigenvalue, and the boron field holds the found boron at every node (NaN exactly
+    // where the flux is NaN). The library's boron dependence is in Sigma_a2 only.
+    const fs::path boron_library = root_ / "boron_library.h5";
+    write_fixture(make_boron_absorption_fixture(), boron_library);
+    const std::string input = write_case_against("critical_boron", boron_library);
+    const RunResult run = run_urus(
+        std::format("{} -o critical_boron.h5 --threads {}", shell_quote(input), NTS_TEST_THREADS),
+        "critical_boron");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "critical_boron.h5"));
+
+    const H5::H5File file((root_ / "critical_boron.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group critical = root.openGroup("critical_boron");
+    const double boron = scalar_double(critical, "boron");
+    EXPECT_EQ(scalar_int(critical, "boron_converged"), 1);
+    EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 0);
+    EXPECT_GT(boron, 0.0);
+    EXPECT_LT(boron, 1000.0);
+    EXPECT_LE(std::abs(scalar_double(root.openGroup("eigenvalue"), "k_eff") -
+                       scalar_double(critical, "target_eigenvalue")),
+              1e-10);
+
+    // fields/flux is [2][nz][ny][nx]: its first block, group 1, has the node layout of the boron.
+    const H5::Group fields = root.openGroup("fields");
+    const std::vector<double> flux = doubles(fields, "flux");
+    const std::vector<double> field = doubles(fields, "boron");
+    ASSERT_EQ(flux.size(), std::size_t{2} * field.size());
+    for (std::size_t node = 0; node < field.size(); ++node) {
+        EXPECT_EQ(std::isnan(field[node]), std::isnan(flux[node])) << "node " << node;
+        if (!std::isnan(field[node])) {
+            EXPECT_EQ(field[node], boron) << "node " << node;
+        }
+    }
 }
 
 TEST_F(UrusEndToEnd, LinkedWielandtShiftIsRejectedNamingTheLinkedSettingsFile) {

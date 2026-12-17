@@ -16,7 +16,6 @@
 
 #include <array>
 #include <cstdint>
-#include <span>
 #include <string_view>
 #include <vector>
 
@@ -88,10 +87,6 @@ private:
     double eigenvalue_tolerance_ = 0.0;
     CriticalBoronResult result_;
 };
-
-// The node states of `stated` with every node's boron set to `boron_ppm`.
-[[nodiscard]] std::vector<NodeState> with_boron(std::span<const NodeState> stated,
-                                                double boron_ppm);
 
 // The critical boron search without feedback (feedback 0, TM §6.3).
 struct StatedCriticalBoron {

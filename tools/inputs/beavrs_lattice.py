@@ -17,9 +17,6 @@ CLI: `python3 -m tools.inputs.beavrs_lattice --library <file> --output-dir <dir>
 from __future__ import annotations
 
 import argparse
-import importlib
-import importlib.util
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, Protocol, cast
@@ -65,40 +62,12 @@ def assembly_pitch_cm(library: Path) -> float:
 
 
 def _core_assignments() -> tuple[dict[str, str], dict[str, str]]:
-    """Enrichment and burnable-absorber assignment of every core position, by position name.
-
-    Imported from the submodule's own path, as `beavrs.core_lattice_template` does; the package
-    modules import each other as `beavrs.x`, so the previous `beavrs` entries are restored
-    afterwards and no bytecode is written into the submodule.
-    """
-    saved = {
-        name: sys.modules.pop(name)
-        for name in list(sys.modules)
-        if name == "beavrs" or name.startswith("beavrs.")
-    }
-    dont_write = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "beavrs",
-            beavrs.BEAVRS_PACKAGE / "__init__.py",
-            submodule_search_locations=[str(beavrs.BEAVRS_PACKAGE)],
-        )
-        if spec is None or spec.loader is None:
-            raise ImportError(f"cannot load the BEAVRS package at {beavrs.BEAVRS_PACKAGE}")
-        package = importlib.util.module_from_spec(spec)
-        sys.modules["beavrs"] = package
-        spec.loader.exec_module(package)
-        core_module = importlib.import_module("beavrs.core")
-        core = cast(_CoreAssignments, object.__new__(core_module.Core))
+    """Enrichment and burnable-absorber assignment of every core position, by position name."""
+    with beavrs.core_module() as module:
+        core = cast(_CoreAssignments, object.__new__(module.Core))
         core._set_enrichment_positions()  # pyright: ignore[reportPrivateUsage]
         core._set_bpra_positions()  # pyright: ignore[reportPrivateUsage]
         return dict(core.enr_positions), dict(core.ba_positions)
-    finally:
-        for name in [n for n in sys.modules if n == "beavrs" or n.startswith("beavrs.")]:
-            del sys.modules[name]
-        sys.modules.update(saved)
-        sys.dont_write_bytecode = dont_write
 
 
 def library_composition(enrichment: str, burnable: str | None) -> str:
@@ -124,58 +93,6 @@ def assembly_compositions(
         position = template[beavrs.TEMPLATE_LAST - int(y)][int(x) + beavrs.TEMPLATE_FIRST]
         names[int(x), int(y)] = library_composition(enrichment[position], burnable.get(position))
     return names
-
-
-def _heated_grids() -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """Grid elevations (m above the bottom of the heated length) and loss coefficients.
-
-    A grid counts when its mid elevation lies in the heated length (as `beavrs.heated_grids`).
-    """
-    last = len(beavrs.GRID_SPANS_CM) - 1
-    elevations: list[float] = []
-    losses: list[float] = []
-    for index, (low_cm, high_cm) in enumerate(beavrs.GRID_SPANS_CM):
-        mid_cm = 0.5 * (low_cm + high_cm)
-        if AXIAL_BOTTOM_CM <= mid_cm <= AXIAL_TOP_CM:
-            elevations.append((mid_cm - AXIAL_BOTTOM_CM) / 100.0)
-            is_end = index in (0, last)
-            losses.append(
-                beavrs.END_GRID_LOSS_COEFFICIENT if is_end else beavrs.MID_GRID_LOSS_COEFFICIENT
-            )
-    return tuple(elevations), tuple(losses)
-
-
-def _thermal_hydraulics(fuel: NDArray[np.bool_]) -> pi.ThermalHydraulics:
-    """The coolant description: one channel per assembly, every layer heated."""
-    channel_map = np.full(fuel.shape, -1, dtype=np.int64)  # [y][x]
-    channel_map[fuel] = 0
-    grid_elevation_m, grid_loss_coefficient = _heated_grids()
-    assembly = pi.AssemblyType(
-        fuel_rod_count=beavrs.FUEL_RODS_PER_ASSEMBLY,
-        guide_tube_count=beavrs.TUBE_POSITIONS_PER_ASSEMBLY,
-        guide_tube_outer_radius_m=beavrs.GUIDE_TUBE_OUTER_RADIUS_M,
-        pellet_radius_m=beavrs.PELLET_RADIUS_M,
-        clad_inner_radius_m=beavrs.CLAD_INNER_RADIUS_M,
-        clad_outer_radius_m=beavrs.CLAD_OUTER_RADIUS_M,
-        grid_elevation_m=grid_elevation_m,
-        grid_loss_coefficient=grid_loss_coefficient,
-        inlet_loss_coefficient=beavrs.NOZZLE_LOSS_COEFFICIENT,
-        outlet_loss_coefficient=beavrs.NOZZLE_LOSS_COEFFICIENT,
-        fuel_conductivity_model=pi.FuelConductivityModel.FINK,
-        fuel_density_kg_m3=beavrs.FUEL_DENSITY_KG_M3,
-        clad_conductivity_model=pi.CladConductivityModel.MATPRO,
-        gap_model=pi.GapModel.CONSTANT,
-        gap_conductance=beavrs.GAP_CONDUCTANCE_W_M2_K,
-    )
-    return pi.ThermalHydraulics(
-        channel_map=channel_map,
-        first_heated_layer=0,
-        last_heated_layer=LAYERS - 1,
-        bypass_fraction=beavrs.BYPASS_FRACTION,
-        bypass_flow_area_m2=beavrs.BYPASS_FLOW_AREA_M2,
-        bypass_wetted_perimeter_m=beavrs.BYPASS_WETTED_PERIMETER_M,
-        assembly_types=(assembly,),
-    )
 
 
 def _reactor(library: Path) -> pi.ReactorDocument:
@@ -209,7 +126,9 @@ def _reactor(library: Path) -> pi.ReactorDocument:
             exterior=vacuum,
         ),
         library=pi.LibraryBinding(library_file=library.resolve(), compositions=compositions),
-        thermal_hydraulics=_thermal_hydraulics(fuel),
+        thermal_hydraulics=beavrs.thermal_hydraulics_of(
+            fuel, LAYERS, *beavrs.heated_grids_between(AXIAL_BOTTOM_CM, AXIAL_TOP_CM)
+        ),
     )
 
 

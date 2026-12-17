@@ -21,10 +21,12 @@ import importlib
 import importlib.util
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from types import ModuleType
 from typing import ClassVar, Final, Protocol, cast
 
 import h5py
@@ -151,13 +153,13 @@ def _beavrs_module_names() -> list[str]:
     return [name for name in sys.modules if name == "beavrs" or name.startswith("beavrs.")]
 
 
-def core_lattice_template() -> tuple[tuple[str, ...], ...]:
-    """The 19 x 19 lattice template of the submodule's BEAVRS package, as tuples of names.
+@contextmanager
+def core_module() -> Generator[ModuleType]:
+    """The submodule's `beavrs.core` module, imported from the submodule's own path.
 
-    Imported from the submodule's own path: a plain `import beavrs` may find another checkout.
-    The package's modules import each other as `beavrs.x`, so `sys.modules` holds the submodule
-    package during the import; the previous `beavrs` entries are restored afterwards. No
-    bytecode is written into the submodule.
+    A plain `import beavrs` may find another checkout. The package's modules import each other
+    as `beavrs.x`, so `sys.modules` holds the submodule package while the module is in use; the
+    previous `beavrs` entries are restored on exit. No bytecode is written into the submodule.
     """
     saved = {name: sys.modules.pop(name) for name in _beavrs_module_names()}
     dont_write = sys.dont_write_bytecode
@@ -173,15 +175,19 @@ def core_lattice_template() -> tuple[tuple[str, ...], ...]:
         package = importlib.util.module_from_spec(spec)
         sys.modules["beavrs"] = package
         spec.loader.exec_module(package)
-        core_module = importlib.import_module("beavrs.core")
-        core_class = cast(type[_Template], core_module.Core)
-        template = tuple(tuple(row) for row in core_class.core_lattice_template)
+        yield importlib.import_module("beavrs.core")
     finally:
         for name in _beavrs_module_names():
             del sys.modules[name]
         sys.modules.update(saved)
         sys.dont_write_bytecode = dont_write
-    return template
+
+
+def core_lattice_template() -> tuple[tuple[str, ...], ...]:
+    """The 19 x 19 lattice template of the submodule's BEAVRS package, as tuples of names."""
+    with core_module() as module:
+        core_class = cast(type[_Template], module.Core)
+        return tuple(tuple(row) for row in core_class.core_lattice_template)
 
 
 def fuel_mask(template: Sequence[Sequence[str]]) -> NDArray[np.bool_]:
@@ -253,13 +259,14 @@ def _axial_extent_cm(library: Path) -> tuple[float, float]:
     return float(lower_left[2]), float(upper_right[2])
 
 
-def heated_grids(library: Path) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """Grid elevations (m above the bottom of the heated length) and loss coefficients.
+def heated_grids_between(
+    bottom_cm: float, top_cm: float
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Grid elevations (m above `bottom_cm`) and loss coefficients of the heated-length grids.
 
-    A grid counts when its mid elevation lies in the heated length; grid 8, above the top of
-    the active fuel, is left out.
+    A grid counts when its mid elevation lies between `bottom_cm` and `top_cm` (both in cm); grid
+    8, above the top of the active fuel, is left out.
     """
-    bottom_cm, top_cm = _axial_extent_cm(library)
     last = len(GRID_SPANS_CM) - 1
     elevations: list[float] = []
     losses: list[float] = []
@@ -272,11 +279,15 @@ def heated_grids(library: Path) -> tuple[tuple[float, ...], tuple[float, ...]]:
     return tuple(elevations), tuple(losses)
 
 
-def thermal_hydraulics(library: Path) -> pi.ThermalHydraulics:
-    """The coolant description of the coupled runs: 193 channels, every layer heated."""
-    channel_map = np.full((MESH_Y, MESH_X), -1, dtype=np.int64)  # [y][x]
-    channel_map[fuel_mask(core_lattice_template())] = 0
-    grid_elevation_m, grid_loss_coefficient = heated_grids(library)
+def thermal_hydraulics_of(
+    fuel: NDArray[np.bool_],
+    layers: int,
+    grid_elevation_m: tuple[float, ...],
+    grid_loss_coefficient: tuple[float, ...],
+) -> pi.ThermalHydraulics:
+    """The coolant description: one channel per fuel position [y][x], `layers` heated layers."""
+    channel_map = np.full(fuel.shape, -1, dtype=np.int64)  # [y][x]
+    channel_map[fuel] = 0
     assembly = pi.AssemblyType(
         fuel_rod_count=FUEL_RODS_PER_ASSEMBLY,
         guide_tube_count=TUBE_POSITIONS_PER_ASSEMBLY,
@@ -297,11 +308,20 @@ def thermal_hydraulics(library: Path) -> pi.ThermalHydraulics:
     return pi.ThermalHydraulics(
         channel_map=channel_map,
         first_heated_layer=0,
-        last_heated_layer=MESH_Z - 1,
+        last_heated_layer=layers - 1,
         bypass_fraction=BYPASS_FRACTION,
         bypass_flow_area_m2=BYPASS_FLOW_AREA_M2,
         bypass_wetted_perimeter_m=BYPASS_WETTED_PERIMETER_M,
         assembly_types=(assembly,),
+    )
+
+
+def thermal_hydraulics(library: Path) -> pi.ThermalHydraulics:
+    """The coolant description of the coupled runs: 193 channels, every layer heated."""
+    bottom_cm, top_cm = _axial_extent_cm(library)
+    grid_elevation_m, grid_loss_coefficient = heated_grids_between(bottom_cm, top_cm)
+    return thermal_hydraulics_of(
+        fuel_mask(core_lattice_template()), MESH_Z, grid_elevation_m, grid_loss_coefficient
     )
 
 

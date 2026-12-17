@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -70,12 +71,24 @@ TEST(CriticalBoronSearch, FirstStepUsesTheWorthEstimateAndTheSecondTheSecant) {
 }
 
 TEST(CriticalBoronSearch, PassesOnlyWhenTheEigenvalueAndTheBoronStepAreWithinTolerance) {
-    // The boron test: |k − k_target| < ε_k, |ΔC| < ε_B and no clamp. A worth of 0.5 ppm⁻¹ with
-    // k = 1.25 gives ΔC = 0.5 ppm; the boundaries are strict.
+    // The boron test: |k − k_target| < ε_k, |ΔC| < ε_B and no clamp; both boundaries are strict.
+    // The values are dyadic, so ΔC = (1 − k)/(−w) and |Δk| are exact in floating point.
     {
-        CriticalBoronSearch search(search_options(0.5, 500.0, 0.5), 0.25, wide_range, 1000.0);
+        // |Δk| = 0.25 = ε_k with |ΔC| = 0.25 < ε_B = 0.5: the eigenvalue term alone fails.
+        CriticalBoronSearch search(search_options(1.0, 500.0, 0.5), 0.25, wide_range, 1000.0);
         const BoronStepOutcome outcome = search.step(1.25, true, true);
-        EXPECT_FALSE(outcome.record.converged) << "|Δk| = ε_k and |ΔC| = ε_B both fail";
+        EXPECT_EQ(outcome.record.eigenvalue_deviation, 0.25);
+        EXPECT_EQ(outcome.record.boron_change_ppm, 0.25);
+        EXPECT_FALSE(outcome.record.converged) << "|Δk| = ε_k must fail";
+        EXPECT_FALSE(search.result().boron_converged);
+    }
+    {
+        // |Δk| = 0.125 < ε_k = 0.25 with |ΔC| = 0.5 = ε_B: the boron step term alone fails.
+        CriticalBoronSearch search(search_options(0.25, 500.0, 0.5), 0.25, wide_range, 1000.0);
+        const BoronStepOutcome outcome = search.step(1.125, true, true);
+        EXPECT_EQ(outcome.record.eigenvalue_deviation, 0.125);
+        EXPECT_EQ(outcome.record.boron_change_ppm, 0.5);
+        EXPECT_FALSE(outcome.record.converged) << "|ΔC| = ε_B must fail";
         EXPECT_FALSE(search.result().boron_converged);
     }
     {
@@ -137,6 +150,20 @@ TEST(CriticalBoronSearch, RangeClampActsAtBothEndsAndFailsTheBoronTest) {
     }
 }
 
+TEST(CriticalBoronSearch, ClampActingFailsTheBoronTestEvenWithinTolerances) {
+    // k is within ε_k = 1e-6 and |ΔC| = 5e-4 < ε_B = 1e-3, but the unclamped 2500.0005 is clamped
+    // to 2500: the clamp alone fails the boron test, and the boron is the end.
+    CriticalBoronSearch search(search_options(1e-4, 500.0, 1e-3), 1e-6, wide_range, 2499.9995);
+    const BoronStepOutcome outcome = search.step(1.0 + 1e-7, true, true);
+    EXPECT_LT(std::abs(outcome.record.boron_change_ppm), 1e-3);
+    EXPECT_LT(std::abs(outcome.record.eigenvalue_deviation), 1e-6);
+    EXPECT_FALSE(outcome.record.converged);
+    EXPECT_FALSE(search.result().boron_converged);
+    ASSERT_EQ(search.result().history.size(), 1U);
+    EXPECT_EQ(search.result().history[0].range_clamp, 1);
+    EXPECT_EQ(search.boron_ppm(), 2500.0);
+}
+
 TEST(CriticalBoronSearch, RangeEndStopNeedsEveryCondition) {
     // Start at C_lo = 0 with k below the target: the unclamped step lies below the end.
     {
@@ -165,6 +192,30 @@ TEST(CriticalBoronSearch, RangeEndStopNeedsEveryCondition) {
         CriticalBoronSearch search(search_options(), 1e-6, wide_range, 0.0);
         const BoronStepOutcome outcome = search.step(1.05, true, true);
         EXPECT_FALSE(outcome.range_end_stop) << "the unclamped step does not leave the range";
+    }
+}
+
+TEST(CriticalBoronSearch, UpperRangeEndStopsWhenTheStepPointsBeyondIt) {
+    {
+        CriticalBoronSearch search(search_options(), 1e-6, wide_range, 2500.0);
+        const BoronStepOutcome outcome = search.step(1.05, true, true);
+        EXPECT_TRUE(outcome.range_end_stop);
+        EXPECT_TRUE(search.result().stopped_at_range_end);
+        EXPECT_EQ(search.result().history[0].range_clamp, 1);
+        EXPECT_EQ(search.boron_ppm(), 2500.0);
+    }
+    {
+        // The step at the upper end points down (k below the target): it stays in the range.
+        CriticalBoronSearch search(search_options(), 1e-6, wide_range, 2500.0);
+        const BoronStepOutcome outcome = search.step(0.95, true, true);
+        EXPECT_FALSE(outcome.range_end_stop) << "a downward step from the upper end is not a stop";
+        EXPECT_FALSE(search.result().stopped_at_range_end);
+        EXPECT_NEAR(search.boron_ppm(), 2000.0, 1e-9);
+    }
+    {
+        CriticalBoronSearch search(search_options(), 1e-6, wide_range, 2500.0);
+        const BoronStepOutcome outcome = search.step(1.05, false, true);
+        EXPECT_FALSE(outcome.range_end_stop) << "Eq. (4.10) must hold at the upper end too";
     }
 }
 

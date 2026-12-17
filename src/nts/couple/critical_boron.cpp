@@ -129,13 +129,16 @@ BoronStepOutcome CriticalBoronSearch::step(double k_eff, bool tests_held, bool f
     };
 }
 
-std::vector<NodeState> with_boron(std::span<const NodeState> stated, double boron_ppm) {
-    std::vector<NodeState> states(stated.begin(), stated.end());
+namespace {
+
+// Sets the boron of every state in `states` to `boron_ppm`, in place.
+void set_boron(std::span<NodeState> states, double boron_ppm) {
     for (NodeState& state : states) {
         state.boron_ppm = boron_ppm;
     }
-    return states;
 }
+
+} // namespace
 
 StatedCriticalBoron solve_critical_boron_stated(const Problem& problem,
                                                 const Parallelism& parallelism) {
@@ -151,7 +154,8 @@ StatedCriticalBoron solve_critical_boron_stated(const Problem& problem,
 
     CriticalBoronSearch search(problem.input.critical_boron, options.eigenvalue_tolerance, *range,
                                stated.front().boron_ppm);
-    std::vector<NodeState> node_states = with_boron(stated, search.boron_ppm());
+    std::vector<NodeState> node_states = stated;
+    set_boron(node_states, search.boron_ppm());
     CrossSectionField cross_sections = evaluate_cross_sections(problem, node_states);
     CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
     const CmfdSystem system =
@@ -177,7 +181,7 @@ StatedCriticalBoron solve_critical_boron_stated(const Problem& problem,
             update.stop = true;
             return update;
         }
-        node_states = with_boron(stated, search.boron_ppm());
+        set_boron(node_states, search.boron_ppm());
         cross_sections = evaluate_cross_sections(problem, node_states);
         CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);

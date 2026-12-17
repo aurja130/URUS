@@ -219,7 +219,12 @@ fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss
 
 **`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
 coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the
-last coupled pass; a maximum is over its channels or rods.
+last coupled pass; a maximum is over its channels or rods. On the range-end stop of the critical
+boron search (§5b) the stopping pass counts in `coupled_passes` and gives the field changes and
+`fields_converged`, while the solve keeps the thermal-hydraulic state and the cross sections of
+the pass before: the thermal-hydraulic quantities below are those of that kept state, and the
+stopping pass's coupling-correction update is not counted, so with a nodal kernel
+`coupled_passes` exceeds `convergence/nodal_updates` by one.
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
@@ -322,3 +327,4 @@ removed member) needs a new format version.
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): exit status 5 (thermal-hydraulic failure, no output); `fields/` gains the node states always and the rod temperatures with `feedback` 1; the root group `thermal_hydraulics/` and `run_record/coupled_convergence/` with `feedback` 1; `convergence/converged` also requires the field test with `feedback` 1; `convergence/largest_coupling_correction_ratio`; `options/` holds every setting of problem input contract version 3; `methods/coupling` and `methods/inlet_flow_split`; `provenance/solve_wall_time`; `provenance/document_files` names the `operating_state` document; a reflector node with κΣ_f > 0 under `feedback` 1 is rejected with status 2. |
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the root group `rods/` (§5a), present exactly when the reactor has rod banks, with the bank positions, the rodded fractions, the flux weights and, when a node is partly rodded, the rod cusping note, which `urus` also prints; `methods/rod_mixing`. |
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the root group `critical_boron/` (§5b), present exactly when the setting `critical_boron_search` is 1, with the critical boron, the boron test, the search range and the search history, which `urus` prints in short; `methods/boron_search`; the critical boron options under `options/`; with the search on, `convergence/converged` also needs a boron step that passed, and the reason `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` with exit status 3; with `feedback` 0 the `boron` field is the search's. A run without the search keeps its output bit for bit. |
+| 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |

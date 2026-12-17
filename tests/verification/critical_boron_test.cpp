@@ -357,9 +357,13 @@ constexpr std::array<KernelChoice, 3> kernels{KernelChoice::finite_difference, K
 TEST(CriticalBoronReference, EveryRowAndKernelFindsTheAnalyticBoronOrStopsAtTheRangeEnd) {
     const std::vector<ReferenceRow> rows = load_reference_rows();
     ASSERT_GE(rows.size(), 1U);
-    const bool has_range_end_row = std::ranges::any_of(
+    const bool has_low_end_row = std::ranges::any_of(
         rows, [](const ReferenceRow& row) { return row.critical_boron_ppm < 0.0; });
-    EXPECT_TRUE(has_range_end_row);
+    const bool has_high_end_row = std::ranges::any_of(rows, [](const ReferenceRow& row) {
+        return row.critical_boron_ppm > row.parameters.boron_axis_high;
+    });
+    EXPECT_TRUE(has_low_end_row);
+    EXPECT_TRUE(has_high_end_row);
 
     const std::vector<BoundComposition> compositions{BoundComposition{.set = 0, .composition = 0}};
     for (const ReferenceRow& row : rows) {
@@ -373,10 +377,14 @@ TEST(CriticalBoronReference, EveryRowAndKernelFindsTheAnalyticBoronOrStopsAtTheR
                 solve_critical_boron_stated(problem, Parallelism::serial());
             const nts::couple::CriticalBoronResult& search = stated.search;
 
-            if (row.critical_boron_ppm < 0.0) {
+            const bool below = row.critical_boron_ppm < 0.0;
+            const bool above = row.critical_boron_ppm > row.parameters.boron_axis_high;
+            if (below || above) {
+                // C* outside the axis: the search stops at the end of the axis it is pushed to.
+                const double end = below ? 0.0 : row.parameters.boron_axis_high;
                 EXPECT_TRUE(search.stopped_at_range_end) << where;
                 EXPECT_TRUE(stated.steady.convergence.boron_range_end_stop) << where;
-                EXPECT_EQ(search.boron_ppm, 0.0) << where;
+                EXPECT_EQ(search.boron_ppm, end) << where;
                 EXPECT_FALSE(stated.steady.convergence.converged) << where;
                 continue;
             }
@@ -476,24 +484,51 @@ void write_case(const std::string& case_name, const std::string& options,
     ASSERT_EQ(std::system(command.c_str()), 0) << "the case writer failed: " << command;
 }
 
-// Plan §5, feedback 1: the coupled solve of the verification core with the search on. At the
-// found boron the fixed-state solve at the coupled node states has k_eff = k_target = 1.
-TEST(CriticalBoronFeedback, FixedStateAtTheFoundBoronGivesTheTarget) {
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() /
-                                      std::format("nts_critical_boron_feedback_{}", ::getpid());
-    std::filesystem::remove_all(dir);
-    write_case("verification_core", "--critical-boron", dir / "case");
-    const std::expected<Problem, nts::Diagnostics> loaded =
-        nts::load_problem(dir / "case" / "problem.h5");
+// The coupled solve of `problem` (feedback 1 with the search), or nullopt after a recorded failure.
+std::optional<nts::couple::CoupledSteadyState> coupled_solve(const Problem& problem,
+                                                             const Parallelism& parallelism) {
+    auto start = nts::couple::start_coupled_steady_state(problem, parallelism);
+    if (!start.has_value()) {
+        ADD_FAILURE() << "the coupled start failed";
+        return std::nullopt;
+    }
+    auto coupled = nts::couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+    if (!coupled.has_value()) {
+        ADD_FAILURE() << "the coupled solve failed";
+        return std::nullopt;
+    }
+    return std::move(*coupled);
+}
+
+// Plan §5 and §6.3: the verification core written with the critical boron search. Each test
+// writes the case into the fixture's directory, which is removed before and after the test.
+class CriticalBoronFeedback : public testing::Test {
+protected:
+    void SetUp() override { std::filesystem::remove_all(dir_); }
+    void TearDown() override { std::filesystem::remove_all(dir_); }
+
+    void write_core() const { write_case("verification_core", "--critical-boron", dir_ / "case"); }
+    [[nodiscard]] std::filesystem::path case_file() const { return dir_ / "case" / "problem.h5"; }
+
+private:
+    std::filesystem::path dir_ = std::filesystem::temp_directory_path() /
+                                 std::format("nts_critical_boron_feedback_{}", ::getpid());
+};
+
+// Feedback 1: at the found boron the fixed-state solve at the coupled node states has
+// k_eff = k_target = 1.
+TEST_F(CriticalBoronFeedback, FixedStateAtTheFoundBoronGivesTheTarget) {
+    write_core();
+    const std::expected<Problem, nts::Diagnostics> loaded = nts::load_problem(case_file());
     ASSERT_TRUE(loaded.has_value());
     const Problem& problem = *loaded;
 
     const Parallelism parallelism(4);
-    auto start = nts::couple::start_coupled_steady_state(problem, parallelism);
-    ASSERT_TRUE(start.has_value());
-    auto coupled = nts::couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
-    ASSERT_TRUE(coupled.has_value());
-
+    const std::optional<nts::couple::CoupledSteadyState> coupled =
+        coupled_solve(problem, parallelism);
+    if (!coupled) {
+        FAIL() << "the coupled solve failed";
+    }
     const std::optional<nts::couple::CriticalBoronResult>& search = coupled->boron_search;
     if (!search) {
         FAIL() << "the coupled solve ran no boron search";
@@ -504,7 +539,67 @@ TEST(CriticalBoronFeedback, FixedStateAtTheFoundBoronGivesTheTarget) {
     const double k =
         fixed_state_eigenvalue(problem, coupled->thermal_hydraulics.node_states, parallelism);
     EXPECT_LE(std::abs(k - 1.0), fixed_k_tolerance);
-    std::filesystem::remove_all(dir);
+}
+
+// F8: the found boron of the feedback-1 coupled solve does not depend on the worth estimate.
+TEST_F(CriticalBoronFeedback, FoundBoronDoesNotDependOnTheWorthEstimate) {
+    write_core();
+    const std::expected<Problem, nts::Diagnostics> loaded = nts::load_problem(case_file());
+    ASSERT_TRUE(loaded.has_value());
+
+    constexpr std::array<double, 2> worths{1.0e-4, 5.0e-4};
+    double first_boron = 0.0;
+    for (std::size_t n = 0; n < worths.size(); ++n) {
+        Problem problem = *loaded;
+        problem.input.critical_boron.worth_estimate = worths[n];
+        const std::string where = std::format("worth {}", worths[n]);
+        const std::optional<nts::couple::CoupledSteadyState> coupled =
+            coupled_solve(problem, Parallelism(4));
+        if (!coupled) {
+            FAIL() << where;
+        }
+        const std::optional<nts::couple::CriticalBoronResult>& search = coupled->boron_search;
+        if (!search) {
+            FAIL() << where;
+        }
+        EXPECT_TRUE(search->boron_converged) << where;
+        EXPECT_FALSE(search->stopped_at_range_end) << where;
+        EXPECT_TRUE(coupled->steady.convergence.converged) << where;
+        if (n == 0) {
+            first_boron = search->boron_ppm;
+        } else {
+            EXPECT_NEAR(search->boron_ppm, first_boron, 1.0e-6) << where;
+        }
+    }
+}
+
+// F1: feedback 0 with the stated thermal state of the coupled solve and the boron reset to a start
+// of 100 ppm: the search finds the target's boron, and k_eff at it is 1 within the fixed-k
+// tolerance.
+TEST_F(CriticalBoronFeedback, StatedStatesWithoutFeedbackFindTheBoronOfTheTarget) {
+    write_core();
+    const std::expected<Problem, nts::Diagnostics> loaded = nts::load_problem(case_file());
+    ASSERT_TRUE(loaded.has_value());
+    const Parallelism parallelism(4);
+    const std::optional<nts::couple::CoupledSteadyState> coupled =
+        coupled_solve(*loaded, parallelism);
+    if (!coupled) {
+        FAIL() << "the coupled solve failed";
+    }
+
+    constexpr double start_ppm = 100.0;
+    Problem without_feedback = *loaded;
+    without_feedback.input.coupling_options.feedback = false;
+    without_feedback.input.operating_state.core_conditions.reset();
+    without_feedback.input.operating_state.node_states = coupled->thermal_hydraulics.node_states;
+    for (NodeState& state : without_feedback.input.operating_state.node_states) {
+        state.boron_ppm = start_ppm;
+    }
+    const StatedCriticalBoron found = solve_critical_boron_stated(without_feedback, parallelism);
+    EXPECT_TRUE(found.search.boron_converged);
+    EXPECT_FALSE(found.search.stopped_at_range_end);
+    EXPECT_TRUE(found.steady.convergence.converged);
+    EXPECT_LE(std::abs(fixed_boron_eigenvalue(without_feedback, found) - 1.0), fixed_k_tolerance);
 }
 
 } // namespace

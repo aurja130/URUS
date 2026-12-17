@@ -315,6 +315,38 @@ def _harmonic_safeguarded(library: Path) -> Case:
     return Case(_problem(_large_grid_reactor(library), _state(), settings))
 
 
+# Target eigenvalue of the critical boron case. On the boron-sensitive fixture of the urus test
+# (Sigma_a2 rising 1e-4 per ppm), k_eff is 0.8784 at 0 ppm and 0.8465 at 500 ppm (finite
+# difference, measured 2026-12-17), so k_eff 0.85 lies inside the boron axis, near 450 ppm.
+CRITICAL_BORON_TARGET_EIGENVALUE: Final = 0.85
+CRITICAL_BORON_TOLERANCE_PPM: Final = 1e-8
+
+
+def _critical_boron(library: Path) -> Case:
+    """The critical boron search on finite difference, no feedback, at the verification tolerances.
+
+    The start boron is BORON_PPM (inside the boron axis [0, 1000] ppm of the library); the search
+    finds the boron at which k_eff equals CRITICAL_BORON_TARGET_EIGENVALUE. Requires a library whose
+    boron dependence is in Sigma_a2 only (the boron-sensitive fixture); see the urus test.
+    """
+    options = replace(
+        _FINITE_DIFFERENCE,
+        eigenvalue_tolerance=VERIFICATION_EIGENVALUE_TOLERANCE,
+        fission_source_l2_tolerance=VERIFICATION_L2_TOLERANCE,
+        fission_source_linf_tolerance=VERIFICATION_LINF_TOLERANCE,
+    )
+    settings = pi.SettingsDocument(
+        solver_options=options,
+        coupling_options=pi.CouplingOptions(feedback=False),
+        critical_boron_options=pi.CriticalBoronOptions(
+            critical_boron_search=True,
+            target_eigenvalue=CRITICAL_BORON_TARGET_EIGENVALUE,
+            boron_tolerance=CRITICAL_BORON_TOLERANCE_PPM,
+        ),
+    )
+    return Case(_problem(_reactor(library), _state(), settings))
+
+
 CASES: Final[dict[str, CaseBuilder]] = {
     "valid": _valid,
     "linked": _linked,
@@ -331,6 +363,7 @@ CASES: Final[dict[str, CaseBuilder]] = {
     "harmonic_parcs": _harmonic_parcs,
     "harmonic_safeguarded": _harmonic_safeguarded,
     "clamped": _clamped,
+    "critical_boron": _critical_boron,
 }
 
 
