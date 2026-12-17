@@ -486,6 +486,12 @@ and records it here; at its close, the nodes go to `implemented`.
     per-run check on the first 14 copied runs: all pass, entropy drift z rms 0.88, largest
     |z| 1.71, largest batch deviation 3.15 sd. Copying from banyan ran at about 15–80 KB/s on
     2026-12-15 (the server's link), against 11 GB of campaign output.
+- **Interruption 2026-12-17.** banyan was shut down in an orderly way on 2026-12-15 at 17:24 EST
+  and rebooted at 17:28; the runners do not survive a reboot. 457 runs were done (about 76 per
+  hour). The 24 runs in progress were lost and are rerun, because a run without `done.json` is
+  removed and started again. The campaign was restarted 2026-12-17 at 10:59 EST with the same
+  command, nice 18, on the same checkout. The machine was idle for about 1.7 days. The
+  remaining 15,743 runs take about 8.6 days at the measured rate.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
