@@ -664,8 +664,19 @@ that rod cusping is uncorrected (P4). Every problem input error of contract §10
 
 ### 2.6 Critical boron
 
-**State.** Started 2026-12-17 on `milestone-2.6` (from `milestone-2`), to be merged into
-`milestone-2` at close; contract frozen 2026-12-17. Closes on the development library of DM1.3.
+**State.** Done 2026-12-17 on `milestone-2.6` (from `milestone-2`), merged into `milestone-2`;
+contract frozen 2026-12-17 and amended at review in text only (problem input §10 items 11 and
+14, output §6 `coupled_convergence/`; ledger in §9). Measured at close (verification tolerances
+ε_k 1e-12, ε_B 1e-8 ppm, every search converged or ending in the range-end stop as designed):
+the infinite medium within 1e-9 ppm of the closed form on its three in-axis rows with finite
+differences, NEM and the hybrid kernel, its two out-of-axis rows stopping exactly at the lower
+and upper end; pure ANM left out of the infinite medium (§9, awaiting the Captain) and run on
+the heterogeneous case, bit-identical at one and four threads; consistency |k − k_target| ≤
+1e-10 on the verification core with `feedback` 0 and 1 and on the second core with `feedback`
+1, the found boron independent of the start and the worth estimate within 1e-6 ppm. BEAVRS hot
+zero power on the development library (code-path exercise, production tolerances): 962.17 ppm
+after 11 steps, k 0.9999989966 converged in 47 outer iterations, 11 coupled passes, no table
+clamp (BENCHMARKS, Critical boron search).
 
 **Builds.** `CriticalBoron` (TM §6.3): the secant step (6.1) at each nodal or thermal-hydraulic
 update, no outer iterations of its own; the second start point from an input boron-worth
@@ -915,6 +926,8 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-17 | 2.6 started on `milestone-2.6` (from `milestone-2`); contract frozen (§3 2.6), TM §6.3 amended. Freeze-time changes: a critical boron beyond the library's boron range stops the solve not converged at the range end (exit status 3) instead of being reported as a clamped result; ε_B joins the settings; §5 infinite-medium row: the tolerance rests on the worth of the test data, not on ε_B. |
 | 2026-12-17 | 2.6 review round 1 (three reviewers, snapshot `108cb55`): engine and input/output approve with notes, tests request changes (blocker F1); findings and corrections in the 2.6 review ledger below. Problem input contract §10 items 11 and 14 and output contract §6 `coupled_convergence/` clarified, text only (IO-N1, IO-N2, EN-N1). §5 infinite-medium row gains a critical boron above the axis (upper range-end stop). |
 | 2026-12-17 | 2.6 re-review of `ae2297c`: all three reviewers approve; two notes (IO-R2-1, T-R2-1) fixed, the first by contract text (problem input §10 item 14) and a test. |
+| 2026-12-17 | 2.6 implementation-time change, awaiting the Captain: pure ANM is left out of the infinite-medium case (§3 2.6 Acceptance says every kernel). In the infinite medium every node is exactly critical at convergence (λk∞ = 1), where the ANM response is singular (TM §5.8), and a nodal update there amplifies round-off into D̂; the hybrid kernel, which takes NEM near criticality, is the production treatment and runs the case; ANM runs the heterogeneous case. The `urus` search without feedback runs on a fixture library whose Σ_a2 alone depends on boron, target 0.85 (k 0.8784 at 0 ppm, 0.8465 at 500 ppm measured). |
+| 2026-12-17 | 2.6 closed: three reviewers approved `ae2297c` and the input/output reviewer the item-14 delta `14eaea9`; physics suite 25/25 on `ae2297c` (engine unchanged since); `python3 -m tools.ci.local_ci --changed-since febaa0b` on `14eaea9` passed all 14 steps in 833.4 s. State recorded in §3 2.6; merged into `milestone-2`. The nodes 2.6 built or changed `implemented`. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
