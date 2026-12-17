@@ -10,6 +10,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
 #include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
@@ -27,6 +28,7 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <print>
 #include <span>
@@ -34,6 +36,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -150,6 +153,10 @@ struct Forward {
     nts::ClampCounts clamp_counts;
     nts::couple::CoreLayout layout = {};
     std::optional<nts::couple::ThermalHydraulicState> thermal_hydraulics = std::nullopt;
+    // The critical boron search (output contract §5b) and, with feedback 0, the node states at
+    // its boron, which the output records in place of the stated ones.
+    std::optional<nts::couple::CriticalBoronResult> boron_search = std::nullopt;
+    std::optional<std::vector<nts::NodeState>> boron_node_states = std::nullopt;
 };
 
 // The forward solve (output contract §5, §6): the steady state with the stated node states, or
@@ -163,6 +170,14 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
         if (!solvable.empty()) {
             print_diagnostics(solvable);
             return std::unexpected(exit_rejected);
+        }
+        if (problem.input.critical_boron.search) {
+            nts::couple::StatedCriticalBoron boron =
+                nts::couple::solve_critical_boron_stated(problem, parallelism);
+            return Forward{.state = std::move(boron.steady),
+                           .clamp_counts = boron.cross_sections.clamp_counts,
+                           .boron_search = std::move(boron.search),
+                           .boron_node_states = std::move(boron.node_states)};
         }
         return Forward{.state = nts::solve_steady_state(
                            problem.input.reactor, field.nodes, options,
@@ -199,7 +214,8 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
     return Forward{.state = std::move(coupled->steady),
                    .clamp_counts = coupled->cross_sections.clamp_counts,
                    .layout = std::move(layout),
-                   .thermal_hydraulics = std::move(coupled->thermal_hydraulics)};
+                   .thermal_hydraulics = std::move(coupled->thermal_hydraulics),
+                   .boron_search = std::move(coupled->boron_search)};
 }
 
 int run_urus(int argc, char** argv) {
@@ -250,17 +266,21 @@ int run_urus(int argc, char** argv) {
     record.options = options;
     record.allow_table_clamps = problem.input.allow_table_clamps;
     record.coupling_options = problem.input.coupling_options;
+    record.critical_boron = problem.input.critical_boron;
     record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
     record.solve_wall_time_s = solve_wall_time_s;
 
     const nts::SteadyState& state = forward->state;
-    // The node states the output records: the stated ones, or those of the coupled solve.
-    const std::span<const nts::NodeState> node_states =
-        forward->thermal_hydraulics
-            ? std::span<const nts::NodeState>(forward->thermal_hydraulics->node_states)
-            : std::span<const nts::NodeState>(problem.input.operating_state.node_states);
+    // The node states the output records: those of the coupled solve, those at the found boron, or
+    // the stated ones.
+    std::span<const nts::NodeState> node_states(problem.input.operating_state.node_states);
+    if (forward->thermal_hydraulics) {
+        node_states = forward->thermal_hydraulics->node_states;
+    } else if (forward->boron_node_states) {
+        node_states = *forward->boron_node_states;
+    }
     std::optional<nts::ThermalHydraulicOutput> thermal_output;
     if (forward->thermal_hydraulics) {
         thermal_output.emplace(nts::ThermalHydraulicOutput{.layout = forward->layout,
@@ -276,14 +296,28 @@ int run_urus(int argc, char** argv) {
                                     .positions = problem.input.control_signals.rod_bank_position,
                                     .weights = *rod_weights_value});
     }
-    const std::expected<void, std::string> written = nts::write_output(
-        output_file, problem.input.reactor, state, node_states, record, thermal_output, rods);
+    const std::expected<void, std::string> written =
+        nts::write_output(output_file, problem.input.reactor, state, node_states, record,
+                          thermal_output, rods, forward->boron_search);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
     }
 
     std::println("k_eff = {:.10f}", state.k_eff);
+    if (forward->boron_search) {
+        const nts::couple::CriticalBoronResult& search = *forward->boron_search;
+        double boron_change = std::numeric_limits<double>::quiet_NaN();
+        double eigenvalue_deviation = std::numeric_limits<double>::quiet_NaN();
+        if (!search.history.empty()) {
+            const nts::couple::BoronSearchStep& last = search.history.back();
+            boron_change = last.next_boron_ppm - last.boron_ppm;
+            eigenvalue_deviation = last.k_eff - search.target_eigenvalue;
+        }
+        std::println("critical boron: {} ppm, steps = {}, boron change = {:.3e} ppm, "
+                     "eigenvalue deviation = {:.3e}",
+                     search.boron_ppm, search.history.size(), boron_change, eigenvalue_deviation);
+    }
     if (rod_weights_value && rod_weights_value->partly_rodded_node_count > 0) {
         std::println("{}", nts::rod_cusping_note(rod_weights_value->partly_rodded_node_count));
     }

@@ -4,6 +4,7 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/build_info.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/output.hpp"
@@ -217,7 +218,8 @@ std::expected<void, std::string> write_test(const std::filesystem::path& file,
                                             const nts::SteadyState& state,
                                             const nts::RunRecord& record) {
     const std::vector<nts::NodeState> nodes = test_node_states(reactor);
-    return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt);
+    return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                             std::nullopt);
 }
 
 // Writes the output of a feedback 1 run with the given layout and thermal-hydraulic results.
@@ -229,7 +231,7 @@ std::expected<void, std::string> write_coupled(const std::filesystem::path& file
                                                const nts::couple::ThermalHydraulicState& thermal) {
     const nts::ThermalHydraulicOutput output{.layout = layout, .state = thermal};
     return nts::write_output(file, reactor, state, thermal.node_states, record, output,
-                             std::nullopt);
+                             std::nullopt, std::nullopt);
 }
 
 std::int64_t int_attribute(const H5::H5Object& object, const char* name) {
@@ -527,6 +529,11 @@ Members contract_members(bool with_adjoint, bool feedback) {
     add_member(table, "/run_record/options/doppler_weight", "dataset", "float64");
     add_member(table, "/run_record/options/pellet_rings", "dataset", "int64");
     add_member(table, "/run_record/options/clad_rings", "dataset", "int64");
+    add_member(table, "/run_record/options/critical_boron_search", "dataset", "int64");
+    add_member(table, "/run_record/options/target_eigenvalue", "dataset", "float64");
+    add_member(table, "/run_record/options/boron_worth_estimate", "dataset", "float64");
+    add_member(table, "/run_record/options/boron_step_limit", "dataset", "float64");
+    add_member(table, "/run_record/options/boron_tolerance", "dataset", "float64");
 
     add_member(table, "/run_record/methods", "group", "");
     add_member(table, "/run_record/methods/kernel", "dataset", "utf8");
@@ -909,6 +916,19 @@ TEST(RunRecord, ClassifiesUnconvergedRunAsStatusThreeEvenWithClamps) {
     EXPECT_EQ(result.reason, "not converged: outer iteration limit 500 reached");
 }
 
+TEST(RunRecord, ClassifiesBoronRangeEndStopAsStatusThreeWithItsOwnReason) {
+    nts::ConvergenceState convergence = converged_state();
+    convergence.converged = false;
+    convergence.boron_range_end_stop = true;
+    convergence.boron_step.boron_ppm = 1500.0;
+    const nts::RunClassification result =
+        nts::classify_run(convergence, std::nullopt, 10000, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason,
+              "not converged: critical boron outside the library boron range, stopped at 1500 ppm");
+}
+
 TEST(RunRecord, ClassifiesUnconvergedAdjointAsStatusThreeWithItsOwnReason) {
     std::optional<nts::ConvergenceState> adjoint = converged_state();
     adjoint->converged = false;
@@ -1170,6 +1190,98 @@ TEST(RunRecord, WritesEveryCouplingOptionAndTheStatedCouplingMethod) {
     EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "coupling"), "stated node states");
 }
 
+// Output contract §5b and §6: the critical boron group, its history, the options and the method.
+TEST(RunRecord, WritesTheCriticalBoronGroupHistoryOptionsAndMethod) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.critical_boron.search = true;
+    record.critical_boron.target_eigenvalue = 0.99;
+    record.critical_boron.worth_estimate = 2.0e-4;
+    record.critical_boron.step_limit_ppm = 300.0;
+    record.critical_boron.tolerance_ppm = 0.01;
+    nts::couple::CriticalBoronResult search;
+    search.target_eigenvalue = 0.99;
+    search.range_ppm = {0.0, 2500.0};
+    search.history = {
+        nts::couple::BoronSearchStep{.boron_ppm = 1000.0,
+                                     .k_eff = 1.05,
+                                     .next_boron_ppm = 1300.0,
+                                     .rule = nts::couple::BoronStepRule::worth_estimate,
+                                     .step_limited = true,
+                                     .range_clamp = 0},
+        nts::couple::BoronSearchStep{.boron_ppm = 1300.0,
+                                     .k_eff = 1.02,
+                                     .next_boron_ppm = 1600.0,
+                                     .rule = nts::couple::BoronStepRule::secant,
+                                     .step_limited = false,
+                                     .range_clamp = 0},
+    };
+    search.boron_ppm = 1600.0;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor), record,
+                                  std::nullopt, std::nullopt, search)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group boron = h5.openGroup("critical_boron");
+    EXPECT_EQ(double_dataset(boron, "boron"), 1600.0);
+    EXPECT_EQ(double_dataset(boron, "target_eigenvalue"), 0.99);
+    EXPECT_DOUBLE_EQ(double_dataset(boron, "eigenvalue_deviation"), 1.02 - 0.99);
+    EXPECT_EQ(double_dataset(boron, "boron_change"), 300.0);
+    EXPECT_EQ(int_dataset(boron, "boron_converged"), 0);
+    EXPECT_EQ(double_array(boron, "search_range", 2), (std::vector<double>{0.0, 2500.0}));
+    EXPECT_EQ(int_dataset(boron, "search_steps"), 2);
+    EXPECT_EQ(int_dataset(boron, "stopped_at_range_end"), 0);
+    const H5::Group history = boron.openGroup("history");
+    EXPECT_EQ(double_array(history, "boron", 2), (std::vector<double>{1000.0, 1300.0}));
+    EXPECT_EQ(double_array(history, "k_eff", 2), (std::vector<double>{1.05, 1.02}));
+    EXPECT_EQ(double_array(history, "next_boron", 2), (std::vector<double>{1300.0, 1600.0}));
+    EXPECT_EQ(string_array(history, "rule", 2),
+              (std::vector<std::string>{"worth estimate", "secant"}));
+    EXPECT_EQ(int_array(history, "step_limited", 2), (std::vector<std::int64_t>{1, 0}));
+    EXPECT_EQ(int_array(history, "range_clamp", 2), (std::vector<std::int64_t>{0, 0}));
+
+    const H5::Group run_record = h5.openGroup("run_record");
+    const H5::Group options = run_record.openGroup("options");
+    EXPECT_EQ(int_dataset(options, "critical_boron_search"), 1);
+    EXPECT_EQ(double_dataset(options, "target_eigenvalue"), 0.99);
+    EXPECT_EQ(double_dataset(options, "boron_worth_estimate"), 2.0e-4);
+    EXPECT_EQ(double_dataset(options, "boron_step_limit"), 300.0);
+    EXPECT_EQ(double_dataset(options, "boron_tolerance"), 0.01);
+    EXPECT_TRUE(string_dataset(run_record.openGroup("methods"), "boron_search")
+                    .starts_with("critical boron by the secant step"));
+}
+
+// Output contract §5b: a search that ran no step writes the stated start, NaN deviation and
+// change, and empty history arrays.
+TEST(RunRecord, WritesACriticalBoronGroupWithoutSteps) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.critical_boron.search = true;
+    nts::couple::CriticalBoronResult search;
+    search.boron_ppm = 975.0;
+    search.target_eigenvalue = 1.0;
+    search.range_ppm = {0.0, 2500.0};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor), record,
+                                  std::nullopt, std::nullopt, search)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group boron = h5.openGroup("critical_boron");
+    EXPECT_EQ(double_dataset(boron, "boron"), 975.0);
+    EXPECT_TRUE(std::isnan(double_dataset(boron, "eigenvalue_deviation")));
+    EXPECT_TRUE(std::isnan(double_dataset(boron, "boron_change")));
+    EXPECT_EQ(int_dataset(boron, "search_steps"), 0);
+    const H5::Group history = boron.openGroup("history");
+    EXPECT_EQ(dims_of(history.openDataSet("boron")), (std::vector<hsize_t>{0}));
+    EXPECT_EQ(dims_of(history.openDataSet("rule")), (std::vector<hsize_t>{0}));
+}
+
 TEST(CoupledOutput, WritesThermalHydraulicsRodFieldsAndCoupledConvergence) {
     const nts::ReactorDescription reactor = test_reactor();
     nts::SteadyState state = test_state(reactor);
@@ -1307,9 +1419,9 @@ TEST(RodOutput, WritesBanksFractionsAndWeightsOfEveryNode) {
     const std::vector<nts::NodeState> nodes = test_node_states(reactor);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
-    ASSERT_TRUE(
-        nts::write_output(file, reactor, state, nodes, test_record(state, {}), std::nullopt, rods)
-            .has_value());
+    ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, test_record(state, {}), std::nullopt,
+                                  rods, std::nullopt)
+                    .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     const H5::Group group = h5.openGroup("rods");
@@ -1384,7 +1496,7 @@ TEST(RodOutput, WritesNoCuspingNoteWithoutPartlyRoddedNodes) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
-                                  test_record(state, {}), std::nullopt, rods)
+                                  test_record(state, {}), std::nullopt, rods, std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1413,7 +1525,7 @@ TEST(RodOutput, CountsNoPartlyRoddedNodeOfANonActingZone) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
-                                  test_record(state, {}), std::nullopt, rods)
+                                  test_record(state, {}), std::nullopt, rods, std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);

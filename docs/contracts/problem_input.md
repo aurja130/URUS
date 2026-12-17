@@ -255,7 +255,7 @@ depends on the setting `feedback` (§8):
 | Dataset | Symbol (TM §2) | Shape | Units | Rule | `feedback` 0 | `feedback` 1 |
 |---|---|---|---|---|---|---|
 | `thermal_power` | P_th (TM §3.3) | scalar | `W` | finite, > 0 | required | required |
-| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1 | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
+| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1 or `critical_boron_search` 1 | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
 | `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
 | `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
 | `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
@@ -289,6 +289,14 @@ point and counts it, once per node and axis (TM §7.2). With `feedback` 1 only `
 stated and checked; the computed T_D, ρ_m and T_m are clamped and counted whatever the setting,
 and a converged result with a clamp in its final state is reported as clamped (output
 contract §2).
+
+**Critical boron search.** With the setting `critical_boron_search` 1 (§8) the boron is the
+unknown of the search (TM §6.3) and `boron` is its start point, with `feedback` 0 and 1 alike.
+The **boron search range** is [C_lo, C_hi]: C_lo the largest first point and C_hi the smallest
+last point of the `boron` axes of the composition sets the input compositions bind (§5); a set
+without a `boron` axis does not restrict it. The search needs at least one such axis and
+C_lo ≤ C_hi, and the start must lie in the range, whatever `allow_table_clamps` is; the search
+keeps every boron it sets inside the range, so the boron is never clamped by the tables.
 
 ## 8. Settings
 
@@ -325,9 +333,16 @@ default. Every member is a scalar dataset.
 | `doppler_weight` | ω of TM Eq. (14.10) | float64 | finite, 0 ≤ ω ≤ 1 | 0.42 | DM1.2, TM §14.6 |
 | `pellet_rings` | N_f of TM §14.3 | integer | ≥ 1 | 20 | [OURS] |
 | `clad_rings` | N_c of TM §14.3 | integer | ≥ 1 | 4 | [OURS] |
+| `critical_boron_search` | — | integer | 0 (off) or 1 (the critical boron search of TM §6.3) | 0 | — (version 3 behaviour) |
+| `target_eigenvalue` | k_target of TM Eq. (6.1) | float64 | finite, > 0 | 1 | TM §6.3 |
+| `boron_worth_estimate` | w of TM §6.3, the decrease of k_eff per ppm | float64 | finite, > 0 | 1e-4 | BEAVRS hot zero power, about 10.8 pcm/ppm (milestone 2 plan §2.1) |
+| `boron_step_limit` | ΔC_max of TM §6.3, in ppm | float64 | finite, > 0 | 500 | [OURS]: about 5000 pcm at the default worth |
+| `boron_tolerance` | ε_B of TM §6.3, in ppm | float64 | finite, > 0 | 0.05 | milestone 2 plan §2.1 |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
-**coupling options**, used only when `feedback` is 1 and checked whatever its value. The two
+**coupling options**, used only when `feedback` is 1 and checked whatever its value; the last
+five are the **critical boron options**, used only when `critical_boron_search` is 1 and checked
+whatever its value. The two
 ε_k are different quantities: the kernel switch threshold compares k∞ with k_eff in a node;
 the eigenvalue tolerance bounds the change of k_eff between outer iterations. The tolerance
 defaults are PARCS's production values (milestone 1 plan §2.1); verification runs set the
@@ -355,6 +370,14 @@ are not settings; reaching one stops the run (output contract §2). Ring counts:
 defaults the discretization errors of T_cl and T_ci are 0.0065 K and 7.6e-4 K at 17.6 kW m⁻¹
 with BEAVRS radii (milestone 2 plan §5, fuel rod rows); 0.42 × 0.0065 K of T_D moves k by
 about 1e-3 pcm at a Doppler coefficient of a few pcm per kelvin [INFERENCE].
+
+The critical boron options' default ε_B is the production value of milestone 2 plan §2.1
+(0.05 ppm, about 0.5 pcm at the worth of BEAVRS hot zero power); verification runs set 1e-8.
+The search (TM §6.3) steps at the nodal-update points, with every kernel: under
+`finite_difference` every N_upd outer iterations and again when the tests pass, as the coupled
+pass does. With `feedback` 1 the step follows the coupled pass of the same point. The found
+boron does not depend on `boron`, `boron_worth_estimate` or `boron_step_limit` within the
+tolerances, only the path.
 
 ## 9. Control signals
 
@@ -410,7 +433,8 @@ not listed. The rules checked, in this order, all of them on every run:
     the compositions are skipped when those are unusable.
 11. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
     node-state array; a dataset `feedback` rejects; the inlet temperature against T_sat(p)
-    only when the pressure is valid.
+    only when the pressure is valid; with `critical_boron_search` 1, a `boron` that is not a
+    scalar.
 12. Control signals (§9): unknown members of its root are reported at item 3;
     `rod_bank_position` missing with rod banks, present without them, its type, shape, units
     and values. The bounds are skipped for a bank whose `maximum_step` is unusable.
@@ -418,7 +442,14 @@ not listed. The rules checked, in this order, all of them on every run:
     every node whose compositions taking part resolve, each value outside an axis of their
     sets, naming the node position, the axis, the side, the end point and, for a rodded
     composition, the input composition. Skipped when the library, the map or that field is
-    unusable; the rodded compositions are skipped when the rod banks or their positions are.
+    unusable; the rodded compositions are skipped when the rod banks or their positions are;
+    `boron` is skipped when `critical_boron_search` is 1 (item 14 checks it).
+14. Critical boron search (§7), when `critical_boron_search` is 1: at
+    `/settings/critical_boron_search` no `boron` axis among
+    the sets the input compositions bind, or C_lo > C_hi, naming both; at
+    `/operating_state/boron` a start outside [C_lo, C_hi], naming the side and the end. Skipped
+    when the library or an input composition does not resolve; the start is checked only when
+    `boron` is usable, whether or not the map is.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -427,7 +458,8 @@ Entries of item 10 are written `rod bank <b>` before the element entry, an eleme
 
 Shape checks that need the map dimensions are skipped when the widths are unusable, and
 per-node checks when the map is; the failures that caused the skip are reported. An
-`allow_table_clamps` or a `feedback` that breaks its rule is reported and counts as 0.
+`allow_table_clamps`, a `feedback` or a `critical_boron_search` that breaks its rule is reported
+and counts as 0.
 
 ## 11. Changes and versions
 
@@ -458,3 +490,5 @@ changes and of the problem input.
 | 2026-12-06 | Text only, format version 3 kept, from the first implementation: §8 says the coupling options are checked whatever `feedback` is (they were "read only when `feedback` is 1", which left open whether an invalid one is an error with `feedback` 0; it is). |
 | 2026-12-06 | Text only, format version 3 kept, from the 2.4 review: §6 states how z_t is evaluated, z_b plus each heated layer's height converted to m and added in layer order, the sum that forms the channel's cell edges (milestone 2 plan §9, blocker B1). "z_b plus the widths, converted to m" left the order open; summing in cm and converting once can exceed the channel's top by one rounding, so a grid at that z_t passed validation and failed the run. |
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the reactor's optional group `rod_banks` (§6a), with one constant flux-weighting factor per absorber zone and group (Proposal 3 adopted); the control signals document holds `rod_bank_position` (§9), required exactly when the reactor has rod banks; an input composition named as a rodded composition is used (§5); library coverage checks the compositions taking part in a rodded node (§7); validation gains the rod banks as item 10, and the operating state, control signals and library coverage become items 11–13 (§10). An input without rod banks keeps its meaning and its result bit for bit. |
+| 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the critical boron options `critical_boron_search`, `target_eigenvalue`, `boron_worth_estimate`, `boron_step_limit` and `boron_tolerance` (§8); with the search on, `boron` is a scalar start point with `feedback` 0 and 1 alike, inside the boron search range of the bound sets whatever `allow_table_clamps` is (§7); validation item 14 (§10), and item 13 leaves `boron` to it when the search is on. An input without the search keeps its meaning and its result bit for bit. |
+| 2026-12-17 | Text only, at the 2.6 review: a non-scalar `boron` with the search on is reported at item 11, where the reader meets it, not at item 14; item 14 checks the start only when `boron` is usable, whether or not the map is, and its other checks whatever `boron` is. No input changes meaning. |

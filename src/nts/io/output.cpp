@@ -6,6 +6,7 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
@@ -70,6 +71,10 @@ std::string_view eigenvalue_iteration_method(WielandtShiftRule rule) {
 }
 constexpr std::string_view linear_solver_method = "BiCGSTAB (PARCS §3.2.1)";
 constexpr std::string_view preconditioner_method = "BILU3D (PARCS §3.2.3-3.2.6)";
+// Output contract §6, methods/boron_search.
+constexpr std::string_view boron_search_method =
+    "critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step "
+    "from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)";
 // Output contract §6, methods/coupling.
 constexpr std::string_view stated_coupling_method = "stated node states";
 constexpr std::string_view picard_coupling_method =
@@ -426,6 +431,12 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_double(group, "doppler_weight", coupling.doppler_weight);
     write_scalar_int(group, "pellet_rings", coupling.pellet_rings);
     write_scalar_int(group, "clad_rings", coupling.clad_rings);
+    const CriticalBoronOptions& critical = record.critical_boron;
+    write_scalar_int(group, "critical_boron_search", critical.search ? 1 : 0);
+    write_scalar_double(group, "target_eigenvalue", critical.target_eigenvalue);
+    write_scalar_double(group, "boron_worth_estimate", critical.worth_estimate);
+    write_scalar_double(group, "boron_step_limit", critical.step_limit_ppm);
+    write_scalar_double(group, "boron_tolerance", critical.tolerance_ppm);
 }
 
 // Output contract §6, methods/; adjoint_iteration is present exactly when an adjoint was solved.
@@ -448,6 +459,9 @@ void write_methods(const H5::Group& run_record, const RunRecord& record) {
     }
     if (record.adjoint_convergence) {
         write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method(rule));
+    }
+    if (record.critical_boron.search) {
+        write_scalar_string(group, "boron_search", boron_search_method);
     }
 }
 
@@ -571,6 +585,52 @@ void write_coupled_convergence(const H5::Group& run_record, const ConvergenceSta
     write_scalar_int(group, "nucleate_boiling_cells", nucleate_boiling);
 }
 
+// Output contract §5b, critical_boron/: the search result, then its history with one entry per
+// step (step n at the n-th nodal-update point).
+void write_critical_boron(const H5::H5File& file, const couple::CriticalBoronResult& search) {
+    const H5::Group group = file.createGroup("critical_boron");
+    const std::vector<couple::BoronSearchStep>& history = search.history;
+    const auto steps = static_cast<std::int64_t>(history.size());
+    double eigenvalue_deviation = std::numeric_limits<double>::quiet_NaN();
+    double boron_change = std::numeric_limits<double>::quiet_NaN();
+    if (!history.empty()) {
+        const couple::BoronSearchStep& last = history.back();
+        eigenvalue_deviation = last.k_eff - search.target_eigenvalue;
+        boron_change = last.next_boron_ppm - last.boron_ppm;
+    }
+    write_scalar_double(group, "boron", search.boron_ppm, boron_units);
+    write_scalar_double(group, "target_eigenvalue", search.target_eigenvalue, dimensionless_units);
+    write_scalar_double(group, "eigenvalue_deviation", eigenvalue_deviation, dimensionless_units);
+    write_scalar_double(group, "boron_change", boron_change, boron_units);
+    write_scalar_int(group, "boron_converged", search.boron_converged ? 1 : 0);
+    const std::vector<hsize_t> range_dims{2};
+    write_double_array(group, "search_range", search.range_ppm, range_dims, boron_units);
+    write_scalar_int(group, "search_steps", steps);
+    write_scalar_int(group, "stopped_at_range_end", search.stopped_at_range_end ? 1 : 0);
+    std::vector<double> boron;
+    std::vector<double> k_eff;
+    std::vector<double> next_boron;
+    std::vector<std::string> rules;
+    std::vector<std::int64_t> step_limited;
+    std::vector<std::int64_t> range_clamp;
+    for (const couple::BoronSearchStep& step : history) {
+        boron.push_back(step.boron_ppm);
+        k_eff.push_back(step.k_eff);
+        next_boron.push_back(step.next_boron_ppm);
+        rules.emplace_back(couple::boron_step_rule_name(step.rule));
+        step_limited.push_back(step.step_limited ? 1 : 0);
+        range_clamp.push_back(step.range_clamp);
+    }
+    const H5::Group history_group = group.createGroup("history");
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(steps)};
+    write_double_array(history_group, "boron", boron, dims, boron_units);
+    write_double_array(history_group, "k_eff", k_eff, dims, dimensionless_units);
+    write_double_array(history_group, "next_boron", next_boron, dims, boron_units);
+    write_string_array(history_group, "rule", rules);
+    write_int_array(history_group, "step_limited", step_limited, dims);
+    write_int_array(history_group, "range_clamp", range_clamp, dims);
+}
+
 // Output contract §6.
 void write_run_record(const H5::H5File& file, const RunRecord& record,
                       const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
@@ -611,6 +671,14 @@ RunClassification classify_run(const ConvergenceState& convergence,
                                const std::optional<ConvergenceState>& adjoint_convergence,
                                std::int64_t outer_iteration_limit,
                                const ClampCounts& clamp_counts) {
+    if (convergence.boron_range_end_stop) {
+        return {.exit_status = ExitStatus::not_converged,
+                .valid = false,
+                .reason = std::format("not converged: critical boron outside the library boron "
+                                      "range, stopped at {} ppm",
+                                      convergence.boron_step.boron_ppm)};
+    }
+
     // Output contract §2, §6, first match wins. A positivity or eigenvalue stop is not an
     // outer-limit stop.
     if (!convergence.converged && !convergence.fission_source_not_positive &&
@@ -700,7 +768,8 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
              const SteadyState& state, std::span<const NodeState> node_states,
              const RunRecord& record,
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
-             const std::optional<RodOutput>& rods) {
+             const std::optional<RodOutput>& rods,
+             const std::optional<couple::CriticalBoronResult>& boron_search) {
     NTS_ASSERT(!rods || !rods->banks.empty(), "write_output: rod output present without rod banks");
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
@@ -719,6 +788,9 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
                "write_output: the run has no output to write");
     NTS_ASSERT(record.classification.valid == (status == ExitStatus::valid),
                "write_output: classification valid flag disagrees with the exit status");
+    NTS_ASSERT(boron_search.has_value() == record.critical_boron.search,
+               "write_output: the boron search result and the record's critical boron setting "
+               "disagree");
 
     const std::filesystem::path directory =
         file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
@@ -742,6 +814,9 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         }
         if (thermal_hydraulics) {
             write_thermal_hydraulics(output, reactor, *thermal_hydraulics);
+        }
+        if (boron_search) {
+            write_critical_boron(output, *boron_search);
         }
         write_run_record(output, record, thermal_hydraulics, rods);
         output.close();

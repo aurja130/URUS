@@ -19,6 +19,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -204,6 +205,15 @@ struct CouplingOptions {
     std::int64_t clad_rings = 4;            // >= 1: radial clad nodes (TM §14)
 };
 
+// The critical boron options (§8, TM §6.3). Defaults are those of the contract.
+struct CriticalBoronOptions {
+    bool search = false;            // critical_boron_search 1: the boron is the unknown
+    double target_eigenvalue = 1.0; // k_target, > 0
+    double worth_estimate = 1.0e-4; // w, decrease of k_eff per ppm, > 0
+    double step_limit_ppm = 500.0;  // ΔC_max, ppm, > 0 [OURS]
+    double tolerance_ppm = 0.05;    // ε_B, ppm, > 0
+};
+
 // ----- The problem -------------------------------------------------------------------------
 
 // The four input documents (§2), in the order of the problem input's root table.
@@ -224,7 +234,8 @@ struct ProblemInput {
     ControlSignals control_signals;   // the control signals document (§9)
     SolverOptions solver_options;     // the settings document (§8)
     CouplingOptions coupling_options; // the settings document (§8)
-    bool allow_table_clamps = false;  // the settings document (§8)
+    CriticalBoronOptions critical_boron; // the settings document (§8)
+    bool allow_table_clamps = false;     // the settings document (§8)
 };
 
 // Input composition c is composition `composition` of library.composition_sets[set].
@@ -238,6 +249,13 @@ struct Problem {
     NodalLibrary library;
     std::vector<BoundComposition> compositions; // per input composition
 };
+
+// The boron search range [C_lo, C_hi] in ppm (§7, TM §6.3): C_lo the largest first point and
+// C_hi the smallest last point of the boron axes of the composition sets that `compositions`
+// bind; a set without a boron axis does not restrict it. Absent when no bound set has a boron
+// axis. C_lo > C_hi is returned as is (an input error of §10 item 14).
+[[nodiscard]] std::optional<std::array<double, 2>>
+boron_search_range(const NodalLibrary& library, std::span<const BoundComposition> compositions);
 
 // Reads the problem input and its library and checks every rule of contract §10; all
 // failures are returned together.

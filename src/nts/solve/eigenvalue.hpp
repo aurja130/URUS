@@ -26,6 +26,15 @@
 
 namespace nts {
 
+// One step of the critical boron search (TM §6.3) reported by the hook: the boron C^(n) after
+// the step, ΔC = C^(n) − C^(n−1), k_n − k_target and the boron test.
+struct BoronStepRecord {
+    double boron_ppm = 0.0;
+    double boron_change_ppm = 0.0;
+    double eigenvalue_deviation = 0.0;
+    bool converged = false; // the boron test (TM §6.3) passed
+};
+
 // The convergence state of one eigenvalue solve (output contract §6, `convergence/`).
 // The changes are dimensionless.
 struct ConvergenceState {
@@ -62,6 +71,9 @@ struct ConvergenceState {
     // TM §4.7, fundamental-mode check: entries of the returned flux (both groups, every node)
     // that are not positive (≤ 0 or not finite).
     std::int64_t non_positive_flux_entries = 0;
+    // TM §6.3: boron steps run by the hook and the last one (zero when none).
+    std::int64_t boron_steps = 0;
+    BoronStepRecord boron_step;
     // The solve stopped because the fission source stayed non-positive at a fissile node after
     // the positivity continuation (safeguarded rule); `outer_iterations` names the iteration.
     bool fission_source_not_positive = false;
@@ -69,6 +81,9 @@ struct ConvergenceState {
     // positive and finite (in practice under PARCS's rule); `outer_iterations` names the
     // iteration, and k and the flux are those of the iteration before.
     bool eigenvalue_not_positive = false;
+    // TM §6.3: the critical boron search ended with the range-end stop; set by the search's
+    // driver, not by solve_eigenvalue. boron_step.boron_ppm is then the range end.
+    bool boron_range_end_stop = false;
 };
 
 // One coupled pass (TM §18.2 step 3) reported by the hook: the field changes of TM §18.2 step 4.
@@ -87,14 +102,18 @@ struct NodalUpdate {
     // false: no D̂ update (finite differences in a coupled solve); `record` is then ignored.
     bool coupling_corrections_updated = true;
     std::optional<CoupledPassRecord> coupled_pass = std::nullopt; // when the hook ran a pass
-    bool stop = false; // the hook failed: the solve ends not converged
+    std::optional<BoronStepRecord> boron_step = std::nullopt;     // when the hook ran a boron step
+    bool stop = false; // the hook failed or the search stopped: the solve ends not converged
 };
 
 // Performs the nodal update for the flux (unknown_index layout, sign normalised) and eigenvalue
 // k_eff of the current outer iteration, and returns its result: the update of D̂ and, in a coupled
-// solve, the coupled pass (TM §18.2 step 3) with the rebuilt system. Called at each nodal-update
-// point of solve_eigenvalue (TM §6.1); a result with `stop` ends the solve.
-using NodalUpdateHook = std::function<NodalUpdate(std::span<const double> flux, double k_eff)>;
+// solve, the coupled pass (TM §18.2 step 3), and with the critical boron search the boron step
+// (TM §6.3), with the rebuilt system. `tests_held`: TM Eq. (4.10) held at this outer iteration.
+// Called at each nodal-update point of solve_eigenvalue (TM §6.1); a result with `stop` ends the
+// solve.
+using NodalUpdateHook =
+    std::function<NodalUpdate(std::span<const double> flux, double k_eff, bool tests_held)>;
 
 // What one outer iteration reports to an observer (tests of TM Eqs. (4.11)-(4.12)).
 // `shifted_eigenvalue` is +inf for an unshifted iteration. The bounds are the bracket of the
@@ -140,17 +159,18 @@ struct EigenvalueSolution {
 // Without `nodal_update` (finite-difference kernel, TM §4.6): stops when all three tests hold
 // (converged) or after options.outer_iteration_limit iterations (not converged).
 //
-// With `nodal_update` (nodal kernels, TM §6.1): after each outer iteration, if the tests hold
-// and the previous iteration was a nodal update whose coupled pass, if it ran one, had its fields
-// converged, the solve is converged. If the tests hold otherwise, or if nodal_update_period outer
-// iterations have passed since the start or the last update, the hook is called. Its result
-// updates the counts and the correction change when coupling_corrections_updated, records a
-// coupled pass when one is present (its fields_converged decide the next convergence test; the
-// fissile node set must not change, and the bracket is evaluated on the pass's F at the current
-// flux), and rebuilds the system; `stop` ends the solve not converged, with the system and the
-// rebuilt matrix left as they were. The outer iteration limit counts all iterations; reaching it
-// ends the solve not converged, also right after an update. The residual uses the last system,
-// returned as final_system.
+// With `nodal_update` (nodal kernels, TM §6.1; any kernel in a coupled solve or a critical boron
+// search): after each outer iteration, if the tests hold and the previous iteration was a nodal
+// update whose coupled pass, if it ran one, had its fields converged and whose boron step, if it
+// ran one, passed the boron test, the solve is converged. If the tests hold otherwise, or if
+// nodal_update_period outer iterations have passed since the start or the last update, the hook is
+// called with tests_held = the tests of this iteration. Its result updates the counts and the
+// correction change when coupling_corrections_updated, records a coupled pass and a boron step
+// when present (they decide the next convergence test; the fissile node set must not change, and
+// the bracket is evaluated on the new F at the current flux), and rebuilds the system; `stop` ends
+// the solve not converged, with the system and the rebuilt matrix left as they were. The outer
+// iteration limit counts all iterations; reaching it ends the solve not converged, also right
+// after an update. The residual uses the last system, returned as final_system.
 // Products with M and F run in row blocks and every inner product, norm and largest change is a
 // deterministic reduction (vector_block_size entries per block) on `parallelism`'s threads; the
 // solution and convergence state are bit-for-bit the same for every thread count.

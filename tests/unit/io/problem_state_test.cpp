@@ -5,24 +5,29 @@
 // Checks 8 and 10 of the problem input (docs/contracts/problem_input.md §7 and §8), and the
 // table-clamp rule of check 12 (§10) as it applies to the operating state.
 
+#include "nts/common/diagnostic.hpp"
 #include "nts/io/problem.hpp"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "library_fixture.hpp"
 #include "problem_fixture.hpp"
 #include "problem_test_support.hpp"
 
 namespace {
 
+using nts::Diagnostics;
 using nts::KernelChoice;
 using nts::NodeState;
 using nts::OperatingState;
@@ -32,13 +37,18 @@ using nts::TransverseLeakage;
 using nts::WielandtShiftRule;
 using nts::test::all_text;
 using nts::test::expect_one;
+using nts::test::FixtureAxis;
 using nts::test::FixtureDataset;
+using nts::test::FixtureGroup;
+using nts::test::FixtureSet;
 using nts::test::FixtureType;
 using nts::test::float64_array;
 using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::integer_scalar;
+using nts::test::make_valid_fixture;
+using nts::test::make_valid_fixture_on_axes;
 using nts::test::ProblemTest;
 using nts::test::string_array;
 using nts::test::string_scalar;
@@ -675,6 +685,235 @@ TEST_F(SolverOptionsTest, ReadsAllowTableClampsZeroAsDisallowed) {
     set_option("allow_table_clamps", integer_scalar(0));
     const Problem loaded = accepted();
     EXPECT_FALSE(loaded.input.allow_table_clamps);
+}
+
+// ----- Critical boron search: settings (§8), item 13 and item 14 (§10) -------------------------
+
+constexpr std::array<std::string_view, 4> search_float_options{
+    "target_eigenvalue", "boron_worth_estimate", "boron_step_limit", "boron_tolerance"};
+
+// A set of make_valid_fixture on the given boron points, under `name`.
+FixtureSet named_set(std::string name, std::vector<double> boron_points) {
+    FixtureSet set = make_valid_fixture(2, std::move(boron_points)).sets.front();
+    set.name = std::move(name);
+    return set;
+}
+
+// A set of make_valid_fixture without a boron axis, under `name`.
+FixtureSet set_without_boron(std::string name) {
+    const FixtureAxis fuel{.name = "fuel_temperature", .units = "K", .points = {600.0, 900.0}};
+    FixtureSet set = make_valid_fixture_on_axes({fuel}).sets.front();
+    set.name = std::move(name);
+    return set;
+}
+
+class BoronSearchTest : public StateTest {
+protected:
+    // Makes the library hold `sets` and binds composition c to set `set_names[c]`, "fuel".
+    void bind_compositions(std::vector<FixtureSet> sets, std::vector<std::string> set_names) {
+        library().sets = std::move(sets);
+        FixtureGroup& compositions = reactor().groups["compositions"];
+        compositions.datasets["library_set"] = string_array(std::move(set_names));
+        compositions.datasets["library_composition"] = string_array({"fuel", "fuel"});
+    }
+
+    void enable_search() { set_option("critical_boron_search", integer_scalar(1)); }
+
+    // The feedback 1 problem: the feedback switch, the thermal-hydraulic description and the
+    // coupled operating state.
+    void make_feedback() {
+        set_option("feedback", integer_scalar(1));
+        nts::test::add_thermal_hydraulics(reactor());
+        nts::test::make_feedback_operating_state(operating_state());
+    }
+};
+
+TEST_F(BoronSearchTest, AcceptsTheDefaultsOfTheCriticalBoronSettings) {
+    const Problem loaded = accepted();
+    const auto& options = loaded.input.critical_boron;
+    EXPECT_FALSE(options.search);
+    EXPECT_DOUBLE_EQ(options.target_eigenvalue, 1.0);
+    EXPECT_DOUBLE_EQ(options.worth_estimate, 1e-4);
+    EXPECT_DOUBLE_EQ(options.step_limit_ppm, 500.0);
+    EXPECT_DOUBLE_EQ(options.tolerance_ppm, 0.05);
+}
+
+TEST_F(BoronSearchTest, RejectsANonPositiveOrNonFiniteSearchFloat) {
+    for (const std::string_view name : search_float_options) {
+        for (const double value : {0.0, -1.0, not_a_number, infinity_value}) {
+            SCOPED_TRACE(name);
+            SCOPED_TRACE(value);
+            set_option(name, number(value));
+            expect_one(rejected(), option_location(name), "is not finite and positive");
+            clear_option(name);
+        }
+    }
+}
+
+TEST_F(BoronSearchTest, RejectsACriticalBoronSearchOtherThanZeroOrOne) {
+    for (const std::int64_t value : {-1, 2}) {
+        SCOPED_TRACE(value);
+        set_option("critical_boron_search", integer_scalar(value));
+        expect_one(rejected(), "/settings/critical_boron_search", "is not 0 or 1");
+        clear_option("critical_boron_search");
+    }
+}
+
+// Item 13 checks boron against each composition set's axis only while the search is off.
+TEST_F(BoronSearchTest, BoronBelowTheAxisIsCheckedOnlyWhileTheSearchIsOff) {
+    bind_compositions({named_set("wide", {0.0, 2500.0}), named_set("narrow", {100.0, 2000.0})},
+                      {"wide", "narrow"});
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    EXPECT_TRUE(all_text(rejected()).contains("below the first point"));
+
+    enable_search();
+    const Diagnostics diagnostics = rejected();
+    EXPECT_FALSE(all_text(diagnostics).contains("below the first point"));
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/boron",
+                               "is below the lower end C_lo = 100 ppm"));
+}
+
+TEST_F(BoronSearchTest, RequiresABoronAxisAmongTheBoundCompositionSets) {
+    bind_compositions({set_without_boron("first"), set_without_boron("second")},
+                      {"first", "second"});
+    enable_search();
+    expect_one(rejected(), "/settings/critical_boron_search",
+               "no boron axis among the composition sets the input compositions bind; the "
+               "critical boron search needs one");
+}
+
+TEST_F(BoronSearchTest, RejectsAnEmptyBoronRangeAcrossDisjointSets) {
+    bind_compositions({named_set("low", {0.0, 500.0}), named_set("high", {1000.0, 2000.0})},
+                      {"low", "high"});
+    enable_search();
+    EXPECT_TRUE(has_diagnostic(rejected(), "/settings/critical_boron_search",
+                               "C_lo 1000 ppm is above C_hi 500 ppm: the boron axes of the "
+                               "composition sets leave no range"));
+}
+
+TEST_F(BoronSearchTest, RejectsAStartingBoronOutsideTheSearchRange) {
+    bind_compositions({named_set("only", {100.0, 2000.0})}, {"only", "only"});
+    enable_search();
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "50 ppm is below the lower end C_lo = 100 ppm of the boron search range "
+               "[100, 2000] ppm");
+    operating_state().datasets["boron"] = float64_scalar(2500.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "2500 ppm is above the upper end C_hi = 2000 ppm of the boron search range "
+               "[100, 2000] ppm");
+}
+
+TEST_F(BoronSearchTest, RequiresAScalarStartingBoronWhileTheSearchIsOn) {
+    bind_compositions({named_set("only", {0.0, 1000.0})}, {"only", "only"});
+    enable_search();
+    operating_state().datasets["boron"] = position_array(position_values(500.0), "ppm");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/operating_state/boron", "is not a scalar"));
+}
+
+TEST_F(BoronSearchTest, BoronSearchRangeIsTheIntersectionOfTheBoronAxes) {
+    bind_compositions({named_set("wide", {0.0, 2500.0}), named_set("narrow", {100.0, 2000.0})},
+                      {"wide", "narrow"});
+    const Problem loaded = accepted();
+    const std::optional<std::array<double, 2>> range =
+        nts::boron_search_range(loaded.library, loaded.compositions);
+    if (!range) {
+        FAIL() << "no boron search range";
+    }
+    EXPECT_DOUBLE_EQ((*range)[0], 100.0);
+    EXPECT_DOUBLE_EQ((*range)[1], 2000.0);
+}
+
+// The start boron is checked although the composition map is unusable: the map error and the
+// item 14 error are both reported.
+TEST_F(BoronSearchTest, ChecksTheStartingBoronWhileTheMapIsUnusable) {
+    bind_compositions({named_set("only", {100.0, 2000.0})}, {"only", "only"});
+    enable_search();
+    geometry().datasets["composition_map"].numbers[0] = -2.0;
+    operating_state().datasets["boron"] = float64_scalar(2500.0, "ppm");
+    const Diagnostics diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/geometry/composition_map",
+                                     "position (0, 0, 0)", "value -2 is below -1"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/boron",
+                               "2500 ppm is above the upper end C_hi = 2000 ppm of the boron "
+                               "search range [100, 2000] ppm"))
+        << all_text(diagnostics);
+}
+
+// With feedback 1 the inlet boron is the start boron: below the range it is reported at its
+// location, and the item 13 check of the first point does not apply while the search is on.
+TEST_F(BoronSearchTest, ChecksTheInletBoronOfAFeedbackProblemAgainstTheRange) {
+    make_feedback();
+    bind_compositions({named_set("wide", {0.0, 2500.0}), named_set("narrow", {100.0, 2000.0})},
+                      {"wide", "narrow"});
+    enable_search();
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "50 ppm is below the lower end C_lo = 100 ppm of the boron search range "
+               "[100, 2000] ppm");
+}
+
+// Table clamps may be allowed, yet the start boron is still checked against the range (§10 item
+// 14).
+TEST_F(BoronSearchTest, ChecksTheStartingBoronWhileTableClampsAreAllowed) {
+    bind_compositions({named_set("only", {100.0, 2000.0})}, {"only", "only"});
+    enable_search();
+    set_option("allow_table_clamps", integer_scalar(1));
+    operating_state().datasets["boron"] = float64_scalar(50.0, "ppm");
+    expect_one(rejected(), "/operating_state/boron",
+               "50 ppm is below the lower end C_lo = 100 ppm of the boron search range "
+               "[100, 2000] ppm");
+}
+
+// The range is the intersection of the boron axes of the bound sets; a set without a boron axis
+// does not take part.
+TEST_F(BoronSearchTest, TakesTheRangeFromTheSetsThatHaveABoronAxis) {
+    bind_compositions({set_without_boron("first"), named_set("second", {100.0, 2000.0})},
+                      {"first", "second"});
+    enable_search();
+    const Problem loaded = accepted();
+    EXPECT_TRUE(loaded.input.critical_boron.search);
+    const std::optional<std::array<double, 2>> range =
+        nts::boron_search_range(loaded.library, loaded.compositions);
+    if (!range) {
+        FAIL() << "no boron search range";
+    }
+    EXPECT_DOUBLE_EQ((*range)[0], 100.0);
+    EXPECT_DOUBLE_EQ((*range)[1], 2000.0);
+}
+
+TEST_F(BoronSearchTest, ReadsTheCriticalBoronSearchMembers) {
+    set_option("target_eigenvalue", number(0.99));
+    set_option("boron_worth_estimate", number(2e-4));
+    set_option("boron_step_limit", number(300.0));
+    set_option("boron_tolerance", number(0.01));
+    const Problem loaded = accepted();
+    const auto& options = loaded.input.critical_boron;
+    EXPECT_DOUBLE_EQ(options.target_eigenvalue, 0.99);
+    EXPECT_DOUBLE_EQ(options.worth_estimate, 2e-4);
+    EXPECT_DOUBLE_EQ(options.step_limit_ppm, 300.0);
+    EXPECT_DOUBLE_EQ(options.tolerance_ppm, 0.01);
+}
+
+// With no boron axis among the bound sets the item 14 range error is reported, and an unusable
+// start boron is still reported by item 11 at its location: the start check is skipped, so the
+// two errors are the only ones.
+TEST_F(BoronSearchTest, ReportsAMissingBoronAxisWhileTheStartingBoronIsUnusable) {
+    bind_compositions({set_without_boron("first"), set_without_boron("second")},
+                      {"first", "second"});
+    enable_search();
+    operating_state().datasets["boron"] = float64_scalar(-1.0, "ppm");
+    const Diagnostics diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(
+        has_diagnostic(diagnostics, "/operating_state/boron", "is not finite and non-negative"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/critical_boron_search",
+                               "no boron axis among the composition sets the input compositions "
+                               "bind; the critical boron search needs one"))
+        << all_text(diagnostics);
 }
 
 } // namespace

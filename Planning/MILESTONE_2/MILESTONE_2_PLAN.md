@@ -664,18 +664,82 @@ that rod cusping is uncorrected (P4). Every problem input error of contract §10
 
 ### 2.6 Critical boron
 
-**State.** Not started. May start now (Proposal 2 adopted 2026-12-17); closes on the development
-library of DM1.3.
+**State.** Done 2026-12-17 on `milestone-2.6` (from `milestone-2`), merged into `milestone-2`;
+contract frozen 2026-12-17 and amended at review in text only (problem input §10 items 11 and
+14, output §6 `coupled_convergence/`; ledger in §9). Measured at close (verification tolerances
+ε_k 1e-12, ε_B 1e-8 ppm, every search converged or ending in the range-end stop as designed):
+the infinite medium within 1e-9 ppm of the closed form on its three in-axis rows with finite
+differences, NEM and the hybrid kernel, its two out-of-axis rows stopping exactly at the lower
+and upper end; pure ANM left out of the infinite medium (§9, awaiting the Captain) and run on
+the heterogeneous case, bit-identical at one and four threads; consistency |k − k_target| ≤
+1e-10 on the verification core with `feedback` 0 and 1 and on the second core with `feedback`
+1, the found boron independent of the start and the worth estimate within 1e-6 ppm. BEAVRS hot
+zero power on the development library (code-path exercise, production tolerances): 962.17 ppm
+after 11 steps, k 0.9999989966 converged in 47 outer iterations, 11 coupled passes, no table
+clamp (BENCHMARKS, Critical boron search).
 
 **Builds.** `CriticalBoron` (TM §6.3): the secant step (6.1) at each nodal or thermal-hydraulic
 update, no outer iterations of its own; the second start point from an input boron-worth
-estimate, the step limit, a result clamped to the library's boron range reported as an error;
-the added tests |k − k_target| < ε_k and |ΔC_B| < ε_B. Settings gain the search switch,
-k_target (default 1), the worth estimate and the step limit; output gains the critical boron
-and the search history.
+estimate, the step limit, the search kept in the library's boron range and a critical boron
+beyond it reported as not converged; the added tests |k − k_target| < ε_k and |ΔC_B| < ε_B.
+Settings gain the search switch, k_target (default 1), the worth estimate, the step limit and
+ε_B; output gains the critical boron and the search history.
 
-**Acceptance.** The boron cases of §5 on verification problems and the second core; BEAVRS
-hot zero power on the development library as a code-path exercise.
+**Contract.** The file formats are frozen in the contracts; the engine interfaces below. TM
+§6.3 amended at this freeze: the search range, the slope rule, the step limit and clamp, the
+boron test and where it ends the solve, the range-end stop and how the boron reaches the node
+states with and without feedback [OURS]. "A result clamped to the library's boron range
+reported as an error" became the range-end stop with exit status 3: a clamped boron is never
+used, and the output of the stop names the end, which a rejected run could not.
+
+- Problem input format version 3, additive (`docs/contracts/problem_input.md` §7, §8, §10,
+  written at this freeze): the critical boron options `critical_boron_search` (0/1, default 0),
+  `target_eigenvalue` (default 1), `boron_worth_estimate` (per ppm, default 1e-4),
+  `boron_step_limit` (ppm, default 500 [OURS]) and `boron_tolerance` (ppm, default 0.05; 1e-8
+  in verification runs, §2.1). With the search on, `boron` is a scalar start point with
+  `feedback` 0 and 1, inside the boron search range [C_lo, C_hi] of the bound sets whatever
+  `allow_table_clamps` is: validation item 14. The engine types (`src/nts/io/problem.hpp`):
+  `CriticalBoronOptions { bool search; double target_eigenvalue, worth_estimate,
+  step_limit_ppm, tolerance_ppm; }` in `ProblemInput::critical_boron`, and
+  `boron_search_range(library, compositions)` → `std::optional<std::array<double, 2>>`
+  (ppm; empty without a boron axis).
+- Eigenvalue solve (`src/nts/solve/eigenvalue.hpp`): `NodalUpdateHook` gains `bool
+  tests_held`, whether (4.10) held at the outer iteration of the update; `NodalUpdate` gains
+  `std::optional<BoronStepRecord> boron_step` (`boron_ppm`, `boron_change_ppm`,
+  `eigenvalue_deviation`, `converged`); with a step, (4.10) ends the solve only directly after
+  an update whose step passed, and whose coupled pass, when there is one, met the field test.
+  `ConvergenceState` gains the last step's record and the step count. The fission source is
+  refreshed after an update with a coupled pass or a boron step.
+- Search (`src/nts/couple/critical_boron.hpp`, new): `CriticalBoronSearch`, built from the
+  options, the range and the start; `step(k_eff, tests_held, fields_converged)` returns the
+  next boron, the record and whether the range-end stop applies; `result()` gives the boron,
+  the range, the history (per step the boron in effect, k, the next boron, the rule `worth
+  estimate` or `secant`, the step limit and the range clamp) and the stop.
+  `solve_critical_boron_stated(problem, parallelism)` runs the search with `feedback` 0 and
+  returns the steady state, the final cross sections, the node states at the found boron and
+  the search result.
+- Coupled steady state (`src/nts/couple/coupled_steady_state.hpp`): with the search on, the
+  boron of every node state becomes the search's after every thermal-hydraulic solve and at
+  the start; `CoupledSteadyState` gains `std::optional<CriticalBoronResult> boron_search`.
+- Output format version 3, additive (`docs/contracts/output.md` §5b, §6): the root group
+  `critical_boron/`, `methods/boron_search`, the options, the reason of the range-end stop and
+  the meaning of `converged`; `classify_run` and `write_output` take the search result.
+- Problem input writer (`tools/inputs/problem_input.py`): `CriticalBoronOptions` in the
+  settings document. Second core (`tools/inputs/second_core.py`): `--critical-boron` on every
+  case. BEAVRS on the development library (`tools/inputs/beavrs_lattice.py`, new) [OURS]: the
+  15 × 15 core at the library's assembly pitch, 17 equal layers over the heated length of the
+  present library's tally mesh, vacuum faces and no reflector, each fuel assembly the set
+  `beavrs_assemblies` composition of its enrichment and burnable-absorber pattern from the
+  BEAVRS package, all rods out, hot zero power coupled with the search on from 975 ppm.
+- Non-goals: a boron search with xenon (2.7); search in transients (milestone 3); a
+  non-uniform boron; any change of the boron axes or of the library.
+
+**Acceptance.** The boron cases of §5 on verification problems and the second core: the
+infinite medium against its closed form with `feedback` 0 and every kernel; the consistency
+case on the verification core with `feedback` 0 and 1 and on the second core with `feedback` 1.
+Every problem input error of contract §10 item 14 exercised, and the range-end stop. BEAVRS
+hot zero power on the development library as a code-path exercise: a recorded run with its
+convergence state, no gate.
 
 ### 2.7 Equilibrium xenon and samarium
 
@@ -757,7 +821,7 @@ production ones; every result carries its convergence state.
 | Fully inserted bank | Second core, bank `AIC` at step 0, against `second_core_rodded_map` (the rodded composition in the map) | Bit-identical k, fluxes, node states and convergence state | Same cross sections, same solve. Added at the 2.5 freeze: bit identity holds at any tolerances, so the production ones are used |
 | Withdrawn banks | Second core with both banks at step 200 against the same core without banks (`--no-rod-banks`) | Bit-identical k, fluxes, node states and convergence state | Added at the 2.5 freeze: a withdrawn bank leaves every fuel node unrodded, and the rods change no other code path |
 | k against bank position | Second core at the production tolerances, bank `AIC` from step 100 to 60 in steps of 5 (tip 170 to 110 cm, through layers 5 and 6), `B4C` at 200 | k non-increasing with insertion; the cusp note present exactly at the positions with the tip inside a node (not steps 60, 80, 100), no tolerance on its size | P4: the cusping error is known and uncorrected until milestone 5. Successive positions differ by tens of pcm [INFERENCE], far above ε_k = 5e-6 |
-| Critical boron, infinite medium | Closed form: k∞ linear in Σ_a(C_B), library data linear in boron | 1e-9 ppm | Multilinear tables reproduce linear data exactly (milestone 1 §5); ε_B = 1e-8 ppm |
+| Critical boron, infinite medium | Closed form: k∞ linear in Σ_a(C_B), library data linear in boron | 1e-9 ppm | Multilinear tables reproduce linear data exactly (milestone 1 §5); the test data make the worth ≥ 1e-2 per ppm at a root inside the axis, so ε_k = 1e-12 bounds the boron error near 1e-10 ppm (ε_B = 1e-8 ppm bounds the last step, not the error); a root below or above the axis must stop exactly at that end (added 2026-12-17) |
 | Critical boron, consistency | A fixed-boron run at the found concentration | |k − k_target| ≤ 1e-10; the found C_B independent of start and worth estimate within 1e-6 ppm | 100 × ε_k and 100 × ε_B |
 | Equilibrium xenon and samarium | (10.3) evaluated in the reference script from the run's node fluxes and data | 1e-12 relative per node | Closed form |
 | Xenon feedback, infinite medium | Scalar root of k∞(N_Xe(φ(P))) = k at a given power, reference script at 1e-14 | 1e-10 in k | 100 × ε_k |
@@ -859,6 +923,11 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-07 | Code and physics test split done. One reviewer: no code or configuration blocker; B1 (the `InputWriter` row of `CODE.md` missing the two verification-core rod cases) fixed; notes N1 (rejected: `PhysicsSuite` is cited on all six rows with physics tests), N2 (README fixed: the `physics` preset documented), N3 (the 2026-12-07 scope record superseded by this receipt), N4 (`CoupledSteadyStateVerification.ThreadCountDoesNotChangeTheResult` now declares 8 threads). Physics suite (`ctest --preset physics`, release-gcc): 23/23 passed in 33.5 s wall. Local CI: 14 steps passed in 696.8 s, 1665 code tests in each preset (was 1258.1 s). `LocalCi`, `PhysicsSuite`, `Tooling` implemented. |
 | 2026-12-15 | 2.8 Builds: the BEAVRS core map uses the library frame and names the rotated compositions of C31-06 and C31-15 (DM1 decision of 2026-12-15, library contract §7.5). |
 | 2026-12-17 | Proposal 2 adopted by the Captain: 2.6 and 2.7 are built and verified on verification problems, the second core and the development library of DM1.3 before DM1 closes; their BEAVRS runs are code-path exercises on that library; only 2.8 waits for DM1 closed and the DM2 node references. Project plan §3 Milestone 2 Prerequisites changed and recorded in its §7. |
+| 2026-12-17 | 2.6 started on `milestone-2.6` (from `milestone-2`); contract frozen (§3 2.6), TM §6.3 amended. Freeze-time changes: a critical boron beyond the library's boron range stops the solve not converged at the range end (exit status 3) instead of being reported as a clamped result; ε_B joins the settings; §5 infinite-medium row: the tolerance rests on the worth of the test data, not on ε_B. |
+| 2026-12-17 | 2.6 review round 1 (three reviewers, snapshot `108cb55`): engine and input/output approve with notes, tests request changes (blocker F1); findings and corrections in the 2.6 review ledger below. Problem input contract §10 items 11 and 14 and output contract §6 `coupled_convergence/` clarified, text only (IO-N1, IO-N2, EN-N1). §5 infinite-medium row gains a critical boron above the axis (upper range-end stop). |
+| 2026-12-17 | 2.6 re-review of `ae2297c`: all three reviewers approve; two notes (IO-R2-1, T-R2-1) fixed, the first by contract text (problem input §10 item 14) and a test. |
+| 2026-12-17 | 2.6 implementation-time change, awaiting the Captain: pure ANM is left out of the infinite-medium case (§3 2.6 Acceptance says every kernel). In the infinite medium every node is exactly critical at convergence (λk∞ = 1), where the ANM response is singular (TM §5.8), and a nodal update there amplifies round-off into D̂; the hybrid kernel, which takes NEM near criticality, is the production treatment and runs the case; ANM runs the heterogeneous case. The `urus` search without feedback runs on a fixture library whose Σ_a2 alone depends on boron, target 0.85 (k 0.8784 at 0 ppm, 0.8465 at 500 ppm measured). |
+| 2026-12-17 | 2.6 closed: three reviewers approved `ae2297c` and the input/output reviewer the item-14 delta `14eaea9`; physics suite 25/25 on `ae2297c` (engine unchanged since); `python3 -m tools.ci.local_ci --changed-since febaa0b` on `14eaea9` passed all 14 steps in 833.4 s. State recorded in §3 2.6; merged into `milestone-2`. The nodes 2.6 built or changed `implemented`. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -958,3 +1027,23 @@ about 4.5e5 at full flow, 15.5 MPa.
 | N10 | §10 item 12 (units) (re-review, new) | A wrongly shaped `rod_bank_position` did not report its units | Units checked before the shape return | `RodTest.ReportsTheUnitsAndTheShapeOfRodBankPositions` | Fixed |
 | N11 | §3 2.5 Acceptance (re-review, new) | A bank group as an external link, a dataset named `0`, a missing bank dataset, a non-integer `rodded_composition` and `rod_banks` as a dataset untested | One test each | `RodTest.RejectsARodBankGroupThatIsAnExternalLink`, `RejectsADatasetNamedAsABankGroup`, `RejectsABankWithoutItsStepLength`, `RejectsARoddedCompositionThatIsNotAnIntegerDataset`, `RejectsRodBanksThatAreADataset` | Fixed |
 | N12 | §6a (Z, B ≥ 1), §10 items 10, 12 (re-review of `693b8cd`, new, nit) | With Z or B unknown, α of shape [0][2] or positions of shape [0] passed the rank check | First extent ≥ 1 required ("with n >= 1") | `RodTest.RejectsAnEmptyFluxWeightingFactorWithoutZones`, `RejectsEmptyRodBankPositionsWithoutTheBankCount` | Fixed |
+
+**2.6 review ledger** (review of `108cb55` and re-review of `ae2297c`; all new; none a scope expansion).
+
+| Id | Rule | Evidence | Correction | Regression test | Status |
+|---|---|---|---|---|---|
+| F1 | §3 2.6 Acceptance (consistency case on the verification core with `feedback` 0 and 1) | `feedback` 0 consistency ran only on a made-up 2×2×2 core; the `feedback` 0 branch of `urus` (found boron written to the node states) never ran | `feedback` 0 consistency on the verification core at the coupled node states; a `urus` run of the search without feedback on a fixture library whose boron acts through Σ_a2 only (the default fixture scales every quantity alike, so k does not depend on boron) | `CriticalBoronFeedback.StatedStatesWithoutFeedbackFindTheBoronOfTheTarget`, `UrusEndToEnd.CriticalBoronWithoutFeedbackRecordsTheFoundBoron` | Fixed |
+| F2 | TM §6.3 (boron test strict) | Both boundaries were met in one step, so one `<` turned `<=` survived | One boundary at a time | `CriticalBoronSearch.PassesOnlyWhenTheEigenvalueAndTheBoronStepAreWithinTolerance` | Fixed |
+| F3 | TM §6.3 (a clamp fails the boron test) | The clamp cases had \|Δk\| far above ε_k | Clamp with k and ΔC inside their tolerances | `CriticalBoronSearch.ClampActingFailsTheBoronTestEvenWithinTolerances` | Fixed |
+| F4 | §3 2.6 Acceptance (the range-end stop); ground rule (table bounds) | Only the lower-end stop ran | Upper-end stop in the unit test and an `above_range` reference row (C* 250.2 ppm on [0, 200]) | `CriticalBoronSearch.UpperRangeEndStopsWhenTheStepPointsBeyondIt`, `CriticalBoronReference.EveryRowAndKernelFindsTheAnalyticBoronOrStopsAtTheRangeEnd` | Fixed |
+| F5 | Problem input §7 (the boron never clamped by the tables) | The second-core boron runs accepted exit 4 | Exit 0 exactly | `SecondCoreEndToEnd.CriticalBoron*` | Fixed |
+| F6 | Coding standards (one rule, one place) | `beavrs_lattice.py` copied the core-module loader, the heated grids and the hydraulics builder of `beavrs.py` | Shared `core_module`, `heated_grids_between`, `thermal_hydraulics_of`; both writers' problems h5diff-identical before and after | `test_beavrs.py`, `test_beavrs_lattice.py` | Fixed |
+| F7 | — (note) | A failing feedback verification test left its temporary directory | Fixture with `TearDown` | — | Fixed |
+| F8 | §5 consistency row (independent of the start and the worth estimate) | With `feedback` 1 only the start was varied | Worth estimates 1e-4 and 5e-4 | `CriticalBoronFeedback.FoundBoronDoesNotDependOnTheWorthEstimate` | Fixed |
+| IO-N1 | Problem input §10 item 14 (skipped only on the library, a composition or `boron`) | With an unusable map the start was not checked | The start read independent of the map | `BoronSearchTest.ChecksTheStartingBoronWhileTheMapIsUnusable` | Fixed |
+| IO-N2 | Problem input §10 item 14 | A non-scalar `boron` is reported at item 11, as the reader meets it | Contract text: item 11 reports it | `RequiresAScalarStartingBoronWhileTheSearchIsOn` | Fixed (text) |
+| IO-T1–T4 | Ground rules (`feedback` 0 and 1; `allow_table_clamps`); §7, §8 | Feedback-1 start, clamps allowed, a set without a boron axis among others, the option members untested | One test each | `BoronSearchTest.ChecksTheInletBoronOfAFeedbackProblemAgainstTheRange`, `ChecksTheStartingBoronWhileTableClampsAreAllowed`, `TakesTheRangeFromTheSetsThatHaveABoronAxis`, `ReadsTheCriticalBoronSearchMembers` | Fixed |
+| EN-N1 | Output §6 `coupled_convergence/` (per-pass quantities of the last pass) | On a coupled range-end stop the stopping pass gives the field changes while the kept thermal-hydraulic state and D̂ are the previous pass's | Contract text states which pass each quantity describes | `SecondCoreEndToEnd.CriticalBoronBelowTheLibraryRangeStopsAtTheRangeEnd` (passes = nodal updates + 1) | Fixed (text) |
+| EN-N2 | Engineering (no needless copies) | `with_boron` copied the node states at every step | Boron set in place; `with_boron` removed. The one repeated cross-section evaluation at the start stays (one of about ten per search) | Existing boron tests | Fixed |
+| IO-R2-1 | Problem input §10 item 14 (re-review of `ae2297c`, new, note) | The text skipped all of item 14 on an unusable `boron`; the code skips only the start check, so a missing boron axis is still reported | Contract text: the start is checked only when `boron` is usable | `BoronSearchTest.ReportsAMissingBoronAxisWhileTheStartingBoronIsUnusable` | Fixed (text) |
+| T-R2-1 | — (re-review of `ae2297c`, new, note) | The worth-floor test skipped only `above_range` by name | Skips every root outside the axis | `test_boron_worth_at_in_range_critical_boron_is_at_least_one_hundredth_per_ppm` | Fixed |

@@ -84,7 +84,8 @@ TEST(NodalUpdateBracket, HybridBracketOnTheRebuiltMatrixContainsItsDominantEigen
 
         std::vector<CmfdSystem> rebuilt;
         const NodalUpdateHook hook = [&grid, &options, &coupling, &serial,
-                                      &rebuilt](std::span<const double> flux, double k_eff) {
+                                      &rebuilt](std::span<const double> flux, double k_eff,
+                                                bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(grid.reactor, grid.xs, options, flux, k_eff,
                                                         coupling, serial);

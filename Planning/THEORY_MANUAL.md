@@ -971,11 +971,39 @@ The eigenvalues are the partially converged ones available at each nodal or ther
 update; the search is synchronized with those updates and adds no outer iterations of its own.
 The boron concentration is uniform in the core at steady state.
 
-Details the PARCS manual leaves open [OURS]: the second starting point is the first one moved
-by an input estimate of the boron worth; the step is limited to an input maximum; the result
-is clamped to the boron range of the library and a clamped result is an error, not a
-solution. With the search active the test $|k_\text{eff}-k_\text{target}|<\varepsilon_k$ and a
-test on the last boron change are added to (4.10).
+Details the PARCS manual leaves open [OURS], frozen at milestone 2 sub-milestone 2.6
+(2026-12-17; the text before said only: a second start point moved by a worth estimate, a step
+limit, a clamped result an error, and the two added tests):
+
+- **Unknown and range.** One boron concentration $C_B$, the same at every node. The search
+  range is $[C_\text{lo},C_\text{hi}]$: $C_\text{lo}$ the largest first point and
+  $C_\text{hi}$ the smallest last point of the boron axes of the composition sets the input
+  compositions bind (a set without a boron axis does not depend on boron and does not
+  restrict). No such axis, or $C_\text{lo}>C_\text{hi}$, is an input error. The start
+  $C_B^{(0)}$ is the stated boron and must lie in the range.
+- **Steps.** The search steps at the update points of §6.1, with every kernel, finite
+  differences included. At step $n=1,2,\dots$ the boron in effect is $C_B^{(n-1)}$ and the
+  eigenvalue of the current outer iteration is $k_n$; the pair $(C_B^{(n-1)},k_n)$ is
+  recorded. The slope is $s=-w$ at $n=1$, with $w>0$ the input **boron worth estimate** (the
+  decrease of $k_\text{eff}$ per ppm); at $n\ge 2$ it is the secant of the two latest pairs,
+  $s=(k_n-k_{n-1})/(C_B^{(n-1)}-C_B^{(n-2)})$, used when it is finite and negative, else
+  $-w$. The step $\Delta C=(k_\text{target}-k_n)/s$, which is (6.1) when the secant is used,
+  is limited to $|\Delta C|\le\Delta C_\text{max}$ (the input **boron step limit**), and
+  $C_B^{(n)}$ is $C_B^{(n-1)}+\Delta C$ clamped to the range.
+- **Boron test.** A step passes when $|k_n-k_\text{target}|<\varepsilon_k$,
+  $|C_B^{(n)}-C_B^{(n-1)}|<\varepsilon_B$ and the range clamp did not act; $\varepsilon_k$ is
+  the eigenvalue tolerance of (4.10). With the search active, (4.10) ends the solve only at the
+  outer iteration directly after an update whose step passed and, in a coupled steady state,
+  whose coupled pass met the field test of §18.2 step 4.
+- **Range-end stop.** When $C_B^{(n-1)}$ is a range end, the unclamped $C_B^{(n)}$ lies beyond
+  that same end, the tests (4.10) held at the outer iteration of step $n$ and, in a coupled
+  steady state, the coupled pass of this update met the field test, the critical boron lies
+  outside the library's range: the solve stops not converged at that end.
+- **Node states.** In a coupled steady state the step is item 5 of §18.2 step 3: the boron of
+  every node, which (15.14) makes the inlet boron, becomes $C_B^{(n)}$. Without feedback the search
+  sets the boron of every stated node state and keeps their other fields; each update runs the
+  nodal update when a nodal kernel is chosen, then the step, then the cross sections and
+  $\tilde D$ at the new boron with $\hat D$ kept, and reassembles.
 
 ### 6.4 Other steady-state searches [OURS]
 

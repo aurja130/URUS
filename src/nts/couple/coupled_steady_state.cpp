@@ -6,7 +6,9 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/diagnostic.hpp"
+#include "nts/common/invariant.hpp"
 #include "nts/common/parallel.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
@@ -15,6 +17,7 @@
 #include "nts/xs/cross_section_model.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -97,11 +100,29 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     const CmfdSystem initial_system =
         assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
     std::optional<ThermalHydraulicFailure> failure;
+    // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
+    // stop ends the solve not converged.
+    struct SearchStop {
+        CoupledPassRecord pass;
+        BoronStepRecord boron;
+    };
+    std::optional<CriticalBoronSearch> search;
+    std::optional<SearchStop> stop;
+    if (problem.input.critical_boron.search) {
+        const std::optional<std::array<double, 2>> range =
+            boron_search_range(problem.library, problem.compositions);
+        NTS_ASSERT(range.has_value(), "the boron search needs a boron axis in the compositions");
+        NTS_ASSERT(problem.input.operating_state.core_conditions.has_value(),
+                   "the coupled solve needs the core conditions");
+        search.emplace(problem.input.critical_boron, options.eigenvalue_tolerance, *range,
+                       problem.input.operating_state.core_conditions->boron_ppm);
+    }
 
     // TM §18.2: each nodal-update point runs steps 1 to 4 and 6 of the coupled pass: the
     // coupling corrections, the node powers from the flux, the thermal-hydraulic solve, and
-    // the cross sections and D̃ at the new states. The field test follows the pass.
-    const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff) {
+    // the cross sections and D̃ at the new states. With the critical boron search the boron
+    // step follows the thermal hydraulics (TM §6.3). The field test follows the pass.
+    const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
         NodalUpdate update;
         if (options.kernel == KernelChoice::finite_difference) {
             update.coupling_corrections_updated = false;
@@ -138,6 +159,29 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
                                                                before.doppler_temperature_k) /
                                                           after.doppler_temperature_k);
         }
+        // TM §18.2 step 4: the coupled pass record of the field changes.
+        const CoupledPassRecord pass{
+            .moderator_density_change = moderator_change,
+            .doppler_temperature_change = doppler_change,
+            .fields_converged =
+                moderator_change <= field_tolerance && doppler_change <= field_tolerance,
+        };
+        update.coupled_pass = pass;
+        // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics; the boron of
+        // every node state is the search's, before the cross sections. The field changes above do
+        // not see the boron.
+        if (search.has_value()) {
+            const BoronStepOutcome outcome = search->step(k_eff, tests_held, pass.fields_converged);
+            update.boron_step = outcome.record;
+            if (outcome.range_end_stop) {
+                stop = SearchStop{.pass = pass, .boron = outcome.record};
+                update.stop = true;
+                return update;
+            }
+            for (NodeState& state : next->node_states) {
+                state.boron_ppm = search->boron_ppm();
+            }
+        }
         thermal = std::move(*next);
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
@@ -146,12 +190,6 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         rebuilt.d_hat = std::move(coupling.d_hat);
         coupling = std::move(rebuilt);
         update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
-        update.coupled_pass = CoupledPassRecord{
-            .moderator_density_change = moderator_change,
-            .doppler_temperature_change = doppler_change,
-            .fields_converged =
-                moderator_change <= field_tolerance && doppler_change <= field_tolerance,
-        };
         return update;
     };
 
@@ -159,13 +197,29 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     if (failure.has_value()) {
         return std::unexpected(std::move(*failure));
     }
+    if (stop.has_value()) {
+        // The solve does not record the update that stopped it: its pass and boron step are
+        // counted here.
+        ++eigen.convergence.coupled_passes;
+        eigen.convergence.moderator_density_change = stop->pass.moderator_density_change;
+        eigen.convergence.doppler_temperature_change = stop->pass.doppler_temperature_change;
+        eigen.convergence.fields_converged = stop->pass.fields_converged;
+        ++eigen.convergence.boron_steps;
+        eigen.convergence.boron_step = stop->boron;
+    }
     SteadyState steady =
         finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, initial_system,
                             std::move(eigen), parallelism);
+    std::optional<CriticalBoronResult> boron_search;
+    if (search.has_value()) {
+        steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;
+        boron_search = search->result();
+    }
     return CoupledSteadyState{
         .steady = std::move(steady),
         .cross_sections = std::move(cross_sections),
         .thermal_hydraulics = std::move(thermal),
+        .boron_search = std::move(boron_search),
     };
 }
 

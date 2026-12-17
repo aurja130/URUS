@@ -45,7 +45,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 0 | Valid result: converged, no table clamp | yes |
 | 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
-| 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6) | yes |
+| 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
 | 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node | no |
 
@@ -63,6 +63,7 @@ or 5 an existing `<output>` is left untouched.
 | `fields` | group | §5 |
 | `thermal_hydraulics` | group, present exactly when the setting `feedback` is 1 | §5 |
 | `rods` | group, present exactly when the reactor has rod banks | §5a |
+| `critical_boron` | group, present exactly when the setting `critical_boron_search` is 1 | §5b |
 | `run_record` | group | §6 |
 
 ## 4. Eigenvalue
@@ -101,7 +102,8 @@ core equals the thermal power of the operating state (TM §3.3):
 With exit status 3 the fields are those of the last outer iteration, scaled the same way.
 
 The four node-state fields (`doppler_temperature` to `boron`) are the node states the final
-cross sections were evaluated at: with `feedback` 0 the stated ones, with `feedback` 1 those of
+cross sections were evaluated at: with `feedback` 0 the stated ones, their boron replaced by
+the search's when `critical_boron_search` is 1 (§5b), with `feedback` 1 those of
 the last coupled pass (TM §18.2), computed from the node powers of the outer iteration that
 started that pass; at convergence they agree with `power` within the field and fission-source
 tolerances. The three rod temperatures hold NaN at reflector nodes (problem input contract
@@ -150,6 +152,32 @@ node's assembly position.
 `urus` also prints the cusping note, when there is one, on standard output after the
 eigenvalue.
 
+## 5b. Critical boron
+
+`/critical_boron/`, present exactly when the setting `critical_boron_search` is 1: the result
+and the history of the critical boron search (TM §6.3). Step n runs at the n-th nodal-update
+point; S is the number of steps.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `boron` | float64 scalar | `ppm` | C_B of the final cross sections: the last step's new boron C_B^(S), the stated start when no step ran; the critical boron when the run converged |
+| `target_eigenvalue` | float64 scalar | `1` | k_target as used |
+| `eigenvalue_deviation` | float64 scalar | `1` | k_S − k_target at the last step; NaN when no step ran |
+| `boron_change` | float64 scalar | `ppm` | C_B^(S) − C_B^(S−1); NaN when no step ran |
+| `boron_converged` | integer scalar | — | 1 when the last step passed the boron test (TM §6.3), else 0 |
+| `search_range` | float64 `[2]` | `ppm` | C_lo and C_hi (problem input contract §7) |
+| `search_steps` | integer scalar | — | S |
+| `stopped_at_range_end` | integer scalar | — | 1 when the search stopped at a range end (TM §6.3), else 0 |
+| `history/boron` | float64 `[S]` | `ppm` | C_B^(n−1), the boron in effect at step n |
+| `history/k_eff` | float64 `[S]` | `1` | k_n, the eigenvalue of the outer iteration of step n |
+| `history/next_boron` | float64 `[S]` | `ppm` | C_B^(n), after the step limit and the range clamp |
+| `history/rule` | string `[S]` | — | `worth estimate` or `secant`: the slope the step used |
+| `history/step_limited` | integer `[S]` | — | 1 when the step limit acted |
+| `history/range_clamp` | integer `[S]` | — | −1 when C_B^(n) was clamped to C_lo, 1 to C_hi, 0 when not clamped |
+
+`urus` prints `critical boron: <boron> ppm` with the steps, the last boron change and the
+eigenvalue deviation on standard output after the eigenvalue.
+
 ## 6. Run record
 
 `/run_record/` carries the attributes
@@ -158,7 +186,7 @@ eigenvalue.
 |---|---|---|
 | `valid` | integer | 1 for exit status 0, else 0 |
 | `exit_status` | integer | the exit status of §2: 0, 3 or 4 |
-| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: fission source not positive at outer iteration <i>`; `not converged: eigenvalue not positive at outer iteration <i>`; `not converged: adjoint outer iteration limit <n> reached`; `not converged: adjoint fission source not positive at outer iteration <i>`; `not converged: adjoint eigenvalue not positive at outer iteration <i>`; `not the fundamental mode: <n> non-positive flux entries` or `non-positive flux under coupling corrections: <n> non-positive flux entries` (the first when `m_matrix` holds, else the second); `not the fundamental mode: <n> non-positive adjoint flux entries` or `non-positive nodal adjoint: <n> non-positive adjoint flux entries` (the same, for the adjoint); or `converged with table clamps: <n> node-axis clamps` |
+| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: fission source not positive at outer iteration <i>`; `not converged: eigenvalue not positive at outer iteration <i>`; `not converged: adjoint outer iteration limit <n> reached`; `not converged: adjoint fission source not positive at outer iteration <i>`; `not converged: adjoint eigenvalue not positive at outer iteration <i>`; `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` (§5b); `not the fundamental mode: <n> non-positive flux entries` or `non-positive flux under coupling corrections: <n> non-positive flux entries` (the first when `m_matrix` holds, else the second); `not the fundamental mode: <n> non-positive adjoint flux entries` or `non-positive nodal adjoint: <n> non-positive adjoint flux entries` (the same, for the adjoint); or `converged with table clamps: <n> node-axis clamps` |
 
 and the groups below.
 
@@ -166,7 +194,7 @@ and the groups below.
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
-| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update, and with `feedback` 1 at the outer iteration directly after a coupled pass whose field test (TM §18.2 step 4) held; else 0 |
+| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update, and with `feedback` 1 at the outer iteration directly after a coupled pass whose field test (TM §18.2 step 4) held, and with `critical_boron_search` 1 directly after a nodal-update point whose boron step passed the boron test (TM §6.3); else 0 |
 | `outer_iterations` | integer | — | outer iterations done |
 | `inner_iterations` | integer | — | linear-solver iterations, summed over all outer iterations |
 | `nodal_updates` | integer | — | nodal updates done; 0 for the finite-difference kernel |
@@ -191,7 +219,12 @@ fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss
 
 **`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
 coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the
-last coupled pass; a maximum is over its channels or rods.
+last coupled pass; a maximum is over its channels or rods. On the range-end stop of the critical
+boron search (§5b) the stopping pass counts in `coupled_passes` and gives the field changes and
+`fields_converged`, while the solve keeps the thermal-hydraulic state and the cross sections of
+the pass before: the thermal-hydraulic quantities below are those of that kept state, and the
+stopping pass's coupling-correction update is not counted, so with a nodal kernel
+`coupled_passes` exceeds `convergence/nodal_updates` by one.
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
@@ -222,9 +255,10 @@ last coupled pass; a maximum is over its channels or rods.
 
 **`options/`**: every setting as used, one scalar dataset per setting of problem input
 contract §8 under the same name and type (`kernel`, `transverse_leakage`, `wielandt_shift_rule`,
-`initial_power_shape` and `inlet_flow_split` strings; `adjoint`, `allow_table_clamps` and
-`feedback` integers 0 or 1), whether it was given or defaulted, the coupling options included
-when `feedback` is 0. Settings carry no `units`.
+`initial_power_shape` and `inlet_flow_split` strings; `adjoint`, `allow_table_clamps`,
+`feedback` and `critical_boron_search` integers 0 or 1), whether it was given or defaulted, the
+coupling options included when `feedback` is 0 and the critical boron options when
+`critical_boron_search` is 0. Settings carry no `units`.
 
 **`methods/`**: scalar strings naming the methods used.
 
@@ -239,6 +273,7 @@ when `feedback` is 0. Settings carry no `units`.
 | `coupling` | `stated node states` with `feedback` 0; `Picard iteration of node powers and node states (TM §18.2)` with `feedback` 1 |
 | `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
 | `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
+| `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
 
 **`provenance/`**:
 
@@ -291,3 +326,5 @@ removed member) needs a new format version.
 | 2026-12-01 | Format version 2 kept, no dataset added (additive reason strings): `run_record` reasons `not converged: eigenvalue not positive at outer iteration <i>` and `not converged: adjoint eigenvalue not positive at outer iteration <i>`, exit status 3, for a solve stopped because TM Eq. (4.9) gave an eigenvalue that is not positive, which aborted the engine before (TM §4.4; milestone 1 plan §3 PostM1.10-x1). |
 | 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): exit status 5 (thermal-hydraulic failure, no output); `fields/` gains the node states always and the rod temperatures with `feedback` 1; the root group `thermal_hydraulics/` and `run_record/coupled_convergence/` with `feedback` 1; `convergence/converged` also requires the field test with `feedback` 1; `convergence/largest_coupling_correction_ratio`; `options/` holds every setting of problem input contract version 3; `methods/coupling` and `methods/inlet_flow_split`; `provenance/solve_wall_time`; `provenance/document_files` names the `operating_state` document; a reflector node with κΣ_f > 0 under `feedback` 1 is rejected with status 2. |
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the root group `rods/` (§5a), present exactly when the reactor has rod banks, with the bank positions, the rodded fractions, the flux weights and, when a node is partly rodded, the rod cusping note, which `urus` also prints; `methods/rod_mixing`. |
+| 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the root group `critical_boron/` (§5b), present exactly when the setting `critical_boron_search` is 1, with the critical boron, the boron test, the search range and the search history, which `urus` prints in short; `methods/boron_search`; the critical boron options under `options/`; with the search on, `convergence/converged` also needs a boron step that passed, and the reason `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` with exit status 3; with `feedback` 0 the `boron` field is the search's. A run without the search keeps its output bit for bit. |
+| 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |

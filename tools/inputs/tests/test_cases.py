@@ -222,3 +222,18 @@ def test_cli_writes_the_case_and_takes_the_library_as_given(tmp_path: Path) -> N
     assert problem.reactor.library.library_file == library
     assert (output / "operating_state.h5").is_file()
     assert (output / "settings.h5").is_file()
+
+
+def test_critical_boron_searches_from_a_start_inside_the_axis_without_feedback(
+    tmp_path: Path,
+) -> None:
+    problem = _write(tmp_path, "critical_boron")
+    assert problem.settings is not None
+    options = problem.settings.critical_boron_options
+    assert options.critical_boron_search is True
+    assert options.target_eigenvalue == cases.CRITICAL_BORON_TARGET_EIGENVALUE
+    assert options.boron_tolerance == cases.CRITICAL_BORON_TOLERANCE_PPM
+    assert problem.settings.coupling_options.feedback is False
+    assert _settings(problem).eigenvalue_tolerance == cases.VERIFICATION_EIGENVALUE_TOLERANCE
+    boron = problem.operating_state.operating_state.boron_ppm
+    assert 0.0 < boron < 1000.0  # strictly inside the boron axis [0, 1000] ppm of the fixture

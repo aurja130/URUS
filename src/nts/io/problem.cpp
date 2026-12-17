@@ -159,7 +159,7 @@ constexpr std::array<std::string_view, 2> composition_members{"library_set", "li
 constexpr std::array<std::string_view, 8> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
     "boron",         "system_pressure",     "inlet_temperature", "core_flow"};
-constexpr std::array<std::string_view, 28> settings_members{"kernel",
+constexpr std::array<std::string_view, 33> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -186,7 +186,12 @@ constexpr std::array<std::string_view, 28> settings_members{"kernel",
                                                             "direct_heating_fraction",
                                                             "doppler_weight",
                                                             "pellet_rings",
-                                                            "clad_rings"};
+                                                            "clad_rings",
+                                                            "critical_boron_search",
+                                                            "target_eigenvalue",
+                                                            "boron_worth_estimate",
+                                                            "boron_step_limit",
+                                                            "boron_tolerance"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
 constexpr std::array<std::string_view, 1> control_signals_members{"rod_bank_position"};
 constexpr std::array<std::string_view, 8> rod_bank_members{
@@ -1476,6 +1481,8 @@ constexpr NodeField boron_field{
 // The node-state fields, in the order of their values in NodeValues.
 constexpr std::array<NodeField, node_field_count> node_fields{
     doppler_field, density_field, moderator_temperature_field, boron_field};
+// The index of the boron field in node_fields and in NodeValues.
+constexpr std::size_t boron_index = 3;
 
 // The values of the node-state fields, in node order; each is filled only when its field is usable.
 using NodeValues = std::array<std::optional<std::vector<double>>, node_field_count>;
@@ -1516,11 +1523,13 @@ std::vector<double> node_values_of_array(Reporter& reporter, const std::string& 
 // checked always; an array's shape when the widths are usable (the dimensions are known); its
 // values at the node positions when the map is usable too (the nodes are known). The value of
 // each node, in node order, when the field and the map are usable and every value is valid;
-// nullopt otherwise.
+// nullopt otherwise. A usable scalar's value is set in `scalar_value` whether or not the map is.
 std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5::Group& group,
                                                    const std::string& path, const NodeField& field,
                                                    const GeometryUsability& geometry,
-                                                   const ReactorDescription& reactor) {
+                                                   const ReactorDescription& reactor,
+                                                   bool scalar_only,
+                                                   std::optional<double>& scalar_value) {
     const std::string name(field.name);
     const std::string location = child_location(path, name);
     const auto dataset = open_dataset(reporter, group, path, name);
@@ -1533,6 +1542,10 @@ std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5:
     }
     const std::vector<std::size_t> shape = dimensions(*dataset);
     const bool scalar = shape.empty();
+    if (scalar_only && !scalar) {
+        reporter.add(location, std::format("shape {} is not a scalar", join(shape)));
+        return std::nullopt;
+    }
     const bool shape_checked = !scalar && geometry.widths;
     bool shape_ok = true;
     if (shape_checked) {
@@ -1563,6 +1576,9 @@ std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5:
         if (!field.rule.holds(*value)) {
             reporter.add(location, field_message(field, *value));
             usable = false;
+        }
+        if (usable) {
+            scalar_value = value;
         }
         per_node.assign(reactor.node_count(), *value);
     } else {
@@ -1647,16 +1663,17 @@ std::optional<double> read_inlet_temperature(Reporter& reporter, const H5::Group
 
 // Check 10 (§7, feedback 1): the core conditions and the inlet boron. The core conditions are set
 // when all four are usable. The boron, a scalar, is returned at every node when it is usable and
-// the map is usable, for the library coverage check.
+// the map is usable, for the library coverage check; it is the start boron when it is usable.
 NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const std::string& path,
                               const GeometryUsability& geometry, const ReactorDescription& reactor,
-                              OperatingState& operating) {
+                              OperatingState& operating, std::optional<double>& start_boron) {
     const std::optional<double> pressure = read_system_pressure(reporter, group, path);
     const std::optional<double> inlet = read_inlet_temperature(reporter, group, path, pressure);
     const std::optional<double> flow =
         read_ruled_scalar(reporter, group, path, "core_flow", unit_kg_per_s, positive_rule);
     const std::optional<double> boron =
         read_ruled_scalar(reporter, group, path, "boron", unit_ppm, non_negative_rule);
+    start_boron = boron;
     if (pressure && inlet && flow && boron) {
         operating.core_conditions = CoreConditions{
             .system_pressure_pa = *pressure,
@@ -1665,7 +1682,6 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
             .boron_ppm = *boron,
         };
     }
-    constexpr std::size_t boron_index = 3; // boron_field, in node_fields
     NodeValues values;
     if (boron && geometry.map) {
         values[boron_index] = std::vector<double>(reactor.node_count(), *boron);
@@ -1679,8 +1695,8 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
 // conditions are read instead and no node state is stated.
 NodeValues read_operating_state(Reporter& reporter, const Document& state,
                                 const GeometryUsability& geometry,
-                                const ReactorDescription& reactor, bool feedback,
-                                OperatingState& operating) {
+                                const ReactorDescription& reactor, bool feedback, bool boron_search,
+                                OperatingState& operating, std::optional<double>& start_boron) {
     if (!state.root) {
         return {};
     }
@@ -1697,13 +1713,18 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
     }
     if (feedback) {
         reject_members(reporter, group, state.root_path, stated_node_fields, true);
-        return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating);
+        return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating,
+                                  start_boron);
     }
     reject_members(reporter, group, state.root_path, coupled_fields, false);
     NodeValues values;
     for (std::size_t f = 0; f < node_field_count; ++f) {
-        values[f] =
-            read_node_field(reporter, group, state.root_path, node_fields[f], geometry, reactor);
+        std::optional<double> scalar;
+        values[f] = read_node_field(reporter, group, state.root_path, node_fields[f], geometry,
+                                    reactor, boron_search && f == boron_index, scalar);
+        if (f == boron_index) {
+            start_boron = scalar;
+        }
     }
     std::array<const std::vector<double>*, node_field_count> filled{};
     for (std::size_t f = 0; f < node_field_count; ++f) {
@@ -1810,10 +1831,12 @@ void check_field_coverage(Reporter& reporter, const std::string& location, const
 }
 
 // Check 13 (§7 library coverage): unless table clamps are allowed, each node-state field that was
-// within the axes of the compositions taking part at the nodes it is at. Nothing is checked when
-// the library, the compositions or the node states are unusable.
+// within the axes of the compositions taking part at the nodes it is at. The boron of the critical
+// boron search is left to check 14. Nothing is checked when the library, the compositions or the
+// node states are unusable.
 void check_library_coverage(Reporter& reporter, const Document& state, const NodeValues& values,
-                            bool allow_table_clamps, const std::optional<NodalLibrary>& library,
+                            bool allow_table_clamps, bool boron_search,
+                            const std::optional<NodalLibrary>& library,
                             const std::vector<std::optional<BoundComposition>>& bound,
                             const ReactorDescription& reactor,
                             const std::optional<RodWeights>& rods) {
@@ -1822,10 +1845,73 @@ void check_library_coverage(Reporter& reporter, const Document& state, const Nod
     }
     for (std::size_t f = 0; f < node_field_count; ++f) {
         const std::optional<std::vector<double>>& field_values = values[f];
-        if (field_values) {
+        if (field_values && (!boron_search || f != boron_index)) {
             check_field_coverage(reporter, child_location(state.root_path, node_fields[f].name),
                                  node_fields[f], *field_values, *library, bound, reactor, rods);
         }
+    }
+}
+
+// The compositions of the problem when every input composition resolves; nullopt otherwise.
+std::optional<std::vector<BoundComposition>>
+resolved_compositions(const std::vector<std::optional<BoundComposition>>& bound) {
+    std::vector<BoundComposition> resolved;
+    resolved.reserve(bound.size());
+    for (const std::optional<BoundComposition>& entry : bound) {
+        if (!entry) {
+            return std::nullopt;
+        }
+        resolved.push_back(*entry);
+    }
+    if (resolved.empty()) {
+        return std::nullopt;
+    }
+    return resolved;
+}
+
+// Check 14 (§7, §10 item 14), when the critical boron search is on: the search range (§7) needs a
+// boron axis among the composition sets the input compositions bind, and C_lo <= C_hi; a scalar
+// start boron lies within it. Nothing is checked when the library or an input composition does not
+// resolve; the start is checked only when the boron is usable.
+void check_critical_boron_search(Reporter& settings_reporter, const Document& settings,
+                                 Reporter& state_reporter, const Document& state,
+                                 std::optional<double> start_boron,
+                                 const std::optional<NodalLibrary>& library,
+                                 const std::optional<std::vector<BoundComposition>>& compositions) {
+    if (!library || !compositions) {
+        return;
+    }
+    const std::optional<std::array<double, 2>> range = boron_search_range(*library, *compositions);
+    const std::string range_location = child_location(settings.root_path, "critical_boron_search");
+    if (!range) {
+        settings_reporter.add(range_location,
+                              "no boron axis among the composition sets the input compositions "
+                              "bind; the critical boron search needs one");
+        return;
+    }
+    const auto [lower, upper] = *range;
+    if (lower > upper) {
+        settings_reporter.add(
+            range_location,
+            std::format("C_lo {} {} is above C_hi {} {}: the boron axes of the composition sets "
+                        "leave no range",
+                        lower, unit_ppm, upper, unit_ppm));
+    }
+    if (!start_boron) {
+        return;
+    }
+    const double start = *start_boron;
+    const std::string boron_location = child_location(state.root_path, "boron");
+    if (start < lower) {
+        state_reporter.add(boron_location,
+                           std::format("{} {} is below the lower end C_lo = {} {} of the boron "
+                                       "search range [{}, {}] {}",
+                                       start, unit_ppm, lower, unit_ppm, lower, upper, unit_ppm));
+    } else if (start > upper) {
+        state_reporter.add(boron_location,
+                           std::format("{} {} is above the upper end C_hi = {} {} of the boron "
+                                       "search range [{}, {}] {}",
+                                       start, unit_ppm, upper, unit_ppm, lower, upper, unit_ppm));
     }
 }
 
@@ -1899,6 +1985,22 @@ constexpr std::array coupling_float_options{
     FloatOption<CouplingOptions>{.name = "doppler_weight",
                                  .rule = zero_to_one_closed_rule,
                                  .member = &CouplingOptions::doppler_weight},
+};
+
+// The float64 options of the critical boron search (§8): their rules and members.
+constexpr std::array critical_boron_float_options{
+    FloatOption<CriticalBoronOptions>{.name = "target_eigenvalue",
+                                      .rule = positive_rule,
+                                      .member = &CriticalBoronOptions::target_eigenvalue},
+    FloatOption<CriticalBoronOptions>{.name = "boron_worth_estimate",
+                                      .rule = positive_rule,
+                                      .member = &CriticalBoronOptions::worth_estimate},
+    FloatOption<CriticalBoronOptions>{.name = "boron_step_limit",
+                                      .rule = positive_rule,
+                                      .member = &CriticalBoronOptions::step_limit_ppm},
+    FloatOption<CriticalBoronOptions>{.name = "boron_tolerance",
+                                      .rule = positive_rule,
+                                      .member = &CriticalBoronOptions::tolerance_ppm},
 };
 
 constexpr std::array coupling_integer_options{
@@ -1976,7 +2078,8 @@ void read_flag(Reporter& reporter, const H5::Group& group, const std::string& pa
 // Check 8 (§8): the settings document. An absent member takes its default. The document's
 // members are checked at check 3.
 void read_settings(Reporter& reporter, const Document& settings, SolverOptions& options,
-                   CouplingOptions& coupling, bool& allow_table_clamps) {
+                   CouplingOptions& coupling, bool& allow_table_clamps,
+                   CriticalBoronOptions& critical) {
     if (!settings.root) {
         return;
     }
@@ -2007,9 +2110,34 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
         coupling.inlet_flow_split);
     read_float_options(reporter, group, settings.root_path, coupling_float_options, coupling);
     read_integer_options(reporter, group, settings.root_path, coupling_integer_options, coupling);
+    read_flag(reporter, group, settings.root_path, "critical_boron_search", critical.search);
+    read_float_options(reporter, group, settings.root_path, critical_boron_float_options, critical);
 }
 
 } // namespace
+
+// The search range of the critical boron search (§7): the largest first point and the smallest
+// last point of the boron axes of the composition sets the compositions bind. Sets without a boron
+// axis are not counted; nullopt when none has one.
+std::optional<std::array<double, 2>>
+boron_search_range(const NodalLibrary& library, std::span<const BoundComposition> compositions) {
+    std::optional<std::array<double, 2>> range;
+    for (const BoundComposition& composition : compositions) {
+        const CompositionSet& set = library.composition_sets[composition.set];
+        const auto boron = std::ranges::find(set.axes, StateAxis::boron, &AxisPoints::axis);
+        if (boron == set.axes.end()) {
+            continue;
+        }
+        const std::array<double, 2> ends{boron->points.front(), boron->points.back()};
+        if (!range) {
+            range = ends;
+        } else {
+            (*range)[0] = std::max((*range)[0], ends[0]);
+            (*range)[1] = std::min((*range)[1], ends[1]);
+        }
+    }
+    return range;
+}
 
 std::string_view input_document_name(InputDocument document) {
     return document_names[index_of(document)];
@@ -2093,7 +2221,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // members that follow.
         Reporter settings_reporter(settings.file.string());
         read_settings(settings_reporter, settings, input.solver_options, input.coupling_options,
-                      input.allow_table_clamps);
+                      input.allow_table_clamps, input.critical_boron);
         reporter.append(settings_reporter.take());
 
         // Check 9 (§6): the thermal-hydraulic description, in the reactor document's file.
@@ -2115,9 +2243,10 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
 
         // Check 11 (§7): the operating state document.
         Reporter state_reporter(operating.file.string());
-        const NodeValues node_values =
-            read_operating_state(state_reporter, operating, geometry, input.reactor,
-                                 input.coupling_options.feedback, input.operating_state);
+        std::optional<double> start_boron;
+        const NodeValues node_values = read_operating_state(
+            state_reporter, operating, geometry, input.reactor, input.coupling_options.feedback,
+            input.critical_boron.search, input.operating_state, start_boron);
         reporter.append(state_reporter.take());
 
         // Check 12 (§9): the control signals document. Its positions are checked against the
@@ -2141,25 +2270,30 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         }
         Reporter coverage_reporter(operating.file.string());
         check_library_coverage(coverage_reporter, operating, node_values, input.allow_table_clamps,
-                               library, bound, input.reactor, rods);
+                               input.critical_boron.search, library, bound, input.reactor, rods);
         reporter.append(coverage_reporter.take());
+
+        // Check 14 (§7, §10 item 14): the critical boron search, reported in the settings and the
+        // operating state documents.
+        std::optional<std::vector<BoundComposition>> compositions = resolved_compositions(bound);
+        Reporter range_reporter(settings.file.string());
+        Reporter start_reporter(operating.file.string());
+        if (input.critical_boron.search) {
+            check_critical_boron_search(range_reporter, settings, start_reporter, operating,
+                                        start_boron, library, compositions);
+        }
+        reporter.append(range_reporter.take());
+        reporter.append(start_reporter.take());
 
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());
         }
         input.document_files = {reactor.file, operating.file, control_signals.file, settings.file};
-        NTS_ASSERT(library && !bound.empty(),
+        NTS_ASSERT(library && compositions,
                    "a problem without diagnostics lacks its library or compositions");
-        std::vector<BoundComposition> compositions;
-        compositions.reserve(bound.size());
-        for (const std::optional<BoundComposition>& entry : bound) {
-            NTS_ASSERT(entry.has_value(),
-                       "a problem without diagnostics has an unbound composition");
-            compositions.push_back(*entry);
-        }
         return Problem{.input = std::move(input),
                        .library = std::move(*library),
-                       .compositions = std::move(compositions)};
+                       .compositions = std::move(*compositions)};
     } catch (const H5::Exception& exception) {
         reporter.add("/", std::format("HDF5 error in {}: {}", exception.getFuncName(),
                                       exception.getDetailMsg()));

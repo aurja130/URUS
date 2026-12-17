@@ -181,7 +181,8 @@ namespace {
 [[nodiscard]] NodalUpdateHook nodal_hook(const ReactorDescription& reactor,
                                          const std::vector<NodeCrossSections>& xs,
                                          const SolverOptions& options, CmfdCoupling& coupling) {
-    return [&reactor, &xs, &options, &coupling](std::span<const double> flux, double k_eff) {
+    return [&reactor, &xs, &options, &coupling](std::span<const double> flux, double k_eff,
+                                                bool /*tests_held*/) {
         const NodalUpdateRecord record = update_coupling_corrections(
             reactor, xs, options, flux, k_eff, coupling, Parallelism::serial());
         return NodalUpdate{.record = record,
@@ -246,7 +247,7 @@ struct HookCall {
 
 [[nodiscard]] NodalUpdateHook recording_hook(const CmfdSystem& system,
                                              std::vector<HookCall>& calls) {
-    return [&system, &calls](std::span<const double> flux, double k_eff) {
+    return [&system, &calls](std::span<const double> flux, double k_eff, bool /*tests_held*/) {
         const auto n = static_cast<Eigen::Index>(flux.size());
         const Eigen::VectorXd phi = Eigen::Map<const Eigen::VectorXd>(flux.data(), n);
         calls.push_back({.k_eff = k_eff, .production_sum = (system.production * phi).sum()});
@@ -577,7 +578,8 @@ TEST(EigenvalueSolve, NodalBracketWithoutABoundVectorIsTheUncorrectedEstimate) {
     ASSERT_TRUE(make_one_off_diagonal_positive(rebuilt.migration));
 
     std::vector<Eigen::VectorXd> fluxes;
-    const NodalUpdateHook hook = [&rebuilt, &fluxes](std::span<const double> flux, double) {
+    const NodalUpdateHook hook = [&rebuilt, &fluxes](std::span<const double> flux, double,
+                                                     bool /*tests_held*/) {
         const auto n = static_cast<Eigen::Index>(flux.size());
         fluxes.emplace_back(Eigen::Map<const Eigen::VectorXd>(flux.data(), n));
         return NodalUpdate{.record = {}, .system = rebuilt};
@@ -713,7 +715,7 @@ TEST(EigenvalueSolve, PositivityStopRightAfterANodalUpdateKeepsTheBracketOfTheRe
     const auto row = static_cast<Eigen::Index>(unknown_index(0, 0));
     const auto col = static_cast<Eigen::Index>(unknown_index(1, 0));
     coupled.migration.coeffRef(row, col) = 10.0 * coupled.migration.coeff(row, row);
-    const NodalUpdateHook hook = [&coupled](std::span<const double>, double) {
+    const NodalUpdateHook hook = [&coupled](std::span<const double>, double, bool /*tests_held*/) {
         return NodalUpdate{.record = {}, .system = coupled};
     };
     SolverOptions options = verification_options();
@@ -767,7 +769,7 @@ TEST(EigenvalueSolve, ParcsRuleStopsWhenTheEigenvalueIsNotPositive) {
 TEST(EigenvalueSolve, UnconvergedFieldsKeepTheSolveGoing) {
     const Slab slab = make_slab();
     const CmfdSystem system = slab_system(slab);
-    const NodalUpdateHook hook = [&system](std::span<const double>, double) {
+    const NodalUpdateHook hook = [&system](std::span<const double>, double, bool /*tests_held*/) {
         return NodalUpdate{
             .record = {},
             .system = system,
@@ -792,7 +794,8 @@ TEST(EigenvalueSolve, HookStopEndsTheSolveAtTheEigenvalueItReceived) {
     const Slab slab = make_slab();
     const CmfdSystem system = slab_system(slab);
     std::vector<double> k_seen;
-    const NodalUpdateHook hook = [&system, &k_seen](std::span<const double>, double k_eff) {
+    const NodalUpdateHook hook = [&system, &k_seen](std::span<const double>, double k_eff,
+                                                    bool /*tests_held*/) {
         k_seen.push_back(k_eff);
         return NodalUpdate{.record = {}, .system = system, .stop = true};
     };

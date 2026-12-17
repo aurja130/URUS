@@ -39,8 +39,8 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class PrimaryLoop planned
-class Knobs implemented
-class Parallelism,CoreThermalHydraulics,Coupling,ProblemInput,Neutronics,Results,Tooling implemented
+class Parallelism,CoreThermalHydraulics,Knobs,Tooling implemented
+class Coupling,ProblemInput,Neutronics,Results implemented
 class NodalLibrary partial
 ```
 
@@ -70,16 +70,17 @@ SolverOptions["Solver options"] -->|tolerances, method choices| InputValidation
 LibraryBinding["Library binding"] -->|compositions, group structure| InputValidation
 InputDocuments["Input documents"] -->|reactor, operating state, control signals, settings| InputValidation
 InputWriter["Input writer"] -.->|writes the problem input and document files| InputValidation
-class LibraryBinding,OperatingState,SolverOptions,ReactorDescription,InputValidation,InputDocuments,InputWriter implemented
+class LibraryBinding,ReactorDescription,InputDocuments implemented
+class OperatingState,SolverOptions,InputValidation,InputWriter implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `ReactorDescription` | The reactor as built: core layout, node mesh, composition map with its excluded positions, the boundary conditions of the bounding and exterior faces, rod banks and their absorber zones, the thermal-hydraulic description (channel positions, heated layers, bypass and assembly types) and loop geometry. Changed 2026-12-06; was "…, rod banks and their absorber zones, channel geometry and loop geometry." | reactor description, node, composition, rod bank, excluded position, boundary condition, bounding face, exterior face, thermal-hydraulic description, channel position, heated layer, assembly type | implemented |
-| `OperatingState` | The state a run starts from: power level, boron and rod positions; with feedback the system pressure and the core inlet temperature and flow, without it the node state of every node. Given by the operating state document, stated value by value. Changed 2026-12-06; was "The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node. Given by the initial state document, stated value by value." | operating state, system pressure, node state, operating state document, feedback | implemented |
-| `SolverOptions` | Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction and the coupling options, given in the settings document together with whether table clamps are allowed. Changed 2026-12-06; was "… the cusping correction and the coupling sequence, given in …". | solver options, tolerance, settings document, table clamp, coupling options, feedback | implemented |
+| `OperatingState` | The state a run starts from: power level, boron and rod positions; with feedback the system pressure and the core inlet temperature and flow, without it the node state of every node; with the critical boron search the boron is the search's start point. Given by the operating state document, stated value by value. Changed 2026-12-17; was without the start point. Changed 2026-12-06; was "The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node. Given by the initial state document, stated value by value." | operating state, system pressure, node state, operating state document, feedback | implemented |
+| `SolverOptions` | Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction, the coupling options and the critical boron options, given in the settings document together with whether table clamps are allowed. Changed 2026-12-17; was without the critical boron options. Changed 2026-12-06; was "… the cusping correction and the coupling sequence, given in …". | solver options, tolerance, settings document, table clamp, coupling options, feedback, critical boron options | implemented |
 | `LibraryBinding` | Which nodal library the run uses and which composition of which composition set each input composition refers to. Changed 2026-11-19; was "Which nodal library the run uses and which library composition each node of the composition map refers to." | nodal library, composition, input composition, composition set | implemented |
-| `InputValidation` | Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state, a missing, misnamed or unreadable input document, a stated node state outside its library coverage unless the settings allow table clamps, and a thermal-hydraulic description or operating state that does not fit the feedback setting. The library's own rules, its group structure among them, are checked when it is read (`LibraryReader`). Changed 2026-12-06; was "…, and an initial node state outside its library coverage unless the settings allow table clamps. …". | input validation, library entry, validity flag, problem input contract, library coverage | implemented |
+| `InputValidation` | Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state, a missing, misnamed or unreadable input document, a stated node state outside its library coverage unless the settings allow table clamps, a thermal-hydraulic description or operating state that does not fit the feedback setting, and a critical boron search without a boron search range or with its start outside it. The library's own rules, its group structure among them, are checked when it is read (`LibraryReader`). Changed 2026-12-17; was without the critical boron search. Changed 2026-12-06; was "…, and an initial node state outside its library coverage unless the settings allow table clamps. …". | input validation, library entry, validity flag, problem input contract, library coverage, boron search range | implemented |
 | `InputWriter` | The tool that writes a problem input from a description in code, one description per input document, either as one file or as document files linked from the problem input, without validating it; the engine is the authority on what is valid. Changed 2026-11-20; was "The tool that writes a problem input from a description in code, without validating it; the engine is the authority on what is valid." | input writer, problem input contract, document file | implemented |
 | `InputDocuments` | The four parts a problem input is made of, one responsibility each: reactor, operating state, control signals and settings. Each is a group of the problem input or its own file linked from it, with its own kind and format version, so a reactor is written once and combined with any operating state, control signals and settings. Changed 2026-12-06; was "… reactor, initial state, control signals and settings. … combined with any initial state, …". | input document, reactor document, operating state document, control signals document, settings document, document file, external link | implemented |
 
@@ -158,9 +159,10 @@ Kinetics["Kinetics"] -->|transient source and terms| CmfdSolve
 CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
-class XenonSamarium,CriticalBoron,Kinetics,DecayHeat,PinPower planned
+class XenonSamarium,Kinetics,DecayHeat,PinPower planned
 class ControlRods implemented
-class NodalKernels,CmfdSolve,AdjointEdits,EigenvalueSolve,CrossSectionModel implemented
+class NodalKernels,CmfdSolve,AdjointEdits,CrossSectionModel implemented
+class CriticalBoron,EigenvalueSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -169,8 +171,8 @@ class NodalKernels,CmfdSolve,AdjointEdits,EigenvalueSolve,CrossSectionModel impl
 | `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | implemented |
 | `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels, and the linear solver of its inner iterations. Changed 2026-11-29; was "The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels." | CMFD, coupling correction, inner iteration | implemented |
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
-| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass | implemented |
-| `CriticalBoron` | The search for the uniform boron concentration that makes the core critical. | critical boron, boron | planned |
+| `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | implemented |
+| `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | planned |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | planned |
@@ -212,16 +214,18 @@ EsUpdate --> EsBracket["Narrow the eigenvalue bracket"]
 EsBracket --> EsConverged{"All changes below tolerance?"}
 EsInner -->|"source still not positive"| EsFinish
 EsUpdate -->|"eigenvalue not positive"| EsFinish
-EsConverged -->|"yes, finite differences without feedback, or just after a nodal update whose coupled pass met the field test"| EsFinish["Scale to the core power and record the convergence state"]
+EsConverged -->|"yes, finite differences without feedback or search, or just after a nodal update whose coupled pass met the field test and whose boron step passed"| EsFinish["Scale to the core power and record the convergence state"]
 EsConverged -->|"yes, otherwise"| EsNodalUpdate["Update the coupling corrections"]
 EsConverged -->|no| EsNodalDue{"Nodal update due?"}
 EsNodalDue -->|yes| EsNodalUpdate
 EsNodalDue -->|no| EsLimit{"Outer iteration limit reached?"}
+EsNodalUpdate -->|"critical boron beyond the range end"| EsFinish
 EsNodalUpdate --> EsLimit
 EsLimit -->|no| EsShift
 EsLimit -->|yes| EsFinish
 EsFinish --> EsModeCheck["Check the flux is the fundamental mode"]
-class EsStart,EsShift,EsLimit,EsInner,EsUpdate,EsModeCheck,EsFinish,EsConverged,EsNodalDue,EsBracket,EsNodalUpdate implemented
+class EsStart,EsShift,EsLimit,EsInner,EsUpdate,EsModeCheck,EsFinish implemented
+class EsConverged,EsBracket,EsNodalUpdate,EsNodalDue implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -230,13 +234,44 @@ class EsStart,EsShift,EsLimit,EsInner,EsUpdate,EsModeCheck,EsFinish,EsConverged,
 | `EsShift` | The shifted eigenvalue by the Wielandt shift rule. Safeguarded: the upper end of the eigenvalue bracket, or the current estimate if higher, plus the shift input; none (the plain power iteration) when the bracket is undefined, as on the first outer iteration of the solve; after a nodal update, the bracket taken on the rebuilt matrix. PARCS's rule: the current estimate plus the shift input. The coarse-mesh matrix is shifted by the fission term divided by it. Changed 2026-12-01; was "… Safeguarded: none (the plain power iteration) on the first outer iteration after the matrix changed, otherwise the upper end of the eigenvalue bracket, or the current estimate if higher, plus the shift input. …". Changed 2026-11-30; was "The shifted eigenvalue is the current estimate plus the Wielandt shift; the coarse-mesh matrix is shifted by the fission term divided by it." | Wielandt shift, safeguarded Wielandt shift, Wielandt shift rule, CMFD | implemented |
 | `EsInner` | The shifted system, with the fission source scaled by the difference of the inverse eigenvalues on the right, is solved by inner iterations from the last flux; under the safeguarded rule a new fission source not positive at every fissile node gets the positivity continuation, first an unshifted redo of the outer iteration, and one still not positive ends the solve as not converged. Changed 2026-11-30; was without the positivity continuation, then without the unshifted redo. | inner iteration, fission source, positivity continuation | implemented |
 | `EsUpdate` | The new fission source gives the new eigenvalue through the Rayleigh-quotient form of the shifted iteration; the flux is not rescaled. A new eigenvalue that is not positive and finite ends the solve as not converged, keeping the eigenvalue and flux of the iteration before (the eigenvalue stop). Changed 2026-12-01 (PostM1.10-x1); was without the stop, which the engine met as an abort. | outer iteration, eigenvalue, fission source, eigenvalue stop | implemented |
-| `EsBracket` | After each outer iteration, the eigenvalue bracket at the new flux: the fission rate over the migration-matrix product at each fissile row, corrected with the bound vector for what the inner solve left unsolved; after each nodal update it is taken anew on the rebuilt matrix at the current flux, with its bound vector found anew. Proven when the safeguarded rule is chosen and the coarse-mesh matrix has a bound vector; otherwise the node estimates (right after a nodal update, the uncorrected ratios on the rebuilt matrix), an estimate only. After a coupled pass the fission source is taken anew with the pass's cross sections, the fissile nodes unchanged (added 2026-12-06). Changed 2026-12-01; was "…; it restarts at the start and after each nodal update, where the bound vector is found anew. … otherwise the node estimates, an estimate only." Changed 2026-11-30; was "The eigenvalue estimate at each fissile node from the old and new fission sources; the smallest and largest narrow the running eigenvalue bracket, which restarts at the start and after each nodal update. Proven when the safeguarded rule is chosen and the coarse-mesh matrix passed the M-matrix test." | eigenvalue bracket, bound vector, M-matrix | implemented |
-| `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. With a nodal kernel the answer ends the solve only on the outer iteration just after a nodal update; otherwise it triggers one. In a coupled steady state, with every kernel, it ends the solve only on the outer iteration just after a coupled pass that met the field test; otherwise it triggers another pass. Changed 2026-12-06; was without the coupled steady state. Changed 2026-11-27; was the question alone, which ended every solve. | tolerance, convergence state, nodal update, field test | implemented |
-| `EsNodalDue` | Asks whether a nodal kernel is chosen or a coupled steady state is solved, and the nodal update period of outer iterations has passed since the start or the last nodal-update point. Changed 2026-12-06; was "Asks whether a nodal kernel is chosen and the nodal update period of outer iterations has passed since the start or the last nodal update." | nodal update, outer iteration, nodal-update point | implemented |
-| `EsNodalUpdate` | New coupling corrections from the nodal kernels at the current fluxes and eigenvalue, under-relaxed, with the skipped face updates and the faces that lose diagonal dominance counted; the coarse-mesh matrix is reassembled. In a coupled steady state the same point runs a coupled pass, the new coupling corrections only with a nodal kernel; a thermal-hydraulic failure in the pass ends the solve. Changed 2026-12-06; was without the coupled pass. | nodal update, coupling correction, skipped face update, dominance-loss face, coupled pass, thermal-hydraulic failure | implemented |
+| `EsBracket` | After each outer iteration, the eigenvalue bracket at the new flux: the fission rate over the migration-matrix product at each fissile row, corrected with the bound vector for what the inner solve left unsolved; after each nodal update it is taken anew on the rebuilt matrix at the current flux, with its bound vector found anew. Proven when the safeguarded rule is chosen and the coarse-mesh matrix has a bound vector; otherwise the node estimates (right after a nodal update, the uncorrected ratios on the rebuilt matrix), an estimate only. After a coupled pass or a boron step the fission source is taken anew with the new cross sections, the fissile nodes unchanged (added 2026-12-06; the boron step added 2026-12-17). Changed 2026-12-01; was "…; it restarts at the start and after each nodal update, where the bound vector is found anew. … otherwise the node estimates, an estimate only." Changed 2026-11-30; was "The eigenvalue estimate at each fissile node from the old and new fission sources; the smallest and largest narrow the running eigenvalue bracket, which restarts at the start and after each nodal update. Proven when the safeguarded rule is chosen and the coarse-mesh matrix passed the M-matrix test." | eigenvalue bracket, bound vector, M-matrix, boron step | implemented |
+| `EsConverged` | Asks whether the change of the eigenvalue and the root-mean-square and largest changes of the fission source over fissile nodes are below their tolerances. With a nodal kernel the answer ends the solve only on the outer iteration just after a nodal update; otherwise it triggers one. In a coupled steady state, with every kernel, it ends the solve only on the outer iteration just after a coupled pass that met the field test; with the critical boron search, with every kernel, only just after a nodal-update point whose boron step passed the boron test; otherwise it triggers another update. Changed 2026-12-17; was without the boron test. Changed 2026-12-06; was without the coupled steady state. Changed 2026-11-27; was the question alone, which ended every solve. | tolerance, convergence state, nodal update, field test, boron test | implemented |
+| `EsNodalDue` | Asks whether a nodal kernel is chosen, a coupled steady state is solved or the critical boron search is on, and the nodal update period of outer iterations has passed since the start or the last nodal-update point. Changed 2026-12-17; was without the critical boron search. Changed 2026-12-06; was "Asks whether a nodal kernel is chosen and the nodal update period of outer iterations has passed since the start or the last nodal update." | nodal update, outer iteration, nodal-update point | implemented |
+| `EsNodalUpdate` | New coupling corrections from the nodal kernels at the current fluxes and eigenvalue, under-relaxed, with the skipped face updates and the faces that lose diagonal dominance counted; the coarse-mesh matrix is reassembled. In a coupled steady state the same point runs a coupled pass, the new coupling corrections only with a nodal kernel; a thermal-hydraulic failure in the pass ends the solve. With the critical boron search the point runs a boron step, after the coupled pass when there is one; the range-end stop ends the solve. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was without the coupled pass. | nodal update, coupling correction, skipped face update, dominance-loss face, coupled pass, thermal-hydraulic failure, boron step, range-end stop | implemented |
 | `EsLimit` | Asks whether the outer iteration limit of the solver options is reached; a result at the limit is reported as not converged. Reached also after a nodal update. | outer iteration, exit status | implemented |
 | `EsFinish` | The flux is scaled so that the node powers sum to the core power, the residual is evaluated, and the iteration counts, final changes and residual are recorded. | node power, residual, convergence state | implemented |
 | `EsModeCheck` | Counts the flux entries in the domain that are not positive; any makes the result invalid, as not the fundamental mode on an M-matrix, otherwise with a reason naming the coupling corrections. | fundamental-mode check, higher harmonic, M-matrix | implemented |
+
+#### L3 rule · Critical boron (`CriticalBoron`)
+```mermaid
+flowchart TD
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+CbRange["Search range from the boron axes of the bound composition sets"] --> CbStart["Start at the stated boron, inside the range"]
+CbStart --> CbSlope["At each nodal-update point: slope from the secant of the two latest boron and eigenvalue pairs, else the worth estimate"]
+CbSlope --> CbLimit["Step to the target eigenvalue, limited by the boron step limit"]
+CbLimit --> CbClamp["Clamp the new boron into the range"]
+CbClamp --> CbRangeEnd{"Already at a range end, the step beyond it, the tests held?"}
+CbRangeEnd -->|yes| CbStop["Stop not converged at the range end"]
+CbRangeEnd -->|no| CbTest{"Boron test: eigenvalue at the target, boron change small, no clamp?"}
+CbTest -->|"passed or not, recorded"| CbApply["New boron at every node; cross sections at the new node states; reassemble"]
+CbApply --> CbSlope
+class CbRange,CbStart,CbSlope,CbLimit,CbClamp,CbRangeEnd,CbStop,CbTest,CbApply implemented
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `CbRange` | The boron search range: from the largest first point to the smallest last point of the boron axes of the composition sets the input compositions bind; a set without a boron axis does not restrict it; no axis, or an empty range, rejects the problem. | boron search range | implemented |
+| `CbStart` | The search starts at the stated boron, which must lie in the range whether or not the input allows table clamps. | boron search range | implemented |
+| `CbSlope` | The slope of the eigenvalue in boron: the secant of the two latest pairs of boron in effect and eigenvalue, when it is finite and negative; otherwise, and at the first step, minus the boron worth estimate. | boron worth estimate, boron step | implemented |
+| `CbLimit` | The boron change that brings the eigenvalue to the target eigenvalue along that slope, its size limited by the boron step limit. | target eigenvalue, boron step limit | implemented |
+| `CbClamp` | The new boron is clamped into the search range, so the tables never clamp the boron. | boron search range | implemented |
+| `CbRangeEnd` | Asks whether the boron in effect is a range end, the unclamped step points beyond that same end and the eigenvalue tests held at this point, with the field test of the coupled pass when there is one. | range-end stop | implemented |
+| `CbStop` | The critical boron lies outside the library's boron range: the solve stops not converged at the range end, and the output names it. | range-end stop, exit status | implemented |
+| `CbTest` | Asks whether the eigenvalue is within the eigenvalue tolerance of the target, the boron change within the boron tolerance, and the clamp did not act; the answer goes to the convergence test of the eigenvalue solve. | boron test, boron tolerance | implemented |
+| `CbApply` | Every node takes the new boron, with feedback as the inlet boron, without feedback in the stated node states; the cross sections and finite-difference couplings are taken at the new states with the coupling corrections kept, the system reassembled, and the step joins the search history. | search history, node state | implemented |
 
 #### L3 · Control rods (`ControlRods`)
 ```mermaid
@@ -495,16 +530,17 @@ TimeStepControl["Time-step control"] -->|step size| TransientStep
 ConvergenceTest["Convergence test"] -.->|ends the passes| SteadyCoupledSolve
 ConvergenceTest -.->|ends the passes| TransientStep
 class TransientStep,TimeStepControl planned
-class FieldExchange,SteadyCoupledSolve,ConvergenceTest implemented
+class FieldExchange implemented
+class SteadyCoupledSolve,ConvergenceTest implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FieldExchange` | What the solvers hand each other: node power and the step-mean heat to the fuel and channels; Doppler temperature, moderator density and boron to the cross sections, at reflector nodes from the coolant next to them. Changed 2026-12-06; was "… boron to the cross sections." | field exchange, node power, step-mean heat, heated node, reflector node | implemented |
-| `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure | implemented |
+| `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | implemented |
 | `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | planned |
 | `TimeStepControl` | The size of each step: the schedule's discontinuities, limits from the input, and optional halving when a step's error estimate is too large. | time-step control, time step | planned |
-| `ConvergenceTest` | The criteria that end a coupled iteration: changes of node power, Doppler temperature and moderator density, and the neutronic residual, each below its tolerance; at steady state the field test after a coupled pass, then the eigenvalue tests. Changed 2026-12-06; was "… each below its tolerance." | convergence state, tolerance, field test | implemented |
+| `ConvergenceTest` | The criteria that end a coupled iteration: changes of node power, Doppler temperature and moderator density, and the neutronic residual, each below its tolerance; at steady state the field test after a coupled pass, then the eigenvalue tests, and with the critical boron search the boron test. Changed 2026-12-17; was without the boron test. Changed 2026-12-06; was "… each below its tolerance." | convergence state, tolerance, field test, boron test | implemented |
 
 #### L3 rule · Steady coupled solve (`SteadyCoupledSolve`)
 ```mermaid
@@ -526,10 +562,12 @@ ScThermal --> ScFieldChange["Largest relative changes of moderator density and D
 ScFieldChange --> ScXenon["Equilibrium xenon and samarium"]
 ScXenon --> ScBoron["Critical boron step"]
 ScBoron --> ScCrossSections["Cross sections and finite-difference couplings at the new node states; reassemble"]
+ScBoron -->|"critical boron beyond the range end"| ScFinish
 ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
-class ScStart,ScOuter,ScFieldTest,ScPower,ScThermal,ScStop,ScFieldChange,ScCrossSections,ScFinish implemented
-class ScXenon,ScBoron,ScLoopInit planned
+class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScCrossSections,ScFinish implemented
+class ScFieldTest,ScThermal,ScBoron implemented
+class ScXenon,ScLoopInit planned
 class EsNodalUpdate external
 ```
 
@@ -537,14 +575,14 @@ class EsNodalUpdate external
 | --- | --- | --- | --- |
 | `ScStart` | The thermal-hydraulics at the initial power shape scaled to the core power, the cross sections at the node states it gives, zero coupling corrections and k = 1; a reflector node that would produce fission energy at that state rejects the problem. | initial power shape, node state, reflector node | implemented |
 | `ScOuter` | One outer iteration of the eigenvalue solve on the coarse-mesh system of the last coupled pass. | outer iteration | implemented |
-| `ScFieldTest` | The eigenvalue tests together with the field test: converged only at the outer iteration just after a coupled pass whose field changes were within the field tolerance; eigenvalue tests that hold otherwise trigger another pass. | field test, nodal-update point | implemented |
+| `ScFieldTest` | The eigenvalue tests together with the field test: converged only at the outer iteration just after a coupled pass whose field changes were within the field tolerance and, with the critical boron search, whose boron step passed the boron test; eigenvalue tests that hold otherwise trigger another pass. Changed 2026-12-17; was without the boron test. | field test, nodal-update point, boron test | implemented |
 | `EsNodalUpdate` | The nodal update of the eigenvalue solve, run first in a coupled pass when a nodal kernel is chosen. | nodal update | external |
 | `ScPower` | The node powers of the current flux normalized to the core power, then under-relaxed against those of the previous pass when power relaxation is chosen. | node power, power relaxation | implemented |
-| `ScThermal` | One pass of the coolant channels with the flow distribution, then the fuel rods, from the previous pass's state, giving the node states: the cell's moderator temperature and density and the rod's Doppler temperature at heated nodes, the coolant next to them at reflector nodes, the inlet boron everywhere. | coupled pass, flow distribution, fuel rod, node state | implemented |
+| `ScThermal` | One pass of the coolant channels with the flow distribution, then the fuel rods, from the previous pass's state, giving the node states: the cell's moderator temperature and density and the rod's Doppler temperature at heated nodes, the coolant next to them at reflector nodes, the inlet boron everywhere, which with the critical boron search is the search's boron. Changed 2026-12-17; was without the search's boron. | coupled pass, flow distribution, fuel rod, node state | implemented |
 | `ScStop` | A channel, the flow split or a fuel rod returned an error: the run ends with the thermal-hydraulic failure and writes no output. | thermal-hydraulic failure, exit status | implemented |
 | `ScFieldChange` | The largest relative changes of moderator density and of Doppler temperature over all nodes between this pass and the one before, kept for the field test. | field test, moderator density, Doppler temperature | implemented |
 | `ScXenon` | The equilibrium xenon and samarium densities at the pass's fluxes, when selected. | equilibrium xenon and samarium | planned |
-| `ScBoron` | One step of the critical boron search, when selected. | critical boron | planned |
+| `ScBoron` | One step of the critical boron search, when selected: the boron of every node becomes the search's new boron; the range-end stop ends the solve. | critical boron, boron step, range-end stop | implemented |
 | `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | implemented |
 | `ScFinish` | The converged or stopped flux scaled to the core power with the convergence state of the passes and the core energy balance; the adjoint, when asked for, on the final coarse-mesh system. | convergence state, core energy balance, adjoint flux | implemented |
 | `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | planned |
@@ -591,14 +629,15 @@ BalanceChecks["Balance checks"] -->|balance residuals| RunRecord["Run record"]
 RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class HistoryOutput planned
-class BalanceChecks,FieldOutput,RunRecord implemented
+class BalanceChecks,FieldOutput implemented
+class RunRecord implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, node states, rod temperatures, densities, flows and boron. Changed 2026-12-06; was "… adjoint fluxes, powers, temperatures, densities, …". | solution field, adjoint flux, output | implemented |
 | `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | planned |
-| `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, and how the result was computed (engine build and thread count). A run whose converged state is clamped is not valid. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count | implemented |
+| `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, how the result was computed (engine build and thread count) and, with the critical boron search, the critical boron and the search history. A run whose converged state is clamped is not valid. Changed 2026-12-17; was without the critical boron search. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count, search history | implemented |
 | `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check, core energy balance | implemented |
 
 ### L2 · Development tooling (`Tooling`)

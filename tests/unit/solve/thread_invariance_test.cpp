@@ -145,7 +145,7 @@ struct Solution {
     NodalUpdateHook hook;
     if (options.kernel != KernelChoice::finite_difference) {
         hook = [&core, &options, &coupling, &parallelism](std::span<const double> flux,
-                                                          double k_eff) {
+                                                          double k_eff, bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(core.reactor, core.xs, options, flux, k_eff,
                                                         coupling, parallelism);

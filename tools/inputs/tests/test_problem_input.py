@@ -109,6 +109,21 @@ COUPLING_OPTION_CASES: list[tuple[str, object]] = [
     ("pellet_rings", 10),
     ("clad_rings", 3),
 ]
+CRITICAL_BORON_OPTION_CASES: list[tuple[str, object]] = [
+    ("critical_boron_search", False),
+    ("critical_boron_search", True),
+    ("target_eigenvalue", 0.98),
+    ("boron_worth_estimate", 1.2e-4),
+    ("boron_step_limit", 250.0),
+    ("boron_tolerance", 0.01),
+]
+CRITICAL_BORON_KEYS = {
+    "critical_boron_search",
+    "target_eigenvalue",
+    "boron_worth_estimate",
+    "boron_step_limit",
+    "boron_tolerance",
+}
 # Every subset of the four documents may be linked; the rest are written in place.
 LINKED_CASES: list[tuple[pi.DocumentKind, ...]] = [
     subset
@@ -527,6 +542,18 @@ def test_each_coupling_option_round_trips_alone(
     _assert_same(_round_trip(tmp_path, expected), expected)
 
 
+@pytest.mark.parametrize(("option_name", "value"), CRITICAL_BORON_OPTION_CASES)
+def test_each_critical_boron_option_round_trips_alone(
+    tmp_path: Path,
+    option_name: str,
+    value: object,
+) -> None:
+    options = dataclasses.replace(pi.CriticalBoronOptions(), **{option_name: value})
+    settings = pi.SettingsDocument(critical_boron_options=options)
+    expected = _with_settings(_minimal_problem(), settings)
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
 def test_full_problem_round_trips(tmp_path: Path) -> None:
     expected = _full_problem()
     _assert_same(_round_trip(tmp_path, expected), expected)
@@ -661,6 +688,39 @@ def test_coupling_options_are_stored_with_their_types_and_units(tmp_path: Path) 
             assert "units" not in dataset.attrs
         assert _text(_dataset(settings, "initial_power_shape")[()]) == "flat"
         assert _text(_dataset(settings, "inlet_flow_split")[()]) == "uniform_mass_flux"
+
+
+def test_critical_boron_options_are_stored_with_their_types_and_units(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    options = pi.CriticalBoronOptions(
+        critical_boron_search=True,
+        target_eigenvalue=1.0,
+        boron_worth_estimate=1.0e-4,
+        boron_step_limit=500.0,
+        boron_tolerance=0.05,
+    )
+    settings = pi.SettingsDocument(critical_boron_options=options)
+    pi.write_problem_input(_with_settings(_minimal_problem(), settings), path)
+    with h5py.File(str(path), "r") as file:
+        group = _group(file, "settings")
+        assert set(group.keys()) == CRITICAL_BORON_KEYS
+        search = _dataset(group, "critical_boron_search")
+        assert search.dtype == np.dtype(np.int64)
+        assert _scalar(search) == 1
+        for name in CRITICAL_BORON_KEYS - {"critical_boron_search"}:
+            dataset = _dataset(group, name)
+            assert dataset.dtype == np.float64
+            assert dataset.shape == ()
+            assert "units" not in dataset.attrs
+
+
+def test_critical_boron_options_are_written_only_when_given(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    options = pi.CriticalBoronOptions(boron_tolerance=0.01)
+    settings = pi.SettingsDocument(critical_boron_options=options)
+    pi.write_problem_input(_with_settings(_minimal_problem(), settings), path)
+    with h5py.File(str(path), "r") as file:
+        assert set(_group(file, "settings").keys()) == {"boron_tolerance"}
 
 
 def test_feedback_outside_zero_or_one_is_rejected(tmp_path: Path) -> None:

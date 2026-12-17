@@ -81,7 +81,8 @@ struct Forward {
     const CmfdSystem system = assemble_cmfd_system(box.reactor, coupling, box.xs, serial);
     NodalUpdateHook hook;
     if (options.kernel != KernelChoice::finite_difference) {
-        hook = [&box, &options, &coupling, &serial](std::span<const double> flux, double k_eff) {
+        hook = [&box, &options, &coupling, &serial](std::span<const double> flux, double k_eff,
+                                                    bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(box.reactor, box.xs, options, flux, k_eff,
                                                         coupling, serial);
