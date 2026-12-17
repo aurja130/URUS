@@ -914,6 +914,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-17 | Proposal 2 adopted by the Captain: 2.6 and 2.7 are built and verified on verification problems, the second core and the development library of DM1.3 before DM1 closes; their BEAVRS runs are code-path exercises on that library; only 2.8 waits for DM1 closed and the DM2 node references. Project plan §3 Milestone 2 Prerequisites changed and recorded in its §7. |
 | 2026-12-17 | 2.6 started on `milestone-2.6` (from `milestone-2`); contract frozen (§3 2.6), TM §6.3 amended. Freeze-time changes: a critical boron beyond the library's boron range stops the solve not converged at the range end (exit status 3) instead of being reported as a clamped result; ε_B joins the settings; §5 infinite-medium row: the tolerance rests on the worth of the test data, not on ε_B. |
 | 2026-12-17 | 2.6 review round 1 (three reviewers, snapshot `108cb55`): engine and input/output approve with notes, tests request changes (blocker F1); findings and corrections in the 2.6 review ledger below. Problem input contract §10 items 11 and 14 and output contract §6 `coupled_convergence/` clarified, text only (IO-N1, IO-N2, EN-N1). §5 infinite-medium row gains a critical boron above the axis (upper range-end stop). |
+| 2026-12-17 | 2.6 re-review of `ae2297c`: all three reviewers approve; two notes (IO-R2-1, T-R2-1) fixed, the first by contract text (problem input §10 item 14) and a test. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
@@ -1014,7 +1015,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | N11 | §3 2.5 Acceptance (re-review, new) | A bank group as an external link, a dataset named `0`, a missing bank dataset, a non-integer `rodded_composition` and `rod_banks` as a dataset untested | One test each | `RodTest.RejectsARodBankGroupThatIsAnExternalLink`, `RejectsADatasetNamedAsABankGroup`, `RejectsABankWithoutItsStepLength`, `RejectsARoddedCompositionThatIsNotAnIntegerDataset`, `RejectsRodBanksThatAreADataset` | Fixed |
 | N12 | §6a (Z, B ≥ 1), §10 items 10, 12 (re-review of `693b8cd`, new, nit) | With Z or B unknown, α of shape [0][2] or positions of shape [0] passed the rank check | First extent ≥ 1 required ("with n >= 1") | `RodTest.RejectsAnEmptyFluxWeightingFactorWithoutZones`, `RejectsEmptyRodBankPositionsWithoutTheBankCount` | Fixed |
 
-**2.6 review ledger** (review of `108cb55`; all new; none a scope expansion).
+**2.6 review ledger** (review of `108cb55` and re-review of `ae2297c`; all new; none a scope expansion).
 
 | Id | Rule | Evidence | Correction | Regression test | Status |
 |---|---|---|---|---|---|
@@ -1031,3 +1032,5 @@ about 4.5e5 at full flow, 15.5 MPa.
 | IO-T1–T4 | Ground rules (`feedback` 0 and 1; `allow_table_clamps`); §7, §8 | Feedback-1 start, clamps allowed, a set without a boron axis among others, the option members untested | One test each | `BoronSearchTest.ChecksTheInletBoronOfAFeedbackProblemAgainstTheRange`, `ChecksTheStartingBoronWhileTableClampsAreAllowed`, `TakesTheRangeFromTheSetsThatHaveABoronAxis`, `ReadsTheCriticalBoronSearchMembers` | Fixed |
 | EN-N1 | Output §6 `coupled_convergence/` (per-pass quantities of the last pass) | On a coupled range-end stop the stopping pass gives the field changes while the kept thermal-hydraulic state and D̂ are the previous pass's | Contract text states which pass each quantity describes | `SecondCoreEndToEnd.CriticalBoronBelowTheLibraryRangeStopsAtTheRangeEnd` (passes = nodal updates + 1) | Fixed (text) |
 | EN-N2 | Engineering (no needless copies) | `with_boron` copied the node states at every step | Boron set in place; `with_boron` removed. The one repeated cross-section evaluation at the start stays (one of about ten per search) | Existing boron tests | Fixed |
+| IO-R2-1 | Problem input §10 item 14 (re-review of `ae2297c`, new, note) | The text skipped all of item 14 on an unusable `boron`; the code skips only the start check, so a missing boron axis is still reported | Contract text: the start is checked only when `boron` is usable | `BoronSearchTest.ReportsAMissingBoronAxisWhileTheStartingBoronIsUnusable` | Fixed (text) |
+| T-R2-1 | — (re-review of `ae2297c`, new, note) | The worth-floor test skipped only `above_range` by name | Skips every root outside the axis | `test_boron_worth_at_in_range_critical_boron_is_at_least_one_hundredth_per_ppm` | Fixed |

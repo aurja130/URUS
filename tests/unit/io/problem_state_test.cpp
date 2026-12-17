@@ -897,4 +897,23 @@ TEST_F(BoronSearchTest, ReadsTheCriticalBoronSearchMembers) {
     EXPECT_DOUBLE_EQ(options.tolerance_ppm, 0.01);
 }
 
+// With no boron axis among the bound sets the item 14 range error is reported, and an unusable
+// start boron is still reported by item 11 at its location: the start check is skipped, so the
+// two errors are the only ones.
+TEST_F(BoronSearchTest, ReportsAMissingBoronAxisWhileTheStartingBoronIsUnusable) {
+    bind_compositions({set_without_boron("first"), set_without_boron("second")},
+                      {"first", "second"});
+    enable_search();
+    operating_state().datasets["boron"] = float64_scalar(-1.0, "ppm");
+    const Diagnostics diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(
+        has_diagnostic(diagnostics, "/operating_state/boron", "is not finite and non-negative"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/critical_boron_search",
+                               "no boron axis among the composition sets the input compositions "
+                               "bind; the critical boron search needs one"))
+        << all_text(diagnostics);
+}
+
 } // namespace
