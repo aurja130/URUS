@@ -135,11 +135,15 @@ and BEAVRS hot zero power and hot full power with the power defect, NUREG §3.3)
 OpenMC reference at library states (node powers and eigenvalue against DM2). Fully inserted
 bank worths against BEAVRS §3.2 and NUREG §3.3.1.
 
-**Prerequisites.** §5.4. Also DM1 closed before scope item 6 (boron axis, xenon data,
-reflectors, rodded compositions) and the DM2 node references before close.
+**Prerequisites.** §5.4. Also DM1.3 before scope items 6 and 7 close (boron axis, xenon data);
+DM1 closed (reflectors, the production library) and the DM2 node references before the BEAVRS
+comparisons and close. Changed 2026-12-17 (milestone 2 plan Proposal 2); was "DM1 closed before
+scope item 6 (boron axis, xenon data, reflectors, rodded compositions) and the DM2 node
+references before close."
 
 **State.** Started 2026-12-01; milestone 2 plan approved 2026-12-01 (`MILESTONE_2/MILESTONE_2_PLAN.md`,
-sub-milestones 2.1–2.8), its Proposals 1–5 open until their due points. 2.1 is next.
+sub-milestones 2.1–2.8). 2.1–2.5 done; Proposals 2–5 adopted, Proposal 1 open until the start
+of 2.8. 2.6 is next.
 
 ### Milestone 3 · Kinetics
 
@@ -439,3 +443,4 @@ each one is due.
 | 2026-12-01 | The Captain approved the milestone 2 plan (`MILESTONE_2/MILESTONE_2_PLAN.md`), sub-milestones 2.1–2.8, with its Proposals 1–5 left open, each decided by its due point (plan §1.2). Proposal 2, if adopted, changes the Prerequisites line of Milestone 2 above. |
 | 2026-12-06 | DM1.1 and DM1.2 done. The Captain's DM1.2 decisions: the Doppler weight ω_D = 0.42 (TM §14.6, O9); the branch grid gains the fuel node 1800 K (1,080 branch states per composition, 16,200 production runs); η_c = 0.038 stays. |
 | 2026-12-07 | The Captain separated code tests from physics tests: the local CI runs the code tests; the physics tests run in their own suite, at each sub-milestone close the ones its changes can plausibly affect and at a milestone's close all of them, before the local CI (§2 item 1; Coding standards §8). |
+| 2026-12-17 | The Captain adopted milestone 2 plan Proposal 2: Milestone 2 Prerequisites now need DM1.3 before scope items 6 and 7 close, and DM1 closed with the DM2 node references only before the BEAVRS comparisons (sub-milestone 2.8) and close; was DM1 closed before scope item 6. |
