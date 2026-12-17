@@ -60,8 +60,8 @@ Since 2026-12-07 the rod-bank bit-identity checks run on the verification core i
 **Tolerance:** k smooth in tip position (no change of sign of the second difference beyond the iteration tolerance) and equal to the split-node run within the eigenvalue tolerance. Bank worths: **Open:** tolerance set from the measurement uncertainty when the comparison is planned.
 
 ## Critical boron search
-**Concepts:** `CriticalBoron`, `SteadyCoupledSolve`
-**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run.
+**Concepts:** `CriticalBoron`, `SteadyCoupledSolve`, `CbSlope`, `CbTest`, `CbRangeEnd`
+**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run. 2026-12-17, orchestrator: sub-milestone 2.6 adds the verification cases of milestone 2 plan §5 (infinite medium against its closed form, 1e-9 ppm; consistency, |k − k_target| ≤ 1e-10 and the found boron independent of start and worth estimate within 1e-6 ppm) on verification problems and the second core; BEAVRS hot zero power runs on the development library as a code-path exercise only. Not run yet.
 **Reference:** Verification: a fixed-boron run at the found concentration. Validation: BEAVRS hot zero power, 975 ppm with bank D at step 213 (BEAVRS Table 21; NUREG §3.3.1).
 **Tolerance:** Same converged state within the steady-state tolerances. Measured boron: **Open:** set from the measurement and data uncertainty when the comparison is planned.
 
