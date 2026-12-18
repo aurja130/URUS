@@ -14,6 +14,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <expected>
 #include <optional>
@@ -23,7 +24,8 @@
 namespace nts::couple {
 
 // TM §18.2 step 1: the layout, the initial node powers (the setting initial_power_shape), the
-// thermal hydraulics at them and the cross sections at the resulting node states.
+// thermal hydraulics at them and the cross sections at the resulting node states, with the
+// input densities' absorption (TM Eq. (10.9)) under the poison option `input`.
 struct CoupledStart {
     CoreLayout layout;
     std::vector<double> node_power_w;
@@ -53,6 +55,9 @@ struct CoupledSteadyState {
     ThermalHydraulicState thermal_hydraulics;
     // The critical boron search, when the setting critical_boron_search is 1 (TM §6.3).
     std::optional<CriticalBoronResult> boron_search;
+    // Present exactly when the poison option is not none: with `equilibrium` those of the last
+    // poison update (zeros when none ran), with `input` the input densities.
+    std::optional<PoisonDensities> poisons;
 };
 
 // TM §18.2 steps 2–4 and 6 from `start`. With every kernel the eigenvalue hook runs at each
@@ -67,7 +72,13 @@ struct CoupledSteadyState {
 // thermal hydraulics of each pass: the boron of every node state is the search's boron, from the
 // start (the stated inlet boron) and after every thermal-hydraulic solve, and the cross sections
 // are evaluated after the step; a range-end stop ends the solve not converged with
-// convergence.boron_range_end_stop set. A sub-solve failure stops the solve and is returned.
+// convergence.boron_range_end_stop set. With the poison option `equilibrium` the densities start
+// at zero and the poison update (TM Eq. (10.3)) is item 4 of the pass (TM §18.2 step 3), after
+// the thermal-hydraulic solve and before the boron step, from the flux scaled to the thermal power
+// with the cross sections it was computed with (the scale of the pass's node powers); with
+// `input` the input densities are held. The poison absorption of the current densities (TM
+// Eq. (10.9)) is added to every evaluation of the cross sections. The stopping point's poison
+// update is recorded. A sub-solve failure stops the solve and is returned.
 // The result is bit-for-bit the same for every thread count.
 // Preconditions: start made for `problem`; check_solvable and check_reflector_fission empty for
 // start.cross_sections.

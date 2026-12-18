@@ -4,24 +4,15 @@
 
 #include "nts/couple/critical_boron.hpp"
 
-#include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
-#include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
-#include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/eigenvalue.hpp"
-#include "nts/solve/steady_state.hpp"
-#include "nts/xs/cross_section_model.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 namespace nts::couple {
 
@@ -126,84 +117,6 @@ BoronStepOutcome CriticalBoronSearch::step(double k_eff, bool tests_held, bool f
                 .converged = boron_test,
             },
         .range_end_stop = range_end_stop,
-    };
-}
-
-namespace {
-
-// Sets the boron of every state in `states` to `boron_ppm`, in place.
-void set_boron(std::span<NodeState> states, double boron_ppm) {
-    for (NodeState& state : states) {
-        state.boron_ppm = boron_ppm;
-    }
-}
-
-} // namespace
-
-StatedCriticalBoron solve_critical_boron_stated(const Problem& problem,
-                                                const Parallelism& parallelism) {
-    const ReactorDescription& reactor = problem.input.reactor;
-    const SolverOptions& options = problem.input.solver_options;
-    const double thermal_power_w = problem.input.operating_state.thermal_power_w;
-    const std::vector<NodeState>& stated = problem.input.operating_state.node_states;
-    NTS_ASSERT(problem.input.critical_boron.search, "the critical boron search must be on");
-    NTS_ASSERT(stated.size() == reactor.node_count(), "one node state is needed per node");
-    const std::optional<std::array<double, 2>> range =
-        boron_search_range(problem.library, problem.compositions);
-    NTS_ASSERT(range.has_value(), "the boron search needs a boron axis in the compositions");
-
-    CriticalBoronSearch search(problem.input.critical_boron, options.eigenvalue_tolerance, *range,
-                               stated.front().boron_ppm);
-    std::vector<NodeState> node_states = stated;
-    set_boron(node_states, search.boron_ppm());
-    CrossSectionField cross_sections = evaluate_cross_sections(problem, node_states);
-    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
-    const CmfdSystem system =
-        assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
-    // The record of a range-end stop: the solve does not record the update that stopped it.
-    std::optional<BoronStepRecord> stop_record;
-
-    // TM §18.2 step 3 item 5 without the thermal hydraulics: at each nodal-update point the
-    // coupling corrections (nodal kernels), the boron step, then the cross sections at the new
-    // boron, D̃ with D̂ kept, and the reassembly.
-    const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
-        NodalUpdate update;
-        if (options.kernel == KernelChoice::finite_difference) {
-            update.coupling_corrections_updated = false;
-        } else {
-            update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
-                                                        flux, k_eff, coupling, parallelism);
-        }
-        const BoronStepOutcome outcome = search.step(k_eff, tests_held, /*fields_converged=*/true);
-        update.boron_step = outcome.record;
-        if (outcome.range_end_stop) {
-            stop_record = outcome.record;
-            update.stop = true;
-            return update;
-        }
-        set_boron(node_states, search.boron_ppm());
-        cross_sections = evaluate_cross_sections(problem, node_states);
-        CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
-        rebuilt.d_hat = std::move(coupling.d_hat);
-        coupling = std::move(rebuilt);
-        update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
-        return update;
-    };
-
-    EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
-    if (stop_record) {
-        ++eigen.convergence.boron_steps;
-        eigen.convergence.boron_step = *stop_record;
-    }
-    SteadyState steady =
-        finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, system,
-                            std::move(eigen), parallelism);
-    steady.convergence.boron_range_end_stop = search.result().stopped_at_range_end;
-    return StatedCriticalBoron{
-        .steady = std::move(steady),
-        .cross_sections = std::move(cross_sections),
-        .node_states = std::move(node_states),
-        .search = search.result(),
     };
 }
 

@@ -5,8 +5,9 @@
 #pragma once
 
 // The cross-section model: node data interpolated from the library at the node state
-// (TM §7.1, §7.2, §7.4 steps 1 and 4), mixed at the rodded nodes (TM §8.2); poisons are not
-// modelled yet.
+// (TM §7.1, §7.2, §7.4 steps 1 and 4), mixed at the rodded nodes (TM §8.2), with the poison data
+// of TM §10 when the poison option is not none. The evaluated Σ_a is poison-free; the poison
+// absorption (TM Eq. (10.9)) is added by apply_poison_absorption (nts/xs/poisons.hpp).
 
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
@@ -19,6 +20,15 @@
 #include <vector>
 
 namespace nts {
+
+// The xenon and samarium data of one node (TM §10.1, §10.4; library data L7): microscopic
+// absorption cross sections per energy group (group index 0 fast) and the effective fission
+// yields of I-135, Xe-135 and Pm-149 (library `fission_yield`), when the node's sets hold them.
+struct PoisonData {
+    std::array<double, energy_group_count> xenon_absorption_cm2{};    // σ^Xe_ag, cm^2
+    std::array<double, energy_group_count> samarium_absorption_cm2{}; // σ^Sm_ag, cm^2
+    std::optional<std::array<double, 3>> fission_yield;               // γ_I, γ_Xe, γ_Pm
+};
 
 // The macroscopic data of one node. Group index 0 is fast. Units are cm, s and J.
 struct NodeCrossSections {
@@ -34,6 +44,9 @@ struct NodeCrossSections {
     std::array<double, delayed_group_count> decay_constant_per_s{};       // λ_k
     // f_{g,face} at [face * energy_group_count + g], faces in Face order; 1 when absent.
     std::array<double, face_count * energy_group_count> discontinuity_factor{};
+    // Present when the problem's poison option is not none (TM §10.5); interpolated at the node
+    // state and mixed in a rodded node, σ^X_ag with w_{a,g} and the yields with w_{a,2} (TM §8.2).
+    std::optional<PoisonData> poison;
 };
 
 // Where a node state lies on one state axis: inside the axis range, or clamped to its first
@@ -51,10 +64,17 @@ struct InterpolatedComposition {
 
 // TM Eq. (7.2): composition `composition` of `set` at `state`, multilinear over the axes of
 // the set in the coordinates √T_D, ρ_m, T_m and C_B; a coordinate outside an axis is clamped
-// to its nearest end point. Preconditions: every entry of the composition is valid; no state
-// value is NaN.
+// to its nearest end point. Without poisons (`poisons` none, or the three-argument form) the
+// result has no poison data. Otherwise it has: σ^Xe_ag and σ^Sm_ag interpolated like every
+// quantity, and the yields when the set holds `fission_yield`. Preconditions: every entry of the
+// composition is valid; no state value is NaN; with poisons, the set holds `sigma_a_Xe135` and
+// `sigma_a_Sm149`.
 [[nodiscard]] InterpolatedComposition
 interpolate_composition(const CompositionSet& set, std::size_t composition, const NodeState& state);
+[[nodiscard]] InterpolatedComposition interpolate_composition(const CompositionSet& set,
+                                                              std::size_t composition,
+                                                              const NodeState& state,
+                                                              PoisonOption poisons);
 
 // Clamp totals: [StateAxis][0] below, [StateAxis][1] above, counted over nodes.
 using ClampCounts = std::array<std::array<std::size_t, 2>, state_axis_count>;
@@ -65,11 +85,12 @@ struct CrossSectionField {
     ClampCounts clamp_counts{};
 };
 
-// The data of every node of `problem` at its node state (TM §7.4 steps 1 and 4).
+// The data of every node of `problem` at its node state (TM §7.4 steps 1 and 4). Every node
+// carries poison data exactly when problem.input.xenon_samarium is not none; Σ_a is poison-free.
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem);
 
 // The data of every node of `problem` at the given node states, one per node (TM §7.4 steps 1 and
-// 4; the states of a coupled pass, TM §18.2 step 6).
+// 4; the states of a coupled pass, TM §18.2 step 6). Poison data as above.
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem,
                                                         std::span<const NodeState> node_states);
 

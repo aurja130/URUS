@@ -116,3 +116,43 @@ def test_cli_writes_the_problem_input(tmp_path: Path) -> None:
     argv = ["--library", str(library), "--output-dir", str(tmp_path / "cli"), "--kernel", "hybrid"]
     assert beavrs_lattice.main(argv) == 0
     assert (tmp_path / "cli" / beavrs.PROBLEM_FILE).is_file()
+
+
+def test_hot_full_power_lattice_is_at_hfp_conditions_with_equilibrium_poison(
+    tmp_path: Path,
+) -> None:
+    library = _fake_library(tmp_path / "lattice.hdf5")
+    problem_path = beavrs_lattice.write_beavrs_lattice(
+        tmp_path / "hfp", library, pi.KernelChoice.HYBRID, beavrs.BeavrsState.HOT_FULL_POWER
+    )
+    problem = pi.read_problem_input(problem_path)
+    state = problem.operating_state.operating_state
+    conditions = beavrs.STATE_CONDITIONS[beavrs.BeavrsState.HOT_FULL_POWER]
+    assert state.thermal_power_w == conditions.thermal_power_w
+    assert state.inlet_temperature_k == beavrs.fahrenheit_to_kelvin(conditions.inlet_temperature_f)
+    assert state.boron_ppm == beavrs.BORON_PPM
+    assert state.xenon_density_cm3 is None
+    assert state.samarium_density_cm3 is None
+    assert problem.settings is not None
+    assert problem.settings.xenon_samarium is pi.PoisonOption.EQUILIBRIUM
+    assert problem.settings.critical_boron_options.critical_boron_search is True
+
+
+def test_hot_zero_power_lattice_has_no_poison_option(tmp_path: Path) -> None:
+    library = _fake_library(tmp_path / "lattice.hdf5")
+    problem_path = beavrs_lattice.write_beavrs_lattice(
+        tmp_path / "hzp", library, pi.KernelChoice.HYBRID
+    )
+    problem = pi.read_problem_input(problem_path)
+    assert problem.settings is not None
+    assert problem.settings.xenon_samarium is None
+
+
+def test_cli_state_option_selects_hot_full_power(tmp_path: Path) -> None:
+    library = _fake_library(tmp_path / "lattice.hdf5")
+    out = tmp_path / "cli_hfp"
+    argv = ["--library", str(library), "--output-dir", str(out), "--kernel", "hybrid"]
+    assert beavrs_lattice.main([*argv, "--state", "hfp"]) == 0
+    problem = pi.read_problem_input(out / beavrs.PROBLEM_FILE)
+    assert problem.settings is not None
+    assert problem.settings.xenon_samarium is pi.PoisonOption.EQUILIBRIUM

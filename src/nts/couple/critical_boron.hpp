@@ -8,11 +8,8 @@
 // k_eff equal the target eigenvalue, one boron step at each nodal-update point of the
 // eigenvalue iteration (TM §18.2 step 3 item 5).
 
-#include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
-#include "nts/solve/steady_state.hpp"
-#include "nts/xs/cross_section_model.hpp"
 
 #include <array>
 #include <cstdint>
@@ -87,24 +84,5 @@ private:
     double eigenvalue_tolerance_ = 0.0;
     CriticalBoronResult result_;
 };
-
-// The critical boron search without feedback (feedback 0, TM §6.3).
-struct StatedCriticalBoron {
-    SteadyState steady;                 // at the final boron; convergence carries the boron members
-    CrossSectionField cross_sections;   // at the final boron
-    std::vector<NodeState> node_states; // the stated node states at the final boron
-    CriticalBoronResult search;
-};
-
-// The steady state of solve_steady_state with the boron the unknown: the node states are the
-// stated ones with the search's boron (start: the stated boron, uniform by §10 item 13/14). The
-// eigenvalue hook runs at each nodal-update point with every kernel: the nodal update when the
-// kernel is nodal; the boron step; the cross sections at the new node states, D̃ from
-// make_cmfd_coupling with the current D̂ kept, reassembly. A range-end stop sets
-// convergence.boron_range_end_stop. Bit-for-bit the same for every thread count.
-// Preconditions: load_problem passed with feedback 0 and critical_boron.search; check_solvable
-// empty for the cross sections at the stated node states.
-[[nodiscard]] StatedCriticalBoron solve_critical_boron_stated(const Problem& problem,
-                                                              const Parallelism& parallelism);
 
 } // namespace nts::couple

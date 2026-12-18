@@ -916,4 +916,160 @@ TEST_F(BoronSearchTest, ReportsAMissingBoronAxisWhileTheStartingBoronIsUnusable)
         << all_text(diagnostics);
 }
 
+// ----- Poison option and input densities: settings (§8), operating state (§7), item 11 ---------
+
+// The valid problem on the version 2 library, which holds the poison quantities (§3.3, §3.6).
+class PoisonStateTest : public StateTest {
+protected:
+    void SetUp() override { library() = nts::test::make_valid_v2_fixture(); }
+
+    void set_poison(std::string_view option) {
+        set_option("xenon_samarium", string_scalar(std::string(option)));
+    }
+
+    // Both input densities as scalars.
+    void set_densities(double xenon, double samarium) {
+        operating_state().datasets["xenon_density"] = float64_scalar(xenon, "cm^-3");
+        operating_state().datasets["samarium_density"] = float64_scalar(samarium, "cm^-3");
+    }
+
+    // Makes the problem feedback 1: the thermal-hydraulic description and the coupled state.
+    void make_feedback() {
+        set_option("feedback", integer_scalar(1));
+        nts::test::add_thermal_hydraulics(reactor());
+        nts::test::make_feedback_operating_state(operating_state());
+    }
+};
+
+TEST_F(PoisonStateTest, ReadsNoPoisonOptionAndNoDensitiesByDefault) {
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::none);
+    EXPECT_TRUE(loaded.input.operating_state.xenon_density_per_cm3.empty());
+    EXPECT_TRUE(loaded.input.operating_state.samarium_density_per_cm3.empty());
+}
+
+TEST_F(PoisonStateTest, ReadsEquilibriumAsThePoisonOptionWithoutDensities) {
+    set_poison("equilibrium");
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::equilibrium);
+    EXPECT_TRUE(loaded.input.operating_state.xenon_density_per_cm3.empty());
+}
+
+TEST_F(PoisonStateTest, ReadsScalarDensitiesAtEveryNodeWithTheInputOption) {
+    set_poison("input");
+    set_densities(1.0e15, 2.0e14);
+    const Problem loaded = accepted();
+    const OperatingState& state = loaded.input.operating_state;
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::input);
+    ASSERT_EQ(state.xenon_density_per_cm3.size(), node_positions.size());
+    ASSERT_EQ(state.samarium_density_per_cm3.size(), node_positions.size());
+    for (std::size_t n = 0; n < node_positions.size(); ++n) {
+        EXPECT_DOUBLE_EQ(state.xenon_density_per_cm3[n], 1.0e15);
+        EXPECT_DOUBLE_EQ(state.samarium_density_per_cm3[n], 2.0e14);
+    }
+}
+
+TEST_F(PoisonStateTest, ReadsArrayDensitiesAtTheNodesInNodeOrder) {
+    set_poison("input");
+    operating_state().datasets["xenon_density"] =
+        float64_array(position_values(1.0e14, true), {2, 2, 3}, "cm^-3");
+    operating_state().datasets["samarium_density"] =
+        float64_array(position_values(2.0e13, true), {2, 2, 3}, "cm^-3");
+    const OperatingState& state = accepted().input.operating_state;
+    ASSERT_EQ(state.xenon_density_per_cm3.size(), node_positions.size());
+    for (std::size_t n = 0; n < node_positions.size(); ++n) {
+        const auto position = static_cast<double>(node_positions[n]);
+        EXPECT_DOUBLE_EQ(state.xenon_density_per_cm3[n], 1.0e14 + position);
+        EXPECT_DOUBLE_EQ(state.samarium_density_per_cm3[n], 2.0e13 + position);
+    }
+}
+
+TEST_F(PoisonStateTest, ReadsTheInputDensitiesWithFeedbackOne) {
+    set_poison("input");
+    make_feedback();
+    set_densities(1.0e15, 2.0e14);
+    const OperatingState& state = accepted().input.operating_state;
+    EXPECT_EQ(state.xenon_density_per_cm3.size(), node_positions.size());
+    EXPECT_EQ(state.samarium_density_per_cm3.size(), node_positions.size());
+}
+
+TEST_F(PoisonStateTest, RequiresBothInputDensitiesWithTheInputOption) {
+    set_poison("input");
+    operating_state().datasets["xenon_density"] = float64_scalar(1.0e15, "cm^-3");
+    expect_one(rejected(), "/operating_state/samarium_density", "dataset is missing");
+}
+
+TEST_F(PoisonStateTest, RejectsInputDensitiesWithoutTheInputOption) {
+    for (const std::string_view option : {"none", "equilibrium"}) {
+        SCOPED_TRACE(option);
+        set_poison(option);
+        set_densities(1.0e15, 2.0e14);
+        const Diagnostics diagnostics = rejected();
+        EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+        const std::string message = std::format("rejected with xenon_samarium {}", option);
+        EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/xenon_density", message))
+            << all_text(diagnostics);
+        EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/samarium_density", message))
+            << all_text(diagnostics);
+    }
+}
+
+TEST_F(PoisonStateTest, RejectsAnUnknownPoisonOptionAsNoneAndItsDensities) {
+    set_poison("magic");
+    set_densities(1.0e15, 2.0e14);
+    const Diagnostics diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 3U) << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "unknown xenon_samarium 'magic'; expected none, equilibrium or "
+                               "input"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/xenon_density",
+                               "rejected with xenon_samarium none"))
+        << all_text(diagnostics);
+}
+
+TEST_F(PoisonStateTest, RejectsDensitiesInTheWrongUnits) {
+    set_poison("input");
+    set_densities(1.0e15, 2.0e14);
+    operating_state().datasets["xenon_density"] = float64_scalar(1.0e15, "1");
+    expect_one(rejected(), "/operating_state/xenon_density@units", "are not the accepted 'cm^-3'");
+}
+
+TEST_F(PoisonStateTest, RejectsANegativeOrNonFiniteDensity) {
+    set_poison("input");
+    for (const double value : {-1.0, not_a_number, infinity_value}) {
+        SCOPED_TRACE(value);
+        set_densities(value, 2.0e14);
+        expect_one(rejected(), "/operating_state/xenon_density", "is not finite and non-negative");
+    }
+}
+
+TEST_F(PoisonStateTest, RejectsADensityThatIsNotFloat64) {
+    set_poison("input");
+    set_densities(1.0e15, 2.0e14);
+    FixtureDataset density = float64_scalar(1.0e15, "cm^-3");
+    density.type = FixtureType::float32;
+    operating_state().datasets["xenon_density"] = density;
+    expect_one(rejected(), "/operating_state/xenon_density", "not a float64 dataset");
+}
+
+TEST_F(PoisonStateTest, RejectsAnArrayDensityOfTheWrongShape) {
+    set_poison("input");
+    set_densities(1.0e15, 2.0e14);
+    operating_state().datasets["xenon_density"] =
+        float64_array(std::vector<double>(8, 1.0e14), {2, 2, 2}, "cm^-3");
+    expect_one(rejected(), "/operating_state/xenon_density", "is not a scalar or [nz][ny][nx]");
+}
+
+TEST_F(PoisonStateTest, RejectsANodeDensityThatIsNegative) {
+    set_poison("input");
+    set_densities(1.0e15, 2.0e14);
+    std::vector<double> values = position_values(1.0e14, true);
+    values[3] = -1.0; // position (0, 1, 0), a node
+    operating_state().datasets["xenon_density"] = float64_array(values, {2, 2, 3}, "cm^-3");
+    const Diagnostics diagnostics = rejected();
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/operating_state/xenon_density",
+                                     "position (0, 1, 0)", "is not finite and non-negative"))
+        << all_text(diagnostics);
+}
 } // namespace

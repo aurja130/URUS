@@ -15,6 +15,7 @@
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <algorithm>
 #include <array>
@@ -40,6 +41,10 @@ start_coupled_steady_state(const Problem& problem, const Parallelism& parallelis
         return std::unexpected(std::move(thermal.error()));
     }
     CrossSectionField cross_sections = evaluate_cross_sections(problem, thermal->node_states);
+    if (problem.input.xenon_samarium == PoisonOption::input) {
+        apply_poison_absorption(cross_sections.nodes,
+                                input_poison_densities(problem.input.operating_state));
+    }
     return CoupledStart{.layout = std::move(layout),
                         .node_power_w = std::move(node_power_w),
                         .thermal_hydraulics = std::move(*thermal),
@@ -96,6 +101,15 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     std::vector<double> node_power_w = std::move(start.node_power_w);
     ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
     CrossSectionField cross_sections = std::move(start.cross_sections);
+    // The poison densities (TM §10.2): zero at the start with equilibrium, the input densities
+    // with input, which are held with no update.
+    const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
+    std::optional<PoisonDensities> poisons;
+    if (equilibrium) {
+        poisons = zero_poison_densities(reactor.node_count());
+    } else if (problem.input.xenon_samarium == PoisonOption::input) {
+        poisons = input_poison_densities(problem.input.operating_state);
+    }
     CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
     const CmfdSystem initial_system =
         assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
@@ -105,6 +119,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     struct SearchStop {
         CoupledPassRecord pass;
         BoronStepRecord boron;
+        std::optional<PoisonUpdateRecord> poison;
     };
     std::optional<CriticalBoronSearch> search;
     std::optional<SearchStop> stop;
@@ -167,6 +182,18 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
                 moderator_change <= field_tolerance && doppler_change <= field_tolerance,
         };
         update.coupled_pass = pass;
+        // TM §10.2: the equilibrium poison update at this nodal-update point, with the flux scaled
+        // to the thermal power by the scale of the node powers above (TM Eq. (3.10)).
+        std::optional<PoisonUpdateRecord> poison_record;
+        if (equilibrium) {
+            std::vector<double> absolute_flux(flux.size());
+            for (std::size_t i = 0; i < flux.size(); ++i) {
+                absolute_flux[i] = powers.scale * flux[i];
+            }
+            poison_record = equilibrium_poison_update(cross_sections.nodes, absolute_flux,
+                                                      *problem.library.decay_chains, *poisons);
+            update.poison_update = poison_record;
+        }
         // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics; the boron of
         // every node state is the search's, before the cross sections. The field changes above do
         // not see the boron.
@@ -174,7 +201,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
             const BoronStepOutcome outcome = search->step(k_eff, tests_held, pass.fields_converged);
             update.boron_step = outcome.record;
             if (outcome.range_end_stop) {
-                stop = SearchStop{.pass = pass, .boron = outcome.record};
+                stop = SearchStop{.pass = pass, .boron = outcome.record, .poison = poison_record};
                 update.stop = true;
                 return update;
             }
@@ -186,6 +213,9 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
         cross_sections = evaluate_cross_sections(problem, thermal.node_states);
+        if (poisons.has_value()) {
+            apply_poison_absorption(cross_sections.nodes, *poisons);
+        }
         CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);
         coupling = std::move(rebuilt);
@@ -206,6 +236,10 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         eigen.convergence.fields_converged = stop->pass.fields_converged;
         ++eigen.convergence.boron_steps;
         eigen.convergence.boron_step = stop->boron;
+        if (stop->poison.has_value()) {
+            ++eigen.convergence.poison_updates;
+            eigen.convergence.poison_update = *stop->poison;
+        }
     }
     SteadyState steady =
         finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, initial_system,
@@ -220,6 +254,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         .cross_sections = std::move(cross_sections),
         .thermal_hydraulics = std::move(thermal),
         .boron_search = std::move(boron_search),
+        .poisons = std::move(poisons),
     };
 }
 

@@ -123,6 +123,18 @@ std::string_view inlet_flow_split_name(th::InletFlowSplit split) {
     std::unreachable();
 }
 
+std::string_view poison_option_name(PoisonOption option) {
+    switch (option) {
+    case PoisonOption::none:
+        return "none";
+    case PoisonOption::equilibrium:
+        return "equilibrium";
+    case PoisonOption::input:
+        return "input";
+    }
+    std::unreachable();
+}
+
 namespace {
 using namespace problem_detail;
 
@@ -156,10 +168,11 @@ constexpr std::array<std::string_view, face_count + 1> boundary_members{
     "x_minus", "x_plus", "y_minus", "y_plus", "z_minus", "z_plus", "exterior"};
 constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
 constexpr std::array<std::string_view, 2> composition_members{"library_set", "library_composition"};
-constexpr std::array<std::string_view, 8> operating_state_members{
+constexpr std::array<std::string_view, 10> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
-    "boron",         "system_pressure",     "inlet_temperature", "core_flow"};
-constexpr std::array<std::string_view, 33> settings_members{"kernel",
+    "boron",         "system_pressure",     "inlet_temperature", "core_flow",
+    "xenon_density", "samarium_density"};
+constexpr std::array<std::string_view, 34> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -191,7 +204,8 @@ constexpr std::array<std::string_view, 33> settings_members{"kernel",
                                                             "target_eigenvalue",
                                                             "boron_worth_estimate",
                                                             "boron_step_limit",
-                                                            "boron_tolerance"};
+                                                            "boron_tolerance",
+                                                            "xenon_samarium"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
 constexpr std::array<std::string_view, 1> control_signals_members{"rod_bank_position"};
 constexpr std::array<std::string_view, 8> rod_bank_members{
@@ -1454,6 +1468,13 @@ std::optional<double> read_thermal_power(Reporter& reporter, const H5::Group& gr
     return power;
 }
 
+// A float64 field of the operating state (§7): its dataset name, its units and its rule.
+struct ValueField {
+    std::string_view name;
+    std::string_view units;
+    FloatRule rule;
+};
+
 // A node-state field of the operating state (§7): its units, its rule, and the state axis of its
 // composition sets (§7, check 12).
 struct NodeField {
@@ -1462,6 +1483,10 @@ struct NodeField {
     FloatRule rule;
     StateAxis axis;
 };
+
+constexpr ValueField value_of(const NodeField& field) {
+    return {.name = field.name, .units = field.units, .rule = field.rule};
+}
 
 constexpr NodeField doppler_field{.name = "doppler_temperature",
                                   .units = unit_kelvin,
@@ -1478,6 +1503,14 @@ constexpr NodeField moderator_temperature_field{.name = "moderator_temperature",
 constexpr NodeField boron_field{
     .name = "boron", .units = unit_ppm, .rule = non_negative_rule, .axis = StateAxis::boron};
 
+// The units of the input densities (§7): atoms per cm^3.
+constexpr std::string_view unit_per_cm3 = "cm^-3";
+// The input densities of the poison option `input` (§7), read as float64 fields.
+constexpr ValueField xenon_field{
+    .name = "xenon_density", .units = unit_per_cm3, .rule = non_negative_rule};
+constexpr ValueField samarium_field{
+    .name = "samarium_density", .units = unit_per_cm3, .rule = non_negative_rule};
+
 // The node-state fields, in the order of their values in NodeValues.
 constexpr std::array<NodeField, node_field_count> node_fields{
     doppler_field, density_field, moderator_temperature_field, boron_field};
@@ -1487,7 +1520,7 @@ constexpr std::size_t boron_index = 3;
 // The values of the node-state fields, in node order; each is filled only when its field is usable.
 using NodeValues = std::array<std::optional<std::vector<double>>, node_field_count>;
 
-std::string field_message(const NodeField& field, double value) {
+std::string field_message(const ValueField& field, double value) {
     return std::format("{} {} is not {}", value, field.units, field.rule.text);
 }
 
@@ -1502,7 +1535,7 @@ std::string position_entry(const ReactorDescription& reactor, std::size_t positi
 // The values at the node positions of an array field, in node order. Each invalid one is
 // reported and clears `usable`; values at excluded positions are never read.
 std::vector<double> node_values_of_array(Reporter& reporter, const std::string& location,
-                                         const NodeField& field, const std::vector<double>& values,
+                                         const ValueField& field, const std::vector<double>& values,
                                          const ReactorDescription& reactor, bool& usable) {
     std::vector<double> per_node;
     EntryReporter entries(reporter, location);
@@ -1525,7 +1558,7 @@ std::vector<double> node_values_of_array(Reporter& reporter, const std::string& 
 // each node, in node order, when the field and the map are usable and every value is valid;
 // nullopt otherwise. A usable scalar's value is set in `scalar_value` whether or not the map is.
 std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5::Group& group,
-                                                   const std::string& path, const NodeField& field,
+                                                   const std::string& path, const ValueField& field,
                                                    const GeometryUsability& geometry,
                                                    const ReactorDescription& reactor,
                                                    bool scalar_only,
@@ -1588,6 +1621,28 @@ std::optional<std::vector<double>> read_node_field(Reporter& reporter, const H5:
         return std::nullopt;
     }
     return per_node;
+}
+
+// An input density (§7, §10 item 11): required with the poison option `input`, where its values at
+// the nodes are set in `per_node` when the field is usable; rejected with any other option.
+void read_input_density(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        const ValueField& field, const GeometryUsability& geometry,
+                        const ReactorDescription& reactor, PoisonOption option,
+                        std::vector<double>& per_node) {
+    const std::string name(field.name);
+    if (option != PoisonOption::input) {
+        if (group.nameExists(name)) {
+            reporter.add(child_location(path, name), std::format("rejected with xenon_samarium {}",
+                                                                 poison_option_name(option)));
+        }
+        return;
+    }
+    std::optional<double> scalar;
+    std::optional<std::vector<double>> values =
+        read_node_field(reporter, group, path, field, geometry, reactor, false, scalar);
+    if (values) {
+        per_node = std::move(*values);
+    }
 }
 
 // The members of the operating state that `feedback` rejects (§7): with feedback 0 the coupled
@@ -1696,7 +1751,8 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
 NodeValues read_operating_state(Reporter& reporter, const Document& state,
                                 const GeometryUsability& geometry,
                                 const ReactorDescription& reactor, bool feedback, bool boron_search,
-                                OperatingState& operating, std::optional<double>& start_boron) {
+                                PoisonOption poison, OperatingState& operating,
+                                std::optional<double>& start_boron) {
     if (!state.root) {
         return {};
     }
@@ -1711,6 +1767,10 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
     if (power) {
         operating.thermal_power_w = *power;
     }
+    read_input_density(reporter, group, state.root_path, xenon_field, geometry, reactor, poison,
+                       operating.xenon_density_per_cm3);
+    read_input_density(reporter, group, state.root_path, samarium_field, geometry, reactor, poison,
+                       operating.samarium_density_per_cm3);
     if (feedback) {
         reject_members(reporter, group, state.root_path, stated_node_fields, true);
         return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating,
@@ -1720,8 +1780,8 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
     NodeValues values;
     for (std::size_t f = 0; f < node_field_count; ++f) {
         std::optional<double> scalar;
-        values[f] = read_node_field(reporter, group, state.root_path, node_fields[f], geometry,
-                                    reactor, boron_search && f == boron_index, scalar);
+        values[f] = read_node_field(reporter, group, state.root_path, value_of(node_fields[f]),
+                                    geometry, reactor, boron_search && f == boron_index, scalar);
         if (f == boron_index) {
             start_boron = scalar;
         }
@@ -1867,6 +1927,44 @@ resolved_compositions(const std::vector<std::optional<BoundComposition>>& bound)
         return std::nullopt;
     }
     return resolved;
+}
+
+// Check 15 (§8, §10 item 15), when a poison option is set: each composition set the input
+// compositions bind holds the quantities of the option. Both options need sigma_a_Xe135 and
+// sigma_a_Sm149; equilibrium also needs Sigma_f1, Sigma_f2 and fission_yield. Rodded compositions
+// are input compositions (§6a), so their sets are among those checked. Nothing is checked when the
+// library or an input composition does not resolve.
+void check_poison_data(Reporter& reporter, const Document& settings, PoisonOption option,
+                       const std::optional<NodalLibrary>& library,
+                       const std::optional<std::vector<BoundComposition>>& compositions) {
+    if (option == PoisonOption::none || !library || !compositions) {
+        return;
+    }
+    std::vector<std::size_t> sets;
+    for (const BoundComposition& composition : *compositions) {
+        sets.push_back(composition.set);
+    }
+    std::ranges::sort(sets);
+    const auto duplicates = std::ranges::unique(sets);
+    sets.erase(duplicates.begin(), duplicates.end());
+    std::vector<Quantity> needed{Quantity::sigma_a_Xe135, Quantity::sigma_a_Sm149};
+    if (option == PoisonOption::equilibrium) {
+        needed.insert(needed.end(),
+                      {Quantity::sigma_f1, Quantity::sigma_f2, Quantity::fission_yield});
+    }
+    const std::string location = child_location(settings.root_path, "xenon_samarium");
+    for (const std::size_t index : sets) {
+        const CompositionSet& set = library->composition_sets[index];
+        for (const Quantity quantity : needed) {
+            if (set.find(quantity) == nullptr) {
+                reporter.add(
+                    location,
+                    std::format("composition set '{}' lacks {}, needed with xenon_samarium {}",
+                                set.name, quantity_spec(quantity).name,
+                                poison_option_name(option)));
+            }
+        }
+    }
 }
 
 // Check 14 (§7, §10 item 14), when the critical boron search is on: the search range (§7) needs a
@@ -2079,7 +2177,7 @@ void read_flag(Reporter& reporter, const H5::Group& group, const std::string& pa
 // members are checked at check 3.
 void read_settings(Reporter& reporter, const Document& settings, SolverOptions& options,
                    CouplingOptions& coupling, bool& allow_table_clamps,
-                   CriticalBoronOptions& critical) {
+                   CriticalBoronOptions& critical, PoisonOption& poison) {
     if (!settings.root) {
         return;
     }
@@ -2112,6 +2210,10 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
     read_integer_options(reporter, group, settings.root_path, coupling_integer_options, coupling);
     read_flag(reporter, group, settings.root_path, "critical_boron_search", critical.search);
     read_float_options(reporter, group, settings.root_path, critical_boron_float_options, critical);
+    read_named_choice(
+        reporter, group, settings.root_path, "xenon_samarium",
+        std::array{PoisonOption::none, PoisonOption::equilibrium, PoisonOption::input},
+        poison_option_name, "none, equilibrium or input", poison);
 }
 
 } // namespace
@@ -2221,7 +2323,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // members that follow.
         Reporter settings_reporter(settings.file.string());
         read_settings(settings_reporter, settings, input.solver_options, input.coupling_options,
-                      input.allow_table_clamps, input.critical_boron);
+                      input.allow_table_clamps, input.critical_boron, input.xenon_samarium);
         reporter.append(settings_reporter.take());
 
         // Check 9 (§6): the thermal-hydraulic description, in the reactor document's file.
@@ -2246,7 +2348,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         std::optional<double> start_boron;
         const NodeValues node_values = read_operating_state(
             state_reporter, operating, geometry, input.reactor, input.coupling_options.feedback,
-            input.critical_boron.search, input.operating_state, start_boron);
+            input.critical_boron.search, input.xenon_samarium, input.operating_state, start_boron);
         reporter.append(state_reporter.take());
 
         // Check 12 (§9): the control signals document. Its positions are checked against the
@@ -2284,6 +2386,12 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         }
         reporter.append(range_reporter.take());
         reporter.append(start_reporter.take());
+
+        // Check 15 (§8, §10 item 15): the poison data of the composition sets, when a poison option
+        // is set; reported in the settings document.
+        Reporter poison_reporter(settings.file.string());
+        check_poison_data(poison_reporter, settings, input.xenon_samarium, library, compositions);
+        reporter.append(poison_reporter.take());
 
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());

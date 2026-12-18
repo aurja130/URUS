@@ -17,6 +17,7 @@
 #include "nts/th/flow_distribution.hpp"
 #include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <H5Cpp.h>
 
@@ -53,6 +54,7 @@ constexpr std::string_view mass_flow_units = "kg s^-1";
 constexpr std::string_view enthalpy_units = "J kg^-1";
 constexpr std::string_view pressure_units = "Pa";
 constexpr std::string_view length_units = "cm";
+constexpr std::string_view number_density_units = "cm^-3";
 constexpr std::string_view rod_mixing_method =
     "rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha "
     "(TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction";
@@ -89,6 +91,20 @@ std::string_view adjoint_iteration_method(WielandtShiftRule rule) {
     case WielandtShiftRule::parcs:
         return "Wielandt-shifted inverse iteration on the transposed final CMFD system "
                "(TM Eq. (9.1), PARCS §9.4)";
+    }
+    std::unreachable();
+}
+
+// Output contract §6, methods/poisons: the poison option as used.
+std::string_view poisons_method(PoisonOption option) {
+    switch (option) {
+    case PoisonOption::none:
+        return "none";
+    case PoisonOption::equilibrium:
+        return "equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, "
+               "absorption by TM Eq. (10.9)";
+    case PoisonOption::input:
+        return "input xenon and samarium densities, absorption by TM Eq. (10.9)";
     }
     std::unreachable();
 }
@@ -291,6 +307,28 @@ void write_fields(const H5::H5File& file, const ReactorDescription& reactor,
     }
 }
 
+// Output contract §5, the poison densities: xenon and samarium with every poison option, iodine
+// and promethium with `equilibrium` only; NaN at excluded positions.
+void write_poison_densities(const H5::H5File& file, const ReactorDescription& reactor,
+                            PoisonOption option, const PoisonDensities& densities) {
+    const H5::Group group = file.openGroup("fields");
+    const std::vector<hsize_t> dims = position_dims(reactor);
+    write_double_array(group, "xenon_density",
+                       scatter_node_values(reactor, densities.xenon_per_cm3), dims,
+                       number_density_units);
+    write_double_array(group, "samarium_density",
+                       scatter_node_values(reactor, densities.samarium_per_cm3), dims,
+                       number_density_units);
+    if (option == PoisonOption::equilibrium) {
+        write_double_array(group, "iodine_density",
+                           scatter_node_values(reactor, densities.iodine_per_cm3), dims,
+                           number_density_units);
+        write_double_array(group, "promethium_density",
+                           scatter_node_values(reactor, densities.promethium_per_cm3), dims,
+                           number_density_units);
+    }
+}
+
 // Output contract §5a: the rod banks as used, their positions and tip elevations, and the rodded
 // fraction and flux weight of every zone at every position; NaN at excluded positions, 0 where no
 // bank or zone acts.
@@ -379,6 +417,14 @@ void write_convergence(const H5::Group& run_record, const std::string& name,
     write_scalar_int(group, "non_positive_flux_entries", convergence.non_positive_flux_entries);
 }
 
+// Output contract §6, convergence/ with `equilibrium`: the poison updates of the forward solve.
+void write_poison_convergence(const H5::Group& group, const ConvergenceState& convergence) {
+    write_scalar_int(group, "poison_updates", convergence.poison_updates);
+    write_scalar_int(group, "poison_skipped_nodes", convergence.poison_update.skipped_nodes);
+    write_scalar_double(group, "xenon_density_change",
+                        convergence.poison_update.xenon_density_change, dimensionless_units);
+}
+
 // Output contract §6, table_clamps/: rows in the state axis order of the library contract.
 void write_table_clamps(const H5::Group& run_record, const ClampCounts& clamp_counts) {
     const H5::Group group = run_record.createGroup("table_clamps");
@@ -431,6 +477,7 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_double(group, "doppler_weight", coupling.doppler_weight);
     write_scalar_int(group, "pellet_rings", coupling.pellet_rings);
     write_scalar_int(group, "clad_rings", coupling.clad_rings);
+    write_scalar_string(group, "xenon_samarium", poison_option_name(record.xenon_samarium));
     const CriticalBoronOptions& critical = record.critical_boron;
     write_scalar_int(group, "critical_boron_search", critical.search ? 1 : 0);
     write_scalar_double(group, "target_eigenvalue", critical.target_eigenvalue);
@@ -460,6 +507,7 @@ void write_methods(const H5::Group& run_record, const RunRecord& record) {
     if (record.adjoint_convergence) {
         write_scalar_string(group, "adjoint_iteration", adjoint_iteration_method(rule));
     }
+    write_scalar_string(group, "poisons", poisons_method(record.xenon_samarium));
     if (record.critical_boron.search) {
         write_scalar_string(group, "boron_search", boron_search_method);
     }
@@ -643,6 +691,9 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     write_string_attribute(group, "reason", classification.reason);
     write_convergence(group, "convergence", record.convergence,
                       record.convergence.largest_coupling_correction_ratio);
+    if (record.xenon_samarium == PoisonOption::equilibrium) {
+        write_poison_convergence(group.openGroup("convergence"), record.convergence);
+    }
     if (record.adjoint_convergence) {
         // The adjoint solve does no nodal update: its coupling corrections are frozen (§6).
         write_convergence(group, "adjoint_convergence", *record.adjoint_convergence, 0.0);
@@ -769,7 +820,8 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
              const RunRecord& record,
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
              const std::optional<RodOutput>& rods,
-             const std::optional<couple::CriticalBoronResult>& boron_search) {
+             const std::optional<couple::CriticalBoronResult>& boron_search,
+             const std::optional<PoisonDensities>& poisons) {
     NTS_ASSERT(!rods || !rods->banks.empty(), "write_output: rod output present without rod banks");
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
@@ -791,6 +843,20 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
     NTS_ASSERT(boron_search.has_value() == record.critical_boron.search,
                "write_output: the boron search result and the record's critical boron setting "
                "disagree");
+    NTS_ASSERT(poisons.has_value() == (record.xenon_samarium != PoisonOption::none),
+               "write_output: the poison densities and the record's xenon_samarium disagree");
+    if (poisons) {
+        const std::size_t nodes = reactor.node_count();
+        const bool equilibrium = record.xenon_samarium == PoisonOption::equilibrium;
+        NTS_ASSERT(poisons->xenon_per_cm3.size() == nodes &&
+                       poisons->samarium_per_cm3.size() == nodes,
+                   "write_output: xenon and samarium densities do not match the reactor");
+        NTS_ASSERT(equilibrium
+                       ? (poisons->iodine_per_cm3.size() == nodes &&
+                          poisons->promethium_per_cm3.size() == nodes)
+                       : (poisons->iodine_per_cm3.empty() && poisons->promethium_per_cm3.empty()),
+                   "write_output: iodine and promethium densities do not match the poison option");
+    }
 
     const std::filesystem::path directory =
         file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
@@ -817,6 +883,9 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         }
         if (boron_search) {
             write_critical_boron(output, *boron_search);
+        }
+        if (poisons) {
+            write_poison_densities(output, reactor, record.xenon_samarium, *poisons);
         }
         write_run_record(output, record, thermal_hydraulics, rods);
         output.close();

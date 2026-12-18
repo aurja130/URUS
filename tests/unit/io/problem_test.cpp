@@ -327,4 +327,72 @@ TEST_F(ProblemTest, RejectsAnUnknownWielandtShiftRuleWithItsLocation) {
                                "unknown wielandt_shift_rule 'magic'"));
 }
 
+// ----- Check 15: poison data of the composition sets (§8, §10 item 15)
+// ----------------------------
+
+// The valid problem on the version 2 library, whose composition sets hold the poison quantities.
+class PoisonDataTest : public ProblemTest {
+protected:
+    void SetUp() override { library() = nts::test::make_valid_v2_fixture(); }
+
+    void set_poison(std::string_view option) {
+        set_option("xenon_samarium", nts::test::string_scalar(std::string(option)));
+    }
+
+    void set_densities() {
+        operating_state().datasets["xenon_density"] = float64_scalar(1.0e15, "cm^-3");
+        operating_state().datasets["samarium_density"] = float64_scalar(2.0e14, "cm^-3");
+    }
+};
+
+TEST_F(PoisonDataTest, AcceptsEquilibriumWithEveryPoisonQuantity) {
+    set_poison("equilibrium");
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::equilibrium);
+}
+
+TEST_F(PoisonDataTest, AcceptsInputWithItsDensitiesAndEveryPoisonQuantity) {
+    set_poison("input");
+    set_densities();
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::input);
+}
+
+TEST_F(PoisonDataTest, DoesNotCheckPoisonQuantitiesWithoutAPoisonOption) {
+    library().sets.front().quantities.erase("sigma_a_Xe135");
+    accepted();
+}
+
+TEST_F(PoisonDataTest, ReportsEachMissingEquilibriumQuantityOfTheSet) {
+    library().sets.front().quantities.erase("sigma_a_Xe135");
+    library().sets.front().quantities.erase("Sigma_f2");
+    set_poison("equilibrium");
+    const auto diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'test_set' lacks sigma_a_Xe135, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'test_set' lacks Sigma_f2, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
+}
+
+TEST_F(PoisonDataTest, InputNeedsOnlyTheXenonAndSamariumQuantities) {
+    library().sets.front().quantities.erase("Sigma_f1");
+    library().sets.front().quantities.erase("fission_yield");
+    set_poison("input");
+    set_densities();
+    accepted();
+}
+
+TEST_F(PoisonDataTest, ReportsAMissingSamariumQuantityOfTheInputOption) {
+    library().sets.front().quantities.erase("sigma_a_Sm149");
+    set_poison("input");
+    set_densities();
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'test_set' lacks sigma_a_Sm149, needed with xenon_samarium input");
+}
+
 } // namespace

@@ -13,6 +13,7 @@ add_library(nts_core STATIC
     nts/couple/coupled_steady_state.cpp
     nts/couple/critical_boron.cpp
     nts/couple/field_exchange.cpp
+    nts/couple/stated_steady_state.cpp
     nts/io/hdf5_reading.cpp
     nts/io/nodal_library.cpp
     nts/io/output.cpp
@@ -36,6 +37,7 @@ add_library(nts_core STATIC
     nts/th/water_properties.cpp
     nts/xs/control_rods.cpp
     nts/xs/cross_section_model.cpp
+    nts/xs/poisons.cpp
 )
 target_include_directories(nts_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(nts_core PRIVATE "${CMAKE_BINARY_DIR}/generated")

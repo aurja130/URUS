@@ -19,7 +19,7 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
-[--target-eigenvalue K]`
+[--target-eigenvalue K] [--xenon-samarium none|equilibrium]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
 values.
 """
@@ -218,6 +218,8 @@ class Overrides:
     # bank name -> step
     bank_positions: Mapping[str, float] = field(default_factory=dict[str, float])
     no_rod_banks: bool = False
+    # the poison option; none (the default) is not written
+    xenon_samarium: pi.PoisonOption = pi.PoisonOption.NONE
 
 
 NO_OVERRIDES: Final = Overrides()
@@ -414,6 +416,11 @@ def _critical_boron(tolerances: Tolerances, options: Overrides) -> pi.CriticalBo
     )
 
 
+def _poison(option: pi.PoisonOption) -> pi.PoisonOption | None:
+    """The poison option as written: none, the default, is not written."""
+    return None if option is pi.PoisonOption.NONE else option
+
+
 def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument:
     """The coupled settings: the hybrid kernel and the initial power shape cosine by default."""
     return pi.SettingsDocument(
@@ -433,6 +440,7 @@ def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument
             power_relaxation=options.power_relaxation,
         ),
         critical_boron_options=_critical_boron(tolerances, options),
+        xenon_samarium=_poison(options.xenon_samarium),
     )
 
 
@@ -698,6 +706,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--boron", type=float, metavar="PPM", help="the case's boron in ppm")
     parser.add_argument("--target-eigenvalue", type=float, help="k_target of the search")
+    parser.add_argument(
+        "--xenon-samarium",
+        type=pi.PoisonOption,
+        choices=(pi.PoisonOption.NONE, pi.PoisonOption.EQUILIBRIUM),
+        default=pi.PoisonOption.NONE,
+        help="poison option: none (default) or equilibrium xenon and samarium (TM §10)",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -713,6 +728,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         critical_boron=args.critical_boron,
         target_eigenvalue=args.target_eigenvalue,
         boron_ppm=args.boron,
+        xenon_samarium=args.xenon_samarium,
     )
     try:
         print(write_case(args.case, args.output_dir, args.library, options))

@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/couple/stated_steady_state.hpp"
+
+#include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
+#include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace nts::couple {
+namespace {
+
+// Sets the boron of every state in `states` to `boron_ppm`, in place.
+void set_boron(std::span<NodeState> states, double boron_ppm) {
+    for (NodeState& state : states) {
+        state.boron_ppm = boron_ppm;
+    }
+}
+
+// The equilibrium poison update at a nodal-update point (TM §10.2). The flux is scaled to the
+// thermal power with the cross sections of the update (TM Eq. (3.10)) to give the absolute flux.
+PoisonUpdateRecord equilibrium_update(const ReactorDescription& reactor, const DecayChains& chains,
+                                      std::span<const NodeCrossSections> nodes,
+                                      std::span<const double> flux, double thermal_power_w,
+                                      const Parallelism& parallelism, PoisonDensities& poisons) {
+    const double scale = node_powers(reactor, nodes, flux, thermal_power_w, parallelism).scale;
+    std::vector<double> absolute_flux(flux.size());
+    for (std::size_t i = 0; i < flux.size(); ++i) {
+        absolute_flux[i] = scale * flux[i];
+    }
+    return equilibrium_poison_update(nodes, absolute_flux, chains, poisons);
+}
+
+// The cross sections at the current densities: the poison-free field plus the absorption of the
+// densities (TM Eq. (10.9)), when there are densities.
+void refresh_cross_sections(CrossSectionField& cross_sections, const CrossSectionField& evaluated,
+                            const std::optional<PoisonDensities>& poisons) {
+    cross_sections = evaluated;
+    if (poisons.has_value()) {
+        apply_poison_absorption(cross_sections.nodes, *poisons);
+    }
+}
+
+// The update that stopped the solve at a range-end stop. The solve does not record it, so its
+// records are added to the convergence state by the caller.
+struct RangeEndStop {
+    std::optional<PoisonUpdateRecord> poison_update; // when the poison update ran first
+    BoronStepRecord boron_step;
+};
+
+} // namespace
+
+StatedSteadyState solve_stated_with_updates(const Problem& problem,
+                                            const Parallelism& parallelism) {
+    const ReactorDescription& reactor = problem.input.reactor;
+    const SolverOptions& options = problem.input.solver_options;
+    const OperatingState& operating = problem.input.operating_state;
+    const double thermal_power_w = operating.thermal_power_w;
+    const std::vector<NodeState>& stated = operating.node_states;
+    const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
+    NTS_ASSERT(stated.size() == reactor.node_count(), "one node state is needed per node");
+    NTS_ASSERT(problem.input.critical_boron.search || equilibrium,
+               "the stated solve with updates needs the boron search or equilibrium poisons");
+    NTS_ASSERT(!equilibrium || problem.library.decay_chains.has_value(),
+               "the equilibrium poison update needs the decay chains");
+
+    std::optional<CriticalBoronSearch> search;
+    if (problem.input.critical_boron.search) {
+        const std::optional<std::array<double, 2>> range =
+            boron_search_range(problem.library, problem.compositions);
+        NTS_ASSERT(range.has_value(), "the boron search needs a boron axis in the compositions");
+        search.emplace(problem.input.critical_boron, options.eigenvalue_tolerance, *range,
+                       stated.front().boron_ppm);
+    }
+
+    // The densities start at zero with equilibrium and are the input densities with input (TM
+    // §10.5); the input densities are held, with no update.
+    std::optional<PoisonDensities> poisons;
+    if (equilibrium) {
+        poisons = zero_poison_densities(reactor.node_count());
+    } else if (problem.input.xenon_samarium == PoisonOption::input) {
+        poisons = input_poison_densities(operating);
+    }
+
+    std::vector<NodeState> node_states = stated;
+    if (search.has_value()) {
+        set_boron(node_states, search->boron_ppm());
+    }
+    // The poison-free cross sections at the node states; `cross_sections` adds the absorption of
+    // the current densities to them.
+    CrossSectionField evaluated = evaluate_cross_sections(problem, node_states);
+    CrossSectionField cross_sections = evaluated;
+    if (poisons.has_value()) {
+        apply_poison_absorption(cross_sections.nodes, *poisons);
+    }
+    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
+    const CmfdSystem system =
+        assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+    // The records of a range-end stop: the solve does not record the update that stopped it.
+    std::optional<RangeEndStop> stop;
+
+    // TM §18.2 step 3 item 5 without the thermal hydraulics: at each nodal-update point the
+    // coupling corrections, the poison update (TM §10.2), the boron step (TM §6.3), then the cross
+    // sections at the new boron and densities, the coupling rebuilt with D̂ kept, and the
+    // reassembly.
+    const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
+        NodalUpdate update;
+        if (options.kernel == KernelChoice::finite_difference) {
+            update.coupling_corrections_updated = false;
+        } else {
+            update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
+                                                        flux, k_eff, coupling, parallelism);
+        }
+        std::optional<PoisonUpdateRecord> poison_record;
+        if (equilibrium) {
+            poison_record =
+                equilibrium_update(reactor, *problem.library.decay_chains, cross_sections.nodes,
+                                   flux, thermal_power_w, parallelism, *poisons);
+            update.poison_update = poison_record;
+        }
+        bool boron_changed = false;
+        if (search.has_value()) {
+            const double boron_before = search->boron_ppm();
+            const BoronStepOutcome outcome =
+                search->step(k_eff, tests_held, /*fields_converged=*/true);
+            update.boron_step = outcome.record;
+            if (outcome.range_end_stop) {
+                stop = RangeEndStop{.poison_update = poison_record, .boron_step = outcome.record};
+                update.stop = true;
+                return update;
+            }
+            boron_changed = search->boron_ppm() != boron_before;
+        }
+        // The cross sections are evaluated again only when the boron changed; they take the
+        // current densities whenever a poison update or the boron changed them.
+        if (boron_changed) {
+            set_boron(node_states, search->boron_ppm());
+            evaluated = evaluate_cross_sections(problem, node_states);
+        }
+        if (poison_record.has_value() || boron_changed) {
+            refresh_cross_sections(cross_sections, evaluated, poisons);
+        }
+        CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
+        rebuilt.d_hat = std::move(coupling.d_hat);
+        coupling = std::move(rebuilt);
+        update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        return update;
+    };
+
+    EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
+    if (stop.has_value()) {
+        if (stop->poison_update.has_value()) {
+            ++eigen.convergence.poison_updates;
+            eigen.convergence.poison_update = *stop->poison_update;
+        }
+        ++eigen.convergence.boron_steps;
+        eigen.convergence.boron_step = stop->boron_step;
+    }
+    SteadyState steady =
+        finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, system,
+                            std::move(eigen), parallelism);
+    std::optional<CriticalBoronResult> search_result;
+    if (search.has_value()) {
+        steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;
+        search_result = search->result();
+    }
+    return StatedSteadyState{
+        .steady = std::move(steady),
+        .cross_sections = std::move(cross_sections),
+        .node_states = std::move(node_states),
+        .search = std::move(search_result),
+        .poisons = std::move(poisons),
+    };
+}
+
+} // namespace nts::couple

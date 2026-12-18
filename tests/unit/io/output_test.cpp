@@ -16,6 +16,7 @@
 #include "nts/th/flow_distribution.hpp"
 #include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
 
@@ -219,7 +220,7 @@ std::expected<void, std::string> write_test(const std::filesystem::path& file,
                                             const nts::RunRecord& record) {
     const std::vector<nts::NodeState> nodes = test_node_states(reactor);
     return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
-                             std::nullopt);
+                             std::nullopt, std::nullopt);
 }
 
 // Writes the output of a feedback 1 run with the given layout and thermal-hydraulic results.
@@ -231,7 +232,53 @@ std::expected<void, std::string> write_coupled(const std::filesystem::path& file
                                                const nts::couple::ThermalHydraulicState& thermal) {
     const nts::ThermalHydraulicOutput output{.layout = layout, .state = thermal};
     return nts::write_output(file, reactor, state, thermal.node_states, record, output,
-                             std::nullopt, std::nullopt);
+                             std::nullopt, std::nullopt, std::nullopt);
+}
+
+// Poison densities of the test reactor, one distinct value per node. Iodine and promethium are
+// filled only with `equilibrium` (output contract §5).
+nts::PoisonDensities test_poisons(const nts::ReactorDescription& reactor,
+                                  nts::PoisonOption option) {
+    nts::PoisonDensities poisons;
+    const std::size_t nodes = reactor.node_count();
+    poisons.xenon_per_cm3.resize(nodes);
+    poisons.samarium_per_cm3.resize(nodes);
+    for (std::size_t node = 0; node < nodes; ++node) {
+        const auto index = static_cast<double>(node + 1);
+        poisons.xenon_per_cm3[node] = 1.0e-7 * index;
+        poisons.samarium_per_cm3[node] = 2.0e-7 * index;
+    }
+    if (option == nts::PoisonOption::equilibrium) {
+        poisons.iodine_per_cm3.resize(nodes);
+        poisons.promethium_per_cm3.resize(nodes);
+        for (std::size_t node = 0; node < nodes; ++node) {
+            const auto index = static_cast<double>(node + 1);
+            poisons.iodine_per_cm3[node] = 3.0e-8 * index;
+            poisons.promethium_per_cm3[node] = 4.0e-8 * index;
+        }
+    }
+    return poisons;
+}
+
+// The record of a run with the poison option `option`: one poison update ran, skipped one node
+// and changed the xenon density by 2.5e-6.
+nts::RunRecord poisoned_record(const nts::SteadyState& state, nts::PoisonOption option) {
+    nts::RunRecord record = test_record(state, {});
+    record.xenon_samarium = option;
+    record.convergence.poison_updates = 4;
+    record.convergence.poison_update = {.skipped_nodes = 1, .xenon_density_change = 2.5e-6};
+    return record;
+}
+
+// Writes the output of a feedback 0 run with the poison densities `poisons`, stated node states.
+std::expected<void, std::string> write_poisoned(const std::filesystem::path& file,
+                                                const nts::ReactorDescription& reactor,
+                                                const nts::SteadyState& state,
+                                                const nts::RunRecord& record,
+                                                const nts::PoisonDensities& poisons) {
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                             std::nullopt, poisons);
 }
 
 std::int64_t int_attribute(const H5::H5Object& object, const char* name) {
@@ -421,7 +468,8 @@ void add_convergence_members(Members& table, const std::string& group) {
 
 // Output contract §3-§6, format version 3: every member, both ways. `feedback` selects the
 // coupled members. Written for the test reactor (nz = 2, ny = 2, nx = 3).
-Members contract_members(bool with_adjoint, bool feedback) {
+Members contract_members(bool with_adjoint, bool feedback,
+                         nts::PoisonOption poisons = nts::PoisonOption::none) {
     Members table;
     add_member(table, "/@format_version", "attribute", "int64");
 
@@ -444,6 +492,14 @@ Members contract_members(bool with_adjoint, bool feedback) {
     add_member(table, "/fields/moderator_temperature", "dataset", "float64", {2, 2, 3}, "K");
     add_member(table, "/fields/moderator_density", "dataset", "float64", {2, 2, 3}, "kg m^-3");
     add_member(table, "/fields/boron", "dataset", "float64", {2, 2, 3}, "ppm");
+    if (poisons != nts::PoisonOption::none) {
+        add_member(table, "/fields/xenon_density", "dataset", "float64", {2, 2, 3}, "cm^-3");
+        add_member(table, "/fields/samarium_density", "dataset", "float64", {2, 2, 3}, "cm^-3");
+    }
+    if (poisons == nts::PoisonOption::equilibrium) {
+        add_member(table, "/fields/iodine_density", "dataset", "float64", {2, 2, 3}, "cm^-3");
+        add_member(table, "/fields/promethium_density", "dataset", "float64", {2, 2, 3}, "cm^-3");
+    }
     if (feedback) {
         add_member(table, "/fields/fuel_centreline_temperature", "dataset", "float64", {2, 2, 3},
                    "K");
@@ -492,6 +548,12 @@ Members contract_members(bool with_adjoint, bool feedback) {
     add_member(table, "/run_record@reason", "attribute", "utf8");
 
     add_convergence_members(table, "/run_record/convergence");
+    if (poisons == nts::PoisonOption::equilibrium) {
+        const std::string convergence = "/run_record/convergence/";
+        add_member(table, convergence + "poison_updates", "dataset", "int64");
+        add_member(table, convergence + "poison_skipped_nodes", "dataset", "int64");
+        add_member(table, convergence + "xenon_density_change", "dataset", "float64", {}, "1");
+    }
     if (with_adjoint) {
         add_convergence_members(table, "/run_record/adjoint_convergence");
     }
@@ -534,6 +596,7 @@ Members contract_members(bool with_adjoint, bool feedback) {
     add_member(table, "/run_record/options/boron_worth_estimate", "dataset", "float64");
     add_member(table, "/run_record/options/boron_step_limit", "dataset", "float64");
     add_member(table, "/run_record/options/boron_tolerance", "dataset", "float64");
+    add_member(table, "/run_record/options/xenon_samarium", "dataset", "utf8");
 
     add_member(table, "/run_record/methods", "group", "");
     add_member(table, "/run_record/methods/kernel", "dataset", "utf8");
@@ -545,6 +608,7 @@ Members contract_members(bool with_adjoint, bool feedback) {
         add_member(table, "/run_record/methods/adjoint_iteration", "dataset", "utf8");
     }
     add_member(table, "/run_record/methods/coupling", "dataset", "utf8");
+    add_member(table, "/run_record/methods/poisons", "dataset", "utf8");
     if (feedback) {
         add_member(table, "/run_record/methods/inlet_flow_split", "dataset", "utf8");
     }
@@ -1221,7 +1285,7 @@ TEST(RunRecord, WritesTheCriticalBoronGroupHistoryOptionsAndMethod) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor), record,
-                                  std::nullopt, std::nullopt, search)
+                                  std::nullopt, std::nullopt, search, std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1268,7 +1332,7 @@ TEST(RunRecord, WritesACriticalBoronGroupWithoutSteps) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor), record,
-                                  std::nullopt, std::nullopt, search)
+                                  std::nullopt, std::nullopt, search, std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1420,7 +1484,7 @@ TEST(RodOutput, WritesBanksFractionsAndWeightsOfEveryNode) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, test_record(state, {}), std::nullopt,
-                                  rods, std::nullopt)
+                                  rods, std::nullopt, std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1496,7 +1560,8 @@ TEST(RodOutput, WritesNoCuspingNoteWithoutPartlyRoddedNodes) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
-                                  test_record(state, {}), std::nullopt, rods, std::nullopt)
+                                  test_record(state, {}), std::nullopt, rods, std::nullopt,
+                                  std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1525,7 +1590,8 @@ TEST(RodOutput, CountsNoPartlyRoddedNodeOfANonActingZone) {
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, test_node_states(reactor),
-                                  test_record(state, {}), std::nullopt, rods, std::nullopt)
+                                  test_record(state, {}), std::nullopt, rods, std::nullopt,
+                                  std::nullopt)
                     .has_value());
 
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -1544,4 +1610,236 @@ TEST(RodOutput, WritesNoRodsGroupAndNoMixingMethodWithoutRods) {
     const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
     EXPECT_FALSE(h5.nameExists("rods"));
     EXPECT_FALSE(h5.openGroup("run_record").openGroup("methods").nameExists("rod_mixing"));
+}
+
+// Output contract §5: the poison densities of the equilibrium option, scattered to the positions
+// with NaN at excluded positions, in cm^-3.
+TEST(PoisonOutput, WritesEquilibriumDensitiesOfEveryNodeWithUnits) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const nts::PoisonDensities poisons = test_poisons(reactor, nts::PoisonOption::equilibrium);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state,
+                               poisoned_record(state, nts::PoisonOption::equilibrium), poisons)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    const std::vector<double> xenon = double_array(fields, "xenon_density", position_count);
+    const std::vector<double> samarium = double_array(fields, "samarium_density", position_count);
+    const std::vector<double> iodine = double_array(fields, "iodine_density", position_count);
+    const std::vector<double> promethium =
+        double_array(fields, "promethium_density", position_count);
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        EXPECT_EQ(xenon[position], poisons.xenon_per_cm3[node]);
+        EXPECT_EQ(samarium[position], poisons.samarium_per_cm3[node]);
+        EXPECT_EQ(iodine[position], poisons.iodine_per_cm3[node]);
+        EXPECT_EQ(promethium[position], poisons.promethium_per_cm3[node]);
+    }
+    EXPECT_TRUE(std::isnan(xenon[excluded_position]));
+    EXPECT_TRUE(std::isnan(samarium[excluded_position]));
+    EXPECT_TRUE(std::isnan(iodine[excluded_position]));
+    EXPECT_TRUE(std::isnan(promethium[excluded_position]));
+    for (const char* name :
+         {"xenon_density", "samarium_density", "iodine_density", "promethium_density"}) {
+        EXPECT_EQ(dims_of(fields.openDataSet(name)), (std::vector<hsize_t>{2, 2, 3})) << name;
+        EXPECT_EQ(string_attribute(fields.openDataSet(name), "units"), "cm^-3") << name;
+    }
+}
+
+// Output contract §5: with `input` only xenon and samarium are written, from the stated densities.
+TEST(PoisonOutput, InputWritesXenonAndSamariumOnly) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const nts::PoisonDensities poisons = test_poisons(reactor, nts::PoisonOption::input);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state,
+                               poisoned_record(state, nts::PoisonOption::input), poisons)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    const std::vector<double> xenon = double_array(fields, "xenon_density", position_count);
+    const std::vector<double> samarium = double_array(fields, "samarium_density", position_count);
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        EXPECT_EQ(xenon[position], poisons.xenon_per_cm3[node]);
+        EXPECT_EQ(samarium[position], poisons.samarium_per_cm3[node]);
+    }
+    EXPECT_TRUE(std::isnan(xenon[excluded_position]));
+    EXPECT_TRUE(std::isnan(samarium[excluded_position]));
+    EXPECT_EQ(string_attribute(fields.openDataSet("xenon_density"), "units"), "cm^-3");
+    EXPECT_FALSE(fields.nameExists("iodine_density"));
+    EXPECT_FALSE(fields.nameExists("promethium_density"));
+}
+
+// Output contract §5, §6: without poisons no poison density, poison update or poison convergence
+// dataset is written.
+TEST(PoisonOutput, NoneWritesNoPoisonFieldsOrPoisonUpdates) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_test(file, reactor, state, test_record(state, {})).has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    for (const char* name :
+         {"xenon_density", "samarium_density", "iodine_density", "promethium_density"}) {
+        EXPECT_FALSE(fields.nameExists(name)) << name;
+    }
+    const H5::Group convergence = h5.openGroup("run_record").openGroup("convergence");
+    EXPECT_FALSE(convergence.nameExists("poison_updates"));
+    EXPECT_FALSE(convergence.nameExists("poison_skipped_nodes"));
+    EXPECT_FALSE(convergence.nameExists("xenon_density_change"));
+}
+
+// Output contract §6, convergence/: the poison update counts and the density change of the last
+// update, the change with its units.
+TEST(PoisonOutput, EquilibriumWritesThePoisonUpdateConvergence) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const nts::PoisonOption option = nts::PoisonOption::equilibrium;
+    ASSERT_TRUE(write_poisoned(file, reactor, state, poisoned_record(state, option),
+                               test_poisons(reactor, option))
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group convergence = h5.openGroup("run_record").openGroup("convergence");
+    EXPECT_EQ(int_dataset(convergence, "poison_updates"), 4);
+    EXPECT_EQ(int_dataset(convergence, "poison_skipped_nodes"), 1);
+    EXPECT_EQ(double_dataset(convergence, "xenon_density_change"), 2.5e-6);
+    EXPECT_EQ(string_attribute(convergence.openDataSet("xenon_density_change"), "units"), "1");
+}
+
+// Output contract §6: with no poison update the density change is +inf and the counts are 0.
+TEST(PoisonOutput, XenonDensityChangeIsPositiveInfinityWhenNoPoisonUpdateRan) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    record.xenon_samarium = nts::PoisonOption::equilibrium;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state, record,
+                               test_poisons(reactor, nts::PoisonOption::equilibrium))
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group convergence = h5.openGroup("run_record").openGroup("convergence");
+    EXPECT_EQ(int_dataset(convergence, "poison_updates"), 0);
+    EXPECT_EQ(int_dataset(convergence, "poison_skipped_nodes"), 0);
+    const double change = double_dataset(convergence, "xenon_density_change");
+    EXPECT_TRUE(std::isinf(change));
+    EXPECT_GT(change, 0.0);
+}
+
+// Output contract §6: the poison update datasets are not repeated in adjoint_convergence/.
+TEST(PoisonOutput, PoisonUpdateDatasetsAreNotRepeatedInTheAdjointConvergence) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const nts::PoisonOption option = nts::PoisonOption::equilibrium;
+    ASSERT_TRUE(write_poisoned(file, reactor, state, poisoned_record(state, option),
+                               test_poisons(reactor, option))
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_TRUE(run_record.openGroup("convergence").nameExists("poison_updates"));
+    const H5::Group adjoint = run_record.openGroup("adjoint_convergence");
+    EXPECT_FALSE(adjoint.nameExists("poison_updates"));
+    EXPECT_FALSE(adjoint.nameExists("poison_skipped_nodes"));
+    EXPECT_FALSE(adjoint.nameExists("xenon_density_change"));
+}
+
+// Output contract §6: the poison update datasets are not repeated in coupled_convergence/.
+TEST(PoisonOutput, PoisonUpdateDatasetsAreNotRepeatedInTheCoupledConvergence) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = poisoned_record(state, nts::PoisonOption::equilibrium);
+    record.coupling_options.feedback = true;
+    const nts::couple::CoreLayout layout = test_layout();
+    const nts::couple::ThermalHydraulicState thermal = test_thermal(reactor);
+    const nts::ThermalHydraulicOutput output{.layout = layout, .state = thermal};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, thermal.node_states, record, output,
+                                  std::nullopt, std::nullopt,
+                                  test_poisons(reactor, nts::PoisonOption::equilibrium))
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_TRUE(run_record.openGroup("convergence").nameExists("poison_updates"));
+    const H5::Group coupled = run_record.openGroup("coupled_convergence");
+    EXPECT_FALSE(coupled.nameExists("poison_updates"));
+    EXPECT_FALSE(coupled.nameExists("poison_skipped_nodes"));
+    EXPECT_FALSE(coupled.nameExists("xenon_density_change"));
+}
+
+// Output contract §6, options/ and methods/: the setting and the method name each poison option.
+TEST(PoisonOutput, WritesTheSettingAndTheMethodOfEachPoisonOption) {
+    struct Case {
+        nts::PoisonOption option;
+        const char* setting;
+        const char* method;
+    };
+    const std::array<Case, 3> cases{{
+        {nts::PoisonOption::none, "none", "none"},
+        {nts::PoisonOption::equilibrium, "equilibrium",
+         "equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption "
+         "by TM Eq. (10.9)"},
+        {nts::PoisonOption::input, "input",
+         "input xenon and samarium densities, absorption by TM Eq. (10.9)"},
+    }};
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    for (const Case& test : cases) {
+        const nts::RunRecord record = poisoned_record(state, test.option);
+        std::optional<nts::PoisonDensities> poisons;
+        if (test.option != nts::PoisonOption::none) {
+            poisons = test_poisons(reactor, test.option);
+        }
+        const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+        ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt,
+                                      std::nullopt, std::nullopt, poisons)
+                        .has_value());
+
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        const H5::Group run_record = h5.openGroup("run_record");
+        EXPECT_EQ(string_dataset(run_record.openGroup("options"), "xenon_samarium"), test.setting);
+        EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "poisons"), test.method);
+    }
+}
+
+TEST(RunRecord, FileMembersMatchOutputContractWithEquilibriumPoisons) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state_with_adjoint(reactor);
+    const nts::PoisonOption option = nts::PoisonOption::equilibrium;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state, poisoned_record(state, option),
+                               test_poisons(reactor, option))
+                    .has_value());
+    expect_members(file, contract_members(true, false, option));
+}
+
+TEST(RunRecord, FileMembersMatchOutputContractWithInputPoisons) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const nts::PoisonOption option = nts::PoisonOption::input;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state, poisoned_record(state, option),
+                               test_poisons(reactor, option))
+                    .has_value());
+    expect_members(file, contract_members(false, false, option));
 }

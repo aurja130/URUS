@@ -12,6 +12,7 @@
 #include "nts/couple/coupled_steady_state.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/adjoint.hpp"
@@ -19,6 +20,7 @@
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -157,6 +159,8 @@ struct Forward {
     // its boron, which the output records in place of the stated ones.
     std::optional<nts::couple::CriticalBoronResult> boron_search = std::nullopt;
     std::optional<std::vector<nts::NodeState>> boron_node_states = std::nullopt;
+    // The poison densities (TM §10.2), present exactly when the poison option is not none.
+    std::optional<nts::PoisonDensities> poisons = std::nullopt;
 };
 
 // The forward solve (output contract §5, §6): the steady state with the stated node states, or
@@ -165,24 +169,34 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
                                           const nts::Parallelism& parallelism) {
     const nts::SolverOptions& options = problem.input.solver_options;
     if (!problem.input.coupling_options.feedback) {
-        const nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
+        nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
+        std::optional<nts::PoisonDensities> poisons;
+        if (problem.input.xenon_samarium == nts::PoisonOption::input) {
+            poisons = nts::input_poison_densities(problem.input.operating_state);
+            nts::apply_poison_absorption(field.nodes, *poisons);
+        }
         const nts::Diagnostics solvable = nts::check_solvable(problem.input, options, field.nodes);
         if (!solvable.empty()) {
             print_diagnostics(solvable);
             return std::unexpected(exit_rejected);
         }
-        if (problem.input.critical_boron.search) {
-            nts::couple::StatedCriticalBoron boron =
-                nts::couple::solve_critical_boron_stated(problem, parallelism);
-            return Forward{.state = std::move(boron.steady),
-                           .clamp_counts = boron.cross_sections.clamp_counts,
-                           .boron_search = std::move(boron.search),
-                           .boron_node_states = std::move(boron.node_states)};
+        // The critical boron search and the equilibrium poison update run at each nodal-update
+        // point (TM §6.3, §10.2); otherwise the steady state is solved at the stated node states.
+        if (problem.input.critical_boron.search ||
+            problem.input.xenon_samarium == nts::PoisonOption::equilibrium) {
+            nts::couple::StatedSteadyState stated =
+                nts::couple::solve_stated_with_updates(problem, parallelism);
+            return Forward{.state = std::move(stated.steady),
+                           .clamp_counts = stated.cross_sections.clamp_counts,
+                           .boron_search = std::move(stated.search),
+                           .boron_node_states = std::move(stated.node_states),
+                           .poisons = std::move(stated.poisons)};
         }
         return Forward{.state = nts::solve_steady_state(
                            problem.input.reactor, field.nodes, options,
                            problem.input.operating_state.thermal_power_w, parallelism),
-                       .clamp_counts = field.clamp_counts};
+                       .clamp_counts = field.clamp_counts,
+                       .poisons = std::move(poisons)};
     }
 
     std::expected<nts::couple::CoupledStart, nts::couple::ThermalHydraulicFailure> start =
@@ -215,7 +229,8 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
                    .clamp_counts = coupled->cross_sections.clamp_counts,
                    .layout = std::move(layout),
                    .thermal_hydraulics = std::move(coupled->thermal_hydraulics),
-                   .boron_search = std::move(coupled->boron_search)};
+                   .boron_search = std::move(coupled->boron_search),
+                   .poisons = std::move(coupled->poisons)};
 }
 
 int run_urus(int argc, char** argv) {
@@ -267,6 +282,7 @@ int run_urus(int argc, char** argv) {
     record.allow_table_clamps = problem.input.allow_table_clamps;
     record.coupling_options = problem.input.coupling_options;
     record.critical_boron = problem.input.critical_boron;
+    record.xenon_samarium = problem.input.xenon_samarium;
     record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
@@ -298,7 +314,7 @@ int run_urus(int argc, char** argv) {
     }
     const std::expected<void, std::string> written =
         nts::write_output(output_file, problem.input.reactor, state, node_states, record,
-                          thermal_output, rods, forward->boron_search);
+                          thermal_output, rods, forward->boron_search, forward->poisons);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;

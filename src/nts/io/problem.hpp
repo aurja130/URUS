@@ -144,6 +144,10 @@ struct OperatingState {
     double thermal_power_w = 0.0;
     std::vector<NodeState> node_states;            // per node; empty with feedback 1
     std::optional<CoreConditions> core_conditions; // set with feedback 1 only
+    // The input densities (§7, TM §10.5), per node, atoms cm^-3; empty unless the poison option
+    // is `input`.
+    std::vector<double> xenon_density_per_cm3;
+    std::vector<double> samarium_density_per_cm3;
 };
 
 // ----- Control signals (§9) ----------------------------------------------------------------
@@ -214,6 +218,10 @@ struct CriticalBoronOptions {
     double tolerance_ppm = 0.05;    // ε_B, ppm, > 0
 };
 
+// The poison option (§8, TM §10.5): no xenon and samarium, equilibrium (TM Eq. (10.3)) at every
+// nodal-update point, or the input densities of §7 held fixed.
+enum class PoisonOption : std::uint8_t { none, equilibrium, input };
+
 // ----- The problem -------------------------------------------------------------------------
 
 // The four input documents (§2), in the order of the problem input's root table.
@@ -234,8 +242,9 @@ struct ProblemInput {
     ControlSignals control_signals;   // the control signals document (§9)
     SolverOptions solver_options;     // the settings document (§8)
     CouplingOptions coupling_options; // the settings document (§8)
-    CriticalBoronOptions critical_boron; // the settings document (§8)
-    bool allow_table_clamps = false;     // the settings document (§8)
+    CriticalBoronOptions critical_boron;              // the settings document (§8)
+    bool allow_table_clamps = false;                  // the settings document (§8)
+    PoisonOption xenon_samarium = PoisonOption::none; // the settings document (§8)
 };
 
 // Input composition c is composition `composition` of library.composition_sets[set].
@@ -271,5 +280,6 @@ boron_search_range(const NodalLibrary& library, std::span<const BoundComposition
 wielandt_shift_rule_name(WielandtShiftRule rule); // "safeguarded", ...
 [[nodiscard]] std::string_view initial_power_shape_name(InitialPowerShape shape); // "cosine", ...
 [[nodiscard]] std::string_view inlet_flow_split_name(th::InletFlowSplit split); // "equal_...", ...
+[[nodiscard]] std::string_view poison_option_name(PoisonOption option);         // "none", ...
 
 } // namespace nts

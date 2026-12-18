@@ -49,6 +49,7 @@ add_executable(nts_unit_tests
     th/water_properties_test.cpp
     xs/control_rods_test.cpp
     xs/cross_section_model_test.cpp
+    xs/poisons_test.cpp
 )
 target_link_libraries(nts_unit_tests
     PRIVATE nts_core GTest::gtest nts_warnings hdf5::hdf5_cpp hdf5::hdf5)

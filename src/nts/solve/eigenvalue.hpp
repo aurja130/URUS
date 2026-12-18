@@ -13,6 +13,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/inner_solve.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <Eigen/Core>
 
@@ -84,6 +85,10 @@ struct ConvergenceState {
     // TM §6.3: the critical boron search ended with the range-end stop; set by the search's
     // driver, not by solve_eigenvalue. boron_step.boron_ppm is then the range end.
     bool boron_range_end_stop = false;
+    // TM §10.2: poison updates run by the hook and the record of the last one (skipped_nodes 0
+    // and xenon_density_change +inf when none ran).
+    std::int64_t poison_updates = 0;
+    PoisonUpdateRecord poison_update;
 };
 
 // One coupled pass (TM §18.2 step 3) reported by the hook: the field changes of TM §18.2 step 4.
@@ -103,6 +108,9 @@ struct NodalUpdate {
     bool coupling_corrections_updated = true;
     std::optional<CoupledPassRecord> coupled_pass = std::nullopt; // when the hook ran a pass
     std::optional<BoronStepRecord> boron_step = std::nullopt;     // when the hook ran a boron step
+    // When the hook ran a poison update (TM §10.2); one with skipped nodes bars convergence at the
+    // next outer iteration. It changes no νΣ_f, so alone it does not refresh the fission source.
+    std::optional<PoisonUpdateRecord> poison_update = std::nullopt;
     bool stop = false; // the hook failed or the search stopped: the solve ends not converged
 };
 
@@ -159,10 +167,11 @@ struct EigenvalueSolution {
 // Without `nodal_update` (finite-difference kernel, TM §4.6): stops when all three tests hold
 // (converged) or after options.outer_iteration_limit iterations (not converged).
 //
-// With `nodal_update` (nodal kernels, TM §6.1; any kernel in a coupled solve or a critical boron
-// search): after each outer iteration, if the tests hold and the previous iteration was a nodal
-// update whose coupled pass, if it ran one, had its fields converged and whose boron step, if it
-// ran one, passed the boron test, the solve is converged. If the tests hold otherwise, or if
+// With `nodal_update` (nodal kernels, TM §6.1; any kernel in a coupled solve, a critical boron
+// search or an equilibrium poison solve): after each outer iteration, if the tests hold and the
+// previous iteration was a nodal update whose coupled pass, if it ran one, had its fields
+// converged, whose boron step, if it ran one, passed the boron test, and whose poison update, if
+// it ran one, skipped no node, the solve is converged. If the tests hold otherwise, or if
 // nodal_update_period outer iterations have passed since the start or the last update, the hook is
 // called with tests_held = the tests of this iteration. Its result updates the counts and the
 // correction change when coupling_corrections_updated, records a coupled pass and a boron step

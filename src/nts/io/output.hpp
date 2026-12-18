@@ -15,6 +15,7 @@
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <array>
 #include <cstddef>
@@ -93,7 +94,8 @@ struct RunRecord {
     std::size_t threads = 1;        // Parallelism::thread_count() of the run, `provenance/threads`
     double solve_wall_time_s = 0.0; // the solve alone (Vision P8), `provenance/solve_wall_time`
     CouplingOptions coupling_options;
-    CriticalBoronOptions critical_boron; // `options/` (output contract §6)
+    CriticalBoronOptions critical_boron;              // `options/` (output contract §6)
+    PoisonOption xenon_samarium = PoisonOption::none; // `options/`, `methods/poisons`
 };
 
 // Output contract §5: the thermal-hydraulic results of the last coupled pass, with the layout
@@ -131,13 +133,16 @@ inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {
 // record.coupling_options.feedback; record.classification.exit_status is valid, not_converged or
 // clamped; rods is present exactly when the reactor has rod banks, and then holds at least one
 // bank; boron_search is present exactly when record.critical_boron.search (output contract §5b,
-// `critical_boron/`).
+// `critical_boron/`); poisons is present exactly when record.xenon_samarium is not none, with
+// xenon and samarium one entry per node, and iodine and promethium one entry per node with
+// `equilibrium`, empty with `input` (output contract §5, the poison densities).
 [[nodiscard]] std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
              const RunRecord& record,
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
              const std::optional<RodOutput>& rods,
-             const std::optional<couple::CriticalBoronResult>& boron_search);
+             const std::optional<couple::CriticalBoronResult>& boron_search,
+             const std::optional<PoisonDensities>& poisons);
 
 } // namespace nts

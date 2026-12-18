@@ -9,7 +9,7 @@ import dataclasses
 import itertools
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 import h5py
 import numpy as np
@@ -1410,3 +1410,51 @@ def test_link_to_a_member_other_than_the_root_is_rejected(tmp_path: Path) -> Non
         file["reactor"] = _EXTERNAL_LINK("documents/reactor.h5", "/reactor")
     with pytest.raises(ValueError, match="must name the root group"):
         pi.read_problem_input(path)
+
+
+def _dataset_names(path: Path) -> dict[str, tuple[np.dtype[Any], tuple[int, ...], object]]:
+    """Each dataset's name, dtype, shape and units; read while the file is open."""
+    found: dict[str, tuple[np.dtype[Any], tuple[int, ...], object]] = {}
+
+    def visit(name: str, member: h5py.Group | h5py.Dataset | h5py.Datatype) -> None:
+        if isinstance(member, h5py.Dataset):
+            key = name.rsplit("/", 1)[-1]
+            units = _text(member.attrs["units"]) if "units" in member.attrs else None
+            found[key] = (member.dtype, member.shape, units)
+
+    with h5py.File(str(path), "r") as file:
+        file.visititems(visit)
+    return found
+
+
+def test_poison_densities_are_written_in_cm3_and_round_trip(tmp_path: Path) -> None:
+    state = dataclasses.replace(
+        _scalar_state(),
+        xenon_density_cm3=_field(1.0e14),
+        samarium_density_cm3=_field(2.0e13),
+    )
+    settings = pi.SettingsDocument(xenon_samarium=pi.PoisonOption.INPUT)
+    problem = _with_settings(_with_state(_minimal_problem(), state), settings)
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(problem, path)
+    datasets = _dataset_names(path)
+    for name in ("xenon_density", "samarium_density"):
+        dtype, shape, units = datasets[name]
+        assert dtype == np.float64
+        assert shape == SHAPE
+        assert units == "cm^-3"
+    read = pi.read_problem_input(path)
+    got = read.operating_state.operating_state
+    assert got.xenon_density_cm3 is not None and state.xenon_density_cm3 is not None
+    assert got.samarium_density_cm3 is not None and state.samarium_density_cm3 is not None
+    _assert_node_same(got.xenon_density_cm3, state.xenon_density_cm3)
+    _assert_node_same(got.samarium_density_cm3, state.samarium_density_cm3)
+    assert read.settings is not None
+    assert read.settings.xenon_samarium is pi.PoisonOption.INPUT
+
+
+def test_poison_densities_and_option_are_written_only_when_given(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_minimal_problem(), path)
+    names = set(_dataset_names(path))
+    assert not {"xenon_density", "samarium_density", "xenon_samarium"} & names
