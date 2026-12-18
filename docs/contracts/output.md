@@ -98,6 +98,10 @@ core equals the thermal power of the operating state (TM §3.3):
 | `fuel_centreline_temperature` | T_cl, pellet centre (TM §14.3), present exactly when `feedback` is 1 | `[nz][ny][nx]` | `K` |
 | `fuel_surface_temperature` | T_fs, pellet surface (TM §14.3), likewise | `[nz][ny][nx]` | `K` |
 | `clad_surface_temperature` | T_co, cladding outer surface (TM §14.3), likewise | `[nz][ny][nx]` | `K` |
+| `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | `[nz][ny][nx]` | `cm^-3` |
+| `samarium_density` | N_Sm, Sm-149 node-average density (TM §10) | `[nz][ny][nx]` | `cm^-3` |
+| `iodine_density` | N_I, I-135 (TM Eq. (10.3)) | `[nz][ny][nx]` | `cm^-3` |
+| `promethium_density` | N_Pm, Pm-149 (TM Eq. (10.3)) | `[nz][ny][nx]` | `cm^-3` |
 
 With exit status 3 the fields are those of the last outer iteration, scaled the same way.
 
@@ -109,6 +113,18 @@ started that pass; at convergence they agree with `power` within the field and f
 tolerances. The three rod temperatures hold NaN at reflector nodes (problem input contract
 §6), which have no rod, and at excluded positions. A reflector node's T_D is its T_m
 (TM §18.1).
+
+The **poison densities** (`xenon_density` to `promethium_density`) are present exactly when
+the setting `xenon_samarium` (problem input contract §8) is not `none`, `iodine_density` and
+`promethium_density` only when it is `equilibrium`. They are the densities in the final cross
+sections (TM Eq. (10.9)): with `input` the stated ones, at every node, reflector nodes
+included; with `equilibrium` those of the last poison update applied (TM §10.2), computed from
+the flux of the outer iteration at that update scaled to the thermal power, so at convergence
+they agree with `flux` within the fission-source tolerance. On the range-end stop of the
+critical boron search (§5b) the update of the stopping point is counted in the convergence
+state (§6) but not applied, so the densities stay those of the cross sections the solve keeps.
+With `equilibrium` a node without fission (Σ_f1 = Σ_f2 = 0) holds 0. Excluded positions hold
+NaN.
 
 `/thermal_hydraulics/`, the channel results of the last coupled pass, present exactly when
 `feedback` is 1. The C channels are listed in position order, x fastest.
@@ -194,7 +210,7 @@ and the groups below.
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
-| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update, and with `feedback` 1 at the outer iteration directly after a coupled pass whose field test (TM §18.2 step 4) held, and with `critical_boron_search` 1 directly after a nodal-update point whose boron step passed the boron test (TM §6.3); else 0 |
+| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update, and with `feedback` 1 at the outer iteration directly after a coupled pass whose field test (TM §18.2 step 4) held, and with `critical_boron_search` 1 directly after a nodal-update point whose boron step passed the boron test (TM §6.3), and with `xenon_samarium` `equilibrium` directly after a poison update that skipped no node (TM §10.2); else 0 |
 | `outer_iterations` | integer | — | outer iterations done |
 | `inner_iterations` | integer | — | linear-solver iterations, summed over all outer iterations |
 | `nodal_updates` | integer | — | nodal updates done; 0 for the finite-difference kernel |
@@ -210,12 +226,15 @@ and the groups below.
 | `eigenvalue_bracket_proven` | integer | — | 1 when the shift rule is `safeguarded`, the final matrix has no positive off-diagonal entry and a bound vector w > 0 with Mw ≥ 1 (TM §4.7, so it is an M-matrix and Eq. (4.11) a bound), and the bracket is finite; else 0 |
 | `non_positive_flux_entries` | integer | — | entries of the returned flux (both groups, every node) that are ≤ 0 or not finite, after the sign normalisation (TM §4.7); 0 for a fundamental mode |
 | `largest_coupling_correction_ratio` | float64 | `1` | max over faces and groups of \|D̂_g\| / D̃_g after the last nodal update (TM §18.4); 0 when no nodal update was done |
+| `poison_updates` | integer | — | poison updates done (TM §10.2); present exactly when `xenon_samarium` is `equilibrium` |
+| `poison_skipped_nodes` | integer | — | fissile nodes whose densities the last poison update kept because TM Eq. (10.3) was undefined there (a flux entry ≤ 0 or not finite, or a_Sm ≤ 0); 0 when no update was done; present as `poison_updates` |
+| `xenon_density_change` | float64 | `1` | max over fissile nodes of \|ΔN_Xe\| / N_Xe,new at the last poison update, nodes with N_Xe,new = 0 left out; +∞ when no update was done; reported, not tested (TM §10.2); present as `poison_updates` |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
 `residual` is ‖Mᵀw − λFᵀw‖₂ / ‖λFᵀw‖₂), δ_L∞ taken over both group rows of Fᵀw at nodes with
 fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss_faces` and
-`coupling_correction_change` 0 (D̂ is frozen).
+`coupling_correction_change` 0 (D̂ is frozen); the three poison datasets are not repeated there.
 
 **`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
 coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the
@@ -255,10 +274,10 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 
 **`options/`**: every setting as used, one scalar dataset per setting of problem input
 contract §8 under the same name and type (`kernel`, `transverse_leakage`, `wielandt_shift_rule`,
-`initial_power_shape` and `inlet_flow_split` strings; `adjoint`, `allow_table_clamps`,
-`feedback` and `critical_boron_search` integers 0 or 1), whether it was given or defaulted, the
-coupling options included when `feedback` is 0 and the critical boron options when
-`critical_boron_search` is 0. Settings carry no `units`.
+`initial_power_shape`, `inlet_flow_split` and `xenon_samarium` strings; `adjoint`,
+`allow_table_clamps`, `feedback` and `critical_boron_search` integers 0 or 1), whether it was
+given or defaulted, the coupling options included when `feedback` is 0 and the critical boron
+options when `critical_boron_search` is 0. Settings carry no `units`.
 
 **`methods/`**: scalar strings naming the methods used.
 
@@ -274,6 +293,7 @@ coupling options included when `feedback` is 0 and the critical boron options wh
 | `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
 | `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
 | `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
+| `poisons` | `none`; `equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption by TM Eq. (10.9)`; or `input xenon and samarium densities, absorption by TM Eq. (10.9)`, after the setting `xenon_samarium` |
 
 **`provenance/`**:
 
@@ -328,3 +348,5 @@ removed member) needs a new format version.
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the root group `rods/` (§5a), present exactly when the reactor has rod banks, with the bank positions, the rodded fractions, the flux weights and, when a node is partly rodded, the rod cusping note, which `urus` also prints; `methods/rod_mixing`. |
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the root group `critical_boron/` (§5b), present exactly when the setting `critical_boron_search` is 1, with the critical boron, the boron test, the search range and the search history, which `urus` prints in short; `methods/boron_search`; the critical boron options under `options/`; with the search on, `convergence/converged` also needs a boron step that passed, and the reason `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` with exit status 3; with `feedback` 0 the `boron` field is the search's. A run without the search keeps its output bit for bit. |
 | 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |
+| 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison densities `fields/xenon_density` and `fields/samarium_density`, present when the setting `xenon_samarium` is not `none`, and `fields/iodine_density` and `fields/promethium_density` with `equilibrium` (§5); `convergence/poison_updates`, `poison_skipped_nodes` and `xenon_density_change` with `equilibrium`; with `equilibrium`, `convergence/converged` also needs a poison update that skipped no node; `options/xenon_samarium` and `methods/poisons`. A run with `none` keeps its output bit for bit except the two new string datasets. |
+| 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |

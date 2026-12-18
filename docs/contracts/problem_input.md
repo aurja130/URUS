@@ -262,9 +262,12 @@ depends on the setting `feedback` (§8):
 | `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 16.5e6 (TM §16.1) | rejected | required |
 | `inlet_temperature` | T_in, core inlet | scalar | `K` | finite, ≥ 273.15 and below T_sat(p) | rejected | required |
 | `core_flow` | W_core, core mass flow including the bypass | scalar | `kg s^-1` | finite, > 0 | rejected | required |
+| `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | required when `xenon_samarium` is `input`, else rejected | as with `feedback` 0 |
+| `samarium_density` | N_Sm, Sm-149 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | as `xenon_density` | as with `feedback` 0 |
 
-A member the table marks rejected is an error naming the `feedback` setting, so that a value
-that would be unused is never given silently.
+A member the table marks rejected is an error naming the setting that rejects it (`feedback`,
+or `xenon_samarium` for the two densities), so that a value that would be unused is never given
+silently.
 
 **`feedback` 0: stated node states.** The four node-state fields give the **node state** each
 node's cross sections are interpolated at (TM §7.1). A scalar applies to every node. An array
@@ -297,6 +300,15 @@ last point of the `boron` axes of the composition sets the input compositions bi
 without a `boron` axis does not restrict it. The search needs at least one such axis and
 C_lo ≤ C_hi, and the start must lie in the range, whatever `allow_table_clamps` is; the search
 keeps every boron it sets inside the range, so the boron is never clamped by the tables.
+
+**Xenon and samarium.** With the setting `xenon_samarium` `input` (§8) `xenon_density` and
+`samarium_density` are the **input densities**: each node's Xe-135 and Sm-149 density in atoms
+per cm³, node averages (TM §10.4), held fixed and added to the absorption cross sections by
+TM Eq. (10.9) from the start, with `feedback` 0 and 1 alike. A scalar applies to every node; an
+array has the shape of the reactor's map, its values at excluded positions are not read, and
+the rule applies at every node. A node whose compositions carry no fission (a reflector) adds
+σN with the densities given, which are normally 0. I-135 and Pm-149 are not stated: the steady
+state does not use them.
 
 ## 8. Settings
 
@@ -338,11 +350,12 @@ default. Every member is a scalar dataset.
 | `boron_worth_estimate` | w of TM §6.3, the decrease of k_eff per ppm | float64 | finite, > 0 | 1e-4 | BEAVRS hot zero power, about 10.8 pcm/ppm (milestone 2 plan §2.1) |
 | `boron_step_limit` | ΔC_max of TM §6.3, in ppm | float64 | finite, > 0 | 500 | [OURS]: about 5000 pcm at the default worth |
 | `boron_tolerance` | ε_B of TM §6.3, in ppm | float64 | finite, > 0 | 0.05 | milestone 2 plan §2.1 |
+| `xenon_samarium` | the poison option of TM §10.5 | string | `none`, `equilibrium` (TM Eq. (10.3) at every nodal-update point) or `input` (the input densities of §7) | `none` | — (version 3 behaviour) |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
-**coupling options**, used only when `feedback` is 1 and checked whatever its value; the last
+**coupling options**, used only when `feedback` is 1 and checked whatever its value; the next
 five are the **critical boron options**, used only when `critical_boron_search` is 1 and checked
-whatever its value. The two
+whatever its value; the last, `xenon_samarium`, is the **poison option**. The two
 ε_k are different quantities: the kernel switch threshold compares k∞ with k_eff in a node;
 the eigenvalue tolerance bounds the change of k_eff between outer iterations. The tolerance
 defaults are PARCS's production values (milestone 1 plan §2.1); verification runs set the
@@ -378,6 +391,14 @@ The search (TM §6.3) steps at the nodal-update points, with every kernel: under
 pass does. With `feedback` 1 the step follows the coupled pass of the same point. The found
 boron does not depend on `boron`, `boron_worth_estimate` or `boron_step_limit` within the
 tolerances, only the path.
+
+The poison option (TM §10.2, §10.5): with `equilibrium` the xenon and samarium densities start
+at 0 and are re-evaluated by TM Eq. (10.3) at every nodal-update point, with every kernel and
+`feedback` 0 and 1 alike, as the boron step is; with `feedback` 1 after the coupled pass and
+before the boron step (TM §18.2 step 3). The densities follow the flux scaled to
+`thermal_power`. With `input` they are the stated ones; with `none` there are none, and every
+run gives what it gave before this setting existed, bit for bit. Equilibrium then transient
+is milestone 3.
 
 ## 9. Control signals
 
@@ -434,7 +455,7 @@ not listed. The rules checked, in this order, all of them on every run:
 11. Operating state (§7): `source`; the datasets `feedback` requires, at every node for a
     node-state array; a dataset `feedback` rejects; the inlet temperature against T_sat(p)
     only when the pressure is valid; with `critical_boron_search` 1, a `boron` that is not a
-    scalar.
+    scalar; the densities `xenon_samarium` requires (at every node for an array) or rejects.
 12. Control signals (§9): unknown members of its root are reported at item 3;
     `rod_bank_position` missing with rod banks, present without them, its type, shape, units
     and values. The bounds are skipped for a bank whose `maximum_step` is unusable.
@@ -450,6 +471,14 @@ not listed. The rules checked, in this order, all of them on every run:
     `/operating_state/boron` a start outside [C_lo, C_hi], naming the side and the end. Skipped
     when the library or an input composition does not resolve; the start is checked only when
     `boron` is usable, whether or not the map is.
+15. Xenon and samarium data (§8), when `xenon_samarium` is not `none`: at
+    `/settings/xenon_samarium`, each composition set bound by an input composition (a rodded
+    composition is an input composition, §6a, so its set is checked whatever the rod banks are)
+    that lacks `sigma_a_Xe135` or `sigma_a_Sm149`, or, with `equilibrium`, `Sigma_f1`,
+    `Sigma_f2` or `fission_yield`, one diagnostic per set and quantity naming both (the library
+    contract requires `decay_chains` when a set holds them). Reflector sets need the quantities
+    too, with zeros where they have no fission or poison. Skipped when the library or an input
+    composition does not resolve.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -459,7 +488,7 @@ Entries of item 10 are written `rod bank <b>` before the element entry, an eleme
 Shape checks that need the map dimensions are skipped when the widths are unusable, and
 per-node checks when the map is; the failures that caused the skip are reported. An
 `allow_table_clamps`, a `feedback` or a `critical_boron_search` that breaks its rule is reported
-and counts as 0.
+and counts as 0; a `xenon_samarium` that breaks its rule is reported and counts as `none`.
 
 ## 11. Changes and versions
 
@@ -492,3 +521,5 @@ changes and of the problem input.
 | 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the reactor's optional group `rod_banks` (§6a), with one constant flux-weighting factor per absorber zone and group (Proposal 3 adopted); the control signals document holds `rod_bank_position` (§9), required exactly when the reactor has rod banks; an input composition named as a rodded composition is used (§5); library coverage checks the compositions taking part in a rodded node (§7); validation gains the rod banks as item 10, and the operating state, control signals and library coverage become items 11–13 (§10). An input without rod banks keeps its meaning and its result bit for bit. |
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the critical boron options `critical_boron_search`, `target_eigenvalue`, `boron_worth_estimate`, `boron_step_limit` and `boron_tolerance` (§8); with the search on, `boron` is a scalar start point with `feedback` 0 and 1 alike, inside the boron search range of the bound sets whatever `allow_table_clamps` is (§7); validation item 14 (§10), and item 13 leaves `boron` to it when the search is on. An input without the search keeps its meaning and its result bit for bit. |
 | 2026-12-17 | Text only, at the 2.6 review: a non-scalar `boron` with the search on is reported at item 11, where the reader meets it, not at item 14; item 14 checks the start only when `boron` is usable, whether or not the map is, and its other checks whatever `boron` is. No input changes meaning. |
+| 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison option `xenon_samarium` (§8), `none` (default, every earlier input unchanged bit for bit), `equilibrium` or `input`; the operating-state datasets `xenon_density` and `samarium_density` (§7), required with `input` and rejected otherwise; validation item 15 and the density checks of item 11. |
+| 2026-12-18 | Text only, at the 2.7 review: item 15 checks the set of every input composition, rodded ones included, whatever the rod banks are; it said the rodded compositions were skipped when the rod banks were unusable, which the implementation never did. The result of an input is unchanged; only the diagnostics of an input already rejected for its rod banks can differ from that text. |

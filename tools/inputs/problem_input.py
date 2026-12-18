@@ -119,6 +119,14 @@ class GapModel(StrEnum):
     GAS = "gas"
 
 
+class PoisonOption(StrEnum):
+    """The poison option of the settings (contract §8, TM §10.5)."""
+
+    NONE = "none"
+    EQUILIBRIUM = "equilibrium"
+    INPUT = "input"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -257,6 +265,8 @@ class OperatingState:
     system_pressure_pa: float | None = None  # Pa, feedback 1
     inlet_temperature_k: float | None = None  # K, feedback 1
     core_flow_kg_s: float | None = None  # kg s^-1, feedback 1
+    xenon_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input (contract §7)
+    samarium_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input
 
 
 @dataclass(frozen=True)
@@ -348,6 +358,7 @@ class SettingsDocument:
     coupling_options: CouplingOptions = field(default_factory=CouplingOptions)
     critical_boron_options: CriticalBoronOptions = field(default_factory=CriticalBoronOptions)
     allow_table_clamps: bool | None = None
+    xenon_samarium: PoisonOption | None = None  # written as its value when given (contract §8)
 
 
 type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
@@ -733,6 +744,8 @@ def _write_operating_state(root: _Group, state: OperatingState) -> None:
     _put_float_if(root, "system_pressure", state.system_pressure_pa, units="Pa")
     _put_float_if(root, "inlet_temperature", state.inlet_temperature_k, units="K")
     _put_float_if(root, "core_flow", state.core_flow_kg_s, units="kg s^-1")
+    _put_float_if(root, "xenon_density", state.xenon_density_cm3, units="cm^-3")
+    _put_float_if(root, "samarium_density", state.samarium_density_cm3, units="cm^-3")
 
 
 def _write_settings(root: _Group, settings: SettingsDocument) -> None:
@@ -778,6 +791,8 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
             "allow_table_clamps",
             np.asarray(settings.allow_table_clamps, dtype=np.int64),
         )
+    if settings.xenon_samarium is not None:
+        _put(root, "xenon_samarium", settings.xenon_samarium.value, dtype=h5py.string_dtype())
 
 
 def _write_coupling_options(root: _Group, options: CouplingOptions) -> None:
@@ -1093,6 +1108,8 @@ def _read_operating_state(root: _Group) -> OperatingState:
         system_pressure_pa=_optional_float(root, "system_pressure"),
         inlet_temperature_k=_optional_float(root, "inlet_temperature"),
         core_flow_kg_s=_optional_float(root, "core_flow"),
+        xenon_density_cm3=_optional_node_value(root, "xenon_density"),
+        samarium_density_cm3=_optional_node_value(root, "samarium_density"),
     )
 
 
@@ -1177,4 +1194,5 @@ def _read_settings(group: _Group) -> SettingsDocument:
         coupling_options=_read_coupling_options(group),
         critical_boron_options=_read_critical_boron_options(group),
         allow_table_clamps=_optional_flag(group, "allow_table_clamps"),
+        xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonOption),
     )

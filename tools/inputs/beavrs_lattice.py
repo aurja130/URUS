@@ -7,11 +7,12 @@ The 193 fuel assemblies of the BEAVRS core, one node per assembly and axial laye
 layers over 36.748-402.508 cm, vacuum on every face, no reflector. Each node takes the assembly
 composition of the library set `beavrs_assemblies` with its rods withdrawn: the enrichment
 (1.6 % A16, 2.4 % B24, 3.1 % C31) with its burnable-absorber layout, if it has one. The assembly
-pitch is read from the library's provenance. The state is hot zero power with feedback, the
-critical boron search on, and the boron started at the BEAVRS value.
+pitch is read from the library's provenance. The state is hot zero power (`hzp`) or hot full
+power (`hfp`), with feedback and the critical boron search on, the boron started at the BEAVRS
+value. Hot full power starts with the xenon and samarium in equilibrium (TM §10.5).
 
 CLI: `python3 -m tools.inputs.beavrs_lattice --library <file> --output-dir <dir>
---kernel {hybrid,finite_difference}`, writing `<dir>/problem.h5`.
+--kernel {hybrid,finite_difference} [--state {hzp,hfp}]`, writing `<dir>/problem.h5`.
 """
 
 from __future__ import annotations
@@ -132,9 +133,15 @@ def _reactor(library: Path) -> pi.ReactorDocument:
     )
 
 
-def problem(library: Path, kernel: pi.KernelChoice) -> pi.ProblemInput:
-    """The lattice at hot zero power, with feedback and the critical boron search."""
-    conditions = beavrs.STATE_CONDITIONS[beavrs.BeavrsState.HOT_ZERO_POWER]
+def problem(
+    library: Path,
+    kernel: pi.KernelChoice,
+    point: beavrs.BeavrsState = beavrs.BeavrsState.HOT_ZERO_POWER,
+) -> pi.ProblemInput:
+    """The lattice at `point`, with feedback and the critical boron search. Hot full power has
+    the xenon and samarium in equilibrium; hot zero power has no poison."""
+    conditions = beavrs.STATE_CONDITIONS[point]
+    poison = pi.PoisonOption.EQUILIBRIUM if point is beavrs.BeavrsState.HOT_FULL_POWER else None
     state = pi.OperatingState(
         thermal_power_w=conditions.thermal_power_w,
         boron_ppm=beavrs.BORON_PPM,
@@ -154,15 +161,21 @@ def problem(library: Path, kernel: pi.KernelChoice) -> pi.ProblemInput:
                 power_relaxation=beavrs.POWER_RELAXATION,
             ),
             critical_boron_options=pi.CriticalBoronOptions(critical_boron_search=True),
+            xenon_samarium=poison,
         ),
     )
 
 
-def write_beavrs_lattice(output_dir: Path, library: Path, kernel: pi.KernelChoice) -> Path:
+def write_beavrs_lattice(
+    output_dir: Path,
+    library: Path,
+    kernel: pi.KernelChoice,
+    point: beavrs.BeavrsState = beavrs.BeavrsState.HOT_ZERO_POWER,
+) -> Path:
     """Write the lattice problem input into `output_dir`; return its path."""
     output_dir.mkdir(parents=True, exist_ok=True)
     problem_path = output_dir / beavrs.PROBLEM_FILE
-    pi.write_problem_input(problem(library, kernel), problem_path)
+    pi.write_problem_input(problem(library, kernel, point), problem_path)
     return problem_path
 
 
@@ -177,9 +190,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         choices=[pi.KernelChoice.HYBRID.value, pi.KernelChoice.FINITE_DIFFERENCE.value],
     )
+    parser.add_argument(
+        "--state",
+        choices=[point.value for point in beavrs.BeavrsState],
+        default=beavrs.BeavrsState.HOT_ZERO_POWER.value,
+        help="hot zero power (default) or hot full power, with equilibrium poison",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
-    write_beavrs_lattice(args.output_dir, args.library, pi.KernelChoice(args.kernel))
+    point = beavrs.BeavrsState(args.state)
+    write_beavrs_lattice(args.output_dir, args.library, pi.KernelChoice(args.kernel), point)
     return 0
 
 

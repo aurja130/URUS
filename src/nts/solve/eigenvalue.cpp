@@ -468,9 +468,10 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
 }
 
 // Adds the counts of one nodal-update point to `conv` (TM §6.1), the field changes of its coupled
-// pass (TM §18.2 step 4) and its boron step (TM §6.3). Returns whether the next outer iteration may
-// converge: its coupled pass, if any, had its fields converged, and its boron step, if any, passed
-// the boron test.
+// pass (TM §18.2 step 4), its boron step (TM §6.3) and its poison update (TM §10.2). Returns
+// whether the next outer iteration may converge: its coupled pass, if any, had its fields
+// converged, its boron step, if any, passed the boron test, and its poison update, if any, skipped
+// no node.
 [[nodiscard]] bool record_nodal_update(const NodalUpdate& update, ConvergenceState& conv) {
     if (update.coupling_corrections_updated) {
         ++conv.nodal_updates;
@@ -492,11 +493,17 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
         conv.boron_step = *update.boron_step;
         may_converge = may_converge && update.boron_step->converged;
     }
+    if (update.poison_update) {
+        ++conv.poison_updates;
+        conv.poison_update = *update.poison_update;
+        may_converge = may_converge && update.poison_update->skipped_nodes == 0;
+    }
     return may_converge;
 }
 
 // After a coupled pass or a boron step, which may have changed F: the fissile set holds, and
-// ψ = Fφ is recomputed with the new F for the bracket. Without either, F is unchanged.
+// ψ = Fφ is recomputed with the new F for the bracket. Without either, F is unchanged. A poison
+// update changes M only (TM §10.2), so it does not call for this.
 void refresh_fission_source(bool f_changed, const CmfdSystem& active,
                             const std::vector<std::size_t>& fissile,
                             const std::vector<bool>& fission_rows, const Eigen::VectorXd& phi,

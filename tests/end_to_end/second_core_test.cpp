@@ -558,5 +558,103 @@ TEST_F(SecondCoreEndToEnd, CriticalBoronSearchAtVerificationTolerances) {
     EXPECT_LE(std::abs(scalar_double(root.openGroup("eigenvalue"), "k_eff") - 1.0),
               consistency_tolerance);
 }
+
+TEST_F(SecondCoreEndToEnd, EquilibriumXenonAgreesWithTheInputDensitiesItProduces) {
+    // Milestone 2 plan §5 'Equilibrium xenon, consistency' (TM §10.5): the equilibrium run of the
+    // second core at the verification tolerances, with feedback and the search, converges with
+    // poison updates that skip no node. Its xenon and samarium
+    // densities, given back as input densities with the same boron start, reproduce its k_eff to
+    // 1e-10, its fluxes to 1e-8 relative per node, and its found boron to 1e-6 ppm.
+    constexpr double consistency_tolerance = 1e-10;
+    constexpr double flux_relative_tolerance = 1e-8;
+    constexpr double start_independence_ppm = 1e-6;
+    const RunResult equilibrium = solve("second_core_verification", "equilibrium",
+                                        "--critical-boron --xenon-samarium equilibrium");
+    ASSERT_EQ(equilibrium.status, status_ok) << equilibrium.err;
+
+    double boron = 0.0;
+    double k_eff = 0.0;
+    std::vector<double> flux;
+    {
+        const H5::H5File file((root_ / "equilibrium.h5").string(), H5F_ACC_RDONLY);
+        const H5::Group root = file.openGroup("/");
+        const H5::Group convergence = root.openGroup("run_record").openGroup("convergence");
+        EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+        EXPECT_GT(scalar_int(convergence, "poison_updates"), 0);
+        EXPECT_EQ(scalar_int(convergence, "poison_skipped_nodes"), 0);
+        boron = scalar_double(root.openGroup("critical_boron"), "boron");
+        k_eff = scalar_double(root.openGroup("eigenvalue"), "k_eff");
+        flux = doubles(root.openGroup("fields"), "flux");
+    }
+
+    // The densities of that run (NaN at the excluded positions taken as 0) become the input
+    // densities of a problem with the same boron start and the search on. The writer has no
+    // density option, so a script sets the operating state and the poison option of the case.
+    const std::string source = write_case("second_core_verification", "boron_input",
+                                          std::format("--critical-boron --boron {}", boron));
+    const fs::path script = root_ / "input_densities.py";
+    {
+        std::ofstream out(script);
+        out << R"PY(import dataclasses
+import sys
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+from tools.inputs import problem_input as pi
+
+source, equilibrium, target = (Path(argument) for argument in sys.argv[1:4])
+problem = pi.read_problem_input(source)
+assert problem.settings is not None
+with h5py.File(equilibrium, "r") as result:
+    xenon = np.nan_to_num(result["fields/xenon_density"][()], nan=0.0)
+    samarium = np.nan_to_num(result["fields/samarium_density"][()], nan=0.0)
+state = dataclasses.replace(
+    problem.operating_state.operating_state,
+    xenon_density_cm3=xenon,
+    samarium_density_cm3=samarium,
+)
+updated = dataclasses.replace(
+    problem,
+    operating_state=pi.OperatingStateDocument(state),
+    settings=dataclasses.replace(problem.settings, xenon_samarium=pi.PoisonOption.INPUT),
+)
+target.parent.mkdir(parents=True, exist_ok=True)
+pi.write_problem_input(updated, target)
+)PY";
+    }
+    const std::string python = std::format(
+        "PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
+        shell_quote(NTS_PYTHON_EXECUTABLE), shell_quote(script.string()),
+        shell_quote((root_ / source).string()), shell_quote((root_ / "equilibrium.h5").string()),
+        shell_quote((root_ / "input_densities" / problem_file).string()));
+    const RunResult written = run_shell(python, "input_densities");
+    ASSERT_EQ(written.status, status_ok) << written.err;
+
+    const RunResult input = run_urus(
+        std::format("{} -o input.h5 --threads {}",
+                    shell_quote("input_densities/" + std::string(problem_file)), NTS_TEST_THREADS),
+        "input");
+    ASSERT_EQ(input.status, status_ok) << input.err;
+
+    const H5::H5File file((root_ / "input.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group critical = root.openGroup("critical_boron");
+    EXPECT_EQ(scalar_int(critical, "boron_converged"), 1);
+    EXPECT_LE(std::abs(scalar_double(critical, "boron") - boron), start_independence_ppm);
+    EXPECT_NEAR(scalar_double(root.openGroup("eigenvalue"), "k_eff"), k_eff, consistency_tolerance);
+    const std::vector<double> input_flux = doubles(root.openGroup("fields"), "flux");
+    ASSERT_EQ(input_flux.size(), flux.size());
+    for (std::size_t node = 0; node < flux.size(); ++node) {
+        if (std::isnan(flux[node])) {
+            EXPECT_TRUE(std::isnan(input_flux[node])) << "node " << node;
+        } else {
+            EXPECT_LE(std::abs(input_flux[node] - flux[node]),
+                      flux_relative_tolerance * std::abs(flux[node]))
+                << "node " << node;
+        }
+    }
+}
 } // namespace
 } // namespace nts::test

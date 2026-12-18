@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unistd.h>
@@ -41,6 +42,7 @@ using nts::test::FixtureLibrary;
 using nts::test::FixtureSet;
 using nts::test::make_valid_fixture;
 using nts::test::make_valid_fixture_on_axes;
+using nts::test::make_valid_v2_fixture;
 
 // The default fixture's grid: fuel_temperature {600, 900} K, boron {0, 1000} ppm, and the
 // state index is 2 * (temperature index) + (boron index).
@@ -93,7 +95,8 @@ InterpolatedComposition interpolate(const NodalLibrary& library, std::size_t com
 }
 
 // The components of a quantity's table, from contract §3.3: 8 delayed groups, 12 discontinuity
-// factors (6 faces x 2 groups), 1 for the others.
+// factors (6 faces x 2 groups), 2 energy groups for the poison absorptions, 3 fission yields,
+// and 1 for the others.
 std::size_t components_of(Quantity quantity) {
     switch (quantity) {
     case Quantity::beta:
@@ -101,6 +104,11 @@ std::size_t components_of(Quantity quantity) {
         return 8;
     case Quantity::discontinuity_factor:
         return 12;
+    case Quantity::sigma_a_Xe135:
+    case Quantity::sigma_a_Sm149:
+        return 2;
+    case Quantity::fission_yield:
+        return 3;
     default:
         return 1;
     }
@@ -621,6 +629,83 @@ TEST_F(CrossSectionFieldTest, ClampsAreCountedPerNodeAndAxis) {
         EXPECT_EQ(field.clamp_counts[index][0], 0U);
         EXPECT_EQ(field.clamp_counts[index][1], 0U);
     }
+}
+
+// ----- Poison data (TM §10.1, §10.4) --------------------------------------------------------
+
+TEST_F(CrossSectionModelTest, PoisonDataIsAbsentWithoutEquilibriumOption) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const NodeState state = make_state(750.0, 500.0);
+    EXPECT_FALSE(nts::interpolate_composition(set, fuel_composition, state)
+                     .cross_sections.poison.has_value());
+    EXPECT_FALSE(nts::interpolate_composition(set, fuel_composition, state, nts::PoisonOption::none)
+                     .cross_sections.poison.has_value());
+}
+
+TEST_F(CrossSectionModelTest, PoisonsAtGridPointsReproduceTheTable) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const std::optional<nts::PoisonData> poison =
+        nts::interpolate_composition(set, fuel_composition, make_state(doppler_high, boron_high),
+                                     nts::PoisonOption::equilibrium)
+            .cross_sections.poison;
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+        const double xenon =
+            table_value(set, Quantity::sigma_a_Xe135, fuel_composition, grid_state(1, 1), g);
+        const double samarium =
+            table_value(set, Quantity::sigma_a_Sm149, fuel_composition, grid_state(1, 1), g);
+        EXPECT_NEAR(poison->xenon_absorption_cm2[g], xenon, relative_tolerance * std::abs(xenon));
+        EXPECT_NEAR(poison->samarium_absorption_cm2[g], samarium,
+                    relative_tolerance * std::abs(samarium));
+    }
+}
+
+TEST_F(CrossSectionModelTest, InteriorPoisonsAreBilinearWithFourCornerWeights) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const double t_doppler = fuel_fraction(750.0);
+    const double t_boron = boron_fraction(500.0);
+    const std::optional<nts::PoisonData> poison =
+        nts::interpolate_composition(set, fuel_composition, make_state(750.0, 500.0),
+                                     nts::PoisonOption::equilibrium)
+            .cross_sections.poison;
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+        const double xenon = bilinear(
+            grid_corners(set, Quantity::sigma_a_Xe135, fuel_composition, g), t_doppler, t_boron);
+        const double samarium = bilinear(
+            grid_corners(set, Quantity::sigma_a_Sm149, fuel_composition, g), t_doppler, t_boron);
+        EXPECT_NEAR(poison->xenon_absorption_cm2[g], xenon, relative_tolerance * std::abs(xenon));
+        EXPECT_NEAR(poison->samarium_absorption_cm2[g], samarium,
+                    relative_tolerance * std::abs(samarium));
+    }
+    if (!poison->fission_yield) {
+        FAIL() << "the interpolation gave no fission yields";
+    }
+    for (std::size_t c = 0; c < poison->fission_yield->size(); ++c) {
+        const double expected = bilinear(
+            grid_corners(set, Quantity::fission_yield, fuel_composition, c), t_doppler, t_boron);
+        EXPECT_NEAR((*poison->fission_yield)[c], expected, relative_tolerance * std::abs(expected));
+    }
+}
+
+TEST_F(CrossSectionModelTest, YieldsAreAbsentWhenTheSetLacksThem) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    fixture.sets.front().quantities.erase("fission_yield");
+    const NodalLibrary library = read_library(fixture);
+    const InterpolatedComposition result =
+        nts::interpolate_composition(library.composition_sets.at(0), fuel_composition,
+                                     make_state(750.0, 500.0), nts::PoisonOption::equilibrium);
+    if (!result.cross_sections.poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    EXPECT_FALSE(result.cross_sections.poison->fission_yield.has_value());
 }
 
 } // namespace

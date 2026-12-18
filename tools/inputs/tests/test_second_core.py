@@ -533,3 +533,17 @@ def test_unknown_case_exits_nonzero(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as info:
         sc.main(["no_such_case", str(tmp_path / "out"), "--library", str(_library(tmp_path))])
     assert info.value.code != 0
+
+
+def test_xenon_samarium_equilibrium_flag_writes_only_the_poison_option(tmp_path: Path) -> None:
+    base = _read(tmp_path, "second_core")
+    problem = _read(tmp_path, "second_core", "--xenon-samarium", "equilibrium")
+    assert problem.settings is not None
+    assert problem.settings.xenon_samarium is pi.PoisonOption.EQUILIBRIUM
+    assert _differences(base, problem) == {"settings/xenon_samarium"}
+
+
+def test_xenon_samarium_none_is_not_written(tmp_path: Path) -> None:
+    problem = _read(tmp_path, "second_core", "--xenon-samarium", "none")
+    assert problem.settings is not None
+    assert problem.settings.xenon_samarium is None

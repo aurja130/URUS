@@ -104,6 +104,12 @@ double base_value(Quantity quantity) {
         return 0.05;
     case Quantity::discontinuity_factor:
         return 0.85;
+    case Quantity::sigma_a_Xe135:
+        return 2.6e-18;
+    case Quantity::sigma_a_Sm149:
+        return 4.0e-20;
+    case Quantity::fission_yield:
+        return 0.06;
     default:
         return 0.0;
     }
@@ -116,6 +122,11 @@ std::size_t components_of(Quantity quantity) {
         return delayed_count;
     case Quantity::discontinuity_factor:
         return face_components;
+    case Quantity::sigma_a_Xe135:
+    case Quantity::sigma_a_Sm149:
+        return group_count;
+    case Quantity::fission_yield:
+        return 3;
     default:
         return 1;
     }
@@ -157,10 +168,13 @@ CompositionSet make_set(const std::string& name, const std::vector<std::size_t>&
         Quantity::beta,
         Quantity::lambda,
         Quantity::discontinuity_factor,
+        Quantity::sigma_a_Xe135,
+        Quantity::sigma_a_Sm149,
     };
     if (fission) {
         quantities.push_back(Quantity::sigma_f1);
         quantities.push_back(Quantity::sigma_f2);
+        quantities.push_back(Quantity::fission_yield);
     }
     for (const Quantity quantity : quantities) {
         const std::size_t components = components_of(quantity);
@@ -513,4 +527,79 @@ TEST(RoddedMixingClamps, FullyInsertedNodeKeepsTheClampOfItsAbsorber) {
     }
     EXPECT_EQ(field.clamp_counts[boron_axis_index][0], 2U);
     EXPECT_EQ(field.clamp_counts[boron_axis_index][1], 0U);
+}
+
+// ----- Poisons (TM §8.2, §10.1) -------------------------------------------------------------
+
+namespace {
+
+// The node with the equilibrium poisons on, so that the poison data are evaluated.
+nts::NodeCrossSections poisoned_node(Problem problem, std::size_t node) {
+    problem.input.xenon_samarium = nts::PoisonOption::equilibrium;
+    return node_of(problem, node);
+}
+
+void expect_poison_identical(const nts::NodeCrossSections& actual,
+                             const nts::NodeCrossSections& expected) {
+    if (!actual.poison || !expected.poison) {
+        FAIL() << "a node lacks its poison data";
+    }
+    EXPECT_EQ(actual.poison->xenon_absorption_cm2, expected.poison->xenon_absorption_cm2);
+    EXPECT_EQ(actual.poison->samarium_absorption_cm2, expected.poison->samarium_absorption_cm2);
+    EXPECT_EQ(actual.poison->fission_yield, expected.poison->fission_yield);
+}
+
+} // namespace
+
+TEST(RoddedMixingPoison, WithdrawnAndFullyInsertedLimitsAreBitIdentical) {
+    const Problem bare = make_problem(fuel_input, {}, {});
+    const Problem withdrawn = make_problem(fuel_input, {single_zone_bank(20.0, 100.0)}, {0.0});
+    const Problem absorber = make_problem(absorber_a_input, {}, {});
+    const Problem inserted =
+        make_problem(fuel_input, {single_zone_bank(0.0, 100.0, {0.6, 0.8})}, {0.0});
+    for (std::size_t n = 0; n < 2; ++n) {
+        expect_poison_identical(poisoned_node(withdrawn, n), poisoned_node(bare, n));
+        expect_poison_identical(poisoned_node(inserted, n), poisoned_node(absorber, n));
+    }
+}
+
+TEST(RoddedMixingPoison, HalfInsertedAbsorberMixesPoisonsWithGroupWeights) {
+    const Problem problem =
+        make_problem(fuel_input, {single_zone_bank(5.0, 10.0, {0.6, 0.8})}, {0.0});
+    const std::array<double, group_count> fuel_weight{0.7, 0.6};
+    const std::array<double, group_count> absorber_weight{0.3, 0.4};
+    for (std::size_t n = 0; n < 2; ++n) {
+        const nts::NodeCrossSections node = poisoned_node(problem, n);
+        if (!node.poison || !node.poison->fission_yield) {
+            FAIL() << "the poisoned node lacks its poison data";
+        }
+        for (std::size_t g = 0; g < group_count; ++g) {
+            const double xenon =
+                (fuel_weight[g] * value_of(Quantity::sigma_a_Xe135, fuel_input, g)) +
+                (absorber_weight[g] * value_of(Quantity::sigma_a_Xe135, absorber_a_input, g));
+            const double samarium =
+                (fuel_weight[g] * value_of(Quantity::sigma_a_Sm149, fuel_input, g)) +
+                (absorber_weight[g] * value_of(Quantity::sigma_a_Sm149, absorber_a_input, g));
+            EXPECT_NEAR(node.poison->xenon_absorption_cm2[g], xenon, 1.0e-14 * std::abs(xenon));
+            EXPECT_NEAR(node.poison->samarium_absorption_cm2[g], samarium,
+                        1.0e-14 * std::abs(samarium));
+        }
+        // The yields are mixed with the group-2 weight, like β and λ (TM §8.2).
+        for (std::size_t c = 0; c < 3; ++c) {
+            const double yield =
+                (fuel_weight[1] * value_of(Quantity::fission_yield, fuel_input, c)) +
+                (absorber_weight[1] * value_of(Quantity::fission_yield, absorber_a_input, c));
+            EXPECT_NEAR((*node.poison->fission_yield)[c], yield, 1.0e-14 * std::abs(yield));
+        }
+    }
+}
+
+TEST(RoddedMixingPoison, YieldsAreDroppedWhenAnAbsorberLacksThem) {
+    const Problem problem =
+        make_problem(fuel_input, {single_zone_bank(5.0, 10.0, {0.6, 0.8})}, {0.0}, false);
+    const nts::NodeCrossSections node = poisoned_node(problem, 0);
+    if (!node.poison) {
+        FAIL() << "the node has no poison data";
+    }
+    EXPECT_FALSE(node.poison->fission_yield.has_value());
 }

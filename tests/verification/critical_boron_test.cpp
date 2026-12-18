@@ -25,6 +25,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/couple/coupled_steady_state.hpp"
 #include "nts/couple/critical_boron.hpp"
+#include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -65,8 +66,8 @@ using nts::Problem;
 using nts::Quantity;
 using nts::QuantityTable;
 using nts::StateAxis;
-using nts::couple::solve_critical_boron_stated;
-using nts::couple::StatedCriticalBoron;
+using nts::couple::solve_stated_with_updates;
+using nts::couple::StatedSteadyState;
 
 constexpr std::size_t delayed_count = nts::delayed_group_count;
 constexpr std::size_t face_components = nts::face_count * nts::energy_group_count;
@@ -244,7 +245,7 @@ double fixed_state_eigenvalue(const Problem& problem, const std::vector<NodeStat
 }
 
 // The fixed-boron eigenvalue at the found boron of a search (feedback 0, nodes at the boron).
-double fixed_boron_eigenvalue(const Problem& problem, const StatedCriticalBoron& stated) {
+double fixed_boron_eigenvalue(const Problem& problem, const StatedSteadyState& stated) {
     return fixed_state_eigenvalue(problem, stated.node_states, Parallelism::serial());
 }
 
@@ -373,9 +374,9 @@ TEST(CriticalBoronReference, EveryRowAndKernelFindsTheAnalyticBoronOrStopsAtTheR
             const Problem problem = make_problem(
                 {make_set(row.name, row.parameters)}, compositions, std::vector<std::int64_t>(8, 0),
                 row.start_ppm, search_options(row.target, worth_estimate), kernel);
-            const StatedCriticalBoron stated =
-                solve_critical_boron_stated(problem, Parallelism::serial());
-            const nts::couple::CriticalBoronResult& search = stated.search;
+            const StatedSteadyState stated =
+                solve_stated_with_updates(problem, Parallelism::serial());
+            const nts::couple::CriticalBoronResult& search = *stated.search;
 
             const bool below = row.critical_boron_ppm < 0.0;
             const bool above = row.critical_boron_ppm > row.parameters.boron_axis_high;
@@ -430,9 +431,12 @@ Problem heterogeneous_problem(double start_ppm, double worth) {
 
 TEST(CriticalBoronHeterogeneous, FixedBoronAtTheFoundBoronGivesTheTarget) {
     const Problem problem = heterogeneous_problem(100.0, worth_estimate);
-    const StatedCriticalBoron stated = solve_critical_boron_stated(problem, Parallelism::serial());
-    ASSERT_TRUE(stated.search.boron_converged);
-    ASSERT_FALSE(stated.search.stopped_at_range_end);
+    const StatedSteadyState stated = solve_stated_with_updates(problem, Parallelism::serial());
+    if (!stated.search) {
+        FAIL() << "the search did not run";
+    }
+    ASSERT_TRUE(stated.search->boron_converged);
+    ASSERT_FALSE(stated.search->stopped_at_range_end);
     EXPECT_TRUE(stated.steady.convergence.converged);
     EXPECT_LE(std::abs(fixed_boron_eigenvalue(problem, stated) - 1.0), fixed_k_tolerance);
 }
@@ -445,29 +449,35 @@ TEST(CriticalBoronHeterogeneous, TheFoundBoronDoesNotDependOnTheStartOrTheWorthE
     for (const double start : starts) {
         for (const double worth : worths) {
             const std::string where = std::format("start {} worth {}", start, worth);
-            const StatedCriticalBoron stated = solve_critical_boron_stated(
+            const StatedSteadyState stated = solve_stated_with_updates(
                 heterogeneous_problem(start, worth), Parallelism::serial());
-            EXPECT_TRUE(stated.search.boron_converged) << where;
-            EXPECT_FALSE(stated.search.stopped_at_range_end) << where;
+            if (!stated.search) {
+                FAIL() << where << ": the search did not run";
+            }
+            EXPECT_TRUE(stated.search->boron_converged) << where;
+            EXPECT_FALSE(stated.search->stopped_at_range_end) << where;
             if (first) {
-                first_boron = stated.search.boron_ppm;
+                first_boron = stated.search->boron_ppm;
                 first = false;
             }
-            EXPECT_NEAR(stated.search.boron_ppm, first_boron, 1.0e-6) << where;
+            EXPECT_NEAR(stated.search->boron_ppm, first_boron, 1.0e-6) << where;
         }
     }
 }
 
 TEST(CriticalBoronHeterogeneous, TheFoundBoronIsBitIdenticalAtOneAndFourThreads) {
     const Problem problem = heterogeneous_problem(100.0, worth_estimate);
-    const StatedCriticalBoron serial = solve_critical_boron_stated(problem, Parallelism::serial());
-    const StatedCriticalBoron threaded = solve_critical_boron_stated(problem, Parallelism(4));
-    EXPECT_EQ(serial.search.boron_ppm, threaded.search.boron_ppm);
-    ASSERT_EQ(serial.search.history.size(), threaded.search.history.size());
-    for (std::size_t n = 0; n < serial.search.history.size(); ++n) {
-        EXPECT_EQ(serial.search.history[n].k_eff, threaded.search.history[n].k_eff) << n;
-        EXPECT_EQ(serial.search.history[n].next_boron_ppm,
-                  threaded.search.history[n].next_boron_ppm)
+    const StatedSteadyState serial = solve_stated_with_updates(problem, Parallelism::serial());
+    const StatedSteadyState threaded = solve_stated_with_updates(problem, Parallelism(4));
+    if (!serial.search || !threaded.search) {
+        FAIL() << "a search did not run";
+    }
+    EXPECT_EQ(serial.search->boron_ppm, threaded.search->boron_ppm);
+    ASSERT_EQ(serial.search->history.size(), threaded.search->history.size());
+    for (std::size_t n = 0; n < serial.search->history.size(); ++n) {
+        EXPECT_EQ(serial.search->history[n].k_eff, threaded.search->history[n].k_eff) << n;
+        EXPECT_EQ(serial.search->history[n].next_boron_ppm,
+                  threaded.search->history[n].next_boron_ppm)
             << n;
     }
 }
@@ -595,9 +605,12 @@ TEST_F(CriticalBoronFeedback, StatedStatesWithoutFeedbackFindTheBoronOfTheTarget
     for (NodeState& state : without_feedback.input.operating_state.node_states) {
         state.boron_ppm = start_ppm;
     }
-    const StatedCriticalBoron found = solve_critical_boron_stated(without_feedback, parallelism);
-    EXPECT_TRUE(found.search.boron_converged);
-    EXPECT_FALSE(found.search.stopped_at_range_end);
+    const StatedSteadyState found = solve_stated_with_updates(without_feedback, parallelism);
+    if (!found.search) {
+        FAIL() << "the search did not run";
+    }
+    EXPECT_TRUE(found.search->boron_converged);
+    EXPECT_FALSE(found.search->stopped_at_range_end);
     EXPECT_TRUE(found.steady.convergence.converged);
     EXPECT_LE(std::abs(fixed_boron_eigenvalue(without_feedback, found) - 1.0), fixed_k_tolerance);
 }

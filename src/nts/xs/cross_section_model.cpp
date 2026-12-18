@@ -212,6 +212,30 @@ void fill_cross_sections(const CompositionSet& set, std::size_t composition, con
     }
 }
 
+// The poison data of a composition at the corners (TM §10.1, §10.4): σ^Xe_ag and σ^Sm_ag like
+// every quantity, and the yields when the set holds them.
+PoisonData poison_at(const CompositionSet& set, std::size_t composition, const Corners& corners) {
+    NTS_ASSERT(set.find(Quantity::sigma_a_Xe135) != nullptr,
+               "a poison composition set holds sigma_a_Xe135");
+    NTS_ASSERT(set.find(Quantity::sigma_a_Sm149) != nullptr,
+               "a poison composition set holds sigma_a_Sm149");
+    PoisonData poison;
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        poison.xenon_absorption_cm2[g] =
+            combine(set, Quantity::sigma_a_Xe135, composition, g, corners);
+        poison.samarium_absorption_cm2[g] =
+            combine(set, Quantity::sigma_a_Sm149, composition, g, corners);
+    }
+    if (set.find(Quantity::fission_yield) != nullptr) {
+        std::array<double, 3> yield{};
+        for (std::size_t c = 0; c < yield.size(); ++c) {
+            yield[c] = combine(set, Quantity::fission_yield, composition, c, corners);
+        }
+        poison.fission_yield = yield;
+    }
+    return poison;
+}
+
 // Counts the clamped axes of one node into the totals (TM §7.2).
 void count_clamps(const StateClamps& clamps, ClampCounts& totals) {
     for (std::size_t a = 0; a < state_axis_count; ++a) {
@@ -227,6 +251,11 @@ void count_clamps(const StateClamps& clamps, ClampCounts& totals) {
 
 InterpolatedComposition interpolate_composition(const CompositionSet& set, std::size_t composition,
                                                 const NodeState& state) {
+    return interpolate_composition(set, composition, state, PoisonOption::none);
+}
+
+InterpolatedComposition interpolate_composition(const CompositionSet& set, std::size_t composition,
+                                                const NodeState& state, PoisonOption poisons) {
     NTS_ASSERT(composition < set.composition_count(), "the composition is in the set");
     NTS_ASSERT(set.axes.size() <= state_axis_count, "a composition set has at most four axes");
     std::array<AxisWeights, state_axis_count> weights{};
@@ -238,6 +267,9 @@ InterpolatedComposition interpolate_composition(const CompositionSet& set, std::
     const Corners corners = corners_of(set, weights);
     fill_cross_sections(set, composition, corners, result.cross_sections,
                         result.inverse_three_diffusion_per_cm);
+    if (poisons != PoisonOption::none) {
+        result.cross_sections.poison = poison_at(set, composition, corners);
+    }
     return result;
 }
 
@@ -258,7 +290,7 @@ InterpolatedComposition interpolate_input(const Problem& problem, std::size_t in
     const BoundComposition& bound = problem.compositions[input];
     NTS_ASSERT(bound.set < problem.library.composition_sets.size(), "the set is in the library");
     return interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
-                                   state);
+                                   state, problem.input.xenon_samarium);
 }
 
 // The compositions taking part in a node (TM Eq. (8.2); contract §6a): the unrodded composition
@@ -302,7 +334,8 @@ double mix(const std::vector<Participant>& participants, std::size_t group, Valu
 // The data of a rodded node (TM Eq. (8.2)). A single participant is taken unchanged. Otherwise
 // Σ_a, νΣ_f, κΣ_f, 1/v, Σ_f and the discontinuity factors are mixed with the weight of their
 // group, Σ_12 with w_{a,1}, β_k and λ_k with w_{a,2}, and 1/(3D) is mixed before D is formed.
-// Removal is formed after mixing.
+// The poison data are mixed with the same weights (σ^X_ag with w_{a,g}, yields with w_{a,2}),
+// each only when every participant has it. Removal is formed after mixing, without poisons.
 InterpolatedComposition mix_participants(const std::vector<Participant>& participants) {
     NTS_ASSERT(!participants.empty(), "a rodded node has a composition taking part");
     if (participants.size() == 1) {
@@ -361,6 +394,35 @@ InterpolatedComposition mix_participants(const std::vector<Participant>& partici
             });
         }
         node.fission_per_cm = fission;
+    }
+    // The poison data is mixed only when every participant has it (TM §8.2): σ^X_ag with the
+    // weight of group g, and the yields with the weight of group 2 like β and λ.
+    const bool poison_everywhere = std::ranges::all_of(participants, [](const Participant& p) {
+        return p.data.cross_sections.poison.has_value();
+    });
+    if (poison_everywhere) {
+        PoisonData poison;
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            poison.xenon_absorption_cm2[g] = mix(participants, g, [g](const Participant& p) {
+                return p.data.cross_sections.poison->xenon_absorption_cm2[g];
+            });
+            poison.samarium_absorption_cm2[g] = mix(participants, g, [g](const Participant& p) {
+                return p.data.cross_sections.poison->samarium_absorption_cm2[g];
+            });
+        }
+        const bool yields_everywhere = std::ranges::all_of(participants, [](const Participant& p) {
+            return p.data.cross_sections.poison->fission_yield.has_value();
+        });
+        if (yields_everywhere) {
+            std::array<double, 3> yield{};
+            for (std::size_t c = 0; c < yield.size(); ++c) {
+                yield[c] = mix(participants, 1, [c](const Participant& p) {
+                    return (*p.data.cross_sections.poison->fission_yield)[c];
+                });
+            }
+            poison.fission_yield = yield;
+        }
+        node.poison = poison;
     }
     // A clamped axis of the node is clamped for the first participant that clamps it.
     for (const Participant& participant : participants) {

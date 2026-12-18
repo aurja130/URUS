@@ -11,6 +11,7 @@
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
 
@@ -808,4 +809,30 @@ TEST(EigenvalueSolve, HookStopEndsTheSolveAtTheEigenvalueItReceived) {
     EXPECT_DOUBLE_EQ(solution.k_eff, k_seen.front());
 }
 
+// A poison update that skipped nodes blocks convergence at each nodal update, while a clean update
+// of the same run lets the solve converge; the record of the last update is kept in the state.
+TEST(EigenvalueSolve, SkippedPoisonUpdateBlocksConvergence) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    const PoisonUpdateRecord skipped{.skipped_nodes = 1, .xenon_density_change = 2.0e-6};
+    const PoisonUpdateRecord clean{.skipped_nodes = 0, .xenon_density_change = 2.0e-6};
+    const auto run = [&](const PoisonUpdateRecord& record) {
+        const NodalUpdateHook hook = [&system, &record](std::span<const double>, double, bool) {
+            return NodalUpdate{.record = {}, .system = system, .poison_update = record};
+        };
+        return solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    };
+    const EigenvalueSolution blocked = run(skipped);
+    EXPECT_FALSE(blocked.convergence.converged);
+    EXPECT_GT(blocked.convergence.poison_updates, 0);
+    EXPECT_EQ(blocked.convergence.poison_updates, blocked.convergence.nodal_updates);
+    EXPECT_EQ(blocked.convergence.poison_update.skipped_nodes, 1);
+    EXPECT_EQ(blocked.convergence.poison_update.xenon_density_change, 2.0e-6);
+
+    const EigenvalueSolution unblocked = run(clean);
+    EXPECT_TRUE(unblocked.convergence.converged);
+    EXPECT_EQ(unblocked.convergence.poison_update.skipped_nodes, 0);
+}
 } // namespace nts::test
