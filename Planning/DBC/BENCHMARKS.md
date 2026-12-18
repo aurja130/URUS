@@ -91,6 +91,12 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 **Reference:** Stiff ODE integration at tolerance 1e-12; the analytic two-nuclide solution for the shutdown peak time; equilibrium.
 **Tolerance:** 1e-10 relative for the exact step (round-off with margin); equilibrium reached from zero.
 
+## Equilibrium xenon and samarium in the steady state
+**Concepts:** `XsEquilibrium`, `XsZero`, `XsKeep`, `XsDefined`, `XsData`, `XsAbsorption`, `XsInput`, `XsNone`, `XsFlux`, `ScXenon`, `EsNodalUpdate`
+**Comments:** 2026-12-18, orchestrator: set at the 2.7 freeze (milestone 2 plan §5, seven rows). The poison update's closed form is checked on stated fluxes, since the run's densities belong to the flux of the last update; the run itself is checked by the consistency row. Pure ANM is left out of the infinite medium (singular there by construction, TM §5.8; the Captain's decision of 2026-12-18). Not yet run.
+**Reference:** (1) TM Eq. (10.3) by hand in `tools/references/xenon_equilibrium.py` from stated fluxes, Σ_f, yields, decay constants and microscopic absorption, with a node without fission and undefined nodes; (2) the scalar root of k∞(N_Xe(φ(P))) in the infinite medium at a stated power density, and the nested root with the critical boron search, by the reference script at 1e-14; (3) consistency: a run with the equilibrium run's output densities stated as input densities (verification core with and without feedback, second core with feedback and the search); (4) input densities against a fixture library whose absorption already holds them; (5) the poison option none against the outputs of the engine at `14eaea9`; (6) 1, 2, 4 and 8 threads.
+**Tolerance:** (1) 1e-12 relative per node, the node without fission exactly 0, the undefined node unchanged and counted; (2) 1e-10 in k (100 × ε_k), densities 1e-9 relative (10 × ε_L∞), boron 1e-9 ppm; (3) 1e-10 in k, 1e-8 relative per node flux, boron 1e-6 ppm (100 × the verification tolerances, as the consistency-at-power case); (4) 1e-10 in k, 1e-8 relative per node flux (round-off only); (5) and (6) bit for bit in k, fields, densities and convergence state.
+
 ## Precursor integration weights
 **Concepts:** `PrecursorIntegration`
 **Comments:** 2026-11-16, orchestrator: TM §19.1 row 3, equations checked (largest relative difference 3e-12; weights sum to 1 − κ within 4e-17).

@@ -62,7 +62,7 @@ rewritten in the same commit.
 | Proposal 4: the second core of Project plan §2 item 3 | A core written for the purpose with `tools/inputs/`: 69 assembly positions in a 9 × 9 map with the corners excluded, a reflector ring, quarter symmetry, three axial zones with non-uniform node heights, two rod banks, a different power density, flow and bypass fraction. Data source (adopted): until DM1.6 closes, the fuel and rodded compositions come from a small committed subset of the DM1 development library (cross sections only, written by a subset option of the library writer in `external/BEAVRS_minimal`), and the reflector is one made-up composition, labelled as such; when DM1.6 closes, a committed subset of the production library and the DM1.6 reflector set replace them, with the top and bottom reflector node heights set to the BEAVRS axial mesh (library albedos come with 2.8). It carries verification checks only (no reference solution): iteration-parameter independence, balances, symmetry, the boron and xenon consistency checks of §5 | The NEACRP rod-ejection benchmark's steady states, which have published critical boron and power distributions: the specification is a milestone 3 Close item not in `Resources/`; its derivative-form cross sections (PARCS Eq. (9.2)) are linear in √T_F, which a multilinear table in T_D reproduces only approximately | Start of 2.4 | Adopted 2026-12-06 by the Captain, with the data source above |
 | Proposal 3: source of the flux-weighting factor | PARCS Eq. (9.4) as TM §8.2 writes it: w = α ζ with α per absorber zone and group, stored between solutions while ζ is current. In this milestone α comes from the input, as one value or as a table α(ζ) (PARCS §9.1: "can be specified as a function of ξ"), default 1, which is volume weighting. α computed by the three-node problem (TM §8.3) comes with milestone 5. No α(ζ) data exist for BEAVRS, so the BEAVRS runs use volume weighting and report the rod cusping error | α from the converged nodal solution's own axial flux shape in the node [OURS, a departure needing a rationale]: it sees the flux gradient across the node but not the depression inside the rodded part, which is the cause of rod cusping | Start of 2.5 | Adopted 2026-12-07 by the Captain with one constant α per absorber zone and group from the input, default 1; no α(ζ) table (§3 2.5) |
 | Proposal 2: build 2.6 and 2.7 before DM1 closes | Build and verify the critical boron search and equilibrium xenon and samarium on verification problems and on the development library (17,280 runs at 1e6, the full branch grid, the library tallies, no reflectors), once DM1.3 has written it under library contract version 2. Only the BEAVRS comparisons (2.8) wait for the production library and the reflector models. Project plan §3, Milestone 2 Prerequisites, changes from "DM1 closed before scope item 6" to "DM1.3 before 2.6 and 2.7 close; DM1 closed and the DM2 node references before 2.8", recorded in Project plan §7 | Keep the Project plan rule: 2.6 and 2.7 start only after DM1.7, which idles the engine work for the length of the production campaign (about 8.6 days of runs on banyan [INFERENCE], DM1 plan §2.5, plus DM1.4, DM1.6 and DM1.7) | Start of 2.6; moot if DM1 has closed by then | Adopted 2026-12-17 by the Captain; Project plan §3 and §7 changed |
-| Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm | Start of 2.8; whether the bias is computed, when 2.7 closes, so that the depletion runs finish before 2.8 | Open |
+| Proposal 1: hot full power boron reference | Compare with the lowest-exposure full-power point of BEAVRS Table 25: 25 EFPD, 598 ppm, 98.5 % power, bank D at step 207, inlet 561.5 °F (567.3 K), modelled at those conditions with equilibrium xenon and samarium. The fresh-fuel library cannot represent 25 EFPD of burnup; that burnup bias is stated in the tolerance (§5). The bias is either estimated from the letdown data (tolerance 90 ppm, the comparison labelled indicative) or computed by single-assembly OpenMC depletion runs to about 30 EFPD (tolerance 50 ppm plus the bias uncertainty), whose run list the Captain approves separately (§1.3). Table 24 at 4 EFPD (599 ppm) is reported beside it, not counted: at 4 EFPD samarium is far from equilibrium | Table 24 at 4 EFPD as the reference: less burnup, but samarium at roughly 15–30 % of equilibrium [INFERENCE: one-group estimate with the 53 h promethium half-life; the plant also ran at 48.6 % power then], which equilibrium samarium overstates by several hundred pcm | Start of 2.8; whether the bias is computed, when 2.7 closes, so that the depletion runs finish before 2.8 | Open; the Captain holds it until the close of 2.7 (2026-12-18), where the depletion run list, the compute estimate and a check of the ENDF/B-VII.1 depletion chain and fission-product data are presented |
 
 ### 1.3 Prerequisites and when they are presented
 
@@ -670,7 +670,7 @@ contract frozen 2026-12-17 and amended at review in text only (problem input §1
 ε_k 1e-12, ε_B 1e-8 ppm, every search converged or ending in the range-end stop as designed):
 the infinite medium within 1e-9 ppm of the closed form on its three in-axis rows with finite
 differences, NEM and the hybrid kernel, its two out-of-axis rows stopping exactly at the lower
-and upper end; pure ANM left out of the infinite medium (§9, awaiting the Captain) and run on
+and upper end; pure ANM left out of the infinite medium (§9; accepted by the Captain 2026-12-18) and run on
 the heterogeneous case, bit-identical at one and four threads; consistency |k − k_target| ≤
 1e-10 on the verification core with `feedback` 0 and 1 and on the second core with `feedback`
 1, the found boron independent of the start and the worth estimate within 1e-6 ppm. BEAVRS hot
@@ -735,7 +735,7 @@ used, and the output of the stop names the end, which a rejected run could not.
   non-uniform boron; any change of the boron axes or of the library.
 
 **Acceptance.** The boron cases of §5 on verification problems and the second core: the
-infinite medium against its closed form with `feedback` 0 and every kernel; the consistency
+infinite medium against its closed form with `feedback` 0 and every kernel but pure ANM, singular there by construction (TM §5.8; amended 2026-12-18, the Captain's decision, §9); the consistency
 case on the verification core with `feedback` 0 and 1 and on the second core with `feedback` 1.
 Every problem input error of contract §10 item 14 exercised, and the range-end stop. BEAVRS
 hot zero power on the development library as a code-path exercise: a recorded run with its
@@ -743,17 +743,82 @@ convergence state, no gate.
 
 ### 2.7 Equilibrium xenon and samarium
 
-**State.** Not started. May start now (Proposal 2 adopted 2026-12-17); closes on the development
-library of DM1.3.
+**State.** Started 2026-12-18 on `milestone-2.7` (from `milestone-2`); contract frozen
+2026-12-18. Closes on the development library of DM1.3.
 
 **Builds.** `XenonSamarium`, equilibrium part (TM §10.1, §10.2, §10.4, §10.5): (10.3)
-re-evaluated at every nodal or thermal-hydraulic update, (10.9) on the absorption cross
-sections, the options none, equilibrium and input densities; Σ_f, yields, decay constants and
-microscopic absorption from the library (L3, L7). The densities enter the output. Time
-integration (10.5)–(10.8) is milestone 3.
+re-evaluated at every nodal-update point, (10.9) on the absorption cross sections, the poison
+options none, equilibrium and input densities; Σ_f, yields, decay constants and microscopic
+absorption from the library (L3, L7), mixed in rodded nodes. The densities enter the output.
+The second-core library gains the xenon and samarium data (Option A, §9). Time integration
+(10.5)–(10.8) is milestone 3.
 
-**Acceptance.** The xenon cases of §5 on verification problems and the second core; BEAVRS hot
-full power on the development library as a code-path exercise.
+**Contract.** The file formats are frozen in the contracts; the engine interfaces below. TM
+§10.2 amended at this freeze with the steady-state evaluation [OURS]: where the poison update
+runs, the flux and data it uses, zero densities at nodes without fission, the skipped poison
+node and its effect on (4.10), no density test; TM §8.2 with the mixing of the poison data
+(σ^X_ag with w_{a,g}, the yields with w_{a,2}); TM §10.5 with the options this milestone
+builds.
+
+- Problem input format version 3, additive (`docs/contracts/problem_input.md` §7, §8, §10,
+  written at this freeze): the poison option `xenon_samarium` (`none` default, `equilibrium`,
+  `input`); the input densities `xenon_density`, `samarium_density` (cm⁻³, scalar or per
+  node, finite and ≥ 0), required with `input` and rejected otherwise, with `feedback` 0 and 1
+  alike; validation item 15 (every bound set, rodded ones included, holds σ^Xe and σ^Sm, and
+  with `equilibrium` Σ_f1, Σ_f2 and the yields). Engine types (`src/nts/io/problem.hpp`):
+  `enum class PoisonOption { none, equilibrium, input }` in `ProblemInput`;
+  `OperatingState` gains the per-node `xenon_density_per_cm3` and
+  `samarium_density_per_cm3`, empty unless `input`.
+- Cross sections (`src/nts/xs/cross_section_model.hpp`): `NodeCrossSections` gains
+  `std::optional<PoisonData>` (`xenon_absorption_cm2[2]`, `samarium_absorption_cm2[2]`, the
+  yields `[3]` when the sets hold them), present when the poison option is not `none`,
+  interpolated at the node state and mixed in a rodded node (TM §8.2). The evaluated Σ_a stays
+  poison-free.
+- Poisons (`src/nts/xs/poisons.hpp`, new): `PoisonDensities` (per node I-135, Xe-135, Pm-149,
+  Sm-149, cm⁻³); `equilibrium_poison_update(cross_sections, absolute_flux, decay_chains,
+  densities)` evaluates (10.3) in place under the rules of TM §10.2 and returns a
+  `PoisonUpdateRecord { skipped_nodes, xenon_density_change }`; `apply_poison_absorption`
+  adds (10.9) to Σ_ag before Σ_rg is formed (TM §7.4 step 3).
+- Eigenvalue solve (`src/nts/solve/eigenvalue.hpp`): `NodalUpdate` gains
+  `std::optional<PoisonUpdateRecord> poison_update`; with an update, (4.10) ends the solve
+  only directly after an update that skipped no node. `ConvergenceState` gains the update
+  count and the last record. A poison update alone does not refresh the fission source.
+- Stated node states: `solve_critical_boron_stated` becomes `solve_stated_with_updates
+  (problem, parallelism)` in `src/nts/couple/stated_steady_state.hpp` (new), the `feedback` 0
+  driver for the boron search, the equilibrium option or both, in the order nodal update,
+  poison update, boron step; it returns the steady state, the final cross sections, the node
+  states, the search result and the densities. Clean cutover: every caller migrates. A
+  `feedback` 0 run with neither keeps `solve_steady_state`, the input densities applied in its
+  cross sections.
+- Coupled steady state (`src/nts/couple/coupled_steady_state.hpp`): the poison update is item
+  4 of TM §18.2 step 3; `CoupledSteadyState` gains `std::optional<PoisonDensities>`.
+- Output format version 3, additive (`docs/contracts/output.md` §5, §6): the poison density
+  fields, `convergence/poison_updates`, `poison_skipped_nodes`, `xenon_density_change`, the
+  meaning of `converged`, `options/xenon_samarium` and `methods/poisons`; `classify_run` and
+  `write_output` take the densities.
+- Second-core library (Option A, §9): in `external/BEAVRS_minimal`, the library writer's
+  subset carries `Sigma_f1`, `Sigma_f2`, `fission_yield`, `sigma_a_Xe135`, `sigma_a_Sm149` and
+  `decay_chains`, the made-up reflector zeros for them, with a test; committed there, the
+  pointer updated here, and `second_core_library.hdf5` regenerated from `devlib_v2.h5` after
+  checking that A16, B24, C31, A16-AIC and A16-B4C are unchanged in it, so that every existing
+  quantity stays bit-identical (a change goes to the Captain).
+- Input writers: `tools/inputs/problem_input.py` gains the poison option and the input
+  densities; `tools/inputs/second_core.py` gains `--xenon-samarium {none,equilibrium}`;
+  `tools/inputs/beavrs_lattice.py` gains `--state {hzp,hfp}`, hot full power being 3411 MW,
+  inlet 561.6 °F, equilibrium xenon and samarium and the search from 975 ppm.
+- Non-goals: time integration (10.5)–(10.8) and the transient options (milestone 3); a start
+  from an earlier output; stated I-135 and Pm-149; the BEAVRS hot full power comparison with the
+  plant (2.8, Proposal 1). Known for 2.8: with poisons on, the DM1.6 reflector sets need the
+  poison quantities, zeros allowed (validation item 15).
+
+**Acceptance.** The xenon cases of §5 on verification problems and the second core: the
+closed form of the poison update, nodes without fission included; the infinite medium with
+`feedback` 0 and every kernel but pure ANM, which is singular there by construction (TM §5.8;
+the Captain, 2026-12-18), alone and with the search; consistency on the verification core with
+`feedback` 0 and 1 and on the second core with `feedback` 1 and the search; the input
+densities; the poison option none unchanged bit for bit; thread count. Every problem input
+error of contract §10 items 11 and 15 exercised. BEAVRS hot full power on the development
+library as a code-path exercise: a recorded run with its convergence state, no gate.
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
@@ -823,8 +888,13 @@ production ones; every result carries its convergence state.
 | k against bank position | Second core at the production tolerances, bank `AIC` from step 100 to 60 in steps of 5 (tip 170 to 110 cm, through layers 5 and 6), `B4C` at 200 | k non-increasing with insertion; the cusp note present exactly at the positions with the tip inside a node (not steps 60, 80, 100), no tolerance on its size | P4: the cusping error is known and uncorrected until milestone 5. Successive positions differ by tens of pcm [INFERENCE], far above ε_k = 5e-6 |
 | Critical boron, infinite medium | Closed form: k∞ linear in Σ_a(C_B), library data linear in boron | 1e-9 ppm | Multilinear tables reproduce linear data exactly (milestone 1 §5); the test data make the worth ≥ 1e-2 per ppm at a root inside the axis, so ε_k = 1e-12 bounds the boron error near 1e-10 ppm (ε_B = 1e-8 ppm bounds the last step, not the error); a root below or above the axis must stop exactly at that end (added 2026-12-17) |
 | Critical boron, consistency | A fixed-boron run at the found concentration | |k − k_target| ≤ 1e-10; the found C_B independent of start and worth estimate within 1e-6 ppm | 100 × ε_k and 100 × ε_B |
-| Equilibrium xenon and samarium | (10.3) evaluated in the reference script from the run's node fluxes and data | 1e-12 relative per node | Closed form |
-| Xenon feedback, infinite medium | Scalar root of k∞(N_Xe(φ(P))) = k at a given power, reference script at 1e-14 | 1e-10 in k | 100 × ε_k |
+| Equilibrium xenon and samarium, closed form | (10.3) by hand in the reference script `tools/references/xenon_equilibrium.py` from stated fluxes, Σ_f, yields, decay constants and microscopic absorption: nodes with fission at several flux levels, a node without fission, an undefined node (a flux entry ≤ 0, and a_Sm = 0) | 1e-12 relative per node; the node without fission exactly 0; the undefined node keeps its densities and is counted | Closed form, a few operations per node. Changed at the 2.7 freeze from "(10.3) from the run's node fluxes and data": the run's densities belong to the flux of the last update, which the final flux differs from by up to the convergence change, so 1e-12 against the output flux cannot hold; the run is checked by the consistency row |
+| Xenon feedback, infinite medium | Scalar root of k∞(N_Xe(φ(P))) at a given power density, reference script at 1e-14; `feedback` 0; finite differences, NEM, hybrid (pure ANM is singular there by construction, TM §5.8) | 1e-10 in k; densities 1e-9 relative | 100 × ε_k. The densities depend on φ₂/φ₁, converged to ε_L∞ = 1e-10, and on the flux level, fixed by P; 10 × ε_L∞ |
+| Xenon with the critical boron search, infinite medium | The nested root: boron at which k∞(C_B, N_Xe(φ(P, C_B))) = k_target, reference script at 1e-14 | 1e-9 ppm | As the critical boron infinite-medium row |
+| Equilibrium xenon, consistency | A run with input densities, the equilibrium run's output N_Xe and N_Sm stated: verification core with `feedback` 0 and 1, second core with `feedback` 1 and the search | 1e-10 in k; 1e-8 relative per node flux; with the search the found boron within 1e-6 ppm | Added at the 2.7 freeze: the output densities belong to the output flux. They come from the flux of the last update, which the final flux differs from by up to ε_L∞; 100 × the verification tolerances, as the consistency-at-power row |
+| Input densities | Verification core with `feedback` 0: stated N_Xe, N_Sm against a fixture library whose Σ_ag holds σ^Xe_ag N_Xe + σ^Sm_ag N_Sm already | 1e-10 in k; 1e-8 relative per node flux | Added at the 2.7 freeze: the same absorption summed in another order; only round-off differs |
+| Poison option none | The 2.6 end-to-end problems (verification core, second core, BEAVRS hot zero power on the development library) against the outputs of the engine at `14eaea9` | Bit-identical k, fluxes, node states and convergence state | Added at the 2.7 freeze: no code path of a run without poisons changes. Checked once on the closing snapshot, recorded in the State |
+| Thread count, poisons | The verification core with equilibrium xenon and samarium, `feedback` 1, at 1, 2, 4 and 8 threads | Bit-identical k, fields, densities and convergence state | Added at the 2.7 freeze: coding standards §6 |
 | BEAVRS hot zero power critical boron (validation) | BEAVRS Table 21 and Table 22: 975 ppm at bank D step 213; 902, 810, 686 and 508 ppm in the rodded configurations | ±50 ppm each | The industry acceptance criterion NUREG §3.3.1 cites (its reference [25]). The production library's statistical part is about 3 ppm [INFERENCE: about 30 pcm on k, √10 below the development library's 95 pcm, at 10.8 pcm/ppm]. Bank D at step 213 is partly inserted in the top node; NUREG Tables 3-4 and 3-5 show 2–3 ppm between it and all rods out, so the uncorrected cusping is small against 50 ppm |
 | BEAVRS bank worths (validation) | BEAVRS Table 22: seven banks in the insertion sequence, 788 to 1203 pcm; computed at 975 ppm as NUREG Table 3-8 does | Each bank ±15 % or ±100 pcm, the larger; the total of all seven ±10 % | ANSI/ANS-19.6.1 acceptance criteria (values to be verified with the standard, §1.3). Fully inserted tips sit on node boundaries, so no cusping error |
 | BEAVRS isothermal temperature coefficients (validation) | BEAVRS Table 22: −1.75, −2.75 and −8.01 pcm/°F (all rods out; D in; C and D in) | ±2 pcm/°F | ANSI/ANS-19.6.1 (to be verified, §1.3). Central difference over ±2.5 °F about 560 °F at constant boron; its truncation error is second order and far below the tolerance [INFERENCE] |
@@ -928,6 +998,9 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-17 | 2.6 re-review of `ae2297c`: all three reviewers approve; two notes (IO-R2-1, T-R2-1) fixed, the first by contract text (problem input §10 item 14) and a test. |
 | 2026-12-17 | 2.6 implementation-time change, awaiting the Captain: pure ANM is left out of the infinite-medium case (§3 2.6 Acceptance says every kernel). In the infinite medium every node is exactly critical at convergence (λk∞ = 1), where the ANM response is singular (TM §5.8), and a nodal update there amplifies round-off into D̂; the hybrid kernel, which takes NEM near criticality, is the production treatment and runs the case; ANM runs the heterogeneous case. The `urus` search without feedback runs on a fixture library whose Σ_a2 alone depends on boron, target 0.85 (k 0.8784 at 0 ppm, 0.8465 at 500 ppm measured). |
 | 2026-12-17 | 2.6 closed: three reviewers approved `ae2297c` and the input/output reviewer the item-14 delta `14eaea9`; physics suite 25/25 on `ae2297c` (engine unchanged since); `python3 -m tools.ci.local_ci --changed-since febaa0b` on `14eaea9` passed all 14 steps in 833.4 s. State recorded in §3 2.6; merged into `milestone-2`. The nodes 2.6 built or changed `implemented`. |
+| 2026-12-18 | The Captain accepted the 2.6 implementation-time change of 2026-12-17: pure ANM stays out of the infinite-medium cases, being singular there by construction (TM §5.8); §3 2.6 State amended. The same holds for the 2.7 infinite-medium cases (§3 2.7 Acceptance, §5). |
+| 2026-12-18 | The Captain chose Option A for the second core's xenon data: the library writer's subset in `external/BEAVRS_minimal` gains Σ_f, the yields, the microscopic xenon and samarium absorption and `decay_chains` (the made-up reflector 0), and the second-core library is regenerated from the same source with every existing quantity bit-identical (§3 2.7 Contract). Proposal 1 stays Open until the close of 2.7 (§1.2). |
+| 2026-12-18 | 2.7 started on `milestone-2.7`; contract frozen (§3 2.7): problem input and output contracts additive in version 3; TM §8.2, §10.2 and §10.5 amended. Freeze-time changes: the §5 equilibrium row checks the closed form on stated fluxes, and the run is checked by the new consistency row (the densities belong to the flux of the last update); new §5 rows for xenon with the search, input densities, the poison option none and thread count; the stated-states driver of 2.6 generalised to the poison update (clean cutover). |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

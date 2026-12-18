@@ -1208,15 +1208,18 @@ $\Sigma_f$ (2.5 review, RM-3). A node in which one composition takes part keeps 
 interpolated data unchanged, so that $w=1$ reproduces the rodded data and $w=0$ the unrodded
 data bit for bit. $X$ runs over $\Sigma_a$,
 $\Sigma_{12}$, $\nu\Sigma_f$, $\kappa\Sigma_f$, $\Sigma_f$, $1/(3D)$ (before $D$ is formed),
-$1/v$, the discontinuity factors of all six faces, and $\beta_k$ and $\lambda_k$; the removal
-cross section is formed after mixing. The axial faces carry 1 in every library of this
+$1/v$, the discontinuity factors of all six faces, $\beta_k$ and $\lambda_k$, and the poison
+data $\sigma^\text{Xe}_{ag}$, $\sigma^\text{Sm}_{ag}$ and $\gamma_I$, $\gamma_\text{Xe}$,
+$\gamma_\text{Pm}$ of §10 (added at the 2.7 freeze, 2026-12-18); the removal
+cross section is formed after mixing, and the absorption of the poisons (10.9) is added
+before it. The axial faces carry 1 in every library of this
 project (library contract §7.3: no factors; §7.5: 1 on z±). The kinetics data $\beta_k$,
 $\lambda_k$ are mixed with the
 same weights so that the rule is one rule; the steady state does not use them, and
 milestone 3 settles their weighting. A quantity of energy group $g$ takes $w_{a,g}$;
-$\Sigma_{12}$, a fast-group reaction, takes $w_{a,1}$; $\beta_k$ and $\lambda_k$, which belong
-to no group, take the thermal weights $w_{a,2}$, thermal fission producing most of the
-delayed neutrons of a PWR. A zone acts on a node only where the input names a
+$\Sigma_{12}$, a fast-group reaction, takes $w_{a,1}$; $\beta_k$, $\lambda_k$ and the
+yields $\gamma$, which belong to no group, take the thermal weights $w_{a,2}$, thermal fission
+producing most of the delayed neutrons and most of the fissions of a PWR. A zone acts on a node only where the input names a
 rodded composition for the node's own composition; elsewhere (a reflector without rodded
 data) the zone leaves the node unchanged and its weight is 0. The model does not change the
 thermal-hydraulic channel of a rodded assembly (the guide tubes are already in its flow area).
@@ -1425,6 +1428,35 @@ In the steady-state iteration these are re-evaluated at every nodal or thermal-h
 update (PARCS §10.1.14). Equilibrium samarium does not depend on the flux level; at zero
 flux it is undefined and the input value is kept.
 
+**Steady-state evaluation [OURS] (2.7 freeze, 2026-12-18).** PARCS §10.1.14 says when, not
+how; this project fixes the rest.
+
+- *When.* A **poison update** evaluates (10.3) at every nodal-update point (§6.1), with every
+  kernel and with stated or coupled node states alike; in a coupled pass it is item 4 of §18.2
+  step 3, after the thermal-hydraulic solve and before the boron step. The cross sections are
+  then re-evaluated with the new densities by (10.9). The densities start at 0, so the outer
+  iterations before the first update run without poisons. (10.9) changes no $\nu\Sigma_f$, so a
+  poison update alone does not refresh the fission source.
+- *Flux and data.* $\bar\phi_g$ is the flux of the outer iteration at the update, scaled to
+  the thermal power by (3.10) with the cross sections it was computed with; $\Sigma_{fg}$,
+  $\sigma^X_{ag}$ and $\gamma$ are those same cross sections' (interpolated at the node state
+  and mixed in a rodded node, §8.2); the decay constants are the library's.
+- *Nodes without fission.* Where $\Sigma_{f1}=\Sigma_{f2}=0$ (a reflector) every density is
+  0: $\mathcal F=0$ gives $N_I=N_\text{Xe}=N_\text{Pm}=0$, and $N_\text{Sm}$, which (10.3)
+  leaves at $0/a_\text{Sm}$ or $0/0$, is set to the limit of a node no promethium reaches.
+- *Undefined nodes.* A node with fission whose (10.3) is undefined or unphysical, with a flux
+  entry not positive or not finite or with $a_\text{Sm}\le0$, keeps its previous densities,
+  as "the input value is kept" above, and is counted as a **skipped poison node**. The tests
+  (4.10) end the solve only directly after an update that skipped no node, so a skip that
+  persists ends the solve at the outer limit, not converged. A converged fundamental mode has a
+  positive flux (§4.7) and skips none.
+- *No density test.* The densities are closed-form functions of the flux, which (4.10)
+  converges; like PARCS no test is added on them. The largest relative change of
+  $N_\text{Xe}$ over the nodes with fission at the last update is reported.
+
+With input densities (§10.5) (10.9) applies the stated $N_\text{Xe}$, $N_\text{Sm}$ from the
+start and no update runs.
+
 ### 10.3 Time integration [PARCS, DEPARTURE D3]
 
 PARCS advances (10.1)–(10.2) with one explicit Euler step per neutronic time step, using the
@@ -1500,7 +1532,10 @@ consistently.
 
 None; equilibrium (10.3) at the steady state and frozen in the transient; equilibrium at the
 steady state and transient afterwards (PARCS §10.1.14). A fourth, input densities, serves
-restarts and xenon-free physics tests such as BEAVRS hot zero power.
+restarts and xenon-free physics tests such as BEAVRS hot zero power. Milestone 2 (2.7) builds
+none, equilibrium at the steady state and input densities (stated $N_\text{Xe}$,
+$N_\text{Sm}$, held fixed); the two transient behaviours come with time integration in
+milestone 3.
 
 ## 11. Kinetics: the transient fixed-source problem
 
