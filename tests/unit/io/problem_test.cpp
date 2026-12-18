@@ -10,8 +10,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "library_fixture.hpp"
@@ -31,13 +34,18 @@ using nts::TransverseLeakage;
 using nts::WielandtShiftRule;
 using nts::test::all_text;
 using nts::test::expect_one;
+using nts::test::FixtureDataset;
 using nts::test::FixtureGroup;
+using nts::test::FixtureSet;
+using nts::test::FixtureType;
+using nts::test::float64_array;
 using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::integer_scalar;
 using nts::test::make_valid_problem;
 using nts::test::ProblemTest;
+using nts::test::string_array;
 using nts::test::string_scalar;
 
 // ----- The valid problem of problem_fixture.hpp, restated from contract §3 to §8 -------------
@@ -394,6 +402,118 @@ TEST_F(PoisonDataTest, ReportsAMissingSamariumQuantityOfTheInputOption) {
     set_densities();
     expect_one(rejected(), "/settings/xenon_samarium",
                "composition set 'test_set' lacks sigma_a_Sm149, needed with xenon_samarium input");
+}
+
+// One quantity that the option needs and test_set lacks: with equilibrium all five of §8, with
+// input the xenon and samarium ones.
+struct MissingQuantityCase {
+    std::string_view option;
+    std::string_view quantity;
+};
+
+class MissingPoisonQuantityTest : public PoisonDataTest,
+                                  public testing::WithParamInterface<MissingQuantityCase> {};
+
+// Each quantity the option needs is reported once, for the one set the input compositions bind.
+TEST_P(MissingPoisonQuantityTest, ReportsEachMissingQuantityOfEachOption) {
+    const MissingQuantityCase param = GetParam();
+    library().sets.front().quantities.erase(std::string(param.quantity));
+    set_poison(param.option);
+    if (param.option == "input") {
+        set_densities();
+    }
+    expect_one(rejected(), "/settings/xenon_samarium",
+               std::format("composition set 'test_set' lacks {}, needed with xenon_samarium {}",
+                           param.quantity, param.option));
+}
+
+constexpr std::array missing_quantity_cases{
+    MissingQuantityCase{.option = "equilibrium", .quantity = "sigma_a_Xe135"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "sigma_a_Sm149"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "Sigma_f1"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "Sigma_f2"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "fission_yield"},
+    MissingQuantityCase{.option = "input", .quantity = "sigma_a_Xe135"},
+    MissingQuantityCase{.option = "input", .quantity = "sigma_a_Sm149"},
+};
+
+INSTANTIATE_TEST_SUITE_P(PoisonQuantities, MissingPoisonQuantityTest,
+                         testing::ValuesIn(missing_quantity_cases),
+                         [](const testing::TestParamInfo<MissingQuantityCase>& case_info) {
+                             return std::format("{}_{}", case_info.param.option,
+                                                case_info.param.quantity);
+                         });
+
+// Both input compositions bind test_set, which lacks fission_yield: the set is reported once.
+TEST_F(PoisonDataTest, ReportsASetOnceWhenTwoCompositionsBindIt) {
+    library().sets.front().quantities.erase("fission_yield");
+    set_poison("equilibrium");
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'test_set' lacks fission_yield, needed with xenon_samarium "
+               "equilibrium");
+}
+
+// A set bound only as a rodded composition (§6a). Input composition 2 is ("rod_set", "fuel"), a
+// copy of test_set without `missing`, that no node is made of: the rod bank rods the fuel
+// (composition 0) into it, in a zone of `zone_length` cm.
+class RoddedPoisonDataTest : public PoisonDataTest {
+protected:
+    void bind_rodded_set(std::string_view missing, double zone_length = 30.0) {
+        FixtureSet rod = library().sets.front();
+        rod.name = "rod_set";
+        rod.quantities.erase(std::string(missing));
+        library().sets.push_back(std::move(rod));
+        FixtureGroup& compositions = reactor().groups["compositions"];
+        compositions.datasets["library_set"] = string_array({"test_set", "test_set", "rod_set"});
+        compositions.datasets["library_composition"] = string_array({"fuel", "reflector", "fuel"});
+        add_rod_bank({2.0, -1.0, -1.0}, zone_length);
+    }
+
+    // One rod bank at assembly position (1, 0) with one zone, its rodded composition row `row`
+    // (§6a), standing at 10 steps.
+    void add_rod_bank(std::vector<double> row, double zone_length) {
+        FixtureGroup bank;
+        bank.datasets["name"] = string_scalar("AIC");
+        FixtureDataset positions;
+        positions.type = FixtureType::int64;
+        positions.shape = {1, 2};
+        positions.numbers = {1.0, 0.0};
+        bank.datasets["assembly_positions"] = std::move(positions);
+        bank.datasets["step_length"] = float64_scalar(1.5, "cm");
+        bank.datasets["tip_elevation_at_step_zero"] = float64_scalar(20.0, "cm");
+        bank.datasets["maximum_step"] = float64_scalar(200.0, "1");
+        bank.datasets["zone_length"] = float64_array({zone_length}, {1}, "cm");
+        FixtureDataset rodded;
+        rodded.type = FixtureType::int64;
+        rodded.shape = {std::size_t{1}, row.size()};
+        rodded.numbers = std::move(row);
+        bank.datasets["rodded_composition"] = std::move(rodded);
+        reactor().groups["rod_banks"].groups["0"] = std::move(bank);
+        control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+    }
+};
+
+TEST_F(RoddedPoisonDataTest, ReportsASetBoundOnlyThroughARoddedComposition) {
+    bind_rodded_set("sigma_a_Sm149");
+    set_poison("equilibrium");
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'rod_set' lacks sigma_a_Sm149, needed with xenon_samarium "
+               "equilibrium");
+}
+
+// Item 15 applies whatever the rod banks are: a bank with a non-positive zone is rejected, and the
+// rodded set is still checked.
+TEST_F(RoddedPoisonDataTest, ReportsARoddedSetWhateverTheRodBanksAre) {
+    bind_rodded_set("sigma_a_Xe135", 0.0);
+    set_poison("equilibrium");
+    const auto diagnostics = rejected();
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/rod_banks/0/zone_length",
+                                     "rod bank 0 zone 0", "0 cm is not finite and positive"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'rod_set' lacks sigma_a_Xe135, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
 }
 
 } // namespace

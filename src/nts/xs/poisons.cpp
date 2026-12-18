@@ -31,9 +31,10 @@ double absorption_rate(const std::array<double, energy_group_count>& sigma, doub
     return (sigma[0] * fast) + (sigma[1] * thermal);
 }
 
-// A flux entry or absorption rate that defines (10.3): positive and finite.
+// A flux entry or absorption rate that defines (10.3): positive and finite. Finiteness is tested
+// first: an ordered comparison with NaN raises FE_INVALID, which the debug builds trap.
 bool positive_and_finite(double value) {
-    return value > 0.0 && std::isfinite(value);
+    return std::isfinite(value) && value > 0.0;
 }
 
 } // namespace
@@ -89,10 +90,14 @@ PoisonUpdateRecord equilibrium_poison_update(std::span<const NodeCrossSections> 
         const PoisonData& poison = *xs.poison;
         const double fast = absolute_flux[unknown_index(node, 0)];
         const double thermal = absolute_flux[unknown_index(node, 1)];
-        const double samarium_rate = absorption_rate(poison.samarium_absorption_cm2, fast, thermal);
-        if (!positive_and_finite(fast) || !positive_and_finite(thermal) ||
-            !positive_and_finite(samarium_rate)) {
+        if (!positive_and_finite(fast) || !positive_and_finite(thermal)) {
             ++record.skipped_nodes; // (10.3) is undefined here: the densities are kept
+            continue;
+        }
+        // Computed from finite fluxes only: σ = 0 times an infinite flux would raise FE_INVALID.
+        const double samarium_rate = absorption_rate(poison.samarium_absorption_cm2, fast, thermal);
+        if (!positive_and_finite(samarium_rate)) {
+            ++record.skipped_nodes;
             continue;
         }
 

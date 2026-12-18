@@ -69,10 +69,11 @@ std::optional<PoisonDensities> starting_poisons(const Problem& problem) {
 }
 
 // TM §10.2: the equilibrium poison update with the flux scaled to the thermal power by `scale`,
-// the scale of the node powers (TM Eq. (3.10)).
+// the scale of the node powers (TM Eq. (3.10)). Not `applied` (at a range-end stop), it runs on a
+// copy and leaves `poisons` as they are; its record is returned either way.
 PoisonUpdateRecord scaled_poison_update(const Problem& problem,
                                         std::span<const NodeCrossSections> cross_sections,
-                                        std::span<const double> flux, double scale,
+                                        std::span<const double> flux, double scale, bool applied,
                                         PoisonDensities& poisons) {
     NTS_ASSERT(problem.library.decay_chains.has_value(),
                "the equilibrium poison update needs the library's decay chains");
@@ -80,8 +81,36 @@ PoisonUpdateRecord scaled_poison_update(const Problem& problem,
     for (std::size_t i = 0; i < flux.size(); ++i) {
         absolute_flux[i] = scale * flux[i];
     }
+    if (applied) {
+        return equilibrium_poison_update(cross_sections, absolute_flux,
+                                         *problem.library.decay_chains, poisons);
+    }
+    PoisonDensities discarded = poisons;
     return equilibrium_poison_update(cross_sections, absolute_flux, *problem.library.decay_chains,
-                                     poisons);
+                                     discarded);
+}
+
+// TM §6.3: the range-end stop of the boron search, its pass, boron step and, with equilibrium,
+// the poison update of the stopping point (recorded, not applied).
+struct SearchStop {
+    CoupledPassRecord pass;
+    BoronStepRecord boron;
+    std::optional<PoisonUpdateRecord> poison;
+};
+
+// The solve does not record the update that stopped it: its pass, boron step and poison update
+// are counted here.
+void count_search_stop(const SearchStop& stop, ConvergenceState& convergence) {
+    ++convergence.coupled_passes;
+    convergence.moderator_density_change = stop.pass.moderator_density_change;
+    convergence.doppler_temperature_change = stop.pass.doppler_temperature_change;
+    convergence.fields_converged = stop.pass.fields_converged;
+    ++convergence.boron_steps;
+    convergence.boron_step = stop.boron;
+    if (stop.poison.has_value()) {
+        ++convergence.poison_updates;
+        convergence.poison_update = *stop.poison;
+    }
 }
 
 } // namespace
@@ -165,11 +194,6 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
-    struct SearchStop {
-        CoupledPassRecord pass;
-        BoronStepRecord boron;
-        std::optional<PoisonUpdateRecord> poison;
-    };
     std::optional<CriticalBoronSearch> search;
     std::optional<SearchStop> stop;
     if (problem.input.critical_boron.search) {
@@ -213,24 +237,33 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         const CoupledPassRecord pass =
             pass_record(thermal.node_states, next->node_states, field_tolerance);
         update.coupled_pass = pass;
-        // TM §10.2: the equilibrium poison update at this nodal-update point.
+        // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics. It reads
+        // only k_eff and the tests, so it is taken before the poison update (TM §10.2) of the same
+        // point, whose result it does not see; a range-end stop then keeps the densities with the
+        // rest of the previous state.
+        std::optional<BoronStepOutcome> outcome;
+        if (search.has_value()) {
+            outcome = search->step(k_eff, tests_held, pass.fields_converged);
+            update.boron_step = outcome->record;
+        }
+        const bool range_end_stop = outcome.has_value() && outcome->range_end_stop;
+        // TM §10.2: the equilibrium poison update at this nodal-update point. At a range-end stop
+        // it is evaluated on a copy, recorded and not applied, so that the densities stay those of
+        // the final cross sections (output contract §5).
         std::optional<PoisonUpdateRecord> poison_record;
         if (equilibrium) {
-            poison_record =
-                scaled_poison_update(problem, cross_sections.nodes, flux, powers.scale, *poisons);
+            poison_record = scaled_poison_update(problem, cross_sections.nodes, flux, powers.scale,
+                                                 /*applied=*/!range_end_stop, *poisons);
             update.poison_update = poison_record;
         }
-        // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics; the boron of
-        // every node state is the search's, before the cross sections. The field changes above do
-        // not see the boron.
+        if (range_end_stop) {
+            stop = SearchStop{.pass = pass, .boron = outcome->record, .poison = poison_record};
+            update.stop = true;
+            return update;
+        }
+        // The boron of every node state is the search's, before the cross sections. The field
+        // changes above do not see the boron.
         if (search.has_value()) {
-            const BoronStepOutcome outcome = search->step(k_eff, tests_held, pass.fields_converged);
-            update.boron_step = outcome.record;
-            if (outcome.range_end_stop) {
-                stop = SearchStop{.pass = pass, .boron = outcome.record, .poison = poison_record};
-                update.stop = true;
-                return update;
-            }
             for (NodeState& state : next->node_states) {
                 state.boron_ppm = search->boron_ppm();
             }
@@ -254,18 +287,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         return std::unexpected(std::move(*failure));
     }
     if (stop.has_value()) {
-        // The solve does not record the update that stopped it: its pass and boron step are
-        // counted here.
-        ++eigen.convergence.coupled_passes;
-        eigen.convergence.moderator_density_change = stop->pass.moderator_density_change;
-        eigen.convergence.doppler_temperature_change = stop->pass.doppler_temperature_change;
-        eigen.convergence.fields_converged = stop->pass.fields_converged;
-        ++eigen.convergence.boron_steps;
-        eigen.convergence.boron_step = stop->boron;
-        if (stop->poison.has_value()) {
-            ++eigen.convergence.poison_updates;
-            eigen.convergence.poison_update = *stop->poison;
-        }
+        count_search_stop(*stop, eigen.convergence);
     }
     SteadyState steady =
         finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, initial_system,

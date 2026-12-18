@@ -999,7 +999,34 @@ TEST_F(PoisonStateTest, RequiresBothInputDensitiesWithTheInputOption) {
     expect_one(rejected(), "/operating_state/samarium_density", "dataset is missing");
 }
 
+// Each input density is required on its own: a missing xenon density is named as missing too.
+TEST_F(PoisonStateTest, RequiresEachInputDensityWithTheInputOption) {
+    set_poison("input");
+    for (const std::string_view missing : {"xenon_density", "samarium_density"}) {
+        SCOPED_TRACE(missing);
+        set_densities(1.0e15, 2.0e14);
+        operating_state().datasets.erase(std::string(missing));
+        expect_one(rejected(), std::format("/operating_state/{}", missing), "dataset is missing");
+    }
+}
+
 TEST_F(PoisonStateTest, RejectsInputDensitiesWithoutTheInputOption) {
+    for (const std::string_view option : {"none", "equilibrium"}) {
+        SCOPED_TRACE(option);
+        set_poison(option);
+        set_densities(1.0e15, 2.0e14);
+        const Diagnostics diagnostics = rejected();
+        EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+        const std::string message = std::format("rejected with xenon_samarium {}", option);
+        EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/xenon_density", message))
+            << all_text(diagnostics);
+        EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/samarium_density", message))
+            << all_text(diagnostics);
+    }
+}
+
+TEST_F(PoisonStateTest, RejectsInputDensitiesWithoutTheInputOptionWithFeedbackOne) {
+    make_feedback();
     for (const std::string_view option : {"none", "equilibrium"}) {
         SCOPED_TRACE(option);
         set_poison(option);

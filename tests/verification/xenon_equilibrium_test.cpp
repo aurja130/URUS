@@ -13,8 +13,10 @@
 // it. (4) Input densities held fixed: on the medium against the closed form, and on the
 // verification core against a library with the poison absorption already in Σ_a. (5) The
 // verification core with xenon_samarium equilibrium: the fixed point of Eq. (10.3) at the solution
-// with feedback 0 and 1, and the fixed-state consistency of both. (6) The thread count does not
-// change k, the fluxes or the densities, bit for bit.
+// with feedback 0 and 1, the fixed-state consistency of both and the input-option run at the
+// solution's densities. (6) The thread count changes nothing of the result, bit for bit. (7) A
+// range-end stop of the critical boron search keeps the densities whose absorption is in the
+// returned cross sections, with feedback 0 (medium) and 1 (core).
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
@@ -25,6 +27,8 @@
 #include "nts/io/problem.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/th/coolant_channel.hpp"
+#include "nts/th/flow_distribution.hpp"
 #include "nts/xs/cross_section_model.hpp"
 #include "nts/xs/poisons.hpp"
 
@@ -72,6 +76,7 @@ constexpr double infinite_density_tolerance = 1.0e-9;
 constexpr double input_flux_tolerance = 1.0e-8;
 constexpr double consistency_k_tolerance = 1.0e-10;
 constexpr double consistency_flux_tolerance = 1.0e-8;
+constexpr double unreachable_target_eigenvalue = 2.0; // above k at the lower end of the boron range
 
 // The constants of the uniform medium: the values of tools/references/xenon_equilibrium.py.
 struct Medium {
@@ -395,6 +400,138 @@ void expect_same_vector(const std::vector<double>& actual, const std::vector<dou
     }
 }
 
+// Bit-for-bit equality of the absorption cross sections of two solves, per node and group.
+void expect_same_absorption(const std::vector<NodeCrossSections>& actual,
+                            const std::vector<NodeCrossSections>& expected,
+                            const std::string& where) {
+    ASSERT_EQ(actual.size(), expected.size()) << where;
+    for (std::size_t n = 0; n < actual.size(); ++n) {
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            expect_same_bits(actual[n].absorption_per_cm[g], expected[n].absorption_per_cm[g],
+                             std::format("{} node {} group {} absorption", where, n, g));
+        }
+    }
+}
+
+void expect_same_channel(const th::ChannelSolution& a, const th::ChannelSolution& b,
+                         const std::string& where) {
+    expect_same_vector(a.edge_enthalpy_j_per_kg, b.edge_enthalpy_j_per_kg, where + " edge h");
+    expect_same_vector(a.edge_pressure_pa, b.edge_pressure_pa, where + " edge p");
+    ASSERT_EQ(a.cells.size(), b.cells.size()) << where;
+    for (std::size_t k = 0; k < a.cells.size(); ++k) {
+        const std::string cell = std::format("{} cell {}", where, k);
+        expect_same_bits(a.cells[k].pressure_pa, b.cells[k].pressure_pa, cell + " p");
+        expect_same_bits(a.cells[k].mean_enthalpy_j_per_kg, b.cells[k].mean_enthalpy_j_per_kg,
+                         cell + " h");
+        expect_same_bits(a.cells[k].temperature_k, b.cells[k].temperature_k, cell + " T");
+        expect_same_bits(a.cells[k].density_kg_per_m3, b.cells[k].density_kg_per_m3, cell + " rho");
+    }
+}
+
+void expect_same_thermal(const couple::ThermalHydraulicState& a,
+                         const couple::ThermalHydraulicState& b, const std::string& where) {
+    ASSERT_EQ(a.node_states.size(), b.node_states.size()) << where;
+    for (std::size_t n = 0; n < a.node_states.size(); ++n) {
+        const std::string node = std::format("{} node {}", where, n);
+        expect_same_bits(a.node_states[n].doppler_temperature_k,
+                         b.node_states[n].doppler_temperature_k, node + " T_D");
+        expect_same_bits(a.node_states[n].moderator_temperature_k,
+                         b.node_states[n].moderator_temperature_k, node + " T_m");
+        expect_same_bits(a.node_states[n].moderator_density_kg_m3,
+                         b.node_states[n].moderator_density_kg_m3, node + " rho_m");
+        expect_same_bits(a.centreline_temperature_k[n], b.centreline_temperature_k[n],
+                         node + " centreline");
+        expect_same_bits(a.fuel_surface_temperature_k[n], b.fuel_surface_temperature_k[n],
+                         node + " fuel surface");
+        expect_same_bits(a.clad_surface_temperature_k[n], b.clad_surface_temperature_k[n],
+                         node + " clad surface");
+        ASSERT_EQ(a.ring_temperatures_k[n].size(), b.ring_temperatures_k[n].size()) << node;
+        expect_same_vector(a.ring_temperatures_k[n], b.ring_temperatures_k[n], node + " rings");
+    }
+    expect_same_vector(a.flow.mass_flow_kg_per_s, b.flow.mass_flow_kg_per_s, where + " flow");
+    ASSERT_EQ(a.flow.channels.size(), b.flow.channels.size()) << where;
+    for (std::size_t c = 0; c < a.flow.channels.size(); ++c) {
+        expect_same_channel(a.flow.channels[c], b.flow.channels[c],
+                            std::format("{} channel {}", where, c));
+    }
+    ASSERT_EQ(a.flow.bypass.has_value(), b.flow.bypass.has_value()) << where;
+    if (a.flow.bypass.has_value() && b.flow.bypass.has_value()) {
+        expect_same_channel(*a.flow.bypass, *b.flow.bypass, where + " bypass");
+    }
+    expect_same_bits(a.inlet_enthalpy_j_per_kg, b.inlet_enthalpy_j_per_kg, where + " h_in");
+    expect_same_bits(a.node_power_w, b.node_power_w, where + " node power");
+    expect_same_bits(a.coolant_heat_w, b.coolant_heat_w, where + " coolant heat");
+}
+
+// Every member of the convergence state, the eigenvalue, the fields, the thermal-hydraulic state,
+// the boron search, the poison densities and the absorption cross sections, bit for bit.
+void expect_identical(const couple::CoupledSteadyState& a, const couple::CoupledSteadyState& b,
+                      const std::string& where) {
+    const ConvergenceState& ca = a.steady.convergence;
+    const ConvergenceState& cb = b.steady.convergence;
+    EXPECT_EQ(ca.converged, cb.converged) << where;
+    EXPECT_EQ(ca.outer_iterations, cb.outer_iterations) << where;
+    EXPECT_EQ(ca.inner_iterations, cb.inner_iterations) << where;
+    EXPECT_EQ(ca.nodal_updates, cb.nodal_updates) << where;
+    EXPECT_EQ(ca.skipped_face_updates, cb.skipped_face_updates) << where;
+    EXPECT_EQ(ca.dominance_loss_faces, cb.dominance_loss_faces) << where;
+    EXPECT_EQ(ca.coupled_passes, cb.coupled_passes) << where;
+    EXPECT_EQ(ca.fields_converged, cb.fields_converged) << where;
+    EXPECT_EQ(ca.eigenvalue_bracket_proven, cb.eigenvalue_bracket_proven) << where;
+    EXPECT_EQ(ca.m_matrix, cb.m_matrix) << where;
+    EXPECT_EQ(ca.non_positive_flux_entries, cb.non_positive_flux_entries) << where;
+    EXPECT_EQ(ca.boron_steps, cb.boron_steps) << where;
+    EXPECT_EQ(ca.boron_step.converged, cb.boron_step.converged) << where;
+    EXPECT_EQ(ca.fission_source_not_positive, cb.fission_source_not_positive) << where;
+    EXPECT_EQ(ca.eigenvalue_not_positive, cb.eigenvalue_not_positive) << where;
+    EXPECT_EQ(ca.boron_range_end_stop, cb.boron_range_end_stop) << where;
+    EXPECT_EQ(ca.poison_updates, cb.poison_updates) << where;
+    EXPECT_EQ(ca.poison_update.skipped_nodes, cb.poison_update.skipped_nodes) << where;
+    expect_same_bits(ca.eigenvalue_change, cb.eigenvalue_change, where + " eigenvalue change");
+    expect_same_bits(ca.fission_source_l2_change, cb.fission_source_l2_change,
+                     where + " L2 change");
+    expect_same_bits(ca.fission_source_linf_change, cb.fission_source_linf_change,
+                     where + " Linf change");
+    expect_same_bits(ca.residual, cb.residual, where + " residual");
+    expect_same_bits(ca.coupling_correction_change, cb.coupling_correction_change,
+                     where + " coupling correction change");
+    expect_same_bits(ca.largest_coupling_correction_ratio, cb.largest_coupling_correction_ratio,
+                     where + " coupling correction ratio");
+    expect_same_bits(ca.moderator_density_change, cb.moderator_density_change,
+                     where + " moderator density change");
+    expect_same_bits(ca.doppler_temperature_change, cb.doppler_temperature_change,
+                     where + " Doppler temperature change");
+    expect_same_bits(ca.eigenvalue_lower_bound, cb.eigenvalue_lower_bound, where + " lower bound");
+    expect_same_bits(ca.eigenvalue_upper_bound, cb.eigenvalue_upper_bound, where + " upper bound");
+    expect_same_bits(ca.boron_step.boron_ppm, cb.boron_step.boron_ppm, where + " boron step ppm");
+    expect_same_bits(ca.boron_step.boron_change_ppm, cb.boron_step.boron_change_ppm,
+                     where + " boron change");
+    expect_same_bits(ca.boron_step.eigenvalue_deviation, cb.boron_step.eigenvalue_deviation,
+                     where + " boron deviation");
+    expect_same_bits(ca.poison_update.xenon_density_change, cb.poison_update.xenon_density_change,
+                     where + " xenon density change");
+    expect_same_bits(a.steady.k_eff, b.steady.k_eff, where + " k_eff");
+    expect_same_vector(a.steady.flux, b.steady.flux, where + " flux");
+    expect_same_vector(a.steady.power_w, b.steady.power_w, where + " power");
+    expect_same_thermal(a.thermal_hydraulics, b.thermal_hydraulics, where);
+    expect_same_absorption(a.cross_sections.nodes, b.cross_sections.nodes, where + " absorption");
+    ASSERT_EQ(a.boron_search.has_value(), b.boron_search.has_value()) << where;
+    if (a.boron_search.has_value() && b.boron_search.has_value()) {
+        expect_same_bits(a.boron_search->boron_ppm, b.boron_search->boron_ppm, where + " boron");
+        EXPECT_EQ(a.boron_search->stopped_at_range_end, b.boron_search->stopped_at_range_end)
+            << where;
+    }
+    ASSERT_EQ(a.poisons.has_value(), b.poisons.has_value()) << where;
+    if (a.poisons.has_value() && b.poisons.has_value()) {
+        expect_same_vector(a.poisons->iodine_per_cm3, b.poisons->iodine_per_cm3, where + " N_I");
+        expect_same_vector(a.poisons->xenon_per_cm3, b.poisons->xenon_per_cm3, where + " N_Xe");
+        expect_same_vector(a.poisons->promethium_per_cm3, b.poisons->promethium_per_cm3,
+                           where + " N_Pm");
+        expect_same_vector(a.poisons->samarium_per_cm3, b.poisons->samarium_per_cm3,
+                           where + " N_Sm");
+    }
+}
+
 // The four densities of every node against the reference row's values (for the uniform medium).
 void expect_uniform_densities(const PoisonDensities& poisons,
                               const std::map<std::string, std::string>& row, double relative,
@@ -527,7 +664,7 @@ TEST(XenonEquilibriumVerification, ClosedFormNodesMatchTheEquation) {
         expect_relative(poisons.samarium_per_cm3[0], std::stod(row.at("N_Sm")),
                         closed_form_tolerance, where + " N_Sm");
     }
-    EXPECT_EQ(checked, 4U);
+    EXPECT_EQ(checked, 5U);
 }
 
 // Plan §5, infinite medium: the fixed-boron solve of the uniform reflective core gives the k of the
@@ -771,31 +908,77 @@ TEST_F(XenonEquilibriumCore, ConsistencyWithFeedbackOn) {
         expect_relative(coupled.steady.flux[u], fixed.flux[u], consistency_flux_tolerance,
                         std::format("feedback 1 flux unknown {}", u));
     }
+    // The same state as an input run: the equilibrium densities held fixed at every node reproduce
+    // the coupled k and fluxes (TM §10.2, the input option of the poison densities).
+    Problem held = problem;
+    held.input.xenon_samarium = PoisonOption::input;
+    held.input.operating_state.xenon_density_per_cm3 = coupled.poisons->xenon_per_cm3;
+    held.input.operating_state.samarium_density_per_cm3 = coupled.poisons->samarium_per_cm3;
+    const couple::CoupledSteadyState input_run = solve_coupled(held, worker_threads);
+    EXPECT_TRUE(input_run.steady.convergence.converged);
+    EXPECT_LE(std::abs(input_run.steady.k_eff - coupled.steady.k_eff), consistency_k_tolerance);
+    ASSERT_EQ(input_run.steady.flux.size(), coupled.steady.flux.size());
+    for (std::size_t u = 0; u < coupled.steady.flux.size(); ++u) {
+        expect_relative(input_run.steady.flux[u], coupled.steady.flux[u],
+                        consistency_flux_tolerance, std::format("input run flux unknown {}", u));
+    }
 }
 
-// Plan §5, thread count: the coupled solve with equilibrium poisons gives the same k, fluxes and
-// densities bit for bit at 1, 2, 4 and 8 threads (TM §18.6).
+// Plan §5, thread count: the coupled solve with equilibrium poisons gives the same result bit for
+// bit at 1, 2, 4 and 8 threads (TM §18.6): every member of the convergence state, k, the fluxes,
+// the power, the thermal-hydraulic state, the densities and the absorption cross sections.
 TEST_F(XenonEquilibriumCore, ThreadCountDoesNotChangeTheResult) {
     const Problem& problem = case_problem("verification_core", "--xenon-samarium equilibrium");
     const couple::CoupledSteadyState reference = solve_coupled(problem, 1);
-    if (!reference.poisons) {
-        FAIL() << "the reference solve has no equilibrium poisons";
-    }
-    const PoisonDensities& expected = *reference.poisons;
     for (const std::size_t threads : {2UZ, 4UZ, 8UZ}) {
-        const std::string where = std::format("threads {}", threads);
-        const couple::CoupledSteadyState run = solve_coupled(problem, threads);
-        expect_same_bits(run.steady.k_eff, reference.steady.k_eff, where + " k_eff");
-        expect_same_vector(run.steady.flux, reference.steady.flux, where + " flux");
-        if (!run.poisons) {
-            FAIL() << where << ": the solve has no equilibrium poisons";
-        }
-        const PoisonDensities& got = *run.poisons;
-        expect_same_vector(got.iodine_per_cm3, expected.iodine_per_cm3, where + " N_I");
-        expect_same_vector(got.xenon_per_cm3, expected.xenon_per_cm3, where + " N_Xe");
-        expect_same_vector(got.promethium_per_cm3, expected.promethium_per_cm3, where + " N_Pm");
-        expect_same_vector(got.samarium_per_cm3, expected.samarium_per_cm3, where + " N_Sm");
+        expect_identical(solve_coupled(problem, threads), reference,
+                         std::format("threads {}", threads));
     }
+}
+
+// TM §6.3 range-end stop with equilibrium poisons (TM §10.2, output contract §5): the stop is
+// provoked by a target eigenvalue above k at the lower end of the boron range. The poison update of
+// the stopping point is recorded and not applied, so the returned densities are those whose
+// absorption is in the returned cross sections: the poison-free data at the returned node states
+// with Eq. (10.9) applied to the returned densities.
+TEST(XenonEquilibriumVerification, RangeEndStopAbsorptionIsThatOfTheReturnedDensities) {
+    const Problem problem = medium_problem(KernelChoice::nem, PoisonOption::equilibrium,
+                                           fixed_boron_ppm, true, unreachable_target_eigenvalue);
+    const StatedSteadyState stated =
+        solve_stated_with_updates(problem, Parallelism(worker_threads));
+    if (!stated.search) {
+        FAIL() << "the stated solve has no boron search";
+    }
+    EXPECT_TRUE(stated.search->stopped_at_range_end);
+    EXPECT_TRUE(stated.steady.convergence.boron_range_end_stop);
+    EXPECT_GT(stated.steady.convergence.poison_updates, 0);
+    if (!stated.poisons) {
+        FAIL() << "the stated solve has no equilibrium poisons";
+    }
+    CrossSectionField expected = evaluate_cross_sections(problem, stated.node_states);
+    apply_poison_absorption(expected.nodes, *stated.poisons);
+    expect_same_absorption(stated.cross_sections.nodes, expected.nodes, "stated");
+}
+
+TEST_F(XenonEquilibriumCore, RangeEndStopAbsorptionIsThatOfTheReturnedDensities) {
+    const Problem& problem = case_problem(
+        "verification_core",
+        std::format("--xenon-samarium equilibrium --critical-boron --target-eigenvalue {}",
+                    unreachable_target_eigenvalue));
+    const couple::CoupledSteadyState coupled = solve_coupled(problem, worker_threads);
+    if (!coupled.boron_search) {
+        FAIL() << "the coupled solve has no boron search";
+    }
+    EXPECT_TRUE(coupled.boron_search->stopped_at_range_end);
+    EXPECT_TRUE(coupled.steady.convergence.boron_range_end_stop);
+    EXPECT_GT(coupled.steady.convergence.poison_updates, 0);
+    if (!coupled.poisons) {
+        FAIL() << "the coupled solve has no equilibrium poisons";
+    }
+    CrossSectionField expected =
+        evaluate_cross_sections(problem, coupled.thermal_hydraulics.node_states);
+    apply_poison_absorption(expected.nodes, *coupled.poisons);
+    expect_same_absorption(coupled.cross_sections.nodes, expected.nodes, "coupled");
 }
 
 } // namespace

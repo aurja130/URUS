@@ -117,10 +117,14 @@ tolerances. The three rod temperatures hold NaN at reflector nodes (problem inpu
 The **poison densities** (`xenon_density` to `promethium_density`) are present exactly when
 the setting `xenon_samarium` (problem input contract §8) is not `none`, `iodine_density` and
 `promethium_density` only when it is `equilibrium`. They are the densities in the final cross
-sections (TM Eq. (10.9)): with `input` the stated ones; with `equilibrium` those of the last
-poison update (TM §10.2), computed from the flux of the outer iteration at that update scaled
-to the thermal power, so at convergence they agree with `flux` within the fission-source
-tolerance. A node without fission (Σ_f1 = Σ_f2 = 0) holds 0; excluded positions hold NaN.
+sections (TM Eq. (10.9)): with `input` the stated ones, at every node, reflector nodes
+included; with `equilibrium` those of the last poison update applied (TM §10.2), computed from
+the flux of the outer iteration at that update scaled to the thermal power, so at convergence
+they agree with `flux` within the fission-source tolerance. On the range-end stop of the
+critical boron search (§5b) the update of the stopping point is counted in the convergence
+state (§6) but not applied, so the densities stay those of the cross sections the solve keeps.
+With `equilibrium` a node without fission (Σ_f1 = Σ_f2 = 0) holds 0. Excluded positions hold
+NaN.
 
 `/thermal_hydraulics/`, the channel results of the last coupled pass, present exactly when
 `feedback` is 1. The C channels are listed in position order, x fastest.
@@ -345,3 +349,4 @@ removed member) needs a new format version.
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the root group `critical_boron/` (§5b), present exactly when the setting `critical_boron_search` is 1, with the critical boron, the boron test, the search range and the search history, which `urus` prints in short; `methods/boron_search`; the critical boron options under `options/`; with the search on, `convergence/converged` also needs a boron step that passed, and the reason `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` with exit status 3; with `feedback` 0 the `boron` field is the search's. A run without the search keeps its output bit for bit. |
 | 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |
 | 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison densities `fields/xenon_density` and `fields/samarium_density`, present when the setting `xenon_samarium` is not `none`, and `fields/iodine_density` and `fields/promethium_density` with `equilibrium` (§5); `convergence/poison_updates`, `poison_skipped_nodes` and `xenon_density_change` with `equilibrium`; with `equilibrium`, `convergence/converged` also needs a poison update that skipped no node; `options/xenon_samarium` and `methods/poisons`. A run with `none` keeps its output bit for bit except the two new string datasets. |
+| 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |

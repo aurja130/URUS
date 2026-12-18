@@ -1676,6 +1676,32 @@ TEST(PoisonOutput, InputWritesXenonAndSamariumOnly) {
     EXPECT_FALSE(fields.nameExists("promethium_density"));
 }
 
+// Output contract §5: with `input` the stated density is written as stated at a node without
+// fission, where it need not be zero: the writer holds it and does not derive it from fission.
+TEST(PoisonOutput, InputHoldsTheStatedDensityAtANodeWithoutFission) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::PoisonDensities poisons = test_poisons(reactor, nts::PoisonOption::input);
+    constexpr std::size_t reflector_node = 0;
+    constexpr double stated_xenon = 1.0e15;
+    constexpr double stated_samarium = 2.0e14;
+    poisons.xenon_per_cm3[reflector_node] = stated_xenon;
+    poisons.samarium_per_cm3[reflector_node] = stated_samarium;
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(write_poisoned(file, reactor, state,
+                               poisoned_record(state, nts::PoisonOption::input), poisons)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group fields = h5.openGroup("fields");
+    const std::vector<double> xenon = double_array(fields, "xenon_density", position_count);
+    const std::vector<double> samarium = double_array(fields, "samarium_density", position_count);
+    const std::size_t position = reactor.node_positions[reflector_node];
+    EXPECT_EQ(xenon[position], stated_xenon);
+    EXPECT_EQ(samarium[position], stated_samarium);
+}
+
 // Output contract §5, §6: without poisons no poison density, poison update or poison convergence
 // dataset is written.
 TEST(PoisonOutput, NoneWritesNoPoisonFieldsOrPoisonUpdates) {

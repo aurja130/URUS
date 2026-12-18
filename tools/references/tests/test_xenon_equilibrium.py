@@ -71,9 +71,9 @@ def test_no_fission_node_holds_zero_densities() -> None:
     assert int(row["skipped_nodes"]) == 0
 
 
-def test_undefined_node_is_the_only_skipped_one() -> None:
+def test_undefined_nodes_are_the_only_skipped_ones() -> None:
     skipped = [row["case"] for row in _closed_form_rows() if int(row["skipped_nodes"]) == 1]
-    assert skipped == ["sm_zero"]
+    assert skipped == ["sm_zero", "thermal_zero"]
 
 
 @pytest.mark.parametrize("row", _infinite_rows("infinite") + _infinite_rows("search"))

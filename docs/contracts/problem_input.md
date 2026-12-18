@@ -472,13 +472,13 @@ not listed. The rules checked, in this order, all of them on every run:
     when the library or an input composition does not resolve; the start is checked only when
     `boron` is usable, whether or not the map is.
 15. Xenon and samarium data (§8), when `xenon_samarium` is not `none`: at
-    `/settings/xenon_samarium`, each composition set bound by an input composition, or by a
-    rodded composition taking part (§6a), that lacks `sigma_a_Xe135` or `sigma_a_Sm149`, or,
-    with `equilibrium`, `Sigma_f1`, `Sigma_f2` or `fission_yield`, one diagnostic per set and
-    quantity naming both (the library contract requires `decay_chains` when a set holds them).
-    Reflector sets need the quantities too, with zeros where they have no fission or poison.
-    Skipped when the library or an input composition does not resolve; the rodded compositions
-    are skipped when the rod banks are unusable.
+    `/settings/xenon_samarium`, each composition set bound by an input composition (a rodded
+    composition is an input composition, §6a, so its set is checked whatever the rod banks are)
+    that lacks `sigma_a_Xe135` or `sigma_a_Sm149`, or, with `equilibrium`, `Sigma_f1`,
+    `Sigma_f2` or `fission_yield`, one diagnostic per set and quantity naming both (the library
+    contract requires `decay_chains` when a set holds them). Reflector sets need the quantities
+    too, with zeros where they have no fission or poison. Skipped when the library or an input
+    composition does not resolve.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -522,3 +522,4 @@ changes and of the problem input.
 | 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the critical boron options `critical_boron_search`, `target_eigenvalue`, `boron_worth_estimate`, `boron_step_limit` and `boron_tolerance` (§8); with the search on, `boron` is a scalar start point with `feedback` 0 and 1 alike, inside the boron search range of the bound sets whatever `allow_table_clamps` is (§7); validation item 14 (§10), and item 13 leaves `boron` to it when the search is on. An input without the search keeps its meaning and its result bit for bit. |
 | 2026-12-17 | Text only, at the 2.6 review: a non-scalar `boron` with the search on is reported at item 11, where the reader meets it, not at item 14; item 14 checks the start only when `boron` is usable, whether or not the map is, and its other checks whatever `boron` is. No input changes meaning. |
 | 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison option `xenon_samarium` (§8), `none` (default, every earlier input unchanged bit for bit), `equilibrium` or `input`; the operating-state datasets `xenon_density` and `samarium_density` (§7), required with `input` and rejected otherwise; validation item 15 and the density checks of item 11. |
+| 2026-12-18 | Text only, at the 2.7 review: item 15 checks the set of every input composition, rodded ones included, whatever the rod banks are; it said the rodded compositions were skipped when the rod banks were unusable, which the implementation never did. The result of an input is unchanged; only the diagnostics of an input already rejected for its rod banks can differ from that text. |

@@ -35,16 +35,23 @@ void set_boron(std::span<NodeState> states, double boron_ppm) {
 
 // The equilibrium poison update at a nodal-update point (TM §10.2). The flux is scaled to the
 // thermal power with the cross sections of the update (TM Eq. (3.10)) to give the absolute flux.
+// Not `applied` (at a range-end stop), it runs on a copy and leaves `poisons` as they are; its
+// record is returned either way.
 PoisonUpdateRecord equilibrium_update(const ReactorDescription& reactor, const DecayChains& chains,
                                       std::span<const NodeCrossSections> nodes,
                                       std::span<const double> flux, double thermal_power_w,
-                                      const Parallelism& parallelism, PoisonDensities& poisons) {
+                                      const Parallelism& parallelism, bool applied,
+                                      PoisonDensities& poisons) {
     const double scale = node_powers(reactor, nodes, flux, thermal_power_w, parallelism).scale;
     std::vector<double> absolute_flux(flux.size());
     for (std::size_t i = 0; i < flux.size(); ++i) {
         absolute_flux[i] = scale * flux[i];
     }
-    return equilibrium_poison_update(nodes, absolute_flux, chains, poisons);
+    if (applied) {
+        return equilibrium_poison_update(nodes, absolute_flux, chains, poisons);
+    }
+    PoisonDensities discarded = poisons;
+    return equilibrium_poison_update(nodes, absolute_flux, chains, discarded);
 }
 
 // The cross sections at the current densities: the poison-free field plus the absorption of the
@@ -60,7 +67,7 @@ void refresh_cross_sections(CrossSectionField& cross_sections, const CrossSectio
 // The update that stopped the solve at a range-end stop. The solve does not record it, so its
 // records are added to the convergence state by the caller.
 struct RangeEndStop {
-    std::optional<PoisonUpdateRecord> poison_update; // when the poison update ran first
+    std::optional<PoisonUpdateRecord> poison_update; // with equilibrium, recorded, not applied
     BoronStepRecord boron_step;
 };
 
@@ -118,7 +125,8 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
     // TM §18.2 step 3 item 5 without the thermal hydraulics: at each nodal-update point the
     // coupling corrections, the poison update (TM §10.2), the boron step (TM §6.3), then the cross
     // sections at the new boron and densities, the coupling rebuilt with D̂ kept, and the
-    // reassembly.
+    // reassembly. The boron step reads only k_eff and the tests, not the densities, so it is taken
+    // first; a range-end stop then keeps the densities with the rest of the previous state.
     const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
         NodalUpdate update;
         if (options.kernel == KernelChoice::finite_difference) {
@@ -127,25 +135,28 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
             update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
                                                         flux, k_eff, coupling, parallelism);
         }
-        std::optional<PoisonUpdateRecord> poison_record;
-        if (equilibrium) {
-            poison_record =
-                equilibrium_update(reactor, *problem.library.decay_chains, cross_sections.nodes,
-                                   flux, thermal_power_w, parallelism, *poisons);
-            update.poison_update = poison_record;
-        }
         bool boron_changed = false;
+        std::optional<BoronStepOutcome> outcome;
         if (search.has_value()) {
             const double boron_before = search->boron_ppm();
-            const BoronStepOutcome outcome =
-                search->step(k_eff, tests_held, /*fields_converged=*/true);
-            update.boron_step = outcome.record;
-            if (outcome.range_end_stop) {
-                stop = RangeEndStop{.poison_update = poison_record, .boron_step = outcome.record};
-                update.stop = true;
-                return update;
-            }
+            outcome = search->step(k_eff, tests_held, /*fields_converged=*/true);
+            update.boron_step = outcome->record;
             boron_changed = search->boron_ppm() != boron_before;
+        }
+        const bool range_end_stop = outcome.has_value() && outcome->range_end_stop;
+        // At a range-end stop the poison update is recorded and not applied, so that the
+        // densities stay those of the final cross sections (output contract §5).
+        std::optional<PoisonUpdateRecord> poison_record;
+        if (equilibrium) {
+            poison_record = equilibrium_update(reactor, *problem.library.decay_chains,
+                                               cross_sections.nodes, flux, thermal_power_w,
+                                               parallelism, /*applied=*/!range_end_stop, *poisons);
+            update.poison_update = poison_record;
+        }
+        if (range_end_stop) {
+            stop = RangeEndStop{.poison_update = poison_record, .boron_step = outcome->record};
+            update.stop = true;
+            return update;
         }
         // The cross sections are evaluated again only when the boron changed; they take the
         // current densities whenever a poison update or the boron changed them.

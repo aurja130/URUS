@@ -8,8 +8,8 @@ Closed form per node. With absolute fluxes φ_1, φ_2, F = Σ_f1 φ_1 + Σ_f2 φ
 a_X = sigma^X_a1 φ_1 + sigma^X_a2 φ_2 (cm^-3 s^-1 per unit density):
   N_I = gamma_I F / λ_I,  N_Xe = (gamma_I + gamma_Xe) F / (λ_Xe + a_Xe),
   N_Pm = gamma_Pm F / λ_Pm,  N_Sm = gamma_Pm F / a_Sm,
-with 0 in all four where the node has no fission, and the prior densities kept where a_Sm = 0
-(undefined, TM §10.2). Rows `closed_form`.
+with 0 in all four where the node has no fission, and the prior densities kept where (10.3) is
+undefined (TM §10.2): a flux entry or a_Sm not positive and finite. Rows `closed_form`.
 
 Infinite medium. A uniform reflective core is an infinite medium with one fast and one thermal
 group, a fast-to-thermal down-scatter Σ12 and the thermal power density P (W/cm^3). With the
@@ -29,6 +29,7 @@ tables of the tests and this script must match.
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -120,16 +121,25 @@ class Densities:
     samarium: float
 
 
+def _positive_and_finite(value: float) -> bool:
+    return value > 0.0 and math.isfinite(value)
+
+
 def equilibrium(node: Node, gamma: Sequence[float], decay: Sequence[float]) -> Densities | None:
-    """TM Eq. (10.3) at one node; None where (10.3) is undefined (a_Sm = 0 with fission)."""
+    """TM Eq. (10.3) at one node; None where (10.3) is undefined (TM §10.2): a flux entry or a_Sm
+    not positive and finite. A node without fission gives zeros, whatever its fluxes."""
+    if node.sigma_f1_per_cm == 0.0 and node.sigma_f2_per_cm == 0.0:
+        return Densities(0.0, 0.0, 0.0, 0.0)
+    if not (
+        _positive_and_finite(node.flux1_per_cm2_s) and _positive_and_finite(node.flux2_per_cm2_s)
+    ):
+        return None
     fission = (
         node.sigma_f1_per_cm * node.flux1_per_cm2_s + node.sigma_f2_per_cm * node.flux2_per_cm2_s
     )
-    if node.sigma_f1_per_cm == 0.0 and node.sigma_f2_per_cm == 0.0:
-        return Densities(0.0, 0.0, 0.0, 0.0)
     a_xe = node.sigma_xe_cm2[0] * node.flux1_per_cm2_s + node.sigma_xe_cm2[1] * node.flux2_per_cm2_s
     a_sm = node.sigma_sm_cm2[0] * node.flux1_per_cm2_s + node.sigma_sm_cm2[1] * node.flux2_per_cm2_s
-    if a_sm == 0.0:
+    if not _positive_and_finite(a_sm):
         return None
     gamma_i, gamma_xe, gamma_pm = gamma
     lambda_i, lambda_xe, lambda_pm = decay
@@ -143,7 +153,8 @@ def equilibrium(node: Node, gamma: Sequence[float], decay: Sequence[float]) -> D
 
 def build_nodes() -> tuple[Node, ...]:
     """The closed-form nodes: a mixed node, a thermal-dominated node, a node without fission
-    (all four zero), and a node with sigma^Sm = 0, where (10.3) is undefined and the priors stay."""
+    (all four zero), a node with sigma^Sm = 0 and a node with a zero thermal flux, where (10.3) is
+    undefined and the priors stay."""
     xe, sm = MEDIUM.sigma_xe_cm2, MEDIUM.sigma_sm_cm2
     f1, f2 = MEDIUM.sigma_f1_per_cm, MEDIUM.sigma_f2_per_cm
     return (
@@ -151,6 +162,7 @@ def build_nodes() -> tuple[Node, ...]:
         Node("thermal", f1, f2, xe, sm, 1.0e13, 2.0e15, (1.0e10, 1.0e10, 1.0e10, 1.0e10)),
         Node("no_fission", 0.0, 0.0, xe, sm, 3.1e14, 1.2e15, (1.0e15, 1.0e15, 1.0e15, 1.0e15)),
         Node("sm_zero", f1, f2, xe, (0.0, 0.0), 3.1e14, 1.2e15, (2.0e13, 4.0e14, 3.0e13, 7.0e12)),
+        Node("thermal_zero", f1, f2, xe, sm, 3.1e14, 0.0, (5.0e13, 6.0e14, 1.0e13, 9.0e12)),
     )
 
 

@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <limits>
 #include <vector>
 
@@ -108,22 +109,26 @@ TEST(PoisonsTest, NodeWithoutFissionHasExactlyZeroDensities) {
 TEST(PoisonsTest, UndefinedNodesKeepTheirDensitiesAndAreCounted) {
     const std::vector<double> bad_fluxes{0.0, -1.0e12, std::numeric_limits<double>::quiet_NaN(),
                                          std::numeric_limits<double>::infinity()};
-    for (const double bad : bad_fluxes) {
-        const std::vector<NodeCrossSections> nodes{fuelled_node()};
-        const std::vector<double> flux{bad, 1.0e12};
-        PoisonDensities densities{.iodine_per_cm3 = {1.0},
-                                  .xenon_per_cm3 = {2.0},
-                                  .promethium_per_cm3 = {3.0},
-                                  .samarium_per_cm3 = {4.0}};
+    for (const std::size_t group : {0U, 1U}) {
+        for (const double bad : bad_fluxes) {
+            SCOPED_TRACE(std::format("group {} flux {}", group, bad));
+            const std::vector<NodeCrossSections> nodes{fuelled_node()};
+            std::vector<double> flux{1.0e12, 1.0e12};
+            flux[group] = bad;
+            PoisonDensities densities{.iodine_per_cm3 = {1.0},
+                                      .xenon_per_cm3 = {2.0},
+                                      .promethium_per_cm3 = {3.0},
+                                      .samarium_per_cm3 = {4.0}};
 
-        const PoisonUpdateRecord record =
-            equilibrium_poison_update(nodes, flux, fixture_chains(), densities);
+            const PoisonUpdateRecord record =
+                equilibrium_poison_update(nodes, flux, fixture_chains(), densities);
 
-        EXPECT_EQ(densities.iodine_per_cm3[0], 1.0);
-        EXPECT_EQ(densities.xenon_per_cm3[0], 2.0);
-        EXPECT_EQ(densities.promethium_per_cm3[0], 3.0);
-        EXPECT_EQ(densities.samarium_per_cm3[0], 4.0);
-        EXPECT_EQ(record.skipped_nodes, 1);
+            EXPECT_EQ(densities.iodine_per_cm3[0], 1.0);
+            EXPECT_EQ(densities.xenon_per_cm3[0], 2.0);
+            EXPECT_EQ(densities.promethium_per_cm3[0], 3.0);
+            EXPECT_EQ(densities.samarium_per_cm3[0], 4.0);
+            EXPECT_EQ(record.skipped_nodes, 1);
+        }
     }
 }
 
