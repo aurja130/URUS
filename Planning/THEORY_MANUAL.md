@@ -1433,13 +1433,16 @@ how; this project fixes the rest.
 
 - *When.* A **poison update** evaluates (10.3) at every nodal-update point (§6.1), with every
   kernel and with stated or coupled node states alike; in a coupled pass it is item 4 of §18.2
-  step 3, after the thermal-hydraulic solve and before the boron step. The cross sections are
-  then re-evaluated with the new densities by (10.9). The densities start at 0, so the outer
-  iterations before the first update run without poisons. (10.9) changes no $\nu\Sigma_f$, so a
-  poison update alone does not refresh the fission source. On a range-end stop of the boron
-  search (§6.3) the update of the stopping point is counted but not applied: the solve keeps
-  the densities with the rest of the previous state, so the densities reported are those of the
-  final cross sections (added at the 2.7 review, 2026-12-18).
+  step 3, after the thermal-hydraulic solve. Items 4 and 5 read the same outer iteration and
+  neither reads the other's result (the boron step reads only $k$, the tests and the field
+  test), so their order changes no result; the boron step is evaluated first, so that on its
+  range-end stop (§6.3) the update of the stopping point is counted but not applied: the solve
+  keeps the densities with the rest of the previous state, and the densities reported are those
+  of the final cross sections (changed 2026-12-18 at the 2.7 review; was: the update before the
+  boron step, applied also on the stop). Otherwise the cross sections are then re-evaluated
+  with the new densities by (10.9). The densities start at 0, so the outer iterations before
+  the first update run without poisons. (10.9) changes no $\nu\Sigma_f$, so a poison update
+  alone does not refresh the fission source.
 - *Flux and data.* $\bar\phi_g$ is the flux of the outer iteration at the update, scaled to
   the thermal power by (3.10) with the cross sections it was computed with; $\Sigma_{fg}$,
   $\sigma^X_{ag}$ and $\gamma$ are those same cross sections' (interpolated at the node state

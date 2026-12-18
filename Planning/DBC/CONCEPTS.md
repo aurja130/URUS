@@ -159,20 +159,20 @@ CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class Kinetics,DecayHeat,PinPower planned
-class NodalKernels,CmfdSolve,AdjointEdits,CriticalBoron implemented
-class XenonSamarium,CrossSectionModel,EigenvalueSolve,ControlRods partial
+class NodalKernels,CmfdSolve,AdjointEdits,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
+class EigenvalueSolve partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. The node states are the stated ones, or in a coupled steady state those of the last coupled pass, whose clamps are counted whether or not the input allows clamps (added 2026-12-06). | cross section, multilinear interpolation, table clamp, node state | partial |
-| `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | partial |
+| `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. The node states are the stated ones, or in a coupled steady state those of the last coupled pass, whose clamps are counted whether or not the input allows clamps (added 2026-12-06). | cross section, multilinear interpolation, table clamp, node state | implemented |
+| `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | implemented |
 | `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels, and the linear solver of its inner iterations. Changed 2026-11-29; was "The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels." | CMFD, coupling correction, inner iteration | implemented |
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | partial |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
-| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | partial |
+| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | planned |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | planned |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
@@ -294,24 +294,24 @@ XsZero --> XsData
 XsKeep --> XsData
 XsEquilibrium --> XsData
 XsAbsorption -->|"in a transient"| XsStep["Exact change of the densities over a time step"]
-class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux partial
-class XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium partial
+class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux implemented
+class XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium implemented
 class XsStep planned
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `XsOption` | Asks which poison option the settings choose: none, equilibrium or input densities. | poison option | partial |
-| `XsNone` | Without poisons the nodes carry no poison data and the absorption is the library's; the results are those of a run made before the option existed, bit for bit. | poison option | partial |
-| `XsInput` | The input densities of xenon and samarium, one per node or one for all, are applied from the start and never updated. | input densities, poison density | partial |
-| `XsData` | The poison data of every node at its node state: the microscopic absorption of xenon and samarium per group and the fission yields, interpolated like every cross section and mixed in a partly rodded node, the yields with the thermal flux weights; the decay constants are the library's. | poison data, node-effective cross section, flux weight | partial |
-| `XsAbsorption` | Each node's absorption cross section of each group gains the microscopic absorption times the density of xenon and of samarium, before the removal cross section is formed. | poison density, cross section | partial |
-| `XsFlux` | At each nodal-update point the poison update takes the flux of the current outer iteration scaled to the core power, and the fission and poison data of the cross sections it was computed with. | poison update, nodal-update point | partial |
-| `XsFissile` | Asks whether the node has fission, that is a fission cross section above zero in either group. | poison update | partial |
-| `XsZero` | A node without fission, a reflector, carries zero densities: nothing produces iodine or promethium there. | poison density | partial |
-| `XsDefined` | Asks whether both group fluxes are positive and finite and samarium absorbs at the node, so that the equilibrium is defined. | skipped poison node | partial |
-| `XsKeep` | Where the equilibrium is undefined the node keeps its densities and is counted; the eigenvalue solve ends converged only just after an update with no such node. | skipped poison node | partial |
-| `XsEquilibrium` | The densities at which production equals loss at that flux; the largest relative change of the xenon density is recorded, not tested. | equilibrium xenon and samarium, xenon density change | partial |
+| `XsOption` | Asks which poison option the settings choose: none, equilibrium or input densities. | poison option | implemented |
+| `XsNone` | Without poisons the nodes carry no poison data and the absorption is the library's; the results are those of a run made before the option existed, bit for bit. | poison option | implemented |
+| `XsInput` | The input densities of xenon and samarium, one per node or one for all, are applied from the start and never updated. | input densities, poison density | implemented |
+| `XsData` | The poison data of every node at its node state: the microscopic absorption of xenon and samarium per group and the fission yields, interpolated like every cross section and mixed in a partly rodded node, the yields with the thermal flux weights; the decay constants are the library's. | poison data, node-effective cross section, flux weight | implemented |
+| `XsAbsorption` | Each node's absorption cross section of each group gains the microscopic absorption times the density of xenon and of samarium, before the removal cross section is formed. | poison density, cross section | implemented |
+| `XsFlux` | At each nodal-update point the poison update takes the flux of the current outer iteration scaled to the core power, and the fission and poison data of the cross sections it was computed with. | poison update, nodal-update point | implemented |
+| `XsFissile` | Asks whether the node has fission, that is a fission cross section above zero in either group. | poison update | implemented |
+| `XsZero` | A node without fission, a reflector, carries zero densities: nothing produces iodine or promethium there. | poison density | implemented |
+| `XsDefined` | Asks whether both group fluxes are positive and finite and samarium absorbs at the node, so that the equilibrium is defined. | skipped poison node | implemented |
+| `XsKeep` | Where the equilibrium is undefined the node keeps its densities and is counted; the eigenvalue solve ends converged only just after an update with no such node. | skipped poison node | implemented |
+| `XsEquilibrium` | The densities at which production equals loss at that flux; the largest relative change of the xenon density is recorded, not tested. | equilibrium xenon and samarium, xenon density change | implemented |
 | `XsStep` | The exact change of the four densities over a time step with the fission rate and absorption held at their step-centred values. | xenon, samarium, time step | planned |
 
 #### L3 · Control rods (`ControlRods`)
@@ -326,13 +326,13 @@ RodBanks -->|tip positions| CuspingCorrection["Cusping correction"]
 CuspingCorrection -->|flux weights| RoddedMixing
 class CuspingCorrection planned
 class RodBanks implemented
-class RoddedMixing partial
+class RoddedMixing implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `RodBanks` | Banks of rods moving in steps, each rod a stack of absorber zones, giving the rodded fraction of every node. | rod bank, rodded fraction | implemented |
-| `RoddedMixing` | Cross sections of a partly rodded node as a mix of its rodded and unrodded compositions, weighted by volume and by the axial flux in each part. | rodded fraction, flux weight | partial |
+| `RoddedMixing` | Cross sections of a partly rodded node as a mix of its rodded and unrodded compositions, weighted by volume and by the axial flux in each part. | rodded fraction, flux weight | implemented |
 | `CuspingCorrection` | The three-node axial problem around a tip that gives the flux weights and the face currents of a partly rodded node. Fine-mesh finite differences first; the kernel form is adopted only after it passes its tests. | rod cusping, three-node problem | planned |
 
 #### L3 · Nodal kernels (`NodalKernels`)
@@ -609,7 +609,8 @@ ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
 class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish implemented
 class ScThermal,ScBoron implemented
-class ScFieldTest,ScCrossSections,ScXenon partial
+class ScFieldTest partial
+class ScCrossSections,ScXenon implemented
 class ScLoopInit planned
 class EsNodalUpdate external
 ```
@@ -624,9 +625,9 @@ class EsNodalUpdate external
 | `ScThermal` | One pass of the coolant channels with the flow distribution, then the fuel rods, from the previous pass's state, giving the node states: the cell's moderator temperature and density and the rod's Doppler temperature at heated nodes, the coolant next to them at reflector nodes, the inlet boron everywhere, which with the critical boron search is the search's boron. Changed 2026-12-17; was without the search's boron. | coupled pass, flow distribution, fuel rod, node state | implemented |
 | `ScStop` | A channel, the flow split or a fuel rod returned an error: the run ends with the thermal-hydraulic failure and writes no output. | thermal-hydraulic failure, exit status | implemented |
 | `ScFieldChange` | The largest relative changes of moderator density and of Doppler temperature over all nodes between this pass and the one before, kept for the field test. | field test, moderator density, Doppler temperature | implemented |
-| `ScXenon` | The equilibrium xenon and samarium densities at the pass's fluxes, when selected. | equilibrium xenon and samarium | partial |
+| `ScXenon` | The equilibrium xenon and samarium densities at the pass's fluxes, when selected; on a range-end stop of the boron search they are not applied, so the previous state is kept whole (added 2026-12-18 at the 2.7 review). | equilibrium xenon and samarium | implemented |
 | `ScBoron` | One step of the critical boron search, when selected: the boron of every node becomes the search's new boron; the range-end stop ends the solve. | critical boron, boron step, range-end stop | implemented |
-| `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | partial |
+| `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | implemented |
 | `ScFinish` | The converged or stopped flux scaled to the core power with the convergence state of the passes and the core energy balance; the adjoint, when asked for, on the final coarse-mesh system. | convergence state, core energy balance, adjoint flux | implemented |
 | `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | planned |
 
@@ -673,12 +674,13 @@ RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class HistoryOutput planned
 class BalanceChecks implemented
-class FieldOutput,RunRecord partial
+class FieldOutput implemented
+class RunRecord partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, node states, rod temperatures, densities, flows and boron. Changed 2026-12-06; was "… adjoint fluxes, powers, temperatures, densities, …". | solution field, adjoint flux, output | partial |
+| `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, node states, rod temperatures, densities, flows and boron. Changed 2026-12-06; was "… adjoint fluxes, powers, temperatures, densities, …". | solution field, adjoint flux, output | implemented |
 | `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | planned |
 | `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, how the result was computed (engine build and thread count) and, with the critical boron search, the critical boron and the search history. A run whose converged state is clamped is not valid. Changed 2026-12-17; was without the critical boron search. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count, search history | partial |
 | `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check, core energy balance | implemented |
