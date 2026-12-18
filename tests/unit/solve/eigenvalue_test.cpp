@@ -11,6 +11,7 @@
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
 

@@ -461,8 +461,7 @@ std::vector<Row> reference_rows() {
 }
 
 // The row of `table` and `kernel` (or the first row of `table` when `kernel` is empty).
-const Row& find_row(const std::vector<Row>& rows, const std::string& table,
-                    const std::string& kernel) {
+const Row& find_row(const std::vector<Row>& rows, std::string_view table, std::string_view kernel) {
     for (const Row& row : rows) {
         if (row.at("table") == table && (kernel.empty() || row.at("kernel") == kernel)) {
             return row;
@@ -651,6 +650,9 @@ void expect_equilibrium_fixed_point(const Problem& problem,
                                     const std::vector<double>& flux, const PoisonDensities& poisons,
                                     const std::string& where) {
     PoisonDensities recomputed = poisons;
+    if (!problem.library.decay_chains) {
+        FAIL() << where << ": the library has no decay chains";
+    }
     const PoisonUpdateRecord record =
         equilibrium_poison_update(nodes, flux, *problem.library.decay_chains, recomputed);
     EXPECT_EQ(record.skipped_nodes, 0) << where;
@@ -692,7 +694,12 @@ TEST_F(XenonEquilibriumCore, InputDensitiesMatchAPrePoisonedLibrary) {
         ++poisoned_sets;
         const std::array<Quantity, 2> absorption{Quantity::sigma_a1, Quantity::sigma_a2};
         for (std::size_t g = 0; g < energy_group_count; ++g) {
-            QuantityTable& table = *set.quantities.at(static_cast<std::size_t>(absorption.at(g)));
+            std::optional<QuantityTable>& slot =
+                set.quantities.at(static_cast<std::size_t>(absorption.at(g)));
+            if (!slot) {
+                FAIL() << "the poisoned set lacks an absorption table";
+            }
+            QuantityTable& table = *slot;
             ASSERT_EQ(table.components, 1U);
             for (std::size_t point = 0; point < table.value.size(); ++point) {
                 table.value[point] +=
@@ -727,10 +734,12 @@ TEST_F(XenonEquilibriumCore, ConsistencyWithFeedbackOff) {
     const StatedSteadyState stated =
         solve_stated_with_updates(problem, Parallelism(worker_threads));
     EXPECT_TRUE(stated.steady.convergence.converged);
-    ASSERT_TRUE(stated.poisons.has_value());
+    if (!stated.poisons) {
+        FAIL() << "the stated solve has no equilibrium poisons";
+    }
     expect_equilibrium_fixed_point(problem, stated.cross_sections.nodes, stated.steady.flux,
                                    *stated.poisons, "feedback 0");
-    const SteadyState fixed = fixed_state_with_poisons(problem, stated.node_states, *stated.poisons,
+    const SteadyState fixed = fixed_state_with_poisons(problem, stated.node_states, stated.poisons,
                                                        Parallelism(worker_threads));
     EXPECT_TRUE(fixed.convergence.converged);
     EXPECT_LE(std::abs(stated.steady.k_eff - fixed.k_eff), consistency_k_tolerance);
@@ -747,11 +756,13 @@ TEST_F(XenonEquilibriumCore, ConsistencyWithFeedbackOn) {
     const Problem& problem = case_problem("verification_core", "--xenon-samarium equilibrium");
     const couple::CoupledSteadyState coupled = solve_coupled(problem, worker_threads);
     EXPECT_TRUE(coupled.steady.convergence.converged);
-    ASSERT_TRUE(coupled.poisons.has_value());
+    if (!coupled.poisons) {
+        FAIL() << "the coupled solve has no equilibrium poisons";
+    }
     expect_equilibrium_fixed_point(problem, coupled.cross_sections.nodes, coupled.steady.flux,
                                    *coupled.poisons, "feedback 1");
     const SteadyState fixed =
-        fixed_state_with_poisons(problem, coupled.thermal_hydraulics.node_states, *coupled.poisons,
+        fixed_state_with_poisons(problem, coupled.thermal_hydraulics.node_states, coupled.poisons,
                                  Parallelism(worker_threads));
     EXPECT_TRUE(fixed.convergence.converged);
     EXPECT_LE(std::abs(coupled.steady.k_eff - fixed.k_eff), consistency_k_tolerance);
@@ -767,21 +778,23 @@ TEST_F(XenonEquilibriumCore, ConsistencyWithFeedbackOn) {
 TEST_F(XenonEquilibriumCore, ThreadCountDoesNotChangeTheResult) {
     const Problem& problem = case_problem("verification_core", "--xenon-samarium equilibrium");
     const couple::CoupledSteadyState reference = solve_coupled(problem, 1);
-    ASSERT_TRUE(reference.poisons.has_value());
+    if (!reference.poisons) {
+        FAIL() << "the reference solve has no equilibrium poisons";
+    }
+    const PoisonDensities& expected = *reference.poisons;
     for (const std::size_t threads : {2UZ, 4UZ, 8UZ}) {
         const std::string where = std::format("threads {}", threads);
         const couple::CoupledSteadyState run = solve_coupled(problem, threads);
         expect_same_bits(run.steady.k_eff, reference.steady.k_eff, where + " k_eff");
         expect_same_vector(run.steady.flux, reference.steady.flux, where + " flux");
-        ASSERT_TRUE(run.poisons.has_value());
-        expect_same_vector(run.poisons->iodine_per_cm3, reference.poisons->iodine_per_cm3,
-                           where + " N_I");
-        expect_same_vector(run.poisons->xenon_per_cm3, reference.poisons->xenon_per_cm3,
-                           where + " N_Xe");
-        expect_same_vector(run.poisons->promethium_per_cm3, reference.poisons->promethium_per_cm3,
-                           where + " N_Pm");
-        expect_same_vector(run.poisons->samarium_per_cm3, reference.poisons->samarium_per_cm3,
-                           where + " N_Sm");
+        if (!run.poisons) {
+            FAIL() << where << ": the solve has no equilibrium poisons";
+        }
+        const PoisonDensities& got = *run.poisons;
+        expect_same_vector(got.iodine_per_cm3, expected.iodine_per_cm3, where + " N_I");
+        expect_same_vector(got.xenon_per_cm3, expected.xenon_per_cm3, where + " N_Xe");
+        expect_same_vector(got.promethium_per_cm3, expected.promethium_per_cm3, where + " N_Pm");
+        expect_same_vector(got.samarium_per_cm3, expected.samarium_per_cm3, where + " N_Sm");
     }
 }
 

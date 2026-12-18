@@ -561,7 +561,8 @@ TEST_F(SecondCoreEndToEnd, CriticalBoronSearchAtVerificationTolerances) {
 
 TEST_F(SecondCoreEndToEnd, EquilibriumXenonAgreesWithTheInputDensitiesItProduces) {
     // Milestone 2 plan §5 'Equilibrium xenon, consistency' (TM §10.5): the equilibrium run of the
-    // verification core converges with poison updates that skip no node. Its xenon and samarium
+    // second core at the verification tolerances, with feedback and the search, converges with
+    // poison updates that skip no node. Its xenon and samarium
     // densities, given back as input densities with the same boron start, reproduce its k_eff to
     // 1e-10, its fluxes to 1e-8 relative per node, and its found boron to 1e-6 ppm.
     constexpr double consistency_tolerance = 1e-10;

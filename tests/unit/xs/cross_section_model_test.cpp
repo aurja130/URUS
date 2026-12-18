@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unistd.h>
@@ -649,7 +650,9 @@ TEST_F(CrossSectionModelTest, PoisonsAtGridPointsReproduceTheTable) {
         nts::interpolate_composition(set, fuel_composition, make_state(doppler_high, boron_high),
                                      nts::PoisonOption::equilibrium)
             .cross_sections.poison;
-    ASSERT_TRUE(poison.has_value());
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
     for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
         const double xenon =
             table_value(set, Quantity::sigma_a_Xe135, fuel_composition, grid_state(1, 1), g);
@@ -670,7 +673,9 @@ TEST_F(CrossSectionModelTest, InteriorPoisonsAreBilinearWithFourCornerWeights) {
         nts::interpolate_composition(set, fuel_composition, make_state(750.0, 500.0),
                                      nts::PoisonOption::equilibrium)
             .cross_sections.poison;
-    ASSERT_TRUE(poison.has_value());
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
     for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
         const double xenon = bilinear(
             grid_corners(set, Quantity::sigma_a_Xe135, fuel_composition, g), t_doppler, t_boron);
@@ -680,7 +685,9 @@ TEST_F(CrossSectionModelTest, InteriorPoisonsAreBilinearWithFourCornerWeights) {
         EXPECT_NEAR(poison->samarium_absorption_cm2[g], samarium,
                     relative_tolerance * std::abs(samarium));
     }
-    ASSERT_TRUE(poison->fission_yield.has_value());
+    if (!poison->fission_yield) {
+        FAIL() << "the interpolation gave no fission yields";
+    }
     for (std::size_t c = 0; c < poison->fission_yield->size(); ++c) {
         const double expected = bilinear(
             grid_corners(set, Quantity::fission_yield, fuel_composition, c), t_doppler, t_boron);
@@ -695,7 +702,9 @@ TEST_F(CrossSectionModelTest, YieldsAreAbsentWhenTheSetLacksThem) {
     const InterpolatedComposition result =
         nts::interpolate_composition(library.composition_sets.at(0), fuel_composition,
                                      make_state(750.0, 500.0), nts::PoisonOption::equilibrium);
-    ASSERT_TRUE(result.cross_sections.poison.has_value());
+    if (!result.cross_sections.poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
     EXPECT_FALSE(result.cross_sections.poison->fission_yield.has_value());
 }
 

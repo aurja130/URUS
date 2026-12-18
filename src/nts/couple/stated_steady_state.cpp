@@ -7,6 +7,7 @@
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
 #include "nts/common/parallel.hpp"
+#include "nts/couple/critical_boron.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"

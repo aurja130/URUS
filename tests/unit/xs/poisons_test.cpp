@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
-#include "nts/cmfd/cmfd_system.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/xs/cross_section_model.hpp"
 #include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
@@ -55,8 +56,11 @@ TEST(PoisonsTest, ZeroDensitiesHaveOneZeroEntryPerNode) {
 TEST(PoisonsTest, EquilibriumMatchesHandValuesAtSeveralFluxLevels) {
     const DecayChains chains = fixture_chains();
     const NodeCrossSections node = fuelled_node();
+    if (!node.poison || !node.poison->fission_yield || !node.fission_per_cm) {
+        FAIL() << "the fixture node lacks its poison or fission data";
+    }
     const PoisonData& poison = *node.poison;
-    const std::array<double, 3>& gamma = *poison.fission_yield;
+    const std::array<double, 3>& gamma = *node.poison->fission_yield;
     const std::array<double, 2> fission = *node.fission_per_cm;
 
     for (const double level : {1.0e12, 1.0e13, 5.0e14}) {
@@ -65,11 +69,11 @@ TEST(PoisonsTest, EquilibriumMatchesHandValuesAtSeveralFluxLevels) {
         PoisonDensities densities = zero_poison_densities(1);
         const PoisonUpdateRecord record = equilibrium_poison_update(nodes, flux, chains, densities);
 
-        const double rate = fission[0] * flux[0] + fission[1] * flux[1];
+        const double rate = (fission[0] * flux[0]) + (fission[1] * flux[1]);
         const double xenon_rate =
-            poison.xenon_absorption_cm2[0] * flux[0] + poison.xenon_absorption_cm2[1] * flux[1];
-        const double samarium_rate = poison.samarium_absorption_cm2[0] * flux[0] +
-                                     poison.samarium_absorption_cm2[1] * flux[1];
+            (poison.xenon_absorption_cm2[0] * flux[0]) + (poison.xenon_absorption_cm2[1] * flux[1]);
+        const double samarium_rate = (poison.samarium_absorption_cm2[0] * flux[0]) +
+                                     (poison.samarium_absorption_cm2[1] * flux[1]);
         expect_relative(densities.iodine_per_cm3[0], gamma[0] * rate / chains.decay_constant[0]);
         expect_relative(densities.xenon_per_cm3[0],
                         (gamma[0] + gamma[1]) * rate / (chains.decay_constant[1] + xenon_rate));
@@ -85,7 +89,10 @@ TEST(PoisonsTest, NodeWithoutFissionHasExactlyZeroDensities) {
     node.fission_per_cm = std::array<double, 2>{0.0, 0.0};
     const std::vector<NodeCrossSections> nodes{node};
     const std::vector<double> flux{1.0e13, 5.0e12};
-    PoisonDensities densities{{7.0}, {7.0}, {7.0}, {7.0}};
+    PoisonDensities densities{.iodine_per_cm3 = {7.0},
+                              .xenon_per_cm3 = {7.0},
+                              .promethium_per_cm3 = {7.0},
+                              .samarium_per_cm3 = {7.0}};
 
     const PoisonUpdateRecord record =
         equilibrium_poison_update(nodes, flux, fixture_chains(), densities);
@@ -104,7 +111,10 @@ TEST(PoisonsTest, UndefinedNodesKeepTheirDensitiesAndAreCounted) {
     for (const double bad : bad_fluxes) {
         const std::vector<NodeCrossSections> nodes{fuelled_node()};
         const std::vector<double> flux{bad, 1.0e12};
-        PoisonDensities densities{{1.0}, {2.0}, {3.0}, {4.0}};
+        PoisonDensities densities{.iodine_per_cm3 = {1.0},
+                                  .xenon_per_cm3 = {2.0},
+                                  .promethium_per_cm3 = {3.0},
+                                  .samarium_per_cm3 = {4.0}};
 
         const PoisonUpdateRecord record =
             equilibrium_poison_update(nodes, flux, fixture_chains(), densities);
@@ -119,10 +129,16 @@ TEST(PoisonsTest, UndefinedNodesKeepTheirDensitiesAndAreCounted) {
 
 TEST(PoisonsTest, ZeroSamariumAbsorptionRateIsUndefined) {
     NodeCrossSections node = fuelled_node();
+    if (!node.poison) {
+        FAIL() << "the fixture node lacks its poison data";
+    }
     node.poison->samarium_absorption_cm2 = {0.0, 0.0};
     const std::vector<NodeCrossSections> nodes{node};
     const std::vector<double> flux{1.0e12, 1.0e12};
-    PoisonDensities densities{{1.0}, {2.0}, {3.0}, {4.0}};
+    PoisonDensities densities{.iodine_per_cm3 = {1.0},
+                              .xenon_per_cm3 = {2.0},
+                              .promethium_per_cm3 = {3.0},
+                              .samarium_per_cm3 = {4.0}};
 
     const PoisonUpdateRecord record =
         equilibrium_poison_update(nodes, flux, fixture_chains(), densities);
@@ -147,6 +163,9 @@ TEST(PoisonsTest, XenonChangeIsRelativeToNewDensity) {
 
 TEST(PoisonsTest, NewZeroXenonDensityIsLeftOutOfTheChange) {
     NodeCrossSections node = fuelled_node();
+    if (!node.poison) {
+        FAIL() << "the fixture node lacks its poison data";
+    }
     node.poison->fission_yield = std::array<double, 3>{0.0, 0.0, 0.0113};
     const std::vector<NodeCrossSections> nodes{node};
     const std::vector<double> flux{1.0e13, 5.0e12};
@@ -160,7 +179,7 @@ TEST(PoisonsTest, NewZeroXenonDensityIsLeftOutOfTheChange) {
 }
 
 TEST(PoisonsTest, ApplyPoisonAbsorptionAddsSigmaTimesDensityAndRebuildsRemoval) {
-    NodeCrossSections node = fuelled_node();
+    const NodeCrossSections node = fuelled_node();
     const NodeCrossSections before = node;
     std::vector<NodeCrossSections> nodes{node};
     PoisonDensities densities = zero_poison_densities(1);
@@ -169,11 +188,14 @@ TEST(PoisonsTest, ApplyPoisonAbsorptionAddsSigmaTimesDensityAndRebuildsRemoval) 
 
     apply_poison_absorption(nodes, densities);
 
+    if (!before.poison) {
+        FAIL() << "the fixture node lacks its poison data";
+    }
     const PoisonData& poison = *before.poison;
     for (std::size_t g = 0; g < 2; ++g) {
         const double expected = before.absorption_per_cm[g] +
-                                poison.xenon_absorption_cm2[g] * 3.0e9 +
-                                poison.samarium_absorption_cm2[g] * 2.0e10;
+                                (poison.xenon_absorption_cm2[g] * 3.0e9) +
+                                (poison.samarium_absorption_cm2[g] * 2.0e10);
         EXPECT_EQ(nodes[0].absorption_per_cm[g], expected);
     }
     EXPECT_EQ(nodes[0].removal_per_cm[0],

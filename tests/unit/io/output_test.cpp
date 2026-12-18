@@ -1791,12 +1791,14 @@ TEST(PoisonOutput, WritesTheSettingAndTheMethodOfEachPoisonOption) {
         const char* method;
     };
     const std::array<Case, 3> cases{{
-        {nts::PoisonOption::none, "none", "none"},
-        {nts::PoisonOption::equilibrium, "equilibrium",
-         "equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption "
-         "by TM Eq. (10.9)"},
-        {nts::PoisonOption::input, "input",
-         "input xenon and samarium densities, absorption by TM Eq. (10.9)"},
+        {.option = nts::PoisonOption::none, .setting = "none", .method = "none"},
+        {.option = nts::PoisonOption::equilibrium,
+         .setting = "equilibrium",
+         .method = "equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, "
+                   "absorption by TM Eq. (10.9)"},
+        {.option = nts::PoisonOption::input,
+         .setting = "input",
+         .method = "input xenon and samarium densities, absorption by TM Eq. (10.9)"},
     }};
     const nts::ReactorDescription reactor = test_reactor();
     const nts::SteadyState state = test_state(reactor);

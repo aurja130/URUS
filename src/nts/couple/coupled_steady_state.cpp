@@ -29,6 +29,62 @@
 #include <vector>
 
 namespace nts::couple {
+namespace {
+
+// TM §18.2 step 4: the coupled pass record, the relative change of the moderator density and
+// the Doppler temperature over all nodes, against the new values.
+CoupledPassRecord pass_record(std::span<const NodeState> before, std::span<const NodeState> after,
+                              double field_tolerance) {
+    double moderator_change = 0.0;
+    double doppler_change = 0.0;
+    for (std::size_t node = 0; node < after.size(); ++node) {
+        moderator_change =
+            std::max(moderator_change, std::abs(after[node].moderator_density_kg_m3 -
+                                                before[node].moderator_density_kg_m3) /
+                                           after[node].moderator_density_kg_m3);
+        doppler_change = std::max(doppler_change, std::abs(after[node].doppler_temperature_k -
+                                                           before[node].doppler_temperature_k) /
+                                                      after[node].doppler_temperature_k);
+    }
+    return CoupledPassRecord{
+        .moderator_density_change = moderator_change,
+        .doppler_temperature_change = doppler_change,
+        .fields_converged =
+            moderator_change <= field_tolerance && doppler_change <= field_tolerance,
+    };
+}
+
+// TM §10.2: the poison densities at the start, zero with equilibrium, the input densities with
+// input (held with no update), none without poisons.
+std::optional<PoisonDensities> starting_poisons(const Problem& problem) {
+    switch (problem.input.xenon_samarium) {
+    case PoisonOption::equilibrium:
+        return zero_poison_densities(problem.input.reactor.node_count());
+    case PoisonOption::input:
+        return input_poison_densities(problem.input.operating_state);
+    case PoisonOption::none:
+        return std::nullopt;
+    }
+    std::unreachable();
+}
+
+// TM §10.2: the equilibrium poison update with the flux scaled to the thermal power by `scale`,
+// the scale of the node powers (TM Eq. (3.10)).
+PoisonUpdateRecord scaled_poison_update(const Problem& problem,
+                                        std::span<const NodeCrossSections> cross_sections,
+                                        std::span<const double> flux, double scale,
+                                        PoisonDensities& poisons) {
+    NTS_ASSERT(problem.library.decay_chains.has_value(),
+               "the equilibrium poison update needs the library's decay chains");
+    std::vector<double> absolute_flux(flux.size());
+    for (std::size_t i = 0; i < flux.size(); ++i) {
+        absolute_flux[i] = scale * flux[i];
+    }
+    return equilibrium_poison_update(cross_sections, absolute_flux, *problem.library.decay_chains,
+                                     poisons);
+}
+
+} // namespace
 
 std::expected<CoupledStart, ThermalHydraulicFailure>
 start_coupled_steady_state(const Problem& problem, const Parallelism& parallelism) {
@@ -101,15 +157,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     std::vector<double> node_power_w = std::move(start.node_power_w);
     ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
     CrossSectionField cross_sections = std::move(start.cross_sections);
-    // The poison densities (TM §10.2): zero at the start with equilibrium, the input densities
-    // with input, which are held with no update.
     const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
-    std::optional<PoisonDensities> poisons;
-    if (equilibrium) {
-        poisons = zero_poison_densities(reactor.node_count());
-    } else if (problem.input.xenon_samarium == PoisonOption::input) {
-        poisons = input_poison_densities(problem.input.operating_state);
-    }
+    std::optional<PoisonDensities> poisons = starting_poisons(problem);
     CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
     const CmfdSystem initial_system =
         assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
@@ -160,38 +209,15 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
             update.stop = true;
             return update;
         }
-        // TM §18.2 step 4: the relative change of the moderator density and the Doppler
-        // temperature, over all nodes, against the new values.
-        double moderator_change = 0.0;
-        double doppler_change = 0.0;
-        for (std::size_t node = 0; node < node_power_w.size(); ++node) {
-            const NodeState& before = thermal.node_states[node];
-            const NodeState& after = next->node_states[node];
-            moderator_change = std::max(moderator_change, std::abs(after.moderator_density_kg_m3 -
-                                                                   before.moderator_density_kg_m3) /
-                                                              after.moderator_density_kg_m3);
-            doppler_change = std::max(doppler_change, std::abs(after.doppler_temperature_k -
-                                                               before.doppler_temperature_k) /
-                                                          after.doppler_temperature_k);
-        }
         // TM §18.2 step 4: the coupled pass record of the field changes.
-        const CoupledPassRecord pass{
-            .moderator_density_change = moderator_change,
-            .doppler_temperature_change = doppler_change,
-            .fields_converged =
-                moderator_change <= field_tolerance && doppler_change <= field_tolerance,
-        };
+        const CoupledPassRecord pass =
+            pass_record(thermal.node_states, next->node_states, field_tolerance);
         update.coupled_pass = pass;
-        // TM §10.2: the equilibrium poison update at this nodal-update point, with the flux scaled
-        // to the thermal power by the scale of the node powers above (TM Eq. (3.10)).
+        // TM §10.2: the equilibrium poison update at this nodal-update point.
         std::optional<PoisonUpdateRecord> poison_record;
         if (equilibrium) {
-            std::vector<double> absolute_flux(flux.size());
-            for (std::size_t i = 0; i < flux.size(); ++i) {
-                absolute_flux[i] = powers.scale * flux[i];
-            }
-            poison_record = equilibrium_poison_update(cross_sections.nodes, absolute_flux,
-                                                      *problem.library.decay_chains, *poisons);
+            poison_record =
+                scaled_poison_update(problem, cross_sections.nodes, flux, powers.scale, *poisons);
             update.poison_update = poison_record;
         }
         // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics; the boron of

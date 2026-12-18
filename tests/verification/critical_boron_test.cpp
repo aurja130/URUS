@@ -432,6 +432,9 @@ Problem heterogeneous_problem(double start_ppm, double worth) {
 TEST(CriticalBoronHeterogeneous, FixedBoronAtTheFoundBoronGivesTheTarget) {
     const Problem problem = heterogeneous_problem(100.0, worth_estimate);
     const StatedSteadyState stated = solve_stated_with_updates(problem, Parallelism::serial());
+    if (!stated.search) {
+        FAIL() << "the search did not run";
+    }
     ASSERT_TRUE(stated.search->boron_converged);
     ASSERT_FALSE(stated.search->stopped_at_range_end);
     EXPECT_TRUE(stated.steady.convergence.converged);
@@ -448,6 +451,9 @@ TEST(CriticalBoronHeterogeneous, TheFoundBoronDoesNotDependOnTheStartOrTheWorthE
             const std::string where = std::format("start {} worth {}", start, worth);
             const StatedSteadyState stated = solve_stated_with_updates(
                 heterogeneous_problem(start, worth), Parallelism::serial());
+            if (!stated.search) {
+                FAIL() << where << ": the search did not run";
+            }
             EXPECT_TRUE(stated.search->boron_converged) << where;
             EXPECT_FALSE(stated.search->stopped_at_range_end) << where;
             if (first) {
@@ -463,6 +469,9 @@ TEST(CriticalBoronHeterogeneous, TheFoundBoronIsBitIdenticalAtOneAndFourThreads)
     const Problem problem = heterogeneous_problem(100.0, worth_estimate);
     const StatedSteadyState serial = solve_stated_with_updates(problem, Parallelism::serial());
     const StatedSteadyState threaded = solve_stated_with_updates(problem, Parallelism(4));
+    if (!serial.search || !threaded.search) {
+        FAIL() << "a search did not run";
+    }
     EXPECT_EQ(serial.search->boron_ppm, threaded.search->boron_ppm);
     ASSERT_EQ(serial.search->history.size(), threaded.search->history.size());
     for (std::size_t n = 0; n < serial.search->history.size(); ++n) {
@@ -597,7 +606,9 @@ TEST_F(CriticalBoronFeedback, StatedStatesWithoutFeedbackFindTheBoronOfTheTarget
         state.boron_ppm = start_ppm;
     }
     const StatedSteadyState found = solve_stated_with_updates(without_feedback, parallelism);
-    ASSERT_TRUE(found.search.has_value());
+    if (!found.search) {
+        FAIL() << "the search did not run";
+    }
     EXPECT_TRUE(found.search->boron_converged);
     EXPECT_FALSE(found.search->stopped_at_range_end);
     EXPECT_TRUE(found.steady.convergence.converged);

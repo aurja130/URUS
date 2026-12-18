@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "library_fixture.hpp"
 #include "problem_fixture.hpp"
 #include "problem_test_support.hpp"
 

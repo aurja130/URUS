@@ -541,8 +541,9 @@ nts::NodeCrossSections poisoned_node(Problem problem, std::size_t node) {
 
 void expect_poison_identical(const nts::NodeCrossSections& actual,
                              const nts::NodeCrossSections& expected) {
-    ASSERT_TRUE(actual.poison.has_value());
-    ASSERT_TRUE(expected.poison.has_value());
+    if (!actual.poison || !expected.poison) {
+        FAIL() << "a node lacks its poison data";
+    }
     EXPECT_EQ(actual.poison->xenon_absorption_cm2, expected.poison->xenon_absorption_cm2);
     EXPECT_EQ(actual.poison->samarium_absorption_cm2, expected.poison->samarium_absorption_cm2);
     EXPECT_EQ(actual.poison->fission_yield, expected.poison->fission_yield);
@@ -569,8 +570,9 @@ TEST(RoddedMixingPoison, HalfInsertedAbsorberMixesPoisonsWithGroupWeights) {
     const std::array<double, group_count> absorber_weight{0.3, 0.4};
     for (std::size_t n = 0; n < 2; ++n) {
         const nts::NodeCrossSections node = poisoned_node(problem, n);
-        ASSERT_TRUE(node.poison.has_value());
-        ASSERT_TRUE(node.poison->fission_yield.has_value());
+        if (!node.poison || !node.poison->fission_yield) {
+            FAIL() << "the poisoned node lacks its poison data";
+        }
         for (std::size_t g = 0; g < group_count; ++g) {
             const double xenon =
                 (fuel_weight[g] * value_of(Quantity::sigma_a_Xe135, fuel_input, g)) +
@@ -596,6 +598,8 @@ TEST(RoddedMixingPoison, YieldsAreDroppedWhenAnAbsorberLacksThem) {
     const Problem problem =
         make_problem(fuel_input, {single_zone_bank(5.0, 10.0, {0.6, 0.8})}, {0.0}, false);
     const nts::NodeCrossSections node = poisoned_node(problem, 0);
-    ASSERT_TRUE(node.poison.has_value());
+    if (!node.poison) {
+        FAIL() << "the node has no poison data";
+    }
     EXPECT_FALSE(node.poison->fission_yield.has_value());
 }

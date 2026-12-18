@@ -6,6 +6,9 @@
 
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/invariant.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/xs/cross_section_model.hpp"
 
 #include <algorithm>
 #include <array>
