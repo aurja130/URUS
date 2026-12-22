@@ -499,6 +499,33 @@ and records it here; at its close, the nodes go to `implemented`.
   shutdown it was about 106 runs per hour. Restarted 2026-12-22 at 11:43 EST with the same
   command, nice 18, on the same checkout. 24 runners were running; `monerod` used no measurable
   CPU. The machine was idle for the campaign for about 1.6 days. 8,603 runs remain.
+- **Coarse tier and coarse library 2026-12-22.** The coarse tier is complete (3,840 runs).
+  7,754 finished runs were copied to the laptop with `rsync -az` (about 7 MB/s; 0.75 MB/s
+  uncompressed). The per-run check now runs in parallel (`--jobs`, submodule `f0a1b75`,
+  reviewed and approved): 7,754 runs in 6 min 17 s against 50 min serially, with results
+  identical to the serial check in all 7,754 records.
+  - Per-run check on 7,754 runs (3,840 coarse, 3,914 fine): 7,753 pass. Entropy drift z rms
+    1.02 (bound 1.2), largest |z| 4.37 (bound 5).
+  - One failure, a fine run, so not in the coarse library: `C31_prod_tf1200_tm294_rho0.6_b0`.
+    Its batch 60 lies 5.501 sd from the active mean (bound 5.5); it is an isolated dip of the
+    entropy, the batches before and after are normal, k of that batch is normal and its drift
+    z is −0.42. Over the 7,754 runs the counts of runs with a largest batch deviation above
+    4.0, 4.5, 5.0 and 5.5 sd are 46, 6, 2 and 1, against 49.1, 5.3, 0.44 and 0.03 for normal
+    batch noise. It awaits the Captain's decision (acceptance, first item).
+  - A first full check also failed `A16_prod_tf2500_tm500_rho0.5_b0`: its `summary.h5` copy
+    was truncated by two `rsync` processes writing at once. Copied again, its SHA-256 equals
+    the server's, and the run passes.
+  - Coarse production library `~/Programming/OpenMC_inputs/DM1_production/libraries/production_coarse.h5`
+    (47,267,808 bytes, SHA-256 `9519e3d3…ac905`, recorded in the submodule), written from the
+    3,840 coarse runs: 21 compositions × 256 states.
+    - C1: the engine's reader reads it with no diagnostic, every composition usable (the
+      development-library test run against it: 8 of 9 tests pass; the one that fails asserts
+      the development grid, 4 × 8 × 6 × 6 = 1,152 states, against the coarse 4 × 4 × 4 × 4 =
+      256).
+    - C2: mean z −0.072, rms 0.945, max |z| 3.905.
+    - C3: 0 of 5,376 entries invalid.
+    - Orientation check: largest eight-fold symmetric rms, side strips 1.28 (A16-AIC), corners
+      1.05 (C31); bounds 1.60 and 1.31. C31-06 1.23 and 0.99; C31-15 1.17 and 1.04. Passes.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
