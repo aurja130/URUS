@@ -492,6 +492,13 @@ and records it here; at its close, the nodes go to `implemented`.
   removed and started again. The campaign was restarted 2026-12-17 at 10:59 EST with the same
   command, nice 18, on the same checkout. The machine was idle for about 1.7 days. The
   remaining 15,743 runs take about 8.6 days at the measured rate.
+- **Interruption 2026-12-22.** banyan was shut down again on 2026-12-20 at 21:42 EST and
+  rebooted at 21:49 (kernel update). 7,597 runs were done. From 2026-12-17 to 2026-12-18 the
+  rate was about 41 runs per hour, with `monerod` (a system service whose cgroup has the same CPU
+  weight as the login session's) taking about 262 of 384 threads. From 2026-12-18 to the
+  shutdown it was about 106 runs per hour. Restarted 2026-12-22 at 11:43 EST with the same
+  command, nice 18, on the same checkout. 24 runners were running; `monerod` used no measurable
+  CPU. The machine was idle for the campaign for about 1.6 days. 8,603 runs remain.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
