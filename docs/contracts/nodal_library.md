@@ -119,11 +119,13 @@ The engine does not interpret `method`.
 | `sigma_a_Xe135`, `sigma_a_Sm149` | $\sigma^\text{Xe}_{ag}$, $\sigma^\text{Sm}_{ag}$, node-effective microscopic absorption (TM §10.4; data item L7); version 2 | `cm^2` | `[2]` energy group | no | ≥ 0 |
 | `fission_yield` | $\gamma_I$, $\gamma_\text{Xe}$, $\gamma_\text{Pm}$, effective yields per fission (TM §10.1; data item L7); version 2 | `1` | `[3]` nuclide (I-135, Xe-135, Pm-149) | no | ≥ 0 |
 | `decay_heat_fraction` | $\alpha_i$, energy fractions of the decay-heat groups (TM §12.1; data item L8); version 2 | `1` | `[G]` decay-heat group (§3.5) | no | each ≥ 0; their sum < 1 |
+| `albedo` | $\alpha_g$, the outward net current over the homogeneous surface flux at a reflector composition's outer faces, $J_g=\alpha_g\phi_g$ (TM Eq. (4.4); data item L11); version 2 | `1` | `[2]` energy group | no | ≥ 0 |
 
 Every value in an entry rule is also finite. A zero delayed abundance is allowed (P7). A
 present optional quantity follows every rule of a required one; an absent one means the
 engine's default (no $\Sigma_f$ data; discontinuity factors equal to one; no effective
-fractions, corner factors, form functions, detector, xenon, samarium or decay-heat data).
+fractions, corner factors, form functions, detector, xenon, samarium, decay-heat or albedo
+data).
 The quantities marked version 2 are read only from a version-2 file; in a version-1 file
 they are unknown members (§8).
 
@@ -244,6 +246,13 @@ package as `name version build channel`), `environment_sha256` (SHA-256 over the
 environment's package list) and `nuclear_data_sha256` (SHA-256 of the nuclear data's
 `manifest.json`); every run of the library recorded the same values, else the writer stops.
 
+`/provenance/reflectors` (reflector library, §7.6): float64 attributes `assembly_pitch_cm`,
+`slice_height_cm`, `reflector_node_height_cm`, `strip_width_cm`, `water_extension_cm`,
+`fuel_temperature_K`; string attributes `radial_fuel`, `axial_fuel`, `model_commit`,
+`openmc_package`, `environment_sha256`, `nuclear_data_sha256`, every run of the set having
+recorded the same values, else the writer stops. In a file that also holds a lattice set the
+package and the two SHA-256 equal those of `/provenance/lattice`, else the writer stops.
+
 The writer may add further provenance (§7.4).
 
 ## 7. The library writer
@@ -251,7 +260,8 @@ The writer may add further provenance (§7.4).
 `external/BEAVRS_minimal/library_writer.py` re-extracts every quantity from the statepoints
 of a directory given as an argument; it runs no transport calculation. Extraction uses
 openmc.mgxs (`nodal_extraction.py`, shared with `run_model.py`). One writer serves the present
-library (§7.3, version 1) and lattice libraries (§7.5, version 2).
+library (§7.3, version 1), lattice libraries (§7.5, version 2) and reflector libraries (§7.6,
+version 2), the last two alone or together in one file.
 
 ### 7.1 Per run
 
@@ -427,6 +437,90 @@ groups at equilibrium (TM §12.1). Decided by the Captain 2026-12-06 (L8).
   layout symmetry $S$ in units of σ;
 - each rotated composition with its run composition and the symmetry $T$.
 
+### 7.6 Reflector libraries
+
+The runs of the reflector campaigns (`dm1_sizing/reflector_model.py`; DM1 plan §3, §6 DM1.6)
+give one set, `beavrs_reflectors`, written at format version 2. A reflector model has a
+reflector node of width $h$ (cm) across its fuel face, volume $V$, beside fuel; its tallies
+are named in the DM1 plan (§6 DM1.6, Tallies) and read on the run's own `nodes` and `strips`
+meshes.
+
+**Runs read.** Every run directory holding `done.json`, `model.xml`, `summary.h5` and one
+statepoint whose `done.json` has `model` one of `face`, `corner`, `top`, `bottom`. The writer
+takes each model's runs with the model's own fuel (`done.json` `composition.name` C31 for
+`face` and `corner`, B24 for `top` and `bottom`) and ignores the others (the sensitivity
+runs). The branch state is read per §7.2 and must match `done.json`'s `state` as in §7.5; the
+fuel temperature is the same in every run, else the writer stops.
+
+**Set.** Axes `moderator_density`, `moderator_temperature`, `boron`, each the sorted distinct
+values of the runs. Each of the four models must have exactly one run at every branch state of
+the tensor, else the writer stops and names the missing and the repeated entries. The ten
+compositions, in sorted name order, are named after the faces they share with fuel; each is
+its model's entry moved by the symmetry $T$ of §7.5 (face and corner quantities moved,
+node-average quantities copied):
+
+| Composition | Model | Fuel faces | $T$ |
+|---|---|---|---|
+| `REFLECTOR-BOTTOM` | `bottom` | z+ | identity |
+| `REFLECTOR-CORNER-XMYM` | `corner` | x−, y− | identity |
+| `REFLECTOR-CORNER-XMYP` | `corner` | x−, y+ | reflection y → −y |
+| `REFLECTOR-CORNER-XPYM` | `corner` | x+, y− | reflection x → −x |
+| `REFLECTOR-CORNER-XPYP` | `corner` | x+, y+ | rotation by 180° |
+| `REFLECTOR-FACE-XM` | `face` | x− | identity |
+| `REFLECTOR-FACE-XP` | `face` | x+ | reflection x → −x |
+| `REFLECTOR-FACE-YM` | `face` | y− | rotation by 90° (x− to y−) |
+| `REFLECTOR-FACE-YP` | `face` | y+ | rotation by 270° (x− to y+) |
+| `REFLECTOR-TOP` | `top` | z− | identity |
+
+**Inner corner.** Before anything else, every tally of the `corner` model's reflector node is
+averaged with its image under the diagonal reflection x ↔ y (the model is symmetric under
+it): the fuel faces x− with y−, the outer faces x+ with y+, the strips likewise. The averaged
+node is then solved once, as a node with one fuel face.
+
+**Node data.** `D1`, `D2`, `Sigma_a1`, `Sigma_a2`, `Sigma_s12`, `Sigma_s21`, `inv_v1`,
+`inv_v2` as the rows of §7.5, from the mesh-domain openmc.mgxs library at the reflector node,
+$\bar\phi_g$ the `node flux` tally over $V$. `nu_Sigma_f1`, `nu_Sigma_f2`, `kappa_Sigma_f1`,
+`kappa_Sigma_f2`, `Sigma_f1`, `Sigma_f2` are the tallies, which must be exactly 0 (the node
+holds no fissile material), else the writer stops. `beta`, `lambda`, `sigma_a_Xe135`,
+`sigma_a_Sm149` and `fission_yield` are 0 with standard deviation 0: a reflector holds no
+poison and makes no fission product, and a problem with the equilibrium-poison option
+requires these quantities of every set it binds (problem input contract, check 15). Each
+`std_dev` carries the method of the same quantity in §7.5. No `beta_effective`,
+`corner_discontinuity_factor`, form functions, detector data or `decay_heat_fraction`.
+
+**Equivalence** (DM1 plan §3.2; TM §5.9). Per entry and group, with $x\in[0,h]$ from the fuel
+face, the current $J=-D\,d\phi/dx$ positive away from the fuel, $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$
+(stored $\Sigma_a$ and effective $\Sigma_{12}$), $\kappa_1^2=\Sigma_{r1}/D_1$, $\kappa_2^2=\Sigma_{a2}/D_2$:
+
+- Inputs: $J_{0,g}$, the tallied net current per unit area across the fuel face from the fuel
+  into the node; $\bar\phi_g$; the flat transverse leakage $L_g=\sum_u J_{u,g}A_u/V$ over the
+  node's faces $u$ other than the fuel face and the opposite face, $J_{u,g}$ the tallied
+  outward net current per unit area and $A_u$ the face area (0 where those faces are
+  reflective); the reflector-side strip flux $\phi^\text{s}_g=\Phi^\text{strip}_g/V_s$ along the
+  fuel face.
+- Solution: $\phi_1=A\cosh\kappa_1x+B\sinh\kappa_1x-L_1/\Sigma_{r1}$;
+  $\phi_2=C\cosh\kappa_2x+E\sinh\kappa_2x+s\,(A\cosh\kappa_1x+B\sinh\kappa_1x)+(\Sigma_{12}c_1-L_2)/\Sigma_{a2}$,
+  $s=\Sigma_{12}/(D_2(\kappa_2^2-\kappa_1^2))$, $c_1=-L_1/\Sigma_{r1}$. The constants solve
+  $-D_g\phi_g'(0)=J_{0,g}$ and $\frac1h\int_0^h\phi_g\,dx=\bar\phi_g$, group 1 first. Where
+  $|\kappa_1^2-\kappa_2^2|\le10^{-6}\kappa_2^2$ the entry's values are NaN and the entry invalid.
+- Results: `discontinuity_factor` $f_g=\phi^\text{s}_g/\phi_g(0)$ on the fuel face(s) (both
+  fuel faces of a corner composition carry the averaged value), 1 with standard deviation 0 on
+  every other face; `albedo` $\alpha_g=J_g(h)/\phi_g(h)$ with $J_g(h)=-D_g\phi_g'(h)$.
+- Standard deviations of $f_g$ and $\alpha_g$: first-order propagation without correlations
+  over the inputs ($D_g$, $\Sigma_{ag}$, $\Sigma_{12}$, $\bar\phi_g$, $J_{0,g}$, the transverse
+  currents, the strip flux; both groups), with the inputs' own standard deviations.
+
+**C4** (DM1 plan §7). Per valid entry and group the writer solves the node back with the
+stored data, the entry's $L_g$, $J_{0,g}$ at $x=0$ and $J_g(h)=\alpha_g\phi_g(h)$ at $x=h$;
+the node average must equal $\bar\phi_g$ and $f_g\phi_g(0)$ must equal $\phi^\text{s}_g$ to
+1e-10 relative, else the writer stops.
+
+**Writer report.** For the reflector set, per model, besides the invalid entries: the largest
+C4 residuals; the balance z, $z_g=(J^\text{tally}_g(h)-J_g(h))/\sqrt{\sigma_\text{tally}^2+\sigma^2}$
+with the tallied outer-face net current (mean, rms, max |z|); the strip flux across the fuel
+face, reflector side over fuel side minus one (range); the range of every quantity, and the
+number of entries with $\alpha_g<0$.
+
 ## 8. Changes and versions
 
 Additive changes keep the format version: a new composition set, a new optional quantity, a
@@ -442,3 +536,4 @@ format version.
 | 2026-12-07 | Additive, in DM1.4 (no format change): `/provenance/lattice` records the reproducibility pin of runs that recorded it (§6): `model_commit` from the runs, and `openmc_package`, `environment_sha256`, `nuclear_data_sha256`. |
 | 2026-12-15 | Writer change decided by the Captain before any production file (no format change: shapes, units and entry rules unchanged): the side and corner factors are averaged over the faces and corners the layout symmetry makes equal instead of over all four, which leaves eight-fold symmetric compositions unchanged; a layout without eight-fold symmetry is written as one rotated composition per BEAVRS orientation, its face, corner and pin data moved by the symmetry (§7.5). The development library was written before the change. |
 | 2026-12-15 | Clarified at the start of DM1.5 (no format change): the writer report's side-strip and corner comparison is defined on the strip tallies, with the standard deviation of the strip's difference from its set's mean (§7.5); the text said only "in units of their standard deviations". |
+| 2026-12-23 | Additive, frozen at the start of DM1.6 (no format change): the optional quantity `albedo` (§3.3); the provenance group `/provenance/reflectors` (§6); the reflector library and its set `beavrs_reflectors` (§7.6); the writer writes a lattice and a reflector set into one file. |

@@ -912,6 +912,9 @@ calculations with zero net current on the boundary, where the homogeneous flux i
 $f=\phi^\text{het}_\text{face}/\bar\phi^\text{het}$ (PARCS §9.2; S5 §2.3). The same
 calculation gives the cross sections and the form functions of §13. Reflector nodes get their
 cross sections and discontinuity factors from a fuel-plus-reflector calculation (NUREG §2.2.4).
+The reflector equivalence (DM1 plan §3.2) solves the one-dimensional two-group problem across
+the reflector node of such a calculation and gives its fuel-face factor and an outer-face albedo,
+used as the boundary condition of §4.2 where the reflector node is the domain's last.
 
 The present library comes from full-core Monte Carlo tallies and holds no discontinuity
 factors. §19.3 and decision O1 deal with this. Until they exist the code runs with $f=1$,

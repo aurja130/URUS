@@ -87,7 +87,7 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
 | Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
-| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]) | DM1.5, DM1.6 | Granted 2026-12-15 by the Captain |
+| Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]; 872 runs from the DM1.6 freeze, about 15 hours plus the full-core run's 20, §6 DM1.6) | DM1.5, DM1.6 | Granted 2026-12-15 by the Captain |
 | Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Done 2026-12-15: the Captain chose Zenodo, CC-BY-4.0, a record of its own, apart from the statepoints. The library does not compress below 50 MB: the development library (15 compositions × 1,152 states) is 159 MB, already gzip-compressed inside HDF5 (an external gzip gives 155 MB), so the production library is projected at about 209 MB. Nothing is uploaded until the Captain ships a real production version; until then the library stays on local disk (`~/Programming/OpenMC_inputs/DM1_production/libraries/`) and the submodule records its sha256 and size. The DOI and the fetch step are worked out and added at the upload |
 | Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open; no upload until the Captain ships a real production version (her instruction 2026-12-15). DM1's close criterion "statepoints on Zenodo with the DOI recorded" and the DM1.7 acceptance wait on it |
 
@@ -167,21 +167,25 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
 
 | Model | Geometry | Reflector positions served |
 |---|---|---|
-| Flat-face | C31 assembly, then baffle, water, barrel, neutron shield, water to the vessel liner along x; reflective in y; 10 cm slice as the lattice model | 36 one-face positions and the 16 corner-only positions |
-| Inner-corner | C31 assembly with the reflector on two faces, out to the vessel; 2D | 12 two-face positions |
-| Top | Three-dimensional B24 assembly with active fuel below the top, then plenum, upper nozzle and core plate region up to the vessel head; reflective sides | The top reflector node of every column |
-| Bottom | The same downwards: active fuel, lower nozzle, core plate region | The bottom reflector node of every column |
+| Flat-face | A window of the BEAVRS builder's core on the lattice model's slice (220–230 cm, reflective top and bottom) on the core's middle row: x from 6.5 to the vessel outer radius, y within ±½ pitch, reflective at x = 6.5 pitches and at y = ±½ pitch, vacuum at the vessel outer radius. C31 in the fuel position (x index 7); then baffle, water, barrel, water, liner and vessel. No neutron shield: at 0° BEAVRS has none (its panels span about 29°–61° of each quadrant), and 28 of the 36 one-face positions lie on the flats. Changed 2026-12-23 at the DM1.6 freeze; was "C31 assembly, then baffle, water, barrel, neutron shield, water to the vessel liner along x" | 36 one-face positions and the 16 corner-only positions |
+| Inner-corner | A window of the same core around the north-east inner corner at x, y index 6: x, y from 4.5 pitches to the vessel outer radius, reflective at x = 4.5 and y = 4.5 pitches, vacuum at the vessel outer radius; C31 in the fuel positions (5, 5), (5, 6), (6, 5); the reflector node is position (6, 6). The window is symmetric under the diagonal reflection x ↔ y, and its mirror planes reproduce the core's own fuel positions (4, 5), (4, 6), (5, 4), (6, 4) | 12 two-face positions |
+| Top | A three-dimensional B24 assembly column of the BEAVRS builder's core, one pitch square with reflective sides: from 342.72031 cm (the bottom of heated layer 17 of the BEAVRS axial mesh, reflective) up through the active fuel top at 402.508 cm, the reflector node 402.508–424.01164 cm, and on to 60 cm past the node's outer face (484.01164 cm, vacuum). Beyond the builder's structures, water at the model state. Changed 2026-12-23 at the DM1.6 freeze; was "up to the vessel head": BEAVRS gives no geometry above its upper nozzle (431.876 cm; its upper extent, 460 cm, is arbitrary water), and 60 cm of water is at least six fast removal lengths | The top reflector node of every column |
+| Bottom | The same downwards: reflective at 82.468 cm (the top of heated layer 3), the active fuel bottom at 36.748 cm, the reflector node 15.24436–36.748 cm (water, support plate, lower nozzle, rod end plugs), water to 60 cm past the node's outer face (−44.75564 cm, vacuum). Changed likewise; BEAVRS gives no geometry below its support plate (20 cm; below it "arbitrary water") | The bottom reflector node of every column |
 
-- Fuel is C31 radially (the outer ring of BEAVRS cycle 1 is region 3) and B24 axially. The
-  sensitivity runs repeat the top and bottom models with A16 and C31 at the nominal state.
+- Positions are numbered from the core centre in assembly pitches (21.50364 cm), x east and y
+  north, as the core map; index 7 is the outermost fuel column.
+- Fuel is C31 radially (the outer ring of BEAVRS cycle 1 is region 3) and B24 axially, the
+  lattice campaign's universes. The sensitivity runs repeat the top and bottom models with A16
+  and C31 at the nominal state.
 - State axes (R3): moderator temperature × density × boron on the branch-grid points, 216
-  states per model; the fuel stays at 900 K. 4 × 216 = 864 runs, plus 4 sensitivity runs. The
-  engine evaluates the radial reflector at the bypass channel state, the bottom at the inlet
-  and the top at the outlet (TM §18.1).
-- Each model extends to the vessel and ends in vacuum (R4); the reflector node is one engine
-  node wide next to the fuel. The top and bottom reflector nodes are 21.50364 cm high (one
-  assembly pitch), the reflector layers of the BEAVRS axial mesh (the Captain's decision of
-  2026-12-23, milestone 2 plan §3 2.8).
+  states per model; the fuel stays at 900 K. 4 × 216 = 864 runs. At the nominal state (§6
+  DM1.6), off the grid: the four models with their own fuel, and the four sensitivity runs, 8
+  runs. The engine evaluates the radial reflector at the bypass channel state, the bottom at
+  the inlet and the top at the outlet (TM §18.1).
+- Each model ends in vacuum (R4); the reflector node is one engine node wide next to the fuel.
+  The top and bottom reflector nodes are 21.50364 cm high (one assembly pitch), the reflector
+  layers of the BEAVRS axial mesh (the Captain's decision of 2026-12-23, milestone 2 plan §3
+  2.8).
 - **Full-core radial check (R1).** One two-dimensional full-core run at the nominal state with
   node-wise tallies in every reflector position: each position's data against the model that
   serves it. Reported for milestone 2; not a pass/fail check.
@@ -191,18 +195,36 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
 
 ### 3.2 Reflector discontinuity factors and albedo
 
-Generalized equivalence theory (TM §5.9, Eq. 5.28; Dem §3.9), reflector side only: in each
-group, the homogeneous diffusion equation in the reflector node with its tallied cross
-sections is solved in one dimension across the node, matched to the tallied net currents at
-its fuel face and outer face and to its tallied node-average flux. The discontinuity factor of
-the fuel face is the tallied surface flux over the homogeneous surface flux there; the albedo
-of the outer face is the tallied net current over the homogeneous surface flux there (TM
-Eq. 4.4). The fuel keeps its single-assembly factors. For the inner-corner model the same is
-done on each fuel face with its face-integrated currents, an approximation the full-core
-radial check measures.
+Generalized equivalence theory (TM §5.9, Eq. 5.28; Dem §3.9), reflector side only. In each
+group the homogeneous diffusion equation of the reflector node, with its tallied cross
+sections, is solved in one dimension across the node, coordinate $x$ from the fuel face
+($x=0$) to the outer face ($x=h$), current $J=-D\,d\phi/dx$ positive outward:
+
+$$
+-D_1\phi_1''+(\Sigma_{a1}+\Sigma_{12})\phi_1=-L_1,\qquad
+-D_2\phi_2''+\Sigma_{a2}\phi_2=\Sigma_{12}\phi_1-L_2,
+$$
+
+with the library's $D_g$, net $\Sigma_{ag}$ and effective $\Sigma_{12}$ (TM Eq. 3.5) and the flat
+transverse leakage $L_g$ from the tallied currents on the other faces (zero where those faces
+are reflective). The two constants of each group are fixed by the tallied net current at the
+fuel face and the tallied node-average flux; the outer-face current then follows from the
+node balance. The discontinuity factor of the fuel face is the tallied surface flux (the
+reflector-side edge strip) over $\phi^\text{hom}(0)$; the **albedo** is
+$\alpha_g=J^\text{hom}_g(h)/\phi^\text{hom}_g(h)$, the relation of TM Eq. (4.4) at the outer
+face, whose factor is 1. The tallied outer-face current is compared with the balance
+statistically (the balance z of §6 DM1.6). Changed 2026-12-23 at the DM1.6 freeze; was
+"matched to the tallied net currents at its fuel face and outer face and to its tallied
+node-average flux": three conditions for two constants agree only within the tallies' noise.
+
+For the inner-corner model the tallies are first averaged with their images under the
+diagonal reflection, then solved once, with the flat transverse leakage of the averaged
+currents: an approximation the full-core radial check measures. The fuel keeps its
+single-assembly factors.
 
 The library holds each radial reflector composition in four orientations (fuel face x−, x+,
-y−, y+), the factors placed on the matching face, so the engine needs no rotation.
+y−, y+; inner corners x−y−, x+y−, x−y+, x+y+), the factors placed on the matching faces, so
+the engine needs no rotation.
 
 ## 4. Generator and library (scope 2)
 
@@ -609,11 +631,127 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.6 Reflector models
 
-- **Builds.** The four models (§3.1); the reflector part of the writer (§3.2); the full-core
-  radial check model.
-- **Runs.** 864 model runs, 4 sensitivity runs, one full-core run.
-- **Acceptance.** C4 (§7); the reflector set passes the engine's validation; the full-core
-  check and the sensitivities reported.
+- **Contract frozen 2026-12-23** while the `production` campaign runs; node `ReflectorData`
+  and the nodes of its L3 diagram `partial`. The session builds everything up to the runs and
+  stops before them: the runs need banyan, which DM1.5 occupies. The freeze-time changes of
+  §3.1 (no neutron shield in the flat-face model; 60 cm of water past the axial nodes) and
+  §3.2 (two constants from the fuel-face current and the node flux) are recorded there.
+- **Models** (§3.1), one builder module beside the lattice model, reusing the BEAVRS
+  builder's core, its materials at the model state and the lattice campaign's assembly
+  universes (C31, B24, A16; rods out, the lattice model's rod position).
+  - Radial models: the root cell is the window box intersected with the inside of the vessel
+    outer cylinder, filled with the builder's core universe (the lattice model's builder call) with the window's
+    fuel positions replaced by the chosen assembly; boundary conditions only on the root
+    cell's surfaces (reflective on the window planes and the slice planes, vacuum on the
+    cylinder). Window positions that are not fuel keep the builder's baffle and water
+    universes.
+  - Axial models: the root cell is the column box (one pitch square centred on the
+    assembly, reflective sides) between the two z planes of §3.1, filled with the builder's
+    three-dimensional assembly stack (B24, A16 or C31; the lattice composition's pattern, no
+    burnable absorber, no RCCA: an approximation recorded with the data, since rodded
+    columns would see the rod's plenum and spider in the top reflector); outside the
+    builder's axial extent (below 0 cm, above 460 cm) water at the model state.
+  - Every material at the model state: moderator temperature, density and boron everywhere
+    there is water (the whole reflector is at the model state; the engine picks the state per
+    region, TM §18.1); fuel at 900 K; structures at the moderator temperature.
+  - A geometry specification per model kind (`face`, `corner`, `top`, `bottom`; the full-core
+    model `fullcore`) that the writer and the check read: the node mesh edges (cm), the
+    reflector node's index, its fuel faces, its outer faces, the strip width.
+- **Tallies** (every reflector model; names are part of the contract).
+  - `nodes`: a rectilinear mesh of the engine nodes of the window: radial models one pitch per
+    node in x and y, the slice in z; axial models the column in x and y and in z the fuel
+    layers and the reflector node of §3.1 (top: 342.72031, 362.64954, 382.57877, 402.508,
+    424.01164 cm; bottom: 15.24436, 36.748, 41.828, 62.148, 82.468 cm).
+  - The multigroup library of the lattice model's types without the delayed-neutron and
+    χ types, two groups at 0.625 eV, on the `nodes` mesh domain. Whether OpenMC 0.15.3 gives
+    the mesh-domain diffusion coefficient is checked by the smoke run below; if not, the
+    contract comes back.
+  - `node flux`: `nodes` mesh × two groups, score flux.
+  - `node currents`: `nodes` mesh surfaces × two groups, score current; the net current at a
+    face is outgoing minus incoming, signed along the outward normal of the reflector node.
+  - `strips`: a rectilinear mesh whose edges are those of `nodes` plus, on every face between
+    two nodes, the planes at 0.04 cm (the lattice edge strip width) on both sides; × two groups,
+    score flux. A face's strip is the 0.04 cm layer of the node along that face without the
+    corner squares (volume w(a − 2w)·H radially, a²·w axially), on both sides of every face.
+  - Source entropy on the fuel: 17 × 17 per assembly position in the window (the corner
+    model's 34 × 34 over [4.5, 6.5]² pitches), the axial models also 30 bins in z over their
+    fuel.
+  - The full-core model: `nodes` is 17 × 17 over ±8.5 pitches (every reflector position,
+    inside the barrel's inner radius); the multigroup library, `node flux`, `node currents`
+    and `strips` as above; entropy 17 × 17 per fuel assembly.
+- **Campaigns** (all pinned; the runner, its resume and `done.json` as the production's).
+  - `reflector-nominal`: 8 runs at the nominal state (fuel 900 K, moderator 580 K,
+    0.71187 g/cm³, 975 ppm): first `face_C31_nominal`, `corner_C31_nominal`,
+    `top_B24_nominal`, `bottom_B24_nominal` (the measurement of the §10 albedo risk), then
+    `top_A16_nominal`, `top_C31_nominal`, `bottom_A16_nominal`, `bottom_C31_nominal`
+    (the sensitivity runs). It runs first; the orchestrator analyses the first four (albedo
+    sign, balance z, entropy) before `reflector` is launched.
+  - `reflector`: the four models × 216 states (§3.1: moderator 294, 400, 500, 550, 600,
+    650 K × density 0.5, 0.6, 0.71187, 0.8, 0.9, 1.01 g/cm³ × boron 0, 500, 975, 1500, 2000,
+    2500 ppm; fuel 900 K), 864 runs, identifiers `<model>_refl_tm<K>_rho<g/cm³>_b<ppm>`,
+    models in turn, purpose `reflector`.
+  - `fullcore`: one run `fullcore_radial_nominal`, the BEAVRS cycle-1 two-dimensional core
+    (the builder's loading, the 10 cm slice, all rods out, vacuum at the vessel) at the
+    nominal state, 1,000,000 particles × (300 inactive + 500 active) batches, entropy as
+    above. About 20 hours on 16 threads [INFERENCE: lattice histories per second].
+  - Reflector runs use the §2.3 statistics without iterated fission probability and without
+    the lattice library tallies: 100,000 particles, 40 inactive and 100 active batches, one
+    seed per run identifier.
+  - Machine time: 872 runs at about 25 minutes on 24 runners ≈ 15 hours, plus the full-core
+    run [INFERENCE: the production's rate; the axial models are three-dimensional].
+- **Required pin.** As DM1.5's (package, environment SHA-256, nuclear-data SHA-256 of §2.4),
+  with the model files `dm1_sizing/lattice_model.py`, `dm1_sizing/pellet_profile.py`,
+  `beavrs/` and the reflector model module identical to those of the reflector model
+  commit, the submodule commit that holds the reviewed models, recorded in the campaign
+  module after review. The `production` campaign keeps its own files and the pilot's commit.
+  The packed nuclear data cover every material of the BEAVRS core (checked 2026-12-23: the 18
+  materials the builder creates need no nuclide outside the packed set), so the data SHA-256
+  holds.
+- **Per-run check** extended to the three campaigns: the statepoint SHA-256, the pin, the
+  statistics of the campaign, the entropy drift |z| ≤ 5 and every active batch within 5.5
+  standard deviations (bounds and reasons of DM1.5), the campaign's rms drift z ≤ 1.2; a
+  `reflector` or `reflector-nominal` run's one-entry reflector data valid (library
+  contract §3.4 and §7.6, which includes the albedo ≥ 0).
+- **Writer** (library contract §7.6): the reflector set `beavrs_reflectors` from the
+  `reflector` campaign: axes moderator density, moderator temperature, boron; 10
+  compositions (the flat-face and inner-corner data in their four orientations, top,
+  bottom); the equivalence of §3.2 with first-order standard deviations; the `albedo`
+  quantity (library contract §3.3, additive); the provenance group `/provenance/reflectors`.
+  The lattice mode takes the reflector campaign directory and writes both sets into one file;
+  a reflector-only mode writes the reflector set alone. The writer report gives per model the
+  C4 residuals, the balance z (the tallied outer-face current minus the balance's, over their
+  combined standard deviation; mean, rms and largest |z|), the continuity of the strip flux
+  across the fuel face and the range of every quantity.
+- **Engine reader.** `albedo` read and validated (library contract §3.3, §3.4); its use as
+  a boundary condition comes in milestone 2 (2.8).
+- **Full-core radial check.** Every reflector position of the full-core run solved by §3.2 in
+  each direction in which it has a fuel neighbour (its fuel-face current, its node flux, the
+  flat transverse leakage of its other faces' tallied currents; corner-only positions in the
+  direction away from the core in x and in y, no discontinuity factor), against the
+  `reflector-nominal` entry of the model that serves it, in the matching orientation: D, Σa,
+  Σ12, fuel-face factor and albedo, each as a difference with its combined standard
+  deviation. The sensitivity runs: the top and bottom data with A16 and C31 against B24 at
+  the nominal state, likewise. Both reported, not pass/fail.
+- **Smoke runs** (the Captain's permission of 2026-12-23: smoke runs only on the laptop):
+  the five models (face, corner, top, bottom, full core) at the nominal state at about 2,000
+  particles × 10 batches, unpinned, to test the models, the tallies, the writer and the check
+  end to end; not data.
+- **Tests.** Model builders: geometry (window extents, boundary conditions, the fuel
+  positions and their universes, no shield at 0°, the corner's diagonal symmetry, the axial
+  node edges and water extension), materials at the state, tallies and meshes by name,
+  entropy meshes. Campaign: run lists (counts, identifiers, order, statistics, seeds), the
+  required pin per campaign. Writer: the equivalence on constructed nodes with analytic
+  solutions (zero and nonzero transverse leakage, a degenerate κ1 = κ2 rejected), C4 solved
+  back, the propagated standard deviation against finite differences, the diagonal average,
+  the orientations, the zero quantities, provenance, a reflector-only file read back. Reader:
+  `albedo` valid, absent, negative and NaN.
+- **Acceptance.**
+  - Built: models, campaigns, writer, check and reader reviewed and their tests passing; the
+    smoke runs written to a reflector-only library that the engine reads with no diagnostic.
+  - After the runs: every run passes its per-run check, or the Captain has decided on it; no
+    negative albedo, or the Captain has chosen an option (§10); C4 (§7) on every entry; the
+    reflector set passes the engine's validation (C1); the full-core check and the
+    sensitivities reported.
 
 ### DM1.7 Closing checks and archive
 
@@ -627,7 +765,7 @@ and records it here; at its close, the nodes go to `implemented`.
 | C1 | The engine reads the library | Library contract §4 | All checks pass; zero diagnostics |
 | C2 | Infinite-medium two-group eigenvalue from the library entry against the Monte Carlo k of its run: z = (k_lib − k_MC)/σ_k | The lattice calculation itself | Every \|z\| ≤ 5, rms z ≤ 1.2, \|mean z\| ≤ 0.1. In 185 sizing runs: mean −0.09, rms 0.96, max 2.69. Among 16,200 normal draws, \|z\| > 5 has probability 0.009; a mean of 0.1σ_k is about 3 pcm at 1e7 (σ_k about 27 pcm), far below the 50 pcm criterion |
 | C3 | Every entry with σ and validity flag; no invalid entry in an assembly composition | Library contract §3.4 | Zero invalid entries: every assembly composition is used in BEAVRS, and the engine rejects a used composition with one |
-| C4 | Reflector equivalence: the homogeneous one-dimensional solution with the generated factors and albedo reproduces the tallied face currents and node flux | §3.2 | 1e-10 relative: it is the same equation solved back |
+| C4 | Reflector equivalence: the homogeneous one-dimensional solution with the stored cross sections, the generated albedo at the outer face and the tallied fuel-face current reproduces the tallied node flux, and with the generated factor the tallied strip flux (library contract §7.6) | §3.2 | 1e-10 relative: it is the same equation solved back. The tallied outer-face current is not part of C4: it agrees with the balance only within noise, reported as the balance z. Changed 2026-12-23 at the DM1.6 freeze; was "reproduces the tallied face currents and node flux" |
 
 C2 is not a check of the grid's interpolation accuracy; DM1.1 and DM1.2 cover that against the
 accuracy criterion.
@@ -653,7 +791,7 @@ updated.
 | Risk | Consequence | Response |
 |---|---|---|
 | Banyan time is shared and the production takes about 10.8 days | Late library for milestone 2 | Coarse tier first; resumable runner with deadline guard |
-| The thermal net current at a radial reflector's outer face points inward | Negative group-2 albedo; the engine's boundary condition may not accept it (TM §4.2) | Measured in DM1.6 before the runs; options (two reflector nodes, albedo matrix) to the Captain |
+| The thermal net current at a radial reflector's outer face points inward | Negative group-2 albedo; the engine's boundary condition may not accept it (TM §4.2) | Measured by the first four `reflector-nominal` runs on banyan before the `reflector` runs (the Captain allowed only smoke runs on the laptop, 2026-12-23); options (two reflector nodes, albedo matrix) to the Captain |
 | The milestone 2 axial mesh is not fixed when DM1.6 freezes | Top and bottom node heights unknown | Resolved 2026-12-23: the BEAVRS axial mesh, reflector layers 21.50364 cm |
 | Library file size | May not fit the repository | Decision at DM1.5 (§1.3) |
 | ENDF/B-VII.1 yields not available | Mixed-library yields | JEFF-4.0 fallback, reported in provenance |
@@ -680,3 +818,5 @@ updated.
 | 2026-12-15 | DM1.5 started; its contract frozen (§6): the `production` campaign with its coarse tier and required pin, the per-run check, the writer change with a purpose filter, the development library rewritten. The orientation check replaces the bound rms ≤ 1.2 written earlier that day, which eight-fold symmetric compositions fail (§6 DM1.5, L1 in §4.2); library contract §7.5 defines the writer report's strip z. |
 | 2026-12-23 | The Captain decides the one failing production run, `C31_prod_tf1200_tm294_rho0.6_b0`: its one-off rerun with seed 314159265 replaces it, as a seed override and an adopted run, adopted once the campaign is complete (§6 DM1.5, acceptance first item). |
 | 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): the top and bottom reflector nodes are one assembly pitch high, 21.50364 cm (§3.1); the risk of §10 resolved. |
+| 2026-12-23 | The Captain allows OpenMC on the laptop for DM1.6 smoke runs only (about 2,000 particles × 10 batches); the albedo-sign measurement runs on banyan as the first `reflector-nominal` runs (§10). |
+| 2026-12-23 | DM1.6 started; its contract frozen (§6): the four models as windows of the BEAVRS builder's core (§3.1), the `reflector-nominal`, `reflector` and `fullcore` campaigns with their own required pin, the tallies, the reflector writer and `albedo` (library contract §3.3, §6, §7.6, additive), the reader change, the full-core check. Freeze-time changes, each with its reason in place: no neutron shield in the flat-face model and 60 cm of water past the axial nodes (§3.1); the two constants from the fuel-face current and the node flux, the outer current compared as a balance z (§3.2, C4); 8 nominal runs instead of 4 sensitivity runs (§3.1). |
