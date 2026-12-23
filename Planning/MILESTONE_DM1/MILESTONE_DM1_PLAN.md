@@ -511,7 +511,7 @@ and records it here; at its close, the nodes go to `implemented`.
     entropy, the batches before and after are normal, k of that batch is normal and its drift
     z is −0.42. Over the 7,754 runs the counts of runs with a largest batch deviation above
     4.0, 4.5, 5.0 and 5.5 sd are 46, 6, 2 and 1, against 49.1, 5.3, 0.44 and 0.03 for normal
-    batch noise. It awaits the Captain's decision (acceptance, first item).
+    batch noise.
     - One-off rerun 2026-12-23, at the Captain's request: the run's own `model.xml` with only
       the seed changed (905868675 to 314159265), on banyan in the pinned environment, 16
       threads at nice 18, outside the campaign directory (`/home/aurja/dm1/oneoff/`; laptop
@@ -519,6 +519,13 @@ and records it here; at its close, the nodes go to `implemented`.
       entropy checks: largest batch deviation 3.26 sd (batch 111), drift z −2.45, no library
       problem. k 1.33231 ± 0.00032 against 1.33299 ± 0.00029, a difference of 1.57 combined
       sigma. The 5.501 sd batch belongs to the seed, not to the state or the model.
+    - Captain's decision 2026-12-23: the one-off replaces the original. The run list carries
+      it as a seed override, and the campaign's `adopt` step records it as an adopted run, in
+      place of the derived-seed run, which moves to `$ROOT/production.replaced/`. Order on
+      banyan: the campaign complete and no runner left, the checkout updated to the commit
+      holding the override, `adopt`, then `finish_campaign.sh`, with `production.replaced/` and
+      `oneoff/` copied beside the campaign before ROOT is deleted. Until then the per-run check
+      of the newer code reports the original run as differing from the run list, as it should.
   - A first full check also failed `A16_prod_tf2500_tm500_rho0.5_b0`: its `summary.h5` copy
     was truncated by two `rsync` processes writing at once. Copied again, its SHA-256 equals
     the server's, and the run passes.
@@ -670,3 +677,4 @@ updated.
 | 2026-12-15 | The Captain grants the machine time for the production runs and the reflector models (§1.3). |
 | 2026-12-15 | The Captain decides where the production library lives: Zenodo, CC-BY-4.0, a record of its own; nothing uploaded, library or statepoints, until she ships a real production version (§1.3). |
 | 2026-12-15 | DM1.5 started; its contract frozen (§6): the `production` campaign with its coarse tier and required pin, the per-run check, the writer change with a purpose filter, the development library rewritten. The orientation check replaces the bound rms ≤ 1.2 written earlier that day, which eight-fold symmetric compositions fail (§6 DM1.5, L1 in §4.2); library contract §7.5 defines the writer report's strip z. |
+| 2026-12-23 | The Captain decides the one failing production run, `C31_prod_tf1200_tm294_rho0.6_b0`: its one-off rerun with seed 314159265 replaces it, as a seed override and an adopted run, adopted once the campaign is complete (§6 DM1.5, acceptance first item). |
