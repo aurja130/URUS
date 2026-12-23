@@ -168,7 +168,7 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
 | Model | Geometry | Reflector positions served |
 |---|---|---|
 | Flat-face | A window of the BEAVRS builder's core on the lattice model's slice (220–230 cm, reflective top and bottom) on the core's middle row: x from 6.5 to the vessel outer radius, y within ±½ pitch, reflective at x = 6.5 pitches and at y = ±½ pitch, vacuum at the vessel outer radius. C31 in the fuel position (x index 7); then baffle, water, barrel, water, liner and vessel. No neutron shield: at 0° BEAVRS has none (its panels span about 29°–61° of each quadrant), and 28 of the 36 one-face positions lie on the flats. Changed 2026-12-23 at the DM1.6 freeze; was "C31 assembly, then baffle, water, barrel, neutron shield, water to the vessel liner along x" | 36 one-face positions and the 16 corner-only positions |
-| Inner-corner | A window of the same core around the north-east inner corner at x, y index 6: x, y from 4.5 pitches to the vessel outer radius, reflective at x = 4.5 and y = 4.5 pitches, vacuum at the vessel outer radius; C31 in the fuel positions (5, 5), (5, 6), (6, 5); the reflector node is position (6, 6). The window is symmetric under the diagonal reflection x ↔ y, and its mirror planes reproduce the core's own fuel positions (4, 5), (4, 6), (5, 4), (6, 4) | 12 two-face positions |
+| Inner-corner | A window of the same core around the north-east inner corner at x, y index 6: x, y from 4.5 pitches to the vessel outer radius, reflective at x = 4.5 and y = 4.5 pitches, vacuum at the vessel outer radius; C31 in the fuel positions (5, 5), (5, 6), (6, 5); the reflector node is position (6, 6). The window is symmetric under the diagonal reflection x ↔ y, and its mirror planes reproduce the core's own fuel positions (4, 5), (4, 6), (5, 4), (6, 4). The node (6, 6) reaches past the barrel's inner radius: about 17 % of its area is barrel and 2 % neutron shield, while the other 8 inner corners ((7, 4), (4, 7) and their images) hold neither; the full-core check reports the 4 diagonal inner corners apart (recorded 2026-12-23 from the model review, area fractions sampled by the reviewer) | 12 two-face positions |
 | Top | A three-dimensional B24 assembly column of the BEAVRS builder's core, one pitch square with reflective sides: from 342.72031 cm (the bottom of heated layer 17 of the BEAVRS axial mesh, reflective) up through the active fuel top at 402.508 cm, the reflector node 402.508–424.01164 cm, and on to 60 cm past the node's outer face (484.01164 cm, vacuum). Beyond the builder's structures, water at the model state. Changed 2026-12-23 at the DM1.6 freeze; was "up to the vessel head": BEAVRS gives no geometry above its upper nozzle (431.876 cm; its upper extent, 460 cm, is arbitrary water), and 60 cm of water is at least six fast removal lengths | The top reflector node of every column |
 | Bottom | The same downwards: reflective at 82.468 cm (the top of heated layer 3), the active fuel bottom at 36.748 cm, the reflector node 15.24436–36.748 cm (water, support plate, lower nozzle, rod end plugs), water to 60 cm past the node's outer face (−44.75564 cm, vacuum). Changed likewise; BEAVRS gives no geometry below its support plate (20 cm; below it "arbitrary water") | The bottom reflector node of every column |
 
@@ -641,10 +641,11 @@ and records it here; at its close, the nodes go to `implemented`.
   universes (C31, B24, A16; rods out, the lattice model's rod position).
   - Radial models: the root cell is the window box intersected with the inside of the vessel
     outer cylinder, filled with the builder's core universe (the lattice model's builder call) with the window's
-    fuel positions replaced by the chosen assembly; boundary conditions only on the root
+    fuel positions replaced by the chosen assembly; the boundary conditions of the root
     cell's surfaces (reflective on the window planes and the slice planes, vacuum on the
-    cylinder). Window positions that are not fuel keep the builder's baffle and water
-    universes.
+    cylinder); the builder's own vacuum surfaces inside the window (the vessel cylinder,
+    z = 0 and 460 cm) coincide with the root's or lie outside the slice. Window positions
+    that are not fuel keep the builder's baffle and water universes.
   - Axial models: the root cell is the column box (one pitch square centred on the
     assembly, reflective sides) between the two z planes of §3.1, filled with the builder's
     three-dimensional assembly stack (B24, A16 or C31; the lattice composition's pattern, no
@@ -663,21 +664,27 @@ and records it here; at its close, the nodes go to `implemented`.
     layers and the reflector node of §3.1 (top: 342.72031, 362.64954, 382.57877, 402.508,
     424.01164 cm; bottom: 15.24436, 36.748, 41.828, 62.148, 82.468 cm).
   - The multigroup library of the lattice model's types without the delayed-neutron and
-    χ types, two groups at 0.625 eV, on the `nodes` mesh domain. Whether OpenMC 0.15.3 gives
-    the mesh-domain diffusion coefficient is checked by the smoke run below; if not, the
-    contract comes back.
+    χ types, two groups at 0.625 eV, on the regular mesh `mgxs nodes`: the `nodes` bins for
+    the radial and full-core models, the reflector node alone for the axial models. (Amended
+    2026-12-23, before any run: OpenMC's mesh domain takes only regular meshes; was "on the
+    `nodes` mesh domain".) Whether OpenMC 0.15.3 gives the mesh-domain diffusion coefficient
+    is checked by the smoke run below; if not, the contract comes back.
   - `node flux`: `nodes` mesh × two groups, score flux.
   - `node currents`: `nodes` mesh surfaces × two groups, score current; the net current at a
     face is outgoing minus incoming, signed along the outward normal of the reflector node.
-  - `strips`: a rectilinear mesh whose edges are those of `nodes` plus, on every face between
-    two nodes, the planes at 0.04 cm (the lattice edge strip width) on both sides; × two groups,
-    score flux. A face's strip is the 0.04 cm layer of the node along that face without the
-    corner squares (volume w(a − 2w)·H radially, a²·w axially), on both sides of every face.
+  - `strips`: a rectilinear mesh whose edges are those of `nodes` plus planes at w = 0.04 cm
+    (the lattice edge strip width) from every `nodes` edge, on both sides inside the mesh: in x
+    and y at every edge, in z (axial models) at the interior edges; × two groups, score flux. A
+    face's strip is the w-thick layer of the node along that face without the corner squares
+    (volume w(a − 2w)·H radially, a²·w axially), on both sides of every face between two nodes.
+    (2026-12-23, before any code: the planes at the outer x and y edges added, which the corner
+    squares need.)
   - Source entropy on the fuel: 17 × 17 per assembly position in the window (the corner
     model's 34 × 34 over [4.5, 6.5]² pitches), the axial models also 30 bins in z over their
     fuel.
-  - The full-core model: `nodes` is 17 × 17 over ±8.5 pitches (every reflector position,
-    inside the barrel's inner radius); the multigroup library, `node flux`, `node currents`
+  - The full-core model: `nodes` is 17 × 17 over ±8.5 pitches (every reflector position; the
+    outer nodes cross the barrel, and some the shield; corrected 2026-12-23, was "inside the
+    barrel's inner radius"); the multigroup library, `node flux`, `node currents`
     and `strips` as above; entropy 17 × 17 per fuel assembly.
 - **Campaigns** (all pinned; the runner, its resume and `done.json` as the production's).
   - `reflector-nominal`: 8 runs at the nominal state (fuel 900 K, moderator 580 K,
@@ -721,7 +728,11 @@ and records it here; at its close, the nodes go to `implemented`.
   a reflector-only mode writes the reflector set alone. The writer report gives per model the
   C4 residuals, the balance z (the tallied outer-face current minus the balance's, over their
   combined standard deviation; mean, rms and largest |z|), the continuity of the strip flux
-  across the fuel face and the range of every quantity.
+  across the fuel face and the range of every quantity. (Library contract §7.6 amended
+  2026-12-23, before any run: the node's fission cross sections are bounded by round-off
+  instead of required to be exactly 0, since tracks on the shared fuel plane score; §6: the
+  reflector provenance's pin attributes exist only for pinned runs, as the lattice's, and its
+  runs are rows of the one `/provenance/runs`.)
 - **Engine reader.** `albedo` read and validated (library contract §3.3, §3.4); its use as
   a boundary condition comes in milestone 2 (2.8).
 - **Full-core radial check.** Every reflector position of the full-core run solved by §3.2 in

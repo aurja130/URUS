@@ -135,6 +135,7 @@ constexpr std::array<ContractQuantity, nts::quantity_count> contract_quantities{
     contract_row_v2("sigma_a_Sm149", "cm^2", 2, non_negative),
     contract_row_v2("fission_yield", "1", 3, non_negative),
     contract_row_v2("decay_heat_fraction", "1", 0, nts::EntryRule::delayed_fraction),
+    contract_row_v2("albedo", "1", 2, non_negative),
 };
 
 // Contract §5: "delayed group <k>", or "face <face>, group <g>" over the [6, 2] C-order
@@ -1271,6 +1272,7 @@ TEST(NodalLibraryDescription, NamesTheVersion2Components) {
     EXPECT_EQ(nts::describe_component(Quantity::sigma_a_Sm149, 0), "group 1");
     EXPECT_EQ(nts::describe_component(Quantity::fission_yield, 2), "nuclide Pm-149");
     EXPECT_EQ(nts::describe_component(Quantity::decay_heat_fraction, 3), "decay-heat group 3");
+    EXPECT_EQ(nts::describe_component(Quantity::albedo, 1), "group 2");
 }
 
 TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
@@ -1575,6 +1577,48 @@ TEST_F(NodalLibraryTest, RejectsANegativeDecayHeatFraction) {
     entry_value(only_set(fixture), "decay_heat_fraction", fuel, probe_state, 0) = -0.1;
     expect_one(rejected(fixture), set_path() + "/decay_heat_fraction/value",
                "breaks the rule >= 0");
+}
+
+// The albedo of the reflector is read per group (contract §3.3).
+TEST_F(NodalLibraryTest, ReadsTheAlbedoOfEachGroup) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    entry_value(only_set(fixture), "albedo", reflector, probe_state, 0) = 0.25;
+    entry_value(only_set(fixture), "albedo", reflector, probe_state, 1) = 0.5;
+    const auto library = read(fixture);
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    const auto& set = library->composition_sets.front();
+    const nts::QuantityTable* albedo = set.find(Quantity::albedo);
+    ASSERT_NE(albedo, nullptr);
+    const std::size_t entry = (reflector * set.state_count) + probe_state;
+    EXPECT_EQ(albedo->value.at(entry * 2), 0.25);
+    EXPECT_EQ(albedo->value.at((entry * 2) + 1), 0.5);
+}
+
+TEST_F(NodalLibraryTest, AcceptsAnAbsentAlbedo) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    only_set(fixture).quantities.erase("albedo");
+    const auto library = read(fixture);
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    EXPECT_EQ(library->composition_sets.front().find(Quantity::albedo), nullptr);
+}
+
+TEST_F(NodalLibraryTest, RejectsANegativeAlbedo) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    entry_value(only_set(fixture), "albedo", reflector, probe_state, 1) = -0.1;
+    const auto diagnostics = rejected(fixture);
+    expect_one(diagnostics, set_path() + "/albedo/value", "breaks the rule >= 0");
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics.front().entry, std::format("{}, group 2", probe_text(reflector)));
+}
+
+TEST_F(NodalLibraryTest, RejectsANaNAlbedo) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    entry_value(only_set(fixture), "albedo", reflector, probe_state, 0) =
+        std::numeric_limits<double>::quiet_NaN();
+    const auto diagnostics = rejected(fixture);
+    expect_one(diagnostics, set_path() + "/albedo/value", "is not finite");
+    ASSERT_EQ(diagnostics.size(), 1U);
+    EXPECT_EQ(diagnostics.front().entry, std::format("{}, group 1", probe_text(reflector)));
 }
 
 // Version 1 files ignore the version 2 root groups, so a malformed /decay_heat is not read.

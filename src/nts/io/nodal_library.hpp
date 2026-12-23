@@ -61,9 +61,10 @@ enum class Quantity : std::uint8_t {
     sigma_a_Xe135,
     sigma_a_Sm149,
     fission_yield,
-    decay_heat_fraction
+    decay_heat_fraction,
+    albedo
 };
-inline constexpr std::size_t quantity_count = 26;
+inline constexpr std::size_t quantity_count = 27;
 inline constexpr std::size_t delayed_group_count = 8;
 inline constexpr std::size_t face_count = 6;
 inline constexpr std::size_t energy_group_count = 2;

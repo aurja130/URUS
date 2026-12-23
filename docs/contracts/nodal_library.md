@@ -248,10 +248,14 @@ environment's package list) and `nuclear_data_sha256` (SHA-256 of the nuclear da
 
 `/provenance/reflectors` (reflector library, §7.6): float64 attributes `assembly_pitch_cm`,
 `slice_height_cm`, `reflector_node_height_cm`, `strip_width_cm`, `water_extension_cm`,
-`fuel_temperature_K`; string attributes `radial_fuel`, `axial_fuel`, `model_commit`,
-`openmc_package`, `environment_sha256`, `nuclear_data_sha256`, every run of the set having
-recorded the same values, else the writer stops. In a file that also holds a lattice set the
-package and the two SHA-256 equal those of `/provenance/lattice`, else the writer stops.
+`fuel_temperature_K`; string attributes `radial_fuel`, `axial_fuel`, `model_commit` (as for
+the lattice: `unrecorded` for runs that did not record it). Runs that recorded the
+reproducibility pin add `openmc_package`, `environment_sha256` and `nuclear_data_sha256` as for
+`/provenance/lattice`; every run of the set recorded the same values, else the writer stops.
+In a file that also holds a lattice set the package and the two SHA-256 equal those of
+`/provenance/lattice` (both absent counts as equal), else the writer stops; the two
+`model_commit` may differ. The reflector runs are rows of `/provenance/runs` after the lattice
+runs. (Clarified 2026-12-23, before any run: the pin attributes were listed as always present.)
 
 The writer may add further provenance (§7.4).
 
@@ -479,9 +483,16 @@ node is then solved once, as a node with one fuel face.
 
 **Node data.** `D1`, `D2`, `Sigma_a1`, `Sigma_a2`, `Sigma_s12`, `Sigma_s21`, `inv_v1`,
 `inv_v2` as the rows of §7.5, from the mesh-domain openmc.mgxs library at the reflector node,
-$\bar\phi_g$ the `node flux` tally over $V$. `nu_Sigma_f1`, `nu_Sigma_f2`, `kappa_Sigma_f1`,
-`kappa_Sigma_f2`, `Sigma_f1`, `Sigma_f2` are the tallies, which must be exactly 0 (the node
-holds no fissile material), else the writer stops. `beta`, `lambda`, `sigma_a_Xe135`,
+$\bar\phi_g$ the `node flux` tally over $V$. The library's domain is the regular mesh
+`mgxs nodes` (OpenMC's mesh domain takes only regular meshes): the `nodes` bins for the radial
+and full-core models, the reflector node alone for the axial models (amended 2026-12-23,
+before any run; was "the `nodes` mesh"). `nu_Sigma_f1`, `nu_Sigma_f2`, `kappa_Sigma_f1`,
+`kappa_Sigma_f2`, `Sigma_f1`, `Sigma_f2` are 0 with standard deviation 0. The node holds no
+fissile material: the writer stops unless the node's `nu-fission` and `fission` cross sections
+are, in each group, at most $10^{-12}$ times the node's largest $\Sigma_a$, and `kappa-fission`
+at most $3\times10^{8}$ eV times that bound; tracks that score on the fuel plane the node
+shares leave round-off of order $10^{-19}$ cm⁻¹ (amended 2026-12-23, before any run; was "the
+tallies, which must be exactly 0"). `beta`, `lambda`, `sigma_a_Xe135`,
 `sigma_a_Sm149` and `fission_yield` are 0 with standard deviation 0: a reflector holds no
 poison and makes no fission product, and a problem with the equilibrium-poison option
 requires these quantities of every set it binds (problem input contract, check 15). Each

@@ -103,7 +103,7 @@ std::vector<std::size_t> extra_shape(const std::string& name) {
         return {v2_decay_groups};
     }
     if (name == "detector_cross_section" || name == "detector_form_function" ||
-        name == "sigma_a_Xe135" || name == "sigma_a_Sm149") {
+        name == "sigma_a_Xe135" || name == "sigma_a_Sm149" || name == "albedo") {
         return {2};
     }
     return {};
@@ -136,6 +136,8 @@ std::vector<BaseQuantity> base_v2_values() {
         base("sigma_a_Sm149", "cm^2", {2.0e-21, 4.0e-20}, {0.0, 0.0}),
         base("fission_yield", "1", {0.0639, 0.0025, 0.0113}, {0.0, 0.0, 0.0}),
         base("decay_heat_fraction", "1", {0.065, 0.02, 0.005, 0.002}, {0.0, 0.0, 0.0, 0.0}),
+        // The reflector's own albedo; zero in the fuel (contract §3.3).
+        base("albedo", "1", {0.0, 0.0}, {0.30, 0.20}),
     };
 }
 

@@ -94,6 +94,8 @@ constexpr std::array<QuantitySpec, quantity_count> specs{
               EntryRule::non_negative, 2),
     make_spec(Quantity::decay_heat_fraction, "decay_heat_fraction", "1", 0, false,
               EntryRule::delayed_fraction, 2, ExtraShape::decay_heat),
+    make_spec(Quantity::albedo, "albedo", "1", energy_group_count, false, EntryRule::non_negative,
+              2),
 };
 
 constexpr std::array<StateAxis, state_axis_count> axis_vocabulary{
@@ -336,6 +338,7 @@ std::vector<std::size_t> extra_extents(Quantity quantity) {
     case Quantity::detector_form_function:
     case Quantity::sigma_a_Xe135:
     case Quantity::sigma_a_Sm149:
+    case Quantity::albedo:
         return {energy_group_count};
     case Quantity::fission_yield:
         return {decay_chain_count};
@@ -1086,6 +1089,7 @@ std::string describe_component(Quantity quantity, std::size_t component,
     case Quantity::detector_form_function:
     case Quantity::sigma_a_Xe135:
     case Quantity::sigma_a_Sm149:
+    case Quantity::albedo:
         return std::format("group {}", component + 1);
     case Quantity::fission_yield:
         return std::format("nuclide {}", chain_nuclides.at(component));
