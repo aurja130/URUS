@@ -512,6 +512,13 @@ and records it here; at its close, the nodes go to `implemented`.
     z is −0.42. Over the 7,754 runs the counts of runs with a largest batch deviation above
     4.0, 4.5, 5.0 and 5.5 sd are 46, 6, 2 and 1, against 49.1, 5.3, 0.44 and 0.03 for normal
     batch noise. It awaits the Captain's decision (acceptance, first item).
+    - One-off rerun 2026-12-23, at the Captain's request: the run's own `model.xml` with only
+      the seed changed (905868675 to 314159265), on banyan in the pinned environment, 16
+      threads at nice 18, outside the campaign directory (`/home/aurja/dm1/oneoff/`; laptop
+      copy `~/Programming/OpenMC_inputs/DM1_production/oneoff/`). It passes the per-run
+      entropy checks: largest batch deviation 3.26 sd (batch 111), drift z −2.45, no library
+      problem. k 1.33231 ± 0.00032 against 1.33299 ± 0.00029, a difference of 1.57 combined
+      sigma. The 5.501 sd batch belongs to the seed, not to the state or the model.
   - A first full check also failed `A16_prod_tf2500_tm500_rho0.5_b0`: its `summary.h5` copy
     was truncated by two `rsync` processes writing at once. Copied again, its SHA-256 equals
     the server's, and the run passes.
