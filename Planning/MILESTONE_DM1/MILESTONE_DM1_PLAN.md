@@ -179,8 +179,9 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
   engine evaluates the radial reflector at the bypass channel state, the bottom at the inlet
   and the top at the outlet (TM §18.1).
 - Each model extends to the vessel and ends in vacuum (R4); the reflector node is one engine
-  node wide next to the fuel. The axial node heights of the top and bottom reflectors are those
-  of the milestone 2 axial mesh, fixed with that milestone before the DM1.6 contract freezes.
+  node wide next to the fuel. The top and bottom reflector nodes are 21.50364 cm high (one
+  assembly pitch), the reflector layers of the BEAVRS axial mesh (the Captain's decision of
+  2026-12-23, milestone 2 plan §3 2.8).
 - **Full-core radial check (R1).** One two-dimensional full-core run at the nominal state with
   node-wise tallies in every reflector position: each position's data against the model that
   serves it. Reported for milestone 2; not a pass/fail check.
@@ -653,7 +654,7 @@ updated.
 |---|---|---|
 | Banyan time is shared and the production takes about 10.8 days | Late library for milestone 2 | Coarse tier first; resumable runner with deadline guard |
 | The thermal net current at a radial reflector's outer face points inward | Negative group-2 albedo; the engine's boundary condition may not accept it (TM §4.2) | Measured in DM1.6 before the runs; options (two reflector nodes, albedo matrix) to the Captain |
-| The milestone 2 axial mesh is not fixed when DM1.6 freezes | Top and bottom node heights unknown | Fix them with milestone 2 first |
+| The milestone 2 axial mesh is not fixed when DM1.6 freezes | Top and bottom node heights unknown | Resolved 2026-12-23: the BEAVRS axial mesh, reflector layers 21.50364 cm |
 | Library file size | May not fit the repository | Decision at DM1.5 (§1.3) |
 | ENDF/B-VII.1 yields not available | Mixed-library yields | JEFF-4.0 fallback, reported in provenance |
 | β_eff per group carries 2–8 % noise per state (A7) | Noisy kinetics data | Accepted with A7; the total β_eff is at about 1.25 % |
@@ -678,3 +679,4 @@ updated.
 | 2026-12-15 | The Captain decides where the production library lives: Zenodo, CC-BY-4.0, a record of its own; nothing uploaded, library or statepoints, until she ships a real production version (§1.3). |
 | 2026-12-15 | DM1.5 started; its contract frozen (§6): the `production` campaign with its coarse tier and required pin, the per-run check, the writer change with a purpose filter, the development library rewritten. The orientation check replaces the bound rms ≤ 1.2 written earlier that day, which eight-fold symmetric compositions fail (§6 DM1.5, L1 in §4.2); library contract §7.5 defines the writer report's strip z. |
 | 2026-12-23 | The Captain decides the one failing production run, `C31_prod_tf1200_tm294_rho0.6_b0`: its one-off rerun with seed 314159265 replaces it, as a seed override and an adopted run, adopted once the campaign is complete (§6 DM1.5, acceptance first item). |
+| 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): the top and bottom reflector nodes are one assembly pitch high, 21.50364 cm (§3.1); the risk of §10 resolved. |

@@ -844,9 +844,19 @@ library as a code-path exercise: a recorded run with its convergence state, no g
 
 **State.** Not started. Needs DM1 closed, the DM2 node references and ANSI/ANS-19.6.1 (§1.3).
 
-**Builds.** The BEAVRS inputs on the production library with the reflector models: the axial
-mesh puts the fully inserted tip on a node boundary, so that the bank worths of §5 carry no
-cusping error; hot zero power at 25 MWth, inlet 560 °F, 61.5e6 kg/h with 5 % bypass (BEAVRS
+**Builds.** The BEAVRS inputs on the production library with the reflector models, on the
+BEAVRS axial mesh (DEFINITIONS; the Captain's decision of 2026-12-23): a bottom reflector layer
+of 21.50364 cm from 15.24436 cm in the BEAVRS frame, the `z_minus` face of the input; heated
+layers of 5.08 cm, 5 × 20.32 cm and 13 × 19.92923 cm over the active fuel 36.748–402.508 cm; a
+top reflector layer of 21.50364 cm. The fully inserted tip (41.828 cm) and the Ag-In-Cd/B₄C
+interface at full insertion (143.428 cm) lie on layer boundaries, so the fully inserted bank
+worths of §5 carry no cusping error; in the input frame the tip at step 0 is at 26.58364 cm,
+with 1.58193 cm per step, 228 steps and absorber zones of 101.6 cm (Ag-In-Cd) and 259.08 cm
+(B₄C). Partial insertions are not on boundaries: bank D at step 213 (hot zero power) puts the
+tip at 0.19 and at step 207 (hot full power) at 0.67 of layer 18 from its bottom, with the
+cusping error of Proposal 3. Grid 8 (centre 413.485 cm) lies above the fuel and drops out of
+the heated layers. The 5.08 cm layer carries the noisiest DM2 node references. Hot zero power
+at 25 MWth, inlet 560 °F, 61.5e6 kg/h with 5 % bypass (BEAVRS
 Table 21), xenon and samarium none (TM §10.5); hot full power at the Table 25 point of
 Proposal 1. The core map uses the library frame (library contract §7.5): BEAVRS row 1 at y+
 (north), column R at x− (west); each 6- and 15-absorber position names the rotated
@@ -1025,6 +1035,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-18 | 2.7 re-review of `f9dba9a`: both reviewers approve, no new finding. |
 | 2026-12-18 | 2.7 implementation-time finding, reported to the Captain: in an exactly critical multi-node medium with reflective faces, NEM and the hybrid kernel converge to a neutral flux tilt (2 × 2 × 2 nodes: about 3 % linear, k unchanged within 4.5e-11; with poison option none and with the boron search alone as well; finite differences flat). It predates 2.7 and is the root of the ANM exclusion of 2026-12-17; the 2.7 infinite medium is one node, which has no such mode (BENCHMARKS, Equilibrium xenon and samarium). No tolerance changed; a finite core has no neutral mode, so no core result is affected [INFERENCE]. |
 | 2026-12-18 | 2.7 closed: both reviewers approved `f9dba9a`; physics suite 32/32 on `f9dba9a` (the coupled and stated drivers and the cross sections changed, which every physics case runs, so the whole label); local CI change selection since `14eaea9` passed all 14 steps (`CURRENT_PROJECT_STATE.md` §3). Contract text amended at close: §3 2.7 Contract, the order of the boron step and the poison update and `classify_run` unchanged; TM §10.2 *When* states the order. Proposal 1 and the §1.3 rows due at the 2.7 close presented to the Captain. |
+| 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): reflector layers one assembly pitch high and 19 heated layers with the fully inserted tip and the absorber interface on layer boundaries (§3 2.8 Builds). It is also the DM2 tally mesh and fixes the DM1.6 top and bottom reflector node heights. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
