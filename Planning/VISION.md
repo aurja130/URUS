@@ -151,3 +151,6 @@ rejected when it is read.
   HDF5 C++ API.
 - BWR cores, once the core components are built and PWRs are handled properly
   (proposal recorded 2026-11-26, Project plan §6 P9): in scope later or not?
+- Plant systems around the core (pressurizer, steam generator secondary side, separate
+  loops, automatic control and trips), once the core simulator is finished (proposal
+  recorded 2026-12-25, Project plan §6 P10): in scope later or not?
