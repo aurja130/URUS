@@ -82,6 +82,21 @@ CoreChannels three_heated_channels(double core_flow_kg_per_s) {
                      core_flow_kg_per_s);
 }
 
+// The heated channels of the thread tests: more channels than threads, each with its own power.
+CoreChannels many_heated_channels() {
+    constexpr std::size_t channel_count = 23;
+    std::vector<ChannelHeat> heat;
+    heat.reserve(channel_count);
+    double cell_power_w = 4.0e5;
+    for (std::size_t i = 0; i < channel_count; ++i) {
+        heat.push_back(uniform_wall_heat(cells_per_channel, cell_power_w));
+        cell_power_w += 3.0e4;
+    }
+    const std::vector<ChannelDescription> channels(
+        channel_count, make_channel(0.215, cells_per_channel, cell_height_m));
+    return make_core(channels, std::move(heat), 100.0 * static_cast<double>(channel_count));
+}
+
 // Verification tolerances: the pressure sweep and the flow iteration both to 1e-12.
 //
 // The spread after the last Newton step is the residual of the pressure drop equation at the
@@ -360,17 +375,6 @@ TEST(FlowDistributionTest, BypassChannelErrorIsPrefixedWithBypass) {
     EXPECT_EQ(result.error().message.rfind("bypass: ", 0), 0U) << result.error().message;
 }
 
-// The heated channels of the thread tests: more channels than threads, each with its own power.
-CoreChannels many_heated_channels() {
-    std::vector<ChannelHeat> heat;
-    for (int i = 0; i < 23; ++i) {
-        heat.push_back(uniform_wall_heat(cells_per_channel, 4.0e5 + (3.0e4 * i)));
-    }
-    const std::vector<ChannelDescription> channels(
-        heat.size(), make_channel(0.215, cells_per_channel, cell_height_m));
-    return make_core(channels, std::move(heat), 100.0 * static_cast<double>(channels.size()));
-}
-
 TEST(FlowDistributionTest, ResultIsBitIdenticalForEveryThreadCount) {
     const CoreChannels core = many_heated_channels();
     for (const InletFlowSplit split :
@@ -398,11 +402,13 @@ TEST(FlowDistributionTest, ResultIsBitIdenticalForEveryThreadCount) {
     }
 }
 
-// Two channels fail; the error is the lower one's whichever thread meets its failure first.
+// Two channels fail: channel 7 at once, on the length of its heat, and channel 2 only after its
+// sweep has reached the top cell, whose heat takes the coolant past saturated steam. The error is
+// channel 2's although channel 7 finishes first.
 TEST(FlowDistributionTest, TheLowestFailingChannelIsReportedForEveryThreadCount) {
     CoreChannels core = many_heated_channels();
     core.heat[7] = uniform_wall_heat(3, 5.0e5);
-    core.heat[2] = uniform_wall_heat(2, 5.0e5);
+    core.heat[2].wall_heat_w.back() = 1.0e9;
     const auto serial = distribute_flow(core);
     ASSERT_FALSE(serial.has_value());
     EXPECT_TRUE(serial.error().message.starts_with("channel 2: ")) << serial.error().message;
