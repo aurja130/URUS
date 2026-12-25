@@ -104,13 +104,13 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | Flow correlations outside their range (raised 2026-12-05) | Scope 2 | Done 2026-12-05: evaluated as written and counted, as CTF and RELAP5 do (plan §2; §8.1 MC-3, MC-4) |
 | 2 | Obtain | MATPRO Zircaloy conductivity | Scope 3 | Done 2026-12-05: c₁ = 2.09e-2 confirmed, MATPRO-11 and NUREG/CR-5273 Vol. 4, in `Resources/th/` |
 | 2 | Approve data | BEAVRS fuel rod data (gap conductance, pellet density); proposed in the draft plan | Scope 3 | Done 2026-12-06: radii 0.39218, 0.40005, 0.45720 cm; pellet densities 10.31341, 10.29748, 10.30166 g/cm³ (porosity 0.0600, 0.0614, 0.0610 against 10.97 g/cm³); gap conductance 1e4 W m⁻² K⁻¹, the PARCS default, MC-9 (milestone 2 plan §1.3, §8.1) |
-| 2 | Obtain | ANSI/ANS-19.6.1 acceptance criteria; proposed in the draft plan | Close | Open |
-| 2 | Run | Single-assembly depletion runs to the end of cycle 1, for the burnup bias and as the first step of Project plan P11 | Start of 2.8 | Decided 2026-12-25; run list, nuclide set and compute estimate to be presented |
+| 2 | Obtain | Startup-test acceptance criteria | Start of 2.8 | Found 2026-12-25, awaiting the Captain's approval of the sources: NRC startup reports, free of charge: South Texas Project Unit 2 Cycle 10 (ML030700584, Attachment A items II–IV), Comanche Peak Unit 1 Cycle 10 (ML030420421, §3.4), Framatome BAW-10242(NP) (ML032260113, test criteria table), in place of the paywalled ANSI/ANS-19.6.1; values as planned |
+| 2 | Run | Single-assembly depletion runs for the burnup bias | — | Deferred 2026-12-25 to Project plan P11, after the core simulator is finished |
 | 2 | Decide | Plan Proposal 5: the coupled convergence test also tests the Doppler temperature | Start of 2.4 | Done 2026-12-06: adopted |
 | 2 | Decide | Plan Proposal 4: the second core | Start of 2.4 | Done 2026-12-06: adopted (development-library subset and a made-up reflector until DM1.6 closes) |
 | 2 | Decide | Plan Proposal 3: source of the flux-weighting factor | Start of 2.5 | Done 2026-12-07: adopted with one constant α per absorber zone and group from the input, default 1, no α(ζ) table |
 | 2 | Decide | Plan Proposal 2: build 2.6 and 2.7 before DM1 closes | Start of 2.6 | Done 2026-12-17: adopted (Project plan §3 Milestone 2 Prerequisites changed) |
-| 2 | Decide | Plan Proposal 1: hot full power boron reference | Close of 2.7 (held until then, 2026-12-18) | Done 2026-12-25: adopted with the computed burnup bias, the depletion runs extended to the end of cycle 1 |
+| 2 | Decide | Plan Proposal 1: hot full power boron reference | Close of 2.7 (held until then, 2026-12-18) | Done 2026-12-25: adopted with the estimated burnup bias, ±90 ppm, indicative |
 | 2 | Decide | Second-core poison data (raised at the 2.7 freeze) | Start of 2.7 | Done 2026-12-18: Option A, the library writer's subset carries the poison data, regenerated from the development library with the existing data bit-identical |
 | 2 | Decide | Pure ANM left out of the infinite-medium cases (raised 2026-12-17) | Start of 2.7 | Done 2026-12-18: accepted (plan §9) |
 | 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Open |
