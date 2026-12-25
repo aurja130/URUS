@@ -142,8 +142,8 @@ scope item 6 (boron axis, xenon data, reflectors, rodded compositions) and the D
 references before close."
 
 **State.** Started 2026-12-01; milestone 2 plan approved 2026-12-01 (`MILESTONE_2/MILESTONE_2_PLAN.md`,
-sub-milestones 2.1–2.8). 2.1–2.5 done; Proposals 2–5 adopted, Proposal 1 open until the start
-of 2.8. 2.6 is next.
+sub-milestones 2.1–2.8). 2.1–2.7 done; Proposals 2–5 adopted, Proposal 1 open until the start
+of 2.8. 2.8 waits for DM1 and DM2.
 
 ### Milestone 3 · Kinetics
 

@@ -1,0 +1,149 @@
+# Data milestone DM2 Plan · Full-core references
+
+**Status.** Draft for the Captain's approval, written 2026-12-25. She started DM2 that day and
+allowed its smoke runs on the laptop; the code of DM2.1 is built ahead of the approval on that
+word. No run starts on banyan before she approves the run list (§2.2) and grants the time.
+
+**Outcome** (Project plan §4). Full-core OpenMC solutions of BEAVRS at uniform library states,
+with node and pin fission-rate tallies and their standard deviations, in a reference file the
+verification tests read: the [full-core reference contract](../../docs/contracts/full_core_reference.md).
+Work happens in `external/BEAVRS_minimal`, then a pointer update here.
+
+**Closes on** (Project plan §4, made precise in §2.3 and §4). The standard deviations meet the
+targets; the octant symmetry of the node powers holds within the reported standard deviations.
+
+| Sub-milestone | The Captain can then | Concept nodes it builds |
+|---|---|---|
+| DM2.1 Models, campaign and reference writer | See the whole chain work on smoke runs, and approve the run list | `FullCoreReference` |
+| DM2.2 Runs and reference file | Compare the nodal results with Monte Carlo solutions free of measurement uncertainty | `FullCoreReference` |
+
+## 1. What the reference contains, and what it leaves out
+
+The reference checks the nodal method, so the model shares the approximations of the nodal data
+it is compared with. A difference then comes from homogenization and the nodal solution, not from
+geometry the library never saw.
+
+| Feature | In the reference | Why |
+|---|---|---|
+| Instrument tubes | None | The lattice library has none. BEAVRS's 58 tubes also break the core's octant symmetry, which DM2 closes on |
+| Spacer grids 1–7, over the active fuel | None in the two main cases; kept in the optional third (§2.2) | The lattice slice lies between two grids, so the library has no grids |
+| Grid 8, above the fuel | Kept | The top reflector model holds it (DM1 plan §3.1) |
+| Rods | At 228 steps when out, at 0 when in; the builder's full rod | The library's rod states. Withdrawn rods stand in the top reflector of the rodded positions, which the top reflector data leave out (DM1 plan §6 DM1.6), and their steel tips fill the guide tubes of the top 1.87 cm of fuel in 53 assemblies, where the library has water: known differences |
+| Vessel, barrel, baffle, neutron shield, nozzles | The builder's core, vacuum at the vessel and at 0 and 460 cm | As built |
+| Temperatures and density | Uniform; no feedback | The nodal run states the same uniform state |
+
+## 2. Runs
+
+### 2.1 State
+
+Fuel 600 K, moderator 550 K, 0.8 g/cm³, 975 ppm: close to hot zero power, and a node of the
+production grid and, but for the fuel temperature the reflector data do not depend on, of the
+reflector grid. The comparison carries no interpolation error.
+
+### 2.2 Run list (for approval)
+
+| Campaign | Case | Runs | What it is for |
+|---|---|---|---|
+| `reference` | `core-aro`: all rods out | 8 | Node powers, pin powers and eigenvalue without rods |
+| `reference` | `core-d-in`: bank D fully inserted | 8 | The same with five rodded assemblies; the bank worth |
+| `reference-grids` (optional) | `core-aro-grids`: all rods out, spacer grids as built | 8 | The effect of the grids the library leaves out, the part of a later difference from the plant that no nodal method can remove |
+
+A hot-full-power-like state is not included: without feedback in OpenMC it tests the same method
+at another table point.
+
+Each run: 1,000,000 particles, 400 inactive and 500 active batches, statepoints at batches 650
+and 900. The runs of a case differ in their seed alone.
+
+### 2.3 Statistics
+
+In a core this size successive batches are correlated, so the standard deviation within one run
+is too small. Every standard deviation of the reference file is therefore that of the mean of the
+eight runs, from their spread. Proposed targets, fixed with the approval:
+
+| Quantity | Target | Reason |
+|---|---|---|
+| k_eff | 5 pcm | Small against the proposed 300 pcm tolerance (milestone 2 plan §5) |
+| Assembly power, rms | 0.3 % | Small against the proposed 2 % rms |
+| Node power, rms, without the 5.08 cm layer | 1 % | Node errors of a few percent are visible [INFERENCE] |
+| Pin power per layer, rms | 3 % | Pin comparisons sum over layers or octants [INFERENCE] |
+
+Scaled from the smoke runs (32,000 active histories per case, §5 DM2.1) with the square root of
+the histories, a case gives 2 pcm, 0.05 % and 0.16 % for the first three. Batch correlation and the
+unconverged smoke source are not in that scaling, so whether the runs reach the targets is an
+inference until the first case is done. If a target is missed, more seeds are added; no run is thrown away.
+
+### 2.4 Machine time
+
+[INFERENCE, from the campaign's planning rate of 15,000 active histories per second on 16 threads
+of banyan, inactive batches three times faster:] about 11.7 hours for one run on 16 threads. The
+machine holds 24 such runners, so all 24 runs, or the 16 of the main campaign, end together in
+about 12 hours. The pin tally's cost at full statistics is not measured.
+
+### 2.5 Order and pin
+
+After DM1.6, on the same machine. The pin is DM1's (DM1 plan §2.4) with its own model commit,
+`REFERENCE_MODEL_COMMIT`, recorded 2026-12-25 after review as submodule `889cf9f`. The runner
+refuses a real run on other model files.
+
+## 3. Reference file
+
+The [full-core reference contract](../../docs/contracts/full_core_reference.md) fixes layout,
+units and normalization.
+
+## 4. Checks
+
+| Check | What | Tolerance and why |
+|---|---|---|
+| Identity | Every run of the campaign present, its record equal to the run list, its statepoints equal to their SHA-256, one pin, with the required OpenMC package, environment and nuclear data | Exact; otherwise no file is written. The model files are checked by the runner, which refuses to start on others than `REFERENCE_MODEL_COMMIT`'s |
+| Pin sum | The pin cells of a node sum to the node, fission and fission energy | 1e-9 relative: the cells fill the node and score the same tracks |
+| Nothing outside the fuel | Fission in the radial reflector nodes, the guide tubes and the axial reflector nodes | Exactly 0, except 1e-12 of the core's in the axial reflector, which shares a plane with the fuel and scores round-off tracks across it (2e-18 in the smoke runs) |
+| Statistics | §2.3 | The targets |
+| Source convergence | Per case, the change of the source entropy and of the axial offset between the two halves of the active batches, as a t value over the eight runs | \|t\| ≤ 5: about 0.2 % by chance at 7 degrees of freedom. The spread between runs carries the batch correlation, which DM1's per-run drift z only estimates |
+| Octant symmetry | A randomization test on the node powers: each run's field is as likely as any of its eight images, so the mean field's asymmetry is compared with its values under 4,999 random choices of image per run | p ≥ 0.01. Exact whatever the correlation between nodes, which a z test per node would need to know |
+
+A failed check is recorded in the file and goes to the Captain; the runs are kept.
+
+## 5. Sub-milestones
+
+### DM2.1 Models, campaign and reference writer
+
+- **Builds.** `dm1_sizing/reference_model.py` (the three cases, the `nodes` and `pins` tallies on
+  the BEAVRS axial mesh), the `reference` and `reference-grids` campaigns with their pin,
+  `dm1_sizing/reference_writer.py` (the file, the checks of §4, the report).
+- **Non-goals.** Engine inputs and the comparison itself (milestone 2, 2.8); pin power
+  reconstruction (milestone 5); diffusion data from the full core.
+- **Acceptance.** Tests pass; smoke runs of every case go through the writer; a reviewer approves.
+- **State.** Built and reviewed 2026-12-25. The 24 smoke runs (2,000 particles × 12 batches,
+  laptop, OpenMC 0.15.4-dev94, ENDF/B-VII.1) finish and go through the writer; their statistics
+  and drift checks fail, as they must at that size, and their values are not data. A separate run
+  with two statepoints exercised the half-batch comparison. Closes with the Captain's approval of
+  this plan.
+- **Review ledger.** Two reviewers, 2026-12-25; the model reviewer approved.
+
+| ID | Finding | Correction | Status |
+|---|---|---|---|
+| W-B1 (blocker) | `node_flux` held the thermal group first; the contract puts the fast group first | Groups reversed where the tally is read; regression test on the order of OpenMC's own filter bins, unequal groups in the flux test | Fixed |
+| W-N1 | Fission in the axial reflector unchecked | Checked against round-off (§4) | Fixed |
+| W-N2 | An unreadable file exited 1, the status of a written file | Exit 2, tested | Fixed |
+| W-N3 | The writer does not compare the model commit | §4 states the runner's check | Fixed in text |
+| M-N1 | Steel tips of withdrawn rods in the top fuel layer | §1 | Fixed in text |
+
+### DM2.2 Runs and reference file
+
+- **Acceptance.** The checks of §4 pass on every case, or the Captain has decided on each one that
+  fails; the file's SHA-256 and size are recorded in the submodule.
+- **State.** Not started. Needs the approval of §2, machine time, and DM1.6 done on banyan.
+
+## 6. Risks
+
+| Risk | Consequence | Response |
+|---|---|---|
+| The source is not converged after 400 inactive batches | Biased powers | The source convergence check; more inactive batches and a rerun, to the Captain |
+| The full-core tallies run slower than the planning rate | Longer campaign | The first case shows the rate; the runner resumes |
+| The reference leaves out grids and instrument tubes | Not a prediction of the plant | Stated in the file; the plant comparison is milestone 2's own validation |
+
+## 7. Changes
+
+| Date | Change |
+|---|---|
+| 2026-12-25 | First draft, for the Captain's approval. |

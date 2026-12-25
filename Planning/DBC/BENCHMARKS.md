@@ -179,7 +179,7 @@ Since 2026-12-07 the zero-power, consistency, iteration-independence and second-
 
 ## Full-core OpenMC reference at library states
 **Concepts:** `FullCoreReference`, `CrossSectionModel`, `NodalKernels`
-**Comments:** 2026-11-16, orchestrator: the present library comes from these runs (TM §19.3); the nodal solution at a library state must reproduce their node powers and eigenvalue.
+**Comments:** 2026-11-16, orchestrator: the present library comes from these runs (TM §19.3); the nodal solution at a library state must reproduce their node powers and eigenvalue. 2026-12-25, orchestrator: the reference becomes the reference cases of the DM2 plan (all rods out, bank D inserted; 600 K, 550 K, 0.8 g/cm³, 975 ppm), generated without instrument tubes and without spacer grids over the fuel as the library is; their runs wait for the Captain's approval and machine time. Not run yet.
 **Reference:** Full-core OpenMC eigenvalue and node-wise tallies at the same state.
 **Tolerance:** **Open:** set from the tally standard deviations and the homogenization error once lattice data exist; with full-core data both errors are small, so this checks the solver more than the method.
 
