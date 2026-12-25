@@ -115,7 +115,7 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
   laptop, OpenMC 0.15.4-dev94, ENDF/B-VII.1) finish and go through the writer; their statistics
   and drift checks fail, as they must at that size, and their values are not data. A separate run
   with two statepoints exercised the half-batch comparison. The Captain approved this
-  plan 2026-12-25; closes when the local CI passes.
+  plan 2026-12-25; done 2026-12-25 (`CURRENT_PROJECT_STATE.md` §3).
 - **Review ledger.** Two reviewers, 2026-12-25; the model reviewer approved.
 
 | ID | Finding | Correction | Status |
