@@ -948,9 +948,28 @@ result of DM1.6 or DM2; every run is a code-path exercise.
   (clang-tidy in the local CI).
 
 - **For 2.8.**
-  - The worth of all nine banks came out 10 % below OpenMC in the check of the core map
-    (BENCHMARKS, Full-core OpenMC reference). The tolerance on the plant's total is ±10 %, so look
-    here first if the bank worths fail: reflector data, then the rodded compositions.
+  - Bank worths will come out low with single-assembly rodded data. Diagnosed 2026-12-25 on the
+    full-core runs of the present library's sweep (JEFF-4.0; BENCHMARKS, Full-core OpenMC
+    reference), at 600 K, 560 K and 0.752 g/cm³: all nine banks 8013 pcm against 8951 ± 59.
+
+    | Change to the input | Worth (pcm) |
+    |---|---|
+    | None (coarse production library, made-up reflector) | 8013 |
+    | Seven other made-up reflectors | 7816–8078 |
+    | Four nodes per assembly | 7975 |
+    | Cross sections of the full core in every assembly | 8143 |
+    | Unit discontinuity factors | 8469 |
+    | Both | 8605 |
+
+    So neither the reflector nor the mesh explains it. Factors from an infinite rodded lattice
+    (thermal 1.3) account for about 460 pcm and the fast spectrum of a rodded assembly among
+    unrodded ones (Σa1 3–5 %, Σ12 3–6 % higher than in the lattice) for about 130; about 350 are
+    unexplained. The deficit is 9 to 12 % at the hot states and 16 to 19 % at 293 K. NUREG Table 3-8
+    shows the same against the plant: PARCS with 238-group data gives the seven banks 5647 pcm
+    against 6042, bank A 374 against 548 and bank SE 342 against 461; the exercise above gave 5451,
+    394 and 300. Unit factors are not a remedy, only a cancellation. If the worths fail, the options
+    go to the Captain; one is rodded compositions from a model of a rodded assembly among unrodded
+    ones, which needs new OpenMC runs.
   - A coupled BEAVRS run takes 20 to 25 s, nearly all of it in the coolant channels, which run on
     one thread; without feedback it takes 0.3 s.
 
