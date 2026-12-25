@@ -1,8 +1,8 @@
 # Data milestone DM2 Plan · Full-core references
 
-**Status.** Draft for the Captain's approval, written 2026-12-25. She started DM2 that day and
-allowed its smoke runs on the laptop; the code of DM2.1 is built ahead of the approval on that
-word. No run starts on banyan before she approves the run list (§2.2) and grants the time.
+**Status.** Approved by the Captain, 2026-12-25, with the `reference` run list (§2.2) and the
+statistics targets (§2.3). Whether the optional `reference-grids` campaign runs is still hers to
+say. The runs start on banyan after DM1.6.
 
 **Outcome** (Project plan §4). Full-core OpenMC solutions of BEAVRS at uniform library states,
 with node and pin fission-rate tallies and their standard deviations, in a reference file the
@@ -40,7 +40,7 @@ Fuel 600 K, moderator 550 K, 0.8 g/cm³, 975 ppm: close to hot zero power, and a
 production grid and, but for the fuel temperature the reflector data do not depend on, of the
 reflector grid. The comparison carries no interpolation error.
 
-### 2.2 Run list (for approval)
+### 2.2 Run list (approved 2026-12-25; `reference-grids` open)
 
 | Campaign | Case | Runs | What it is for |
 |---|---|---|---|
@@ -58,7 +58,7 @@ and 900. The runs of a case differ in their seed alone.
 
 In a core this size successive batches are correlated, so the standard deviation within one run
 is too small. Every standard deviation of the reference file is therefore that of the mean of the
-eight runs, from their spread. Proposed targets, fixed with the approval:
+eight runs, from their spread. Targets, approved 2026-12-25:
 
 | Quantity | Target | Reason |
 |---|---|---|
@@ -116,8 +116,8 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 - **State.** Built and reviewed 2026-12-25. The 24 smoke runs (2,000 particles × 12 batches,
   laptop, OpenMC 0.15.4-dev94, ENDF/B-VII.1) finish and go through the writer; their statistics
   and drift checks fail, as they must at that size, and their values are not data. A separate run
-  with two statepoints exercised the half-batch comparison. Closes with the Captain's approval of
-  this plan.
+  with two statepoints exercised the half-batch comparison. The Captain approved this
+  plan 2026-12-25; closes when the local CI passes.
 - **Review ledger.** Two reviewers, 2026-12-25; the model reviewer approved.
 
 | ID | Finding | Correction | Status |
@@ -132,7 +132,7 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 
 - **Acceptance.** The checks of §4 pass on every case, or the Captain has decided on each one that
   fails; the file's SHA-256 and size are recorded in the submodule.
-- **State.** Not started. Needs the approval of §2, machine time, and DM1.6 done on banyan.
+- **State.** Not started. Needs DM1.6 done on banyan.
 
 ## 6. Risks
 
@@ -147,3 +147,4 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 | Date | Change |
 |---|---|
 | 2026-12-25 | First draft, for the Captain's approval. |
+| 2026-12-25 | Approved by the Captain; the optional `reference-grids` campaign stays open. |
