@@ -4,6 +4,7 @@
 
 #include "nts/th/flow_distribution.hpp"
 
+#include "nts/common/parallel.hpp"
 #include "nts/th/coolant_channel.hpp"
 
 #include <algorithm>
@@ -88,20 +89,47 @@ std::expected<ChannelSolution, ChannelError> solve_core_channel(const CoreChanne
     return solved;
 }
 
-// Every core channel at its own mass flow, in index order.
+// Every core channel at its own mass flow. Each result is stored at its channel's index, so the
+// error returned is the first in index order whichever thread met one first.
 std::expected<std::vector<ChannelSolution>, ChannelError>
 solve_core_channels(const CoreChannels& core, const ChannelOptions& options,
-                    const std::vector<double>& mass_flows_kg_per_s) {
-    std::vector<ChannelSolution> solutions;
-    solutions.reserve(mass_flows_kg_per_s.size());
-    for (std::size_t i = 0; i < mass_flows_kg_per_s.size(); ++i) {
-        auto solved = solve_core_channel(core, options, i, mass_flows_kg_per_s[i]);
-        if (!solved) {
-            return std::unexpected(std::move(solved.error()));
+                    const std::vector<double>& mass_flows_kg_per_s,
+                    const Parallelism& parallelism) {
+    const std::size_t count = mass_flows_kg_per_s.size();
+    std::vector<std::expected<ChannelSolution, ChannelError>> solved(count);
+    for_each_range(parallelism, count, channel_block_size, [&](BlockRange range) {
+        for (std::size_t i = range.begin; i < range.end; ++i) {
+            solved[i] = solve_core_channel(core, options, i, mass_flows_kg_per_s[i]);
         }
-        solutions.push_back(std::move(*solved));
+    });
+    std::vector<ChannelSolution> solutions;
+    solutions.reserve(count);
+    for (std::expected<ChannelSolution, ChannelError>& channel : solved) {
+        if (!channel) {
+            return std::unexpected(std::move(channel.error()));
+        }
+        solutions.push_back(std::move(*channel));
     }
     return solutions;
+}
+
+// Δp_i(W_i (1 + δ)) of every core channel, stored at its index.
+std::vector<std::expected<double, ChannelError>>
+perturbed_pressure_drops(const CoreChannels& core, const FlowDistributionOptions& options,
+                         const std::vector<double>& mass_flows_kg_per_s,
+                         const Parallelism& parallelism) {
+    const std::size_t count = mass_flows_kg_per_s.size();
+    std::vector<std::expected<double, ChannelError>> drops_pa(count);
+    for_each_range(parallelism, count, channel_block_size, [&](BlockRange range) {
+        for (std::size_t i = range.begin; i < range.end; ++i) {
+            const double flow_kg_per_s = mass_flows_kg_per_s[i] * (1.0 + options.derivative_step);
+            drops_pa[i] = solve_core_channel(core, options.channel, i, flow_kg_per_s)
+                              .transform([](const ChannelSolution& solution) {
+                                  return solution.pressure_drop_pa;
+                              });
+        }
+    });
+    return drops_pa;
 }
 
 // max_i |Δp_i − Δp_c| / |Δp_c| over the core channel solutions.
@@ -146,9 +174,9 @@ double flow_weighted_pressure_drop(const std::vector<double>& mass_flows_kg_per_
 // Uniform inlet flow: W_i ∝ A_i, one solve per channel, no iteration.
 std::expected<FlowDistributionSolution, ChannelError>
 distribute_uniform(const CoreChannels& core, const ChannelOptions& channel_options,
-                   double core_flow_kg_per_s) {
+                   double core_flow_kg_per_s, const Parallelism& parallelism) {
     std::vector<double> flows = area_weighted_flows(core, core_flow_kg_per_s);
-    auto solved = solve_core_channels(core, channel_options, flows);
+    auto solved = solve_core_channels(core, channel_options, flows, parallelism);
     if (!solved) {
         return std::unexpected(std::move(solved.error()));
     }
@@ -165,9 +193,10 @@ distribute_uniform(const CoreChannels& core, const ChannelOptions& channel_optio
 // channel solutions are always those at `flows`.
 std::expected<FlowDistributionSolution, ChannelError>
 distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionOptions& options,
-                               double core_flow_kg_per_s, std::vector<double> flows) {
+                               double core_flow_kg_per_s, std::vector<double> flows,
+                               const Parallelism& parallelism) {
     const std::size_t count = flows.size();
-    auto initial = solve_core_channels(core, options.channel, flows);
+    auto initial = solve_core_channels(core, options.channel, flows, parallelism);
     if (!initial) {
         return std::unexpected(std::move(initial.error()));
     }
@@ -179,20 +208,19 @@ distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionO
     for (;;) {
         ++iterations;
 
+        std::vector<std::expected<double, ChannelError>> perturbed_pa =
+            perturbed_pressure_drops(core, options, flows, parallelism);
         // d_i = [Δp_i(W_i (1 + δ)) − Δp_i(W_i)] / (δ W_i) and r_i = Δp_i − Δp_c.
         std::vector<double> derivative_pa_s_per_kg(count);
         std::vector<double> residual_pa(count);
         double sum_inverse_derivative = 0.0;
         double sum_residual_over_derivative = 0.0;
         for (std::size_t i = 0; i < count; ++i) {
-            const double perturbed_flow_kg_per_s = flows[i] * (1.0 + options.derivative_step);
-            auto perturbed = solve_core_channel(core, options.channel, i, perturbed_flow_kg_per_s);
-            if (!perturbed) {
-                return std::unexpected(std::move(perturbed.error()));
+            if (!perturbed_pa[i]) {
+                return std::unexpected(std::move(perturbed_pa[i].error()));
             }
-            const double derivative =
-                (perturbed->pressure_drop_pa - solutions[i].pressure_drop_pa) /
-                (options.derivative_step * flows[i]);
+            const double derivative = (*perturbed_pa[i] - solutions[i].pressure_drop_pa) /
+                                      (options.derivative_step * flows[i]);
             if (!(derivative > 0.0)) {
                 return std::unexpected(ChannelError{
                     .kind = ChannelErrorKind::not_converged,
@@ -248,7 +276,7 @@ distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionO
                                        iterations, last_relative_change),
             });
         }
-        auto resolved = solve_core_channels(core, options.channel, flows);
+        auto resolved = solve_core_channels(core, options.channel, flows, parallelism);
         if (!resolved) {
             return std::unexpected(std::move(resolved.error()));
         }
@@ -256,7 +284,7 @@ distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionO
     }
 
     // Final solves at the converged flows, so that the returned solutions match them.
-    auto final_solutions = solve_core_channels(core, options.channel, flows);
+    auto final_solutions = solve_core_channels(core, options.channel, flows, parallelism);
     if (!final_solutions) {
         return std::unexpected(std::move(final_solutions.error()));
     }
@@ -273,7 +301,8 @@ distribute_equal_pressure_drop(const CoreChannels& core, const FlowDistributionO
 } // namespace
 
 std::expected<FlowDistributionSolution, ChannelError>
-distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options) {
+distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options,
+                const Parallelism& parallelism) {
     if (auto error = validate(core, options)) {
         return std::unexpected(std::move(*error));
     }
@@ -295,11 +324,11 @@ distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options
         bypass = std::move(*solved);
     }
 
-    auto split =
-        options.split == InletFlowSplit::uniform_mass_flux
-            ? distribute_uniform(core, options.channel, core_flow_kg_per_s)
-            : distribute_equal_pressure_drop(core, options, core_flow_kg_per_s,
-                                             area_weighted_flows(core, core_flow_kg_per_s));
+    auto split = options.split == InletFlowSplit::uniform_mass_flux
+                     ? distribute_uniform(core, options.channel, core_flow_kg_per_s, parallelism)
+                     : distribute_equal_pressure_drop(core, options, core_flow_kg_per_s,
+                                                      area_weighted_flows(core, core_flow_kg_per_s),
+                                                      parallelism);
     if (!split) {
         return std::unexpected(std::move(split.error()));
     }

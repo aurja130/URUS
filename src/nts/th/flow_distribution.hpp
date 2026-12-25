@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "nts/common/parallel.hpp"
 #include "nts/th/coolant_channel.hpp"
 
 #include <cstdint>
@@ -63,8 +64,11 @@ struct FlowDistributionSolution {
 // forward difference, r_i = Δp_i − Δp_c, s = (1 − f_b) W_core − Σ W_i,
 // ΔΔp_c = (s + Σ r_i/d_i) / Σ(1/d_i), ΔW_i = (ΔΔp_c − r_i)/d_i; stops on the flow tolerance,
 // then solves every channel at the final flows. The iteration cap or d_i ≤ 0: not_converged;
-// W_i ≤ 0: flow_reversal; a channel error is returned with the channel index in its message.
+// W_i ≤ 0: flow_reversal; a channel error is returned with the channel index in its message, that
+// of the lowest failing channel. The channels are solved on `parallelism`'s threads; the result,
+// an error included, is bit-for-bit the same for every thread count.
 [[nodiscard]] std::expected<FlowDistributionSolution, ChannelError>
-distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options = {});
+distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options = {},
+                const Parallelism& parallelism = Parallelism::serial());
 
 } // namespace nts::th

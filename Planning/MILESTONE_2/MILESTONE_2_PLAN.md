@@ -970,8 +970,12 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     394 and 300. Unit factors are not a remedy, only a cancellation. If the worths fail, the options
     go to the Captain; one is rodded compositions from a model of a rodded assembly among unrodded
     ones, which needs new OpenMC runs.
-  - A coupled BEAVRS run takes 20 to 25 s, nearly all of it in the coolant channels, which run on
-    one thread; without feedback it takes 0.3 s.
+  - Run time. A coupled BEAVRS run spent nearly all its time in the coolant channels, on one thread.
+    Since 2026-12-25 they are solved on the run's threads, one channel per work block, results and
+    errors taken in channel order. Laptop, release, hybrid kernel, hot full power / hot zero power,
+    solve time: 29.5 / 19.5 s before; 8.0 / 5.4 s on 4 threads, 4.9 / 3.4 s on 8, 3.8 / 2.7 s on 20.
+    Every output dataset outside the provenance is bit-identical to the run before the change at
+    1, 4, 8 and 20 threads.
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 

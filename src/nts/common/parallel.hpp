@@ -51,6 +51,7 @@ private:
 // count, so the cut of a loop, and with it every reduction, depends only on the problem.
 inline constexpr std::size_t node_block_size = 64;     // nodes (nodal update, CMFD assembly)
 inline constexpr std::size_t vector_block_size = 1024; // vector entries or matrix rows
+inline constexpr std::size_t channel_block_size = 1;   // coolant channels, each a long solve
 
 // The items [begin, end) of one work block.
 struct BlockRange {

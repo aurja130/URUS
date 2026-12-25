@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+#include "nts/common/parallel.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 
@@ -357,6 +358,60 @@ TEST(FlowDistributionTest, BypassChannelErrorIsPrefixedWithBypass) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().kind, ChannelErrorKind::invalid_input);
     EXPECT_EQ(result.error().message.rfind("bypass: ", 0), 0U) << result.error().message;
+}
+
+// The heated channels of the thread tests: more channels than threads, each with its own power.
+CoreChannels many_heated_channels() {
+    std::vector<ChannelHeat> heat;
+    for (int i = 0; i < 23; ++i) {
+        heat.push_back(uniform_wall_heat(cells_per_channel, 4.0e5 + (3.0e4 * i)));
+    }
+    const std::vector<ChannelDescription> channels(
+        heat.size(), make_channel(0.215, cells_per_channel, cell_height_m));
+    return make_core(channels, std::move(heat), 100.0 * static_cast<double>(channels.size()));
+}
+
+TEST(FlowDistributionTest, ResultIsBitIdenticalForEveryThreadCount) {
+    const CoreChannels core = many_heated_channels();
+    for (const InletFlowSplit split :
+         {InletFlowSplit::equal_pressure_drop, InletFlowSplit::uniform_mass_flux}) {
+        FlowDistributionOptions options = tight_options();
+        options.split = split;
+        const auto serial = distribute_flow(core, options);
+        ASSERT_TRUE(serial.has_value()) << serial.error().message;
+        for (const std::size_t threads : {2U, 3U, 8U}) {
+            SCOPED_TRACE(threads);
+            const auto threaded = distribute_flow(core, options, Parallelism(threads));
+            ASSERT_TRUE(threaded.has_value()) << threaded.error().message;
+            EXPECT_EQ(threaded->iterations, serial->iterations);
+            EXPECT_EQ(threaded->mass_flow_kg_per_s, serial->mass_flow_kg_per_s);
+            EXPECT_EQ(threaded->core_pressure_drop_pa, serial->core_pressure_drop_pa);
+            EXPECT_EQ(threaded->last_relative_flow_change, serial->last_relative_flow_change);
+            EXPECT_EQ(threaded->pressure_drop_spread, serial->pressure_drop_spread);
+            for (std::size_t i = 0; i < core.channels.size(); ++i) {
+                EXPECT_EQ(threaded->channels[i].edge_enthalpy_j_per_kg,
+                          serial->channels[i].edge_enthalpy_j_per_kg);
+                EXPECT_EQ(threaded->channels[i].edge_pressure_pa,
+                          serial->channels[i].edge_pressure_pa);
+            }
+        }
+    }
+}
+
+// Two channels fail; the error is the lower one's whichever thread meets its failure first.
+TEST(FlowDistributionTest, TheLowestFailingChannelIsReportedForEveryThreadCount) {
+    CoreChannels core = many_heated_channels();
+    core.heat[7] = uniform_wall_heat(3, 5.0e5);
+    core.heat[2] = uniform_wall_heat(2, 5.0e5);
+    const auto serial = distribute_flow(core);
+    ASSERT_FALSE(serial.has_value());
+    EXPECT_TRUE(serial.error().message.starts_with("channel 2: ")) << serial.error().message;
+    for (const std::size_t threads : {2U, 3U, 8U}) {
+        const auto threaded = distribute_flow(core, {}, Parallelism(threads));
+        ASSERT_FALSE(threaded.has_value());
+        EXPECT_EQ(threaded.error().kind, serial.error().kind);
+        EXPECT_EQ(threaded.error().message, serial.error().message);
+    }
 }
 
 } // namespace nts::th

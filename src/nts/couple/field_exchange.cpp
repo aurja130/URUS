@@ -369,7 +369,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         .inlet_enthalpy_j_per_kg = h_in,
         .outlet_pressure_pa = cc.system_pressure_pa,
     };
-    auto flow = th::distribute_flow(core, flow_options(coupling));
+    auto flow = th::distribute_flow(core, flow_options(coupling), parallelism);
     if (!flow.has_value()) {
         return std::unexpected(ThermalHydraulicFailure{
             .message = flow_failure_message(flow.error().message, layout, nx)});
