@@ -80,7 +80,7 @@ rewritten in the same commit.
 | DM1 | DM1 closed: the production library and the reflector models | Start of 2.8 | — |
 | DM2 | The DM2 node references; DM2's Start items (run list, machine time) are presented when DM2 starts. Recommendation: start DM2 when 2.4 closes, so that its runs finish before 2.8 | Start of 2.8 | When DM2 starts |
 | Obtain | Acceptance criteria of bank worths, isothermal temperature coefficients and critical boron. The Captain uses no paywalled documents (2026-12-25), so ANSI/ANS-19.6.1 is replaced by NRC startup reports, free of charge: South Texas Project Unit 2 Cycle 10 (ML030700584, Attachment A items II–IV), Comanche Peak Unit 1 Cycle 10 (ML030420421, §3.4), Framatome BAW-10242(NP) (ML032260113, test criteria table); they state the values of §5 | Start of 2.8 | Done 2026-12-25: approved by the Captain; the four reports are in `Resources/` |
-| Run | Single-assembly OpenMC depletion runs to about 30 EFPD at hot full power, one per unrodded composition (9), to compute the burnup bias of Proposal 1; run list, compute estimate and a check of the depletion chain and fission-product data with the request | Start of 2.8 | Decided 2026-12-25; run list to be approved before any run |
+| Run | Single-assembly OpenMC depletion runs to about 30 EFPD at hot full power, one per unrodded composition (9), to compute the burnup bias of Proposal 1; run list, compute estimate and a check of the depletion chain and fission-product data with the request | Start of 2.8 | Decided 2026-12-25; run list approved 2026-12-25 |
 | Obtain | Optional, Project plan §5.7: published PARCS or SIMULATE steady-state results for BEAVRS beyond NUREG §3.3 | Close | Presented 2026-12-18 at the 2.7 close |
 
 ## 2. Engineering baseline (all sub-milestones)
