@@ -55,7 +55,7 @@ def test_worths_are_reactivity_differences_in_the_insertion_sequence(tmp_path: P
 def test_temperature_coefficient_has_the_sign_of_the_reactivity_change(tmp_path: Path) -> None:
     campaign = _campaign(tmp_path)
     for n in plant.MEASURED_ITC_PCM_PER_F:
-        campaign.states[f"boron-{n}"] = _state(f"boron-{n}")
+        campaign.states[plant.ITC_BORON_RUN[n]] = _state(plant.ITC_BORON_RUN[n])
         campaign.states[f"itc-{n}-minus"] = _state(f"itc-{n}-minus", 1.0)
         campaign.states[f"itc-{n}-plus"] = _state(f"itc-{n}-plus", 1.0 / (1.0 + 10.0e-5))
     assert [row.computed for row in plant.itc_rows(campaign)] == pytest.approx([-2.0] * 3)
@@ -76,6 +76,20 @@ def test_the_burnup_bias_sets_the_target_and_widens_the_tolerance(tmp_path: Path
     assert plant.power_rows(campaign, None)[0].tolerance == 90.0
 
 
+def test_a_search_that_never_moved_leaves_sigma_out_of_the_tolerance(tmp_path: Path) -> None:
+    campaign = _campaign(tmp_path)
+    for name in ("boron-0", "full-power"):
+        _write_boron(campaign, name, 598.0)
+        with h5py.File(str(campaign.output(name)), "a") as file:
+            del file["critical_boron/history/boron"]
+            file["critical_boron/history/boron"] = np.array([598.0, 598.0])
+    for n in range(5):
+        campaign.states[f"defect-{n}"] = _state(f"defect-{n}")
+    row = plant.power_rows(campaign, (0.002, 2.0e-4))[0]
+    assert row.tolerance == 50.0
+    assert "left out" in row.note
+
+
 def test_a_row_is_judged_only_on_valid_runs() -> None:
     row = plant.Row("boron", "critical boron", "ppm", 1000.0, 975.0, 50.0, ("a", "b"))
     states = {"a": _state("a"), "b": _state("b")}
@@ -84,6 +98,36 @@ def test_a_row_is_judged_only_on_valid_runs() -> None:
     assert plant.verdict(row, states) == "not judged: b exit status 4"
     outside = plant.Row("boron", "critical boron", "ppm", 1100.0, 975.0, 50.0, ("a",))
     assert plant.verdict(outside, states) == "FAIL"
+
+
+def test_only_passes_on_valid_runs_succeed() -> None:
+    passing = plant.Row("boron", "critical boron", "ppm", 1000.0, 975.0, 50.0, ("a",))
+    reported = plant.Row("power", "Doppler part", "pcm", 900.0, None, None, ("a",))
+    failing = plant.Row("boron", "critical boron", "ppm", 1100.0, 975.0, 50.0, ("a",))
+    states = {"a": _state("a")}
+    assert plant.succeeded([passing, reported], states)
+    assert not plant.succeeded([passing, failing], states)
+    for exit_status in (3, 4):
+        assert not plant.succeeded([passing], {"a": _state("a", exit_status=exit_status)})
+        # A run behind no row counts as well.
+        extra = states | {"b": _state("b", exit_status=exit_status)}
+        assert not plant.succeeded([passing], extra)
+
+
+def test_the_command_fails_when_a_run_did_not_converge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unconverged(
+        campaign: plant.Campaign, sections: object, reference: object, bias: object
+    ) -> list[plant.Row]:
+        campaign.states["a"] = _state("a", exit_status=3)
+        return [plant.Row("boron", "critical boron", "ppm", 975.0, 975.0, 50.0, ("a",))]
+
+    monkeypatch.setattr(plant, "compare", unconverged)
+    argv = ["--library", "library.h5", "--urus", "urus", "--output-dir", str(tmp_path / "out")]
+    assert plant.main(argv) == 1
+    report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "not judged: a exit status 3" in report
 
 
 def _write_uniform_run(campaign: plant.Campaign, name: str, k_eff: float) -> None:
@@ -140,8 +184,10 @@ def test_reference_rows_compare_powers_position_by_position(tmp_path: Path) -> N
     _write_reference(tmp_path / "reference.h5")
     rows = plant.reference_rows(campaign, tmp_path / "reference.h5")
     k_eff, rms, largest, node = rows[:4]
-    assert k_eff.note == ""
-    assert rows[4].note == "octant symmetry p 0.001"
+    assert plant.verdict(k_eff, campaign.states) == "pass"
+    # The second case failed a check of its own, so it judges nothing.
+    expected = "not judged: reference checks failed: octant symmetry p 0.001"
+    assert {plant.verdict(row, campaign.states) for row in rows[4:]} == {expected}
     assert k_eff.computed == pytest.approx(200.0)
     assert k_eff.tolerance == pytest.approx(310.0)
     east = int(core.fuel_map()[:, 9:].sum())
@@ -151,6 +197,20 @@ def test_reference_rows_compare_powers_position_by_position(tmp_path: Path) -> N
     assert largest.tolerance == pytest.approx(5.2)
     assert node.computed == pytest.approx(rms.computed)
     assert node.tolerance is None
+
+
+def test_a_reference_of_smoke_runs_judges_nothing(tmp_path: Path) -> None:
+    campaign = _campaign(tmp_path)
+    for name in plant.REFERENCE_CASES:
+        _write_uniform_run(campaign, name, 1.0)
+    _write_reference(tmp_path / "reference.h5")
+    with h5py.File(str(tmp_path / "reference.h5"), "a") as file:
+        file.attrs["smoke"] = 1
+    rows = plant.reference_rows(campaign, tmp_path / "reference.h5")
+    assert {plant.verdict(row, campaign.states) for row in rows} == {
+        "not judged: smoke runs, not data"
+    }
+    assert not plant.succeeded(rows, campaign.states)
 
 
 def test_a_reference_at_another_state_is_rejected(tmp_path: Path) -> None:

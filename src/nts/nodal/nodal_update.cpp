@@ -235,8 +235,16 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
                              Candidates& candidates, std::int64_t& skipped) {
     const NodeFace& node_face = coupling.faces[node][static_cast<std::size_t>(face)];
     constexpr auto both_groups = static_cast<std::int64_t>(energy_group_count);
-    // Zero albedo in both groups is reflective: no solve, D̂ unchanged and not counted.
+    // Zero albedo in both groups is reflective: no solve, not counted, and D̂ = 0 (TM §4.2). D̂ is
+    // zero there already unless the face takes the library's albedo and that has just become zero.
     if (node_face.albedo[0] == 0.0 && node_face.albedo[1] == 0.0) {
+        for (std::size_t group = 0; group < energy_group_count; ++group) {
+            const std::size_t slot = face_slot(node, face, group);
+            if (coupling.d_hat[slot] != 0.0) {
+                candidates.value[slot] = 0.0;
+                candidates.set[slot] = 1;
+            }
+        }
         return;
     }
     const auto face_index = static_cast<std::size_t>(face);

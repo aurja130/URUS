@@ -924,10 +924,23 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     corner-only positions; the flat-face factor on their outer face changes k by 0.03 pcm and no
     assembly power by more than 0.004 % against unit factors there (0.5 pcm and 0.08 % on the
     inner face), so no further composition is needed [measured with a made-up reflector].
-  - Comparisons: `tools/comparisons/beavrs_plant.py`, 27 runs in 2 min 15 s on the laptop without
+  - Comparisons: `tools/comparisons/beavrs_plant.py`, 28 runs in under 3 minutes on the laptop without
     the two DM2 cases. Exercised on the coarse production library with a made-up reflector; every
     run converged. Hot full power clamps there, since the coarse tier ends at 600 K; the production
     library ends at 650 K.
+- **Review ledger.** Two reviewers, 2026-12-25, on `7500c77`: the engine part approved, the input
+  and comparison part with one blocker.
+
+| ID | Finding | Correction | Status |
+|---|---|---|---|
+| F1 (blocker) | The comparison exited 0 when a run had not converged or was clamped: its rows are not judged, which was not counted as a failure | Exit 0 only when every run is valid and every row passes or is only reported; tested on the command | Fixed |
+| F2 | Rows against a smoke reference file, or a case that failed its own checks, could pass | Not judged; tested | Fixed |
+| F3 | The all-rods-out temperature coefficient took the boron of bank D at step 213 | Its own critical boron run | Fixed |
+| F4 | A search that never moves the boron gave a division by zero | σ left out of the tolerance, said in the note; tested | Fixed |
+| N1 | With a rod fully in a node on a library face, a clamp of the albedo alone was neither checked nor counted | Library coverage checks the node's own composition there, and its clamp counts; contract §4; tested | Fixed |
+| N2 | An albedo becoming zero in both groups left the old coupling correction on a reflective face | The correction goes to zero; tested | Fixed |
+| N3 | No test gave the nodes different states | Added | Fixed |
+
 - **For 2.8.**
   - The worth of all nine banks came out 10 % below OpenMC in the check of the core map
     (BENCHMARKS, Full-core OpenMC reference). The tolerance on the plant's total is ±10 %, so look

@@ -10,7 +10,7 @@ full-core reference file (docs/contracts/full_core_reference.md). The sections:
 - `boron`: critical boron at hot zero power in five rod configurations;
 - `worths`: rod bank worths in the insertion sequence, at 975 ppm;
 - `itc`: isothermal temperature coefficients, a central difference over +-2.5 F of inlet
-  temperature at the critical boron the `boron` section finds;
+  temperature at the critical boron computed for the same rod configuration;
 - `power`: hot full power boron at 25 EFPD, the boron swing from hot zero power, and the parts of
   the power defect from stated-state runs that change one field at a time;
 - `reference`: eigenvalue, assembly and node powers at the uniform state against the references.
@@ -22,8 +22,8 @@ production library.
 
 CLI: `python3 -m tools.comparisons.beavrs_plant --library <file> --urus <program>
 --output-dir <dir> [--sections S ...] [--reference <file>] [--burnup-bias RHO SIGMA]
-[--jobs N] [--threads N] [--validation]`. Exit status 1 when a run failed or a judged row is
-outside its tolerance.
+[--jobs N] [--threads N] [--validation]`. Exit status 0 only when every run is valid and every row
+passes or is only reported; 1 otherwise.
 """
 
 from __future__ import annotations
@@ -102,6 +102,7 @@ class Row:
     tolerance: float | None
     runs: tuple[str, ...]
     note: str = ""
+    unusable_reference: str = ""  # why the reference cannot judge the row
 
     @property
     def difference(self) -> float | None:
@@ -168,12 +169,17 @@ class Campaign:
         with h5py.File(str(self.output(name)), "r") as file:
             return _scalar(file, "critical_boron/boron")
 
-    def boron_worth_pcm_per_ppm(self, name: str) -> float:
-        """The reactivity a ppm removes, from the ends of the search history of `name`."""
+    def boron_worth_pcm_per_ppm(self, name: str) -> float | None:
+        """The reactivity a ppm removes, from the ends of the search history of `name`.
+
+        None when the search did not move the boron.
+        """
         with h5py.File(str(self.output(name)), "r") as file:
             boron = _values(file, "critical_boron/history/boron")
             k_eff = _values(file, "critical_boron/history/k_eff")
         far = int(np.argmax(np.abs(boron - boron[-1])))
+        if boron[far] == boron[-1]:
+            return None
         change = reactivity_pcm(float(k_eff[far])) - reactivity_pcm(float(k_eff[-1]))
         return -change / float(boron[far] - boron[-1])
 
@@ -279,12 +285,17 @@ def worth_rows(campaign: Campaign) -> list[Row]:
     return rows
 
 
+# The search that gives each configuration its boron; `boron-0` has bank D at step 213, so all rods
+# out has a run of its own.
+ITC_BORON_RUN: Final = {0: "boron-aro", 1: "boron-1", 2: "boron-2"}
+
+
 def itc_cases(campaign: Campaign) -> dict[str, core.CoreCase]:
     return {
         f"itc-{n}-{side}": replace(
             HOT_ZERO_POWER,
             bank_steps=inserted(n),
-            boron_ppm=campaign.boron(f"boron-{n}"),
+            boron_ppm=campaign.boron(ITC_BORON_RUN[n]),
             critical_boron=False,
             inlet_temperature_f=HOT_ZERO_POWER.inlet_temperature_f + sign * ITC_HALF_STEP_F,
         )
@@ -306,7 +317,7 @@ def itc_rows(campaign: Campaign) -> list[Row]:
                 computed=(high - low) / (2.0 * ITC_HALF_STEP_F),
                 reference=measured,
                 tolerance=ITC_TOLERANCE_PCM_PER_F,
-                runs=(f"boron-{n}", *runs),
+                runs=(ITC_BORON_RUN[n], *runs),
             )
         )
     return rows
@@ -374,10 +385,13 @@ def power_rows(campaign: Campaign, burnup_bias: tuple[float, float] | None) -> l
         note = "indicative: no burnup bias"
     else:
         worth = campaign.boron_worth_pcm_per_ppm("full-power")
-        tolerance = BORON_TOLERANCE_PPM + 2.0 * burnup_bias[1] * PCM / worth
-        note = (
-            f"burnup bias {burnup_bias[0] * PCM:.1f} +- {burnup_bias[1] * PCM:.1f} pcm in k_target"
-        )
+        bias, sigma = (value * PCM for value in burnup_bias)
+        tolerance = BORON_TOLERANCE_PPM
+        note = f"burnup bias {bias:.1f} +- {sigma:.1f} pcm in k_target"
+        if worth is None:
+            note += ", its sigma left out of the tolerance: the search gave no boron worth"
+        else:
+            tolerance += 2.0 * sigma / worth
     swing = MEASURED_BORON_PPM[0] - MEASURED_FULL_POWER_BORON_PPM
     rows = [
         Row(
@@ -477,7 +491,7 @@ def reference_rows(campaign: Campaign, reference: Path) -> list[Row]:
             _check_reference(file, name, campaign.output_dir / name / PROBLEM_FILE)
             group = f"cases/{name}"
             failed = str(cast(h5py.Group, file[group]).attrs["problems"])
-            note = "; ".join(text for text in (marks, failed) if text)
+            unusable = marks or (f"reference checks failed: {failed}" if failed else "")
             node, assembly = relative_powers(campaign.output(name))
 
             def difference(
@@ -507,10 +521,10 @@ def reference_rows(campaign: Campaign, reference: Path) -> list[Row]:
                 computed: float,
                 tolerance: float | None,
                 name: str = name,
-                note: str = note,
+                unusable: str = unusable,
             ) -> Row:
                 return Row("reference", f"{name}: {quantity}", unit, computed, 0.0, tolerance,
-                           (name,), note)  # fmt: skip
+                           (name,), unusable_reference=unusable)  # fmt: skip
 
             rows += [
                 row("eigenvalue difference", "pcm", (campaign.k_eff(name) - k_reference) * PCM,
@@ -531,9 +545,18 @@ def verdict(row: Row, states: Mapping[str, RunState]) -> str:
         return "not judged: " + ", ".join(
             f"{name} exit status {states[name].exit_status}" for name in invalid
         )
+    if row.unusable_reference:
+        return f"not judged: {row.unusable_reference}"
     if row.tolerance is None or row.difference is None:
         return "reported"
     return "pass" if abs(row.difference) <= row.tolerance else "FAIL"
+
+
+def succeeded(rows: Sequence[Row], states: Mapping[str, RunState]) -> bool:
+    """Every run valid and every row passed or only reported: a row not judged is no pass."""
+    return all(state.exit_status == 0 for state in states.values()) and all(
+        verdict(row, states) in ("pass", "reported") for row in rows
+    )
 
 
 def _number(value: float | None, digits: int = 2) -> str:
@@ -586,6 +609,8 @@ def compare(
     first: dict[str, core.CoreCase] = {}
     if chosen & {"boron", "itc", "power"}:
         first |= boron_cases()
+    if "itc" in chosen:
+        first[ITC_BORON_RUN[0]] = replace(HOT_ZERO_POWER, bank_steps={})
     if "worths" in chosen:
         first |= worth_cases()
     if "power" in chosen:
@@ -668,7 +693,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     (output_dir / "report.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(text)
-    return int(any(verdict(row, states) == "FAIL" for row in rows))
+    return 0 if succeeded(rows, states) else 1
 
 
 if __name__ == "__main__":

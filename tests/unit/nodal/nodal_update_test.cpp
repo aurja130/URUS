@@ -149,6 +149,25 @@ TEST(NodalUpdate, ReflectiveBoxKeepsZeroCorrectionsUncounted) {
     }
 }
 
+// A library albedo can become zero during a solve; the correction left from before then goes, or
+// the reflective face would leak through it (TM §4.2).
+TEST(NodalUpdate, AFaceWhoseAlbedoBecameZeroLosesItsCorrection) {
+    std::array<BoundaryCondition, face_count> faces{};
+    for (BoundaryCondition& face : faces) {
+        face = boundary(BoundaryKind::reflective);
+    }
+    Line line =
+        make_line(make_reactor({10.0}, {10.0}, {10.0}, faces), {example_fuel()}, {1.0, 0.5});
+    line.coupling.d_hat[face_slot(0, Face::x_plus, 0)] = 0.1;
+    line.coupling.d_hat[face_slot(0, Face::x_plus, 1)] = -0.2;
+    const NodalUpdateRecord record = update(line, nodal_options(1.0), 1.05);
+    EXPECT_EQ(record.largest_change, 0.2);
+    EXPECT_EQ(record.skipped_face_updates, 0);
+    for (const double d_hat : line.coupling.d_hat) {
+        EXPECT_EQ(d_hat, 0.0);
+    }
+}
+
 // An interior face is one face: both of its slots hold the same D̂ in each group.
 TEST(NodalUpdate, InteriorFaceHoldsOneCorrectionInBothSlots) {
     Line line = two_node_line({1.0, 0.4, 0.6, 0.2});

@@ -40,6 +40,7 @@ using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::has_location;
+using nts::test::make_valid_v2_fixture;
 using nts::test::ProblemTest;
 using nts::test::string_array;
 using nts::test::string_scalar;
@@ -460,6 +461,21 @@ TEST_F(RodTest, DoesNotCheckAFullyInsertedNodesOwnCompositionAgainstTheLibrary) 
     EXPECT_FALSE(has_entry_diagnostic(diagnostics, "/operating_state/doppler_temperature",
                                       "position (1, 0, 1)", "composition set 'test_set'"))
         << all_text(diagnostics);
+}
+
+// The same node under the library's condition on z_plus: its own composition gives the albedo of
+// that face although it takes no part in the cross sections, so test_set is checked too (§4).
+TEST_F(RodTest, ChecksTheOwnCompositionOfAFullyInsertedNodeOnALibraryFace) {
+    library() = make_valid_v2_fixture();
+    bind_rod_set();
+    rod_bank_at(0.0);
+    fuel_temperature(partly_rodded_node, 950.0);
+    reactor().groups["boundary_conditions"].groups["z_plus"].attributes["kind"] =
+        std::string{"library"};
+
+    expect_entry(rejected(), "/operating_state/doppler_temperature", "position (1, 0, 1)",
+                 "950 K is above the last point 900 K of axis fuel_temperature of composition set "
+                 "'test_set'");
 }
 
 // Input composition 1 is used by no node once node (2, 1, 1) is fuel: then only the rodded

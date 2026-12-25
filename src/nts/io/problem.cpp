@@ -87,6 +87,16 @@ const BoundaryCondition* face_condition(const ReactorDescription& reactor, std::
     return reactor.position_nodes[across] < 0 ? &reactor.exterior : nullptr;
 }
 
+bool has_library_face(const ReactorDescription& reactor, std::size_t node) {
+    for (std::size_t f = 0; f < face_count; ++f) {
+        const BoundaryCondition* condition = face_condition(reactor, node, static_cast<Face>(f));
+        if (condition != nullptr && condition->kind == BoundaryKind::library) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string_view kernel_choice_name(KernelChoice kernel) {
     switch (kernel) {
     case KernelChoice::finite_difference:
@@ -1869,7 +1879,8 @@ bool own_composition_takes_part(const NodeRods* node_rods) {
 
 // Check 13 (§7 library coverage): the node-state field `field` lies within the axis of each
 // composition taking part at a node: the node's own composition, and at a node a rod bank acts on,
-// each rodded composition taking part (`rods`, §6a). A composition that does not resolve, or whose
+// each rodded composition taking part (`rods`, §6a). The node's own composition is also checked
+// where it gives the library albedo of a face (§4). A composition that does not resolve, or whose
 // set has no such axis, is not checked. Reported at `location`, at most the listed limit of
 // entries.
 void check_field_coverage(Reporter& reporter, const std::string& location, const NodeField& field,
@@ -1888,7 +1899,7 @@ void check_field_coverage(Reporter& reporter, const std::string& location, const
             ++rod;
         }
         const std::optional<BoundComposition>& own = bound[input];
-        if (own && own_composition_takes_part(node_rods)) {
+        if (own && (own_composition_takes_part(node_rods) || has_library_face(reactor, node))) {
             check_axis(entries, field, values[node], library.composition_sets[own->set], position,
                        reactor, "");
         }

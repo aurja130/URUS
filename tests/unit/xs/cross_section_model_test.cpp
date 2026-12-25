@@ -8,9 +8,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -611,6 +613,21 @@ protected:
         return accepted();
     }
 
+    // A bank fully inserted at (2, 1) that turns the reflector into input composition `rodded`.
+    static void insert_rod(nts::Problem& problem, std::int64_t rodded) {
+        std::vector<std::int64_t> row(problem.compositions.size(), -1);
+        row.at(reflector_composition) = rodded;
+        problem.input.rod_banks = {nts::RodBank{.name = "R",
+                                                .assembly_positions = {{2, 1}},
+                                                .step_length_cm = 1.0,
+                                                .tip_elevation_at_step_zero_cm = 0.0,
+                                                .maximum_step = 50.0,
+                                                .zone_length_cm = {50.0},
+                                                .rodded_composition = {row},
+                                                .flux_weighting_factor = {{1.0, 1.0}}}};
+        problem.input.control_signals.rod_bank_position = {0.0};
+    }
+
     static void expect_albedo(const nts::Problem& problem, const NodeCrossSections& node,
                               std::size_t composition, double t_doppler, double t_boron) {
         const auto albedo = node.library_albedo.value_or(no_fission);
@@ -639,6 +656,24 @@ TEST_F(LibraryAlbedoFieldTest, OnlyNodesOnALibraryFaceCarryTheirAlbedo) {
     }
 }
 
+TEST_F(LibraryAlbedoFieldTest, EveryNodeTakesTheAlbedoAtItsOwnState) {
+    nts::Problem loaded = load_with_library_face();
+    std::vector<NodeState>& states = loaded.input.operating_state.node_states;
+    for (std::size_t n = 0; n < states.size(); ++n) {
+        states[n].doppler_temperature_k = 610.0 + (20.0 * static_cast<double>(n));
+        states[n].boron_ppm = 50.0 + (90.0 * static_cast<double>(n));
+    }
+    // The fuel's albedo is zero in the fixture; every outer node is made reflector.
+    std::ranges::fill(loaded.input.reactor.composition_map, 1);
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    for (const std::size_t n : {2U, 3U, 4U, 7U, 8U, 9U}) {
+        SCOPED_TRACE(n);
+        expect_albedo(loaded, field.nodes.at(n), reflector_composition,
+                      fuel_fraction(states[n].doppler_temperature_k),
+                      boron_fraction(states[n].boron_ppm));
+    }
+}
+
 TEST_F(LibraryAlbedoFieldTest, AStateOutsideAnAxisTakesTheAlbedoOfItsEnd) {
     nts::Problem loaded = load_with_library_face();
     for (NodeState& state : loaded.input.operating_state.node_states) {
@@ -648,18 +683,25 @@ TEST_F(LibraryAlbedoFieldTest, AStateOutsideAnAxisTakesTheAlbedoOfItsEnd) {
     expect_albedo(loaded, field.nodes.at(9), reflector_composition, fuel_fraction(700.0), 1.0);
 }
 
+// The rod's fuel comes from a set with a longer boron axis: only the albedo's set clamps, and the
+// clamp is the node's.
+TEST_F(LibraryAlbedoFieldTest, AClampOfTheAlbedoAloneIsCounted) {
+    nts::Problem loaded = load_with_library_face();
+    CompositionSet longer = loaded.library.composition_sets.at(0);
+    longer.axes.back().points.back() = 3000.0;
+    loaded.library.composition_sets.push_back(std::move(longer));
+    loaded.compositions.push_back({.set = 1, .composition = fuel_composition});
+    insert_rod(loaded, 2);
+    loaded.input.operating_state.node_states.at(9).boron_ppm = 2000.0;
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    EXPECT_EQ(field.clamps.at(9), clamps_on(StateAxis::boron, ClampSide::above));
+    EXPECT_EQ(field.clamp_counts[static_cast<std::size_t>(StateAxis::boron)][1], 1U);
+}
+
 // A fully inserted rod turns the reflector node 9 into fuel; its albedo stays the reflector's.
 TEST_F(LibraryAlbedoFieldTest, ARodLeavesTheAlbedoOfTheNodeUnchanged) {
     nts::Problem loaded = load_with_library_face();
-    loaded.input.rod_banks = {nts::RodBank{.name = "R",
-                                           .assembly_positions = {{2, 1}},
-                                           .step_length_cm = 1.0,
-                                           .tip_elevation_at_step_zero_cm = 0.0,
-                                           .maximum_step = 50.0,
-                                           .zone_length_cm = {50.0},
-                                           .rodded_composition = {{-1, 0}},
-                                           .flux_weighting_factor = {{1.0, 1.0}}}};
-    loaded.input.control_signals.rod_bank_position = {0.0};
+    insert_rod(loaded, 0);
     const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
     const NodeCrossSections& node = field.nodes.at(9);
     EXPECT_EQ(node.absorption_per_cm, field.nodes.at(8).absorption_per_cm); // now fuel

@@ -84,6 +84,10 @@ struct ReactorDescription {
 [[nodiscard]] const BoundaryCondition* face_condition(const ReactorDescription& reactor,
                                                       std::size_t node, Face face);
 
+// Whether a face of node `node` takes the condition of kind library, so that the node needs the
+// albedo of its composition in the map.
+[[nodiscard]] bool has_library_face(const ReactorDescription& reactor, std::size_t node);
+
 // The thermal-hydraulic description (§6), SI units. `channel_map` is row-major [y][x] over the
 // radial plane; each value is -1 (no channel) or an assembly type index. Layers are the z index
 // of the axial grid; the heated layers run from first_heated_layer to last_heated_layer.

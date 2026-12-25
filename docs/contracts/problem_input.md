@@ -124,7 +124,9 @@ and takes the condition named `exterior`.
   interpolated at the node state as every quantity is (TM §7.2) and evaluated again whenever the
   node's cross sections are. Every such face of a node takes the same value. A rod bank does not
   change it: the value is that of the node's composition in the map, not mixed (TM §4.2). The
-  composition's set must hold `albedo` (§10 item 16).
+  composition's set must hold `albedo` (§10 item 16). That composition's axes count for the
+  library coverage (§10 item 13) and the table clamps of the node also when a rod keeps it from
+  taking part in the node's cross sections (§6a).
 
 ## 5. Reactor: library binding
 

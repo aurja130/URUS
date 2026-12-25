@@ -311,28 +311,24 @@ InterpolatedComposition interpolate_input(const Problem& problem, std::size_t in
                                    state, problem.input.xenon_samarium);
 }
 
-// The library albedo of input composition `input` at `state` (TM §4.2), linear in α_g.
-std::array<double, energy_group_count> interpolate_albedo(const Problem& problem, std::size_t input,
-                                                          const NodeState& state) {
+// Gives `node` the library albedo of input composition `input` at `state` (TM §4.2), linear in α_g.
+// An axis it clamps is a clamped axis of the node, also when a rod keeps that composition out of
+// the node's cross sections (contract §6a).
+void add_library_albedo(const Problem& problem, std::size_t input, const NodeState& state,
+                        InterpolatedComposition& node) {
     const BoundComposition& bound = bound_composition(problem, input);
     const CompositionSet& set = problem.library.composition_sets[bound.set];
-    const Corners corners = state_corners(set, state).corners;
+    const auto [corners, clamps] = state_corners(set, state);
     std::array<double, energy_group_count> albedo{};
     for (std::size_t g = 0; g < energy_group_count; ++g) {
         albedo[g] = combine(set, Quantity::albedo, bound.composition, g, corners);
     }
-    return albedo;
-}
-
-// Whether a face of node `node` takes the boundary condition `library`.
-bool has_library_face(const ReactorDescription& reactor, std::size_t node) {
-    for (std::size_t f = 0; f < face_count; ++f) {
-        const BoundaryCondition* condition = face_condition(reactor, node, static_cast<Face>(f));
-        if (condition != nullptr && condition->kind == BoundaryKind::library) {
-            return true;
+    node.cross_sections.library_albedo = albedo;
+    for (std::size_t a = 0; a < state_axis_count; ++a) {
+        if (node.clamps[a] == ClampSide::none) {
+            node.clamps[a] = clamps[a];
         }
     }
-    return false;
 }
 
 // The compositions taking part in a node (TM Eq. (8.2); contract §6a): the unrodded composition
@@ -512,8 +508,7 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
             interpolated = interpolate_input(problem, input, node_states[node]);
         }
         if (library_faces && has_library_face(reactor, node)) {
-            interpolated.cross_sections.library_albedo =
-                interpolate_albedo(problem, input, node_states[node]);
+            add_library_albedo(problem, input, node_states[node], interpolated);
         }
         field.nodes.push_back(interpolated.cross_sections);
         field.clamps.push_back(interpolated.clamps);
