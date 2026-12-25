@@ -33,7 +33,8 @@ using SparseMatrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
 
 // One face of one node. A face with a neighbour is an interior face (TM Eq. (4.2)); a face
 // without one is a bounding face or an exterior face and takes the albedo α_b of its boundary
-// condition (TM Eq. (4.4), BoundaryCondition::albedo).
+// condition (TM Eq. (4.4)): BoundaryCondition::albedo, or the node's own
+// NodeCrossSections::library_albedo for BoundaryKind::library.
 struct NodeFace {
     std::int64_t neighbour = -1;                     // node across the face, or -1
     std::array<double, energy_group_count> albedo{}; // α_b per group, when neighbour == -1
@@ -61,7 +62,8 @@ struct CmfdCoupling {
 // at bounding and exterior faces, from D_g of `cross_sections` (per node) and the node widths
 // along the face normal; every D̂ = 0. A face on a bounding face takes that face's condition;
 // a face next to an excluded position takes `reactor.exterior`.
-// Preconditions: cross_sections.size() == reactor.node_count(); every D_g > 0; widths > 0.
+// Preconditions: cross_sections.size() == reactor.node_count(); every D_g > 0; widths > 0; a node
+// with a face of kind library has its library_albedo.
 [[nodiscard]] CmfdCoupling make_cmfd_coupling(const ReactorDescription& reactor,
                                               std::span<const NodeCrossSections> cross_sections);
 

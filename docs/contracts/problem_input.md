@@ -112,12 +112,19 @@ and takes the condition named `exterior`.
 | `vacuum` | 1/2 (zero incoming current, Marshak) | none |
 | `zero_flux` | 10³⁰ | none |
 | `albedo` | `albedo[g]` per energy group | dataset `albedo`: float64 `[2]`, `units` = `1`, each finite and ≥ 0 (TM §4.2) |
+| `library` | per node: the `albedo` of the node's own composition in the library, at the node's state | none |
 
 - The six bounding-face groups are required.
 - `exterior` is required when the map holds an excluded position; otherwise it may be present
   and is unused.
 - A face group with any member other than the `albedo` its kind requires is rejected; so is a
   missing `albedo` for kind `albedo`.
+- With `library`, each node with a face that takes the condition uses
+  $\alpha_g$ = `albedo[g]` (library contract §3.3) of the library composition its map value binds,
+  interpolated at the node state as every quantity is (TM §7.2) and evaluated again whenever the
+  node's cross sections are. Every such face of a node takes the same value. A rod bank does not
+  change it: the value is that of the node's composition in the map, not mixed (TM §4.2). The
+  composition's set must hold `albedo` (§10 item 16).
 
 ## 5. Reactor: library binding
 
@@ -479,6 +486,11 @@ not listed. The rules checked, in this order, all of them on every run:
     contract requires `decay_chains` when a set holds them). Reflector sets need the quantities
     too, with zeros where they have no fission or poison. Skipped when the library or an input
     composition does not resolve.
+16. Library albedo (§4): at `/reactor/boundary_conditions/<face>@kind`, for each face group of
+    kind `library`, `exterior` included, each composition set that lacks `albedo` and is bound by
+    a node with a face taking that condition, one diagnostic per face group and set naming both
+    the set and the quantity. An `exterior` group no node uses is not checked. Skipped when the
+    library or an input composition does not resolve, or the map is unusable.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -523,3 +535,4 @@ changes and of the problem input.
 | 2026-12-17 | Text only, at the 2.6 review: a non-scalar `boron` with the search on is reported at item 11, where the reader meets it, not at item 14; item 14 checks the start only when `boron` is usable, whether or not the map is, and its other checks whatever `boron` is. No input changes meaning. |
 | 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison option `xenon_samarium` (§8), `none` (default, every earlier input unchanged bit for bit), `equilibrium` or `input`; the operating-state datasets `xenon_density` and `samarium_density` (§7), required with `input` and rejected otherwise; validation item 15 and the density checks of item 11. |
 | 2026-12-18 | Text only, at the 2.7 review: item 15 checks the set of every input composition, rodded ones included, whatever the rod banks are; it said the rodded compositions were skipped when the rod banks were unusable, which the implementation never did. The result of an input is unchanged; only the diagnostics of an input already rejected for its rod banks can differ from that text. |
+| 2026-12-25 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork): the boundary `kind` `library` (§4), the albedo of each node's own composition from the library at the node state; validation item 16 (§10). An input without it keeps its meaning and its result bit for bit. |

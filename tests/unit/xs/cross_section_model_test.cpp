@@ -106,6 +106,7 @@ std::size_t components_of(Quantity quantity) {
         return 12;
     case Quantity::sigma_a_Xe135:
     case Quantity::sigma_a_Sm149:
+    case Quantity::albedo:
         return 2;
     case Quantity::fission_yield:
         return 3;
@@ -595,6 +596,74 @@ TEST_F(CrossSectionFieldTest, NodesTakeTheCompositionOfTheirPosition) {
                 relative_tolerance * fuel_expected);
     EXPECT_NEAR(field.nodes[node_count - 1].absorption_per_cm[0], reflector_expected,
                 relative_tolerance * reflector_expected);
+}
+
+// The albedo of the condition `library` (TM §4.2) at 700 K and 500 ppm. The condition is on y_plus,
+// which the nodes with j = 1 touch: positions 3-5 (nodes 2-4) and 9-11 (nodes 7-9), node 9 the
+// reflector.
+class LibraryAlbedoFieldTest : public CrossSectionFieldTest {
+protected:
+    nts::Problem load_with_library_face() {
+        library() = make_valid_v2_fixture();
+        nts::test::FixtureGroup& face = reactor().groups["boundary_conditions"].groups["y_plus"];
+        face.attributes["kind"] = std::string{"library"};
+        face.datasets.erase("albedo");
+        return accepted();
+    }
+
+    static void expect_albedo(const nts::Problem& problem, const NodeCrossSections& node,
+                              std::size_t composition, double t_doppler, double t_boron) {
+        const auto albedo = node.library_albedo.value_or(no_fission);
+        ASSERT_TRUE(node.library_albedo.has_value());
+        const CompositionSet& set = problem.library.composition_sets.at(0);
+        for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+            const double expected =
+                bilinear(grid_corners(set, Quantity::albedo, composition, g), t_doppler, t_boron);
+            EXPECT_NEAR(albedo.at(g), expected, relative_tolerance * expected);
+        }
+    }
+};
+
+TEST_F(LibraryAlbedoFieldTest, OnlyNodesOnALibraryFaceCarryTheirAlbedo) {
+    const nts::Problem loaded = load_with_library_face();
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    ASSERT_EQ(field.nodes.size(), node_count);
+    for (std::size_t n = 0; n < node_count; ++n) {
+        SCOPED_TRACE(n);
+        if ((n >= 2 && n <= 4) || n >= 7) {
+            expect_albedo(loaded, field.nodes[n], n == 9 ? reflector_composition : fuel_composition,
+                          fuel_fraction(700.0), boron_fraction(500.0));
+        } else {
+            EXPECT_FALSE(field.nodes[n].library_albedo.has_value());
+        }
+    }
+}
+
+TEST_F(LibraryAlbedoFieldTest, AStateOutsideAnAxisTakesTheAlbedoOfItsEnd) {
+    nts::Problem loaded = load_with_library_face();
+    for (NodeState& state : loaded.input.operating_state.node_states) {
+        state.boron_ppm = 2000.0; // above the axis [0, 1000] ppm
+    }
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    expect_albedo(loaded, field.nodes.at(9), reflector_composition, fuel_fraction(700.0), 1.0);
+}
+
+// A fully inserted rod turns the reflector node 9 into fuel; its albedo stays the reflector's.
+TEST_F(LibraryAlbedoFieldTest, ARodLeavesTheAlbedoOfTheNodeUnchanged) {
+    nts::Problem loaded = load_with_library_face();
+    loaded.input.rod_banks = {nts::RodBank{.name = "R",
+                                           .assembly_positions = {{2, 1}},
+                                           .step_length_cm = 1.0,
+                                           .tip_elevation_at_step_zero_cm = 0.0,
+                                           .maximum_step = 50.0,
+                                           .zone_length_cm = {50.0},
+                                           .rodded_composition = {{-1, 0}},
+                                           .flux_weighting_factor = {{1.0, 1.0}}}};
+    loaded.input.control_signals.rod_bank_position = {0.0};
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    const NodeCrossSections& node = field.nodes.at(9);
+    EXPECT_EQ(node.absorption_per_cm, field.nodes.at(8).absorption_per_cm); // now fuel
+    expect_albedo(loaded, node, reflector_composition, fuel_fraction(700.0), boron_fraction(500.0));
 }
 
 TEST_F(CrossSectionFieldTest, ClampsAreCountedPerNodeAndAxis) {

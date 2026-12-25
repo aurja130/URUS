@@ -59,6 +59,7 @@ class BoundaryKind(StrEnum):
     VACUUM = "vacuum"
     ZERO_FLUX = "zero_flux"
     ALBEDO = "albedo"
+    LIBRARY = "library"  # the albedo of each node's own composition in the library
 
 
 class KernelChoice(StrEnum):

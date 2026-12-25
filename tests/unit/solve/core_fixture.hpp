@@ -20,7 +20,7 @@ namespace nts::test {
 
 // A boundary condition of `kind` with BoundaryCondition::albedo filled as the engine's loader
 // does: reflective_albedo, vacuum_albedo or zero_flux_albedo in both groups, or `albedo` for
-// BoundaryKind::albedo.
+// BoundaryKind::albedo; unset for BoundaryKind::library, whose albedo is the node's.
 [[nodiscard]] BoundaryCondition boundary(BoundaryKind kind,
                                          std::array<double, energy_group_count> albedo = {});
 

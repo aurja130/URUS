@@ -148,14 +148,21 @@ void set_interior_faces(CmfdCoupling& coupling, const ReactorDescription& reacto
     }
 }
 
-// Fills the D̃_b of a face without neighbour (TM Eq. (4.4)) from the albedo of `condition`.
+// Fills the D̃_b of a face without neighbour (TM Eq. (4.4)) from the albedo of `condition`, or of
+// the node when the condition is the library's.
 void set_boundary_faces(CmfdCoupling& coupling, const ReactorDescription& reactor,
                         std::span<const NodeCrossSections> cross_sections, std::size_t node,
                         Face face, const BoundaryCondition& condition) {
     const auto face_index = static_cast<std::size_t>(face);
     const std::size_t axis = face_index / 2;
     NodeFace& nf = coupling.faces[node][face_index];
-    nf.albedo = condition.albedo;
+    if (condition.kind == BoundaryKind::library) {
+        const auto& library_albedo = cross_sections[node].library_albedo;
+        NTS_ASSERT(library_albedo.has_value(), "a node on a library face has a library albedo");
+        nf.albedo = *library_albedo;
+    } else {
+        nf.albedo = condition.albedo;
+    }
     const double h_cm = node_width_cm(reactor, node, axis);
     for (std::size_t group = 0; group < energy_group_count; ++group) {
         coupling.d_tilde[face_slot(node, face, group)] =
@@ -293,9 +300,9 @@ CmfdCoupling make_cmfd_coupling(const ReactorDescription& reactor,
                                    static_cast<std::size_t>(across));
             } else {
                 // No neighbour: the box boundary, or an excluded position (the exterior).
-                const BoundaryCondition& condition =
-                    adjacent ? reactor.exterior : reactor.bounding_faces[face_index];
-                set_boundary_faces(coupling, reactor, cross_sections, node, face, condition);
+                const BoundaryCondition* condition = face_condition(reactor, node, face);
+                NTS_ASSERT(condition != nullptr, "a face without neighbour has a condition");
+                set_boundary_faces(coupling, reactor, cross_sections, node, face, *condition);
             }
         }
     }

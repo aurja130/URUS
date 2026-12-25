@@ -65,8 +65,26 @@ std::string_view boundary_kind_name(BoundaryKind kind) {
         return "zero_flux";
     case BoundaryKind::albedo:
         return "albedo";
+    case BoundaryKind::library:
+        return "library";
     }
     std::unreachable();
+}
+
+const BoundaryCondition* face_condition(const ReactorDescription& reactor, std::size_t node,
+                                        Face face) {
+    const std::size_t position = reactor.node_positions[node];
+    const auto face_index = static_cast<std::size_t>(face);
+    const std::size_t axis = face_index / 2;
+    const bool plus = (face_index % 2) == 1;
+    const std::array<std::size_t, 3> count{reactor.nx(), reactor.ny(), reactor.nz()};
+    const std::array<std::size_t, 3> stride{1, count[0], count[0] * count[1]};
+    const std::size_t index = (position / stride[axis]) % count[axis];
+    if (index == (plus ? count[axis] - 1 : 0)) {
+        return &reactor.bounding_faces[face_index];
+    }
+    const std::size_t across = plus ? position + stride[axis] : position - stride[axis];
+    return reactor.position_nodes[across] < 0 ? &reactor.exterior : nullptr;
 }
 
 std::string_view kernel_choice_name(KernelChoice kernel) {
@@ -567,8 +585,9 @@ GeometryUsability read_geometry(Reporter& reporter, const std::optional<H5::Grou
 }
 
 std::optional<BoundaryKind> parse_boundary_kind(std::string_view text) {
-    for (const BoundaryKind kind : std::array{BoundaryKind::reflective, BoundaryKind::vacuum,
-                                              BoundaryKind::zero_flux, BoundaryKind::albedo}) {
+    for (const BoundaryKind kind :
+         std::array{BoundaryKind::reflective, BoundaryKind::vacuum, BoundaryKind::zero_flux,
+                    BoundaryKind::albedo, BoundaryKind::library}) {
         if (boundary_kind_name(kind) == text) {
             return kind;
         }
@@ -586,6 +605,7 @@ double fixed_albedo(BoundaryKind kind) {
     case BoundaryKind::zero_flux:
         return zero_flux_albedo;
     case BoundaryKind::albedo:
+    case BoundaryKind::library:
         break;
     }
     std::unreachable();
@@ -652,8 +672,8 @@ void read_face(Reporter& reporter, const H5::Group& boundary, const std::string&
     if (!kind) {
         if (kind_text) {
             reporter.add(path + "@kind",
-                         std::format("unknown kind '{}'; expected reflective, vacuum, zero_flux or "
-                                     "albedo",
+                         std::format("unknown kind '{}'; expected reflective, vacuum, zero_flux, "
+                                     "albedo or library",
                                      *kind_text));
         }
         check_members(reporter, *group, path, albedo_members);
@@ -665,7 +685,9 @@ void read_face(Reporter& reporter, const H5::Group& boundary, const std::string&
         read_albedo(reporter, *group, path, condition.albedo);
     } else {
         check_members(reporter, *group, path, std::span<const std::string_view>{});
-        condition.albedo.fill(fixed_albedo(*kind));
+        if (*kind != BoundaryKind::library) {
+            condition.albedo.fill(fixed_albedo(*kind));
+        }
     }
 }
 
@@ -1967,6 +1989,48 @@ void check_poison_data(Reporter& reporter, const Document& settings, PoisonOptio
     }
 }
 
+// Check 16 (§4, §10 item 16): each composition set bound by a node with a face of kind library
+// holds the albedo, reported once per face group and set. Nothing is checked when the library or an
+// input composition does not resolve, or the map is unusable.
+void check_library_albedo(Reporter& reporter, const Document& document, bool map_usable,
+                          const ReactorDescription& reactor,
+                          const std::optional<NodalLibrary>& library,
+                          const std::optional<std::vector<BoundComposition>>& compositions) {
+    if (!map_usable || !library || !compositions) {
+        return;
+    }
+    // Per face group, the bounding faces in Face order and then the exterior: the sets bound there.
+    std::array<std::vector<std::size_t>, face_count + 1> sets;
+    for (std::size_t node = 0; node < reactor.node_count(); ++node) {
+        const auto input =
+            static_cast<std::size_t>(reactor.composition_map[reactor.node_positions[node]]);
+        for (std::size_t f = 0; f < face_count; ++f) {
+            const BoundaryCondition* condition =
+                face_condition(reactor, node, static_cast<Face>(f));
+            if (condition != nullptr && condition->kind == BoundaryKind::library) {
+                const std::size_t group = condition == &reactor.exterior ? face_count : f;
+                sets[group].push_back((*compositions)[input].set);
+            }
+        }
+    }
+    const std::string parent = child_location(document.root_path, "boundary_conditions");
+    for (std::size_t group = 0; group < sets.size(); ++group) {
+        std::ranges::sort(sets[group]);
+        const auto duplicates = std::ranges::unique(sets[group]);
+        sets[group].erase(duplicates.begin(), duplicates.end());
+        const std::string name =
+            group == face_count ? "exterior" : std::string(face_name(static_cast<Face>(group)));
+        for (const std::size_t index : sets[group]) {
+            const CompositionSet& set = library->composition_sets[index];
+            if (set.find(Quantity::albedo) == nullptr) {
+                reporter.add(child_location(parent, name) + "@kind",
+                             std::format("composition set '{}' lacks {}, needed with kind library",
+                                         set.name, quantity_spec(Quantity::albedo).name));
+            }
+        }
+    }
+}
+
 // Check 14 (§7, §10 item 14), when the critical boron search is on: the search range (§7) needs a
 // boron axis among the composition sets the input compositions bind, and C_lo <= C_hi; a scalar
 // start boron lies within it. Nothing is checked when the library or an input composition does not
@@ -2392,6 +2456,12 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         Reporter poison_reporter(settings.file.string());
         check_poison_data(poison_reporter, settings, input.xenon_samarium, library, compositions);
         reporter.append(poison_reporter.take());
+
+        // Check 16 (§4, §10 item 16): the library albedo, reported in the reactor document.
+        Reporter albedo_reporter(reactor.file.string());
+        check_library_albedo(albedo_reporter, reactor, geometry.map, input.reactor, library,
+                             compositions);
+        reporter.append(albedo_reporter.take());
 
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());

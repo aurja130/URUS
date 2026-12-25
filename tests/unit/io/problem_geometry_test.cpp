@@ -38,6 +38,7 @@ using nts::test::float64_array;
 using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
+using nts::test::make_valid_v2_fixture;
 using nts::test::ProblemTest;
 
 // The bounding faces in the order of nts::Face (contract §4), then the exterior face.
@@ -463,6 +464,39 @@ TEST_F(ProblemGeometryTest, AcceptsAZeroAlbedoInBothGroups) {
     const auto& condition = result.input.reactor.bounding_faces[3];
     EXPECT_DOUBLE_EQ(condition.albedo[0], 0.0);
     EXPECT_DOUBLE_EQ(condition.albedo[1], 0.0);
+}
+
+// ----- Boundary conditions: the library's albedo (§4, §10 item 16) ----------------------------
+
+TEST_P(FaceTest, AcceptsTheLibraryKindWhenTheSetHoldsTheAlbedo) {
+    library() = make_valid_v2_fixture();
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets.erase("albedo");
+    const Problem result = accepted();
+    EXPECT_EQ(condition_of(result, GetParam()).kind, BoundaryKind::library);
+}
+
+TEST_P(FaceTest, RejectsAnAlbedoDatasetOfTheLibraryKind) {
+    library() = make_valid_v2_fixture();
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets["albedo"] =
+        float64_array({fast_albedo, thermal_albedo}, {2U}, "1");
+    expect_one(rejected(), face_location(GetParam()) + "/albedo",
+               "not a member of the problem input contract");
+}
+
+// The version 1 set holds no albedo: one diagnostic per face group, however many nodes bind it.
+TEST_P(FaceTest, RejectsTheLibraryKindWhenTheSetLacksTheAlbedo) {
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets.erase("albedo");
+    expect_one(rejected(), face_location(GetParam()) + "@kind",
+               "composition set 'test_set' lacks albedo, needed with kind library");
+}
+
+TEST_F(ProblemGeometryTest, IgnoresAnUnusedLibraryExterior) {
+    std::ranges::fill(composition_map().numbers, 0.0);
+    face("exterior").attributes["kind"] = std::string{"library"};
+    EXPECT_EQ(accepted().input.reactor.exterior.kind, BoundaryKind::library);
 }
 
 // ----- Boundary conditions: the exterior face (§4) --------------------------------------------

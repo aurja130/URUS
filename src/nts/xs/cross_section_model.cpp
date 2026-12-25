@@ -236,6 +236,24 @@ PoisonData poison_at(const CompositionSet& set, std::size_t composition, const C
     return poison;
 }
 
+// The corners of `state` in `set` and the axes it clamps (TM §7.2).
+struct StateCorners {
+    Corners corners;
+    StateClamps clamps{};
+};
+
+StateCorners state_corners(const CompositionSet& set, const NodeState& state) {
+    NTS_ASSERT(set.axes.size() <= state_axis_count, "a composition set has at most four axes");
+    std::array<AxisWeights, state_axis_count> weights{};
+    StateCorners result;
+    for (std::size_t a = 0; a < set.axes.size(); ++a) {
+        weights[a] = axis_weights(set.axes[a], state_value(state, set.axes[a].axis));
+        result.clamps[static_cast<std::size_t>(set.axes[a].axis)] = weights[a].side;
+    }
+    result.corners = corners_of(set, weights);
+    return result;
+}
+
 // Counts the clamped axes of one node into the totals (TM §7.2).
 void count_clamps(const StateClamps& clamps, ClampCounts& totals) {
     for (std::size_t a = 0; a < state_axis_count; ++a) {
@@ -257,14 +275,9 @@ InterpolatedComposition interpolate_composition(const CompositionSet& set, std::
 InterpolatedComposition interpolate_composition(const CompositionSet& set, std::size_t composition,
                                                 const NodeState& state, PoisonOption poisons) {
     NTS_ASSERT(composition < set.composition_count(), "the composition is in the set");
-    NTS_ASSERT(set.axes.size() <= state_axis_count, "a composition set has at most four axes");
-    std::array<AxisWeights, state_axis_count> weights{};
+    const auto [corners, clamps] = state_corners(set, state);
     InterpolatedComposition result;
-    for (std::size_t a = 0; a < set.axes.size(); ++a) {
-        weights[a] = axis_weights(set.axes[a], state_value(state, set.axes[a].axis));
-        result.clamps[static_cast<std::size_t>(set.axes[a].axis)] = weights[a].side;
-    }
-    const Corners corners = corners_of(set, weights);
+    result.clamps = clamps;
     fill_cross_sections(set, composition, corners, result.cross_sections,
                         result.inverse_three_diffusion_per_cm);
     if (poisons != PoisonOption::none) {
@@ -282,15 +295,44 @@ struct Participant {
     std::array<double, energy_group_count> weight{};
 };
 
-// The data of input composition `input` at `state`; the input composition is bound to a
-// composition of the library (contract §5).
-InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
-                                          const NodeState& state) {
+// The library composition input composition `input` is bound to (contract §5).
+const BoundComposition& bound_composition(const Problem& problem, std::size_t input) {
     NTS_ASSERT(input < problem.compositions.size(), "the input composition is bound");
     const BoundComposition& bound = problem.compositions[input];
     NTS_ASSERT(bound.set < problem.library.composition_sets.size(), "the set is in the library");
+    return bound;
+}
+
+// The data of input composition `input` at `state`.
+InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
+                                          const NodeState& state) {
+    const BoundComposition& bound = bound_composition(problem, input);
     return interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
                                    state, problem.input.xenon_samarium);
+}
+
+// The library albedo of input composition `input` at `state` (TM §4.2), linear in α_g.
+std::array<double, energy_group_count> interpolate_albedo(const Problem& problem, std::size_t input,
+                                                          const NodeState& state) {
+    const BoundComposition& bound = bound_composition(problem, input);
+    const CompositionSet& set = problem.library.composition_sets[bound.set];
+    const Corners corners = state_corners(set, state).corners;
+    std::array<double, energy_group_count> albedo{};
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        albedo[g] = combine(set, Quantity::albedo, bound.composition, g, corners);
+    }
+    return albedo;
+}
+
+// Whether a face of node `node` takes the boundary condition `library`.
+bool has_library_face(const ReactorDescription& reactor, std::size_t node) {
+    for (std::size_t f = 0; f < face_count; ++f) {
+        const BoundaryCondition* condition = face_condition(reactor, node, static_cast<Face>(f));
+        if (condition != nullptr && condition->kind == BoundaryKind::library) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The compositions taking part in a node (TM Eq. (8.2); contract §6a): the unrodded composition
@@ -448,6 +490,11 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
                            problem.input.control_signals.rod_bank_position);
     }
     std::size_t next_rod_node = 0; // rods.nodes is in node order
+    const auto is_library = [](const BoundaryCondition& condition) {
+        return condition.kind == BoundaryKind::library;
+    };
+    const bool library_faces =
+        is_library(reactor.exterior) || std::ranges::any_of(reactor.bounding_faces, is_library);
 
     CrossSectionField field;
     field.nodes.reserve(reactor.node_count());
@@ -463,6 +510,10 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
             ++next_rod_node;
         } else {
             interpolated = interpolate_input(problem, input, node_states[node]);
+        }
+        if (library_faces && has_library_face(reactor, node)) {
+            interpolated.cross_sections.library_albedo =
+                interpolate_albedo(problem, input, node_states[node]);
         }
         field.nodes.push_back(interpolated.cross_sections);
         field.clamps.push_back(interpolated.clamps);

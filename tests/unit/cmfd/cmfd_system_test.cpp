@@ -207,6 +207,37 @@ TEST(CmfdSolve, BoundaryFacesTakeTheAlbedoOfTheirCondition) {
     EXPECT_EQ(coupling.d_tilde[face_slot(0, Face::x_minus, 0)], 0.0);
 }
 
+// The condition `library`, on a bounding face and as the exterior: every node takes its own albedo,
+// and a face shared by two nodes or with another kind does not.
+TEST(CmfdSolve, LibraryFacesTakeTheAlbedoOfTheirNode) {
+    std::array<BoundaryCondition, face_count> faces = all_faces(BoundaryKind::vacuum);
+    faces[static_cast<std::size_t>(Face::y_plus)] = boundary(BoundaryKind::library);
+    // 3 x 1 x 1, the last position excluded: node 1 has an exterior face at x_plus.
+    const ReactorDescription reactor =
+        make_reactor({2.0, 3.0, 2.0}, {5.0}, {7.0}, faces, boundary(BoundaryKind::library), {2});
+    std::vector<NodeCrossSections> xs = {example_fuel(), example_reflector()};
+    xs[0].library_albedo = {0.1, 0.2};
+    xs[1].library_albedo = {0.3, 0.7};
+    const CmfdCoupling coupling = make_cmfd_coupling(reactor, xs);
+
+    const auto expect_library = [&](std::size_t node, Face face, double width_cm) {
+        const auto f = static_cast<std::size_t>(face);
+        EXPECT_EQ(coupling.faces[node][f].neighbour, -1);
+        EXPECT_EQ(coupling.faces[node][f].albedo, *xs[node].library_albedo);
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            expect_close(coupling.d_tilde[face_slot(node, face, g)],
+                         expected_boundary((*xs[node].library_albedo)[g], xs[node].diffusion_cm[g],
+                                           width_cm));
+        }
+    };
+    expect_library(0, Face::y_plus, 5.0);
+    expect_library(1, Face::y_plus, 5.0);
+    expect_library(1, Face::x_plus, 3.0);
+    EXPECT_EQ(coupling.faces[0][static_cast<std::size_t>(Face::x_plus)].neighbour, 1);
+    EXPECT_EQ(coupling.faces[0][static_cast<std::size_t>(Face::y_minus)].albedo,
+              (std::array<double, energy_group_count>{0.5, 0.5}));
+}
+
 // TM Eq. (4.4) for albedos where 2αD overflows: D̃_b stays finite and tends to 2D/h, the
 // zero_flux limit. The x_minus face has h = 2 cm, so the limit is D.
 TEST(CmfdSolve, HugeAlbedoStaysFiniteAndTendsToTheZeroFluxLimit) {

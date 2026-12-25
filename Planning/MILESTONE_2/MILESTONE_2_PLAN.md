@@ -893,6 +893,48 @@ DM2 on banyan. Work in `external/BEAVRS_minimal`: `dm1_sizing/depletion.py` (the
 | D-N4 | OpenMC starts one process per CPU of the machine at each burnup step, whatever the thread count | Limited to the run's threads | Fixed, measured in a smoke run |
 | D-N5 | The cost factor comes from small runs | Marked [INFERENCE] | Fixed in text |
 
+### 2.8 groundwork: library albedo, BEAVRS input and comparisons
+
+Built from 2026-12-25 on the Captain's word, ahead of 2.8, while DM1.5 runs. Nothing here reads a
+result of DM1.6 or DM2; every run is a code-path exercise.
+
+- **Library albedo.** The boundary condition `library` of problem input contract §4: a face takes
+  the albedo of its node's own composition from the library, at the node state (TM §4.2). Engine:
+  the cross sections of a node with such a face carry its albedo, and the coupling reads it there.
+  Validation item 16. If the first DM1.6 runs give a negative thermal albedo, the options of DM1
+  plan §10 go to the Captain and this contract is reopened.
+- **BEAVRS input.** The input of 2.8 (Builds, below): the BEAVRS axial mesh, the 64 radial
+  reflector positions with their orientations, the axial reflectors, the nine rod banks with
+  their positions, hot zero power and hot full power.
+- **Comparisons.** Scripts that set the engine's outputs beside the plant and the DM2 reference
+  file, with the tolerances of §5 and the convergence state of every run.
+- **Tests.** Library albedo: a one-composition slab whose library albedo is constant equals the
+  same slab with the kind `albedo` bit for bit, forward and adjoint, for each kernel; an albedo that
+  depends on boron and on moderator density gives the k of an input `albedo` at the interpolated
+  value; with feedback the final albedo belongs to the final node states; mixed kinds on different
+  faces; a rodded outer node keeps the albedo of its own composition; an axis clamp; thread
+  count; item 16 for a bounding face and for `exterior`; every earlier input unchanged bit for bit.
+- **Non-goals.** Results against the plant or DM2; the tolerance freeze of 2.8; a full 2 × 2
+  albedo matrix; two reflector nodes.
+- **State.** Contract approved by the Captain 2026-12-25; built 2026-12-25 on `milestone-2.8`.
+  - Library albedo: `tests/verification/library_albedo_test.cpp` passes. The BEAVRS lattice, the
+    second core, the verification core and BEAVRS on the present library give every output dataset
+    outside the provenance bit-identical with the engine at `1940eed`.
+  - BEAVRS input: `tools/inputs/beavrs_core.py`. No reflector composition exists for the 16
+    corner-only positions; the flat-face factor on their outer face changes k by 0.03 pcm and no
+    assembly power by more than 0.004 % against unit factors there (0.5 pcm and 0.08 % on the
+    inner face), so no further composition is needed [measured with a made-up reflector].
+  - Comparisons: `tools/comparisons/beavrs_plant.py`, 27 runs in 2 min 15 s on the laptop without
+    the two DM2 cases. Exercised on the coarse production library with a made-up reflector; every
+    run converged. Hot full power clamps there, since the coarse tier ends at 600 K; the production
+    library ends at 650 K.
+- **For 2.8.**
+  - The worth of all nine banks came out 10 % below OpenMC in the check of the core map
+    (BENCHMARKS, Full-core OpenMC reference). The tolerance on the plant's total is ±10 %, so look
+    here first if the bank worths fail: reflector data, then the rodded compositions.
+  - A coupled BEAVRS run takes 20 to 25 s, nearly all of it in the coolant channels, which run on
+    one thread; without feedback it takes 0.3 s.
+
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
 **State.** Not started. Needs DM1 closed and the DM2 node references (§1.3).

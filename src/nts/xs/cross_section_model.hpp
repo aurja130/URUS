@@ -47,6 +47,9 @@ struct NodeCrossSections {
     // Present when the problem's poison option is not none (TM §10.5); interpolated at the node
     // state and mixed in a rodded node, σ^X_ag with w_{a,g} and the yields with w_{a,2} (TM §8.2).
     std::optional<PoisonData> poison;
+    // α_g of the node's own composition (library `albedo`), present when a face of the node takes
+    // the boundary condition `library` (TM §4.2). A rod in the node leaves it unchanged.
+    std::optional<std::array<double, energy_group_count>> library_albedo;
 };
 
 // Where a node state lies on one state axis: inside the axis range, or clamped to its first
@@ -87,6 +90,7 @@ struct CrossSectionField {
 
 // The data of every node of `problem` at its node state (TM §7.4 steps 1 and 4). Every node
 // carries poison data exactly when problem.input.xenon_samarium is not none; Σ_a is poison-free.
+// A node with a face of kind library carries the albedo of its composition in the map at its state.
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem);
 
 // The data of every node of `problem` at the given node states, one per node (TM §7.4 steps 1 and

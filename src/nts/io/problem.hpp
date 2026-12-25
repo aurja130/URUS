@@ -31,15 +31,16 @@ namespace nts {
 // The six bounding faces of the box, in the order of the library's discontinuity factors.
 enum class Face : std::uint8_t { x_minus, x_plus, y_minus, y_plus, z_minus, z_plus };
 
-enum class BoundaryKind : std::uint8_t { reflective, vacuum, zero_flux, albedo };
+enum class BoundaryKind : std::uint8_t { reflective, vacuum, zero_flux, albedo, library };
 
-// α_b of TM Eq. (4.4) for each kind but `albedo` (TM §4.2).
+// α_b of TM Eq. (4.4) for each kind with a fixed albedo (TM §4.2).
 inline constexpr double reflective_albedo = 0.0;
 inline constexpr double vacuum_albedo = 0.5;
 inline constexpr double zero_flux_albedo = 1.0e30;
 
-// J_out = α_b φ_s per energy group (TM Eq. (4.4)). `albedo` holds α_b for every kind: the
-// fixed value of the kind, or the input values for BoundaryKind::albedo.
+// J_out = α_b φ_s per energy group (TM Eq. (4.4)). `albedo` holds α_b: the fixed value of the
+// kind, or the input values for BoundaryKind::albedo. It is unused for BoundaryKind::library, whose
+// α_b belongs to the node (NodeCrossSections::library_albedo).
 struct BoundaryCondition {
     BoundaryKind kind = BoundaryKind::reflective;
     std::array<double, energy_group_count> albedo{};
@@ -77,6 +78,11 @@ struct ReactorDescription {
     [[nodiscard]] std::size_t position_count() const { return nx() * ny() * nz(); }
     [[nodiscard]] std::size_t node_count() const { return node_positions.size(); }
 };
+
+// The condition that `face` of node `node` takes (§4): that of the bounding face it lies on, or
+// `reactor.exterior` toward an excluded position; nullptr at a face shared with another node.
+[[nodiscard]] const BoundaryCondition* face_condition(const ReactorDescription& reactor,
+                                                      std::size_t node, Face face);
 
 // The thermal-hydraulic description (§6), SI units. `channel_map` is row-major [y][x] over the
 // radial plane; each value is -1 (no channel) or an assembly type index. Layers are the z index

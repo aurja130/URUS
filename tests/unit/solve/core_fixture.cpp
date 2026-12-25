@@ -41,6 +41,8 @@ BoundaryCondition boundary(BoundaryKind kind, std::array<double, energy_group_co
     case BoundaryKind::albedo:
         condition.albedo = albedo;
         break;
+    case BoundaryKind::library:
+        break;
     }
     return condition;
 }

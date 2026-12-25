@@ -24,6 +24,7 @@ add_executable(nts_verification_tests
     nodal_update_bracket_test.cpp
     coupled_steady_state_test.cpp
     xenon_equilibrium_test.cpp
+    library_albedo_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")
@@ -54,5 +55,5 @@ nts_discover_tests(nts_verification_tests
             "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:XenonEquilibriumVerification.*:XenonEquilibriumCore.ConsistencyWithFeedbackOff:XenonEquilibriumCore.ConsistencyWithFeedbackOn"
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
             ${NTS_TEST_THREADS}
-            "CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
+            "LibraryAlbedo.*:CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
     PROPERTIES TIMEOUT 3600)

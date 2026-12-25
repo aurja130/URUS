@@ -319,7 +319,7 @@ $$
 | Zero net current (reflective symmetry) | 0 |
 | Zero incoming current (vacuum, Marshak) | 1/2 |
 | Zero flux | $10^{30}$ |
-| Reflector represented by an albedo | input, per group |
+| Reflector represented by an albedo | input, per group; or per node from the library |
 
 (4.1) is applied with the missing neighbour's flux set to zero:
 
@@ -334,6 +334,19 @@ $\tilde D^b=\hat D^b=0$ and no nodal calculation is done there.
 
 The zero-incoming-current value follows from the P1 partial currents
 $J^\pm=\tfrac14\phi\pm\tfrac12 J$ (PARCS Eq. (4.62)).
+
+**Albedo from the library [OURS].** PARCS takes $\alpha_b$ as input. Here a face may instead take
+the albedo $\alpha_g$ that the reflector equivalence (§5.9) gave for the composition of the node
+behind it, interpolated at the node state by (7.2) like every other quantity, linearly in
+$\alpha_g$. (4.4), (4.5) and (5.25) are unchanged; only $\alpha_b$ depends on the node and follows
+its state: with feedback, and with the boron search, it is evaluated again with the node's cross
+sections (§7.4). Two approximations:
+
+- One value per group serves every outer face of the node, while the reflector model gave it for
+  the face opposite the fuel. It is used as well on the axial outer faces of the radial reflector
+  nodes and on the outer faces beside a corner of the core outline.
+- A rod in the node leaves its albedo unchanged: the reflector models hold no rods, and the albedo
+  describes what lies beyond the outer face.
 
 ### 4.3 The CMFD system [PARCS]
 
