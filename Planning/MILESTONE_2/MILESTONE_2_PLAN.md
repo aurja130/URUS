@@ -79,7 +79,7 @@ rewritten in the same commit.
 | DM1 | DM1.3: the development library under contract version 2, with the boron axis, Σ_f (L3) and the xenon and samarium data (L7); its own prerequisite, the fission yields (DM1 plan §1.3), is DM1's | Close of 2.6 and 2.7 (Proposal 2) | Done 2026-12-06 (DM1 plan §6 DM1.3); rewritten to 21 compositions in DM1.5 (`devlib_v2_oriented.h5`, 2026-12-15) |
 | DM1 | DM1 closed: the production library and the reflector models | Start of 2.8 | — |
 | DM2 | The DM2 node references; DM2's Start items (run list, machine time) are presented when DM2 starts. Recommendation: start DM2 when 2.4 closes, so that its runs finish before 2.8 | Start of 2.8 | When DM2 starts |
-| Obtain | Acceptance criteria of bank worths, isothermal temperature coefficients and critical boron. The Captain uses no paywalled documents (2026-12-25), so ANSI/ANS-19.6.1 is replaced by NRC startup reports, free of charge: South Texas Project Unit 2 Cycle 10 (ML030700584, Attachment A items II–IV), Comanche Peak Unit 1 Cycle 10 (ML030420421, §3.4), Framatome BAW-10242(NP) (ML032260113, test criteria table); they state the values of §5 | Start of 2.8 | Found and checked 2026-12-25; the Captain approves the sources |
+| Obtain | Acceptance criteria of bank worths, isothermal temperature coefficients and critical boron. The Captain uses no paywalled documents (2026-12-25), so ANSI/ANS-19.6.1 is replaced by NRC startup reports, free of charge: South Texas Project Unit 2 Cycle 10 (ML030700584, Attachment A items II–IV), Comanche Peak Unit 1 Cycle 10 (ML030420421, §3.4), Framatome BAW-10242(NP) (ML032260113, test criteria table); they state the values of §5 | Start of 2.8 | Done 2026-12-25: approved by the Captain; the four reports are in `Resources/` |
 | Run | Single-assembly OpenMC depletion runs to about 30 EFPD at hot full power, one per unrodded composition (9), to compute the burnup bias of Proposal 1; run list, compute estimate and a check of the depletion chain and fission-product data with the request | Start of 2.8 | Decided 2026-12-25; run list to be approved before any run |
 | Obtain | Optional, Project plan §5.7: published PARCS or SIMULATE steady-state results for BEAVRS beyond NUREG §3.3 | Close | Presented 2026-12-18 at the 2.7 close |
 
@@ -840,6 +840,59 @@ densities; the poison option none unchanged bit for bit; thread count. Every pro
 error of contract §10 items 11 and 15 exercised. BEAVRS hot full power on the development
 library as a code-path exercise: a recorded run with its convergence state, no gate.
 
+### 2.8 groundwork: depletion runs for the burnup bias
+
+Built from 2026-12-25 on the Captain's word, ahead of 2.8, so that the runs can follow DM1.6 and
+DM2 on banyan. Work in `external/BEAVRS_minimal`: `dm1_sizing/depletion.py` (the runs) and
+`dm1_sizing/burnup_bias.py` (the result).
+
+- **What the bias is.** The engine represents 25 EFPD by fresh fuel with equilibrium xenon and
+  samarium. For each unrodded composition: $\delta\rho = 1/k_\text{eq} - 1/k_{25}$, with
+  $k_\text{eq}$ the lattice calculation of that representation and $k_{25}$ the one of the
+  assembly burnt to 25 EFPD; positive when the burnt assembly is the more reactive. The core value
+  weights the nine compositions with their number of assemblies. 2.8 applies it as the target
+  eigenvalue of the critical boron search, $k_\text{target}=1/(1+\delta\rho)$, so the engine's own
+  boron worth turns it into ppm.
+- **State.** The sizing nominal state (900 K, 580 K, 0.71187 g/cm³) with 600 ppm, the boron of 21
+  to 25 EFPD (BEAVRS Table 25: 609 and 598 ppm), held over the burnup; the core-average power, so
+  that a day of the run is an EFPD of the core.
+- **`equilibrium` runs** (9). Xe-135 and Sm-149 of TM Eq. (10.3) with the library's yields and decay
+  constants, iterated with the flux over four transport solves; the last gives $k_\text{eq}$.
+- **`deplete` runs** (9). OpenMC's CE/LI integrator over steps ending at 0.5, 1, 2, 3, 5, 8, 12, 16,
+  20, 25 and 30 EFPD (23 solves), the simplified ENDF/B-VII.1 chain of 228 nuclides (ORNL/TM-2016/53,
+  thermal branching ratios), energy per fission from the chain. The fuel of an assembly is one
+  depletion zone; the absorber glass is three rings of equal area.
+- **Sensitivity run** (1). C31-20 with every fuel pin and every absorber rod its own zones: what
+  the shared zones hide.
+- **Statistics.** 1e7 active histories per solve, as the production library. About 30 pcm on each
+  eigenvalue (scaled from the development library), so about 20 pcm, or 2 ppm, on the core value
+  [INFERENCE]; it enters the tolerance of §5 as σ.
+- **Machine time.** The 228 nuclides make a burn about 4.5 times slower per history than a plain run
+  (smoke runs): about 22 hours for a `deplete` run on 16 threads, all 19 runs side by side
+  [INFERENCE from 2,000-particle runs; the first run shows the real rate].
+- **Pin.** DM1's environment, its own model commit `DEPLETION_MODEL_COMMIT`
+  (submodule `91c8bf4`, recorded in `1189fc9`), and its own nuclear
+  data: DM1's files plus those of the chain's nuclides, 289 files, manifest
+  `df3d565681a93e9283bc2317fb632c76a988cfd5b8b43c5a5ccaba95934273fc`. The builder's materials are
+  identical under both sets.
+- **Left out.** The spread of assembly powers about the core average, the axial power shape, bank D
+  at step 207 and the power history before 25 EFPD (48.6 % to 98.5 %).
+- **Acceptance.** Tests pass; smoke runs of every run go through the report; a reviewer approves.
+  The runs start when the Captain has approved the run list.
+- **State.** Built and reviewed 2026-12-25; the 19 smoke runs (2,000 particles, laptop) finish and go
+  through the report; their values are not data. In them the burnt fuel's xenon and samarium at
+  25 EFPD lie within 4 % of the `equilibrium` runs', and the uranium burnt matches the energy
+  released.
+- **Review ledger.** One reviewer, 2026-12-25, no blocker.
+
+| ID | Finding | Correction | Status |
+|---|---|---|---|
+| D-N1 | The report read any record it found, a smoke run beside a real one included | It reads the campaign's run list, with the checks of the DM2 writer (record, checksums, pin) | Fixed, tested |
+| D-N2 | The error of the sensitivity shift was that of k, not of 1/k | Divided by k² | Fixed, tested |
+| D-N3 | The sensitivity run also splits the absorber rods | Text | Fixed |
+| D-N4 | OpenMC starts one process per CPU of the machine at each burnup step, whatever the thread count | Limited to the run's threads | Fixed, measured in a smoke run |
+| D-N5 | The cost factor comes from small runs | Marked [INFERENCE] | Fixed in text |
+
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
 **State.** Not started. Needs DM1 closed and the DM2 node references (§1.3).
@@ -1038,6 +1091,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): reflector layers one assembly pitch high and 19 heated layers with the fully inserted tip and the absorber interface on layer boundaries (§3 2.8 Builds). It is also the DM2 tally mesh and fixes the DM1.6 top and bottom reflector node heights. |
 | 2026-12-25 | The Captain adopts Proposal 1 with the computed burnup bias and extends its depletion runs to the end of cycle 1, the early step of Project plan §6 P11 (§1.2, §1.3, §8). |
 | 2026-12-25 | The Captain defers Project plan §6 P11, the extension of the depletion runs to the end of cycle 1 included, until the core simulator is finished; the runs to about 30 EFPD stay in this plan and give the computed bias (§1.2, §1.3, §5, §8). She uses no paywalled documents: the acceptance criteria come from NRC startup reports in place of ANSI/ANS-19.6.1, their values unchanged (§1.3, §5). Correction: the smallest bank worth of BEAVRS Table 22 is 461 pcm, not 788 (§5). |
+| 2026-12-25 | The second-core xenon consistency test, a full-core solve at the verification tolerances, gets the `physics` label it lacked since 2.7: it took 558 s of the 749 s of `dev-gcc` in the local CI and up to 725 s under the sanitizers. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

@@ -49,6 +49,6 @@ endif()
 # rest are code tests.
 nts_discover_tests(nts_end_to_end_tests
     PHYSICS ${NTS_TEST_THREADS}
-            "BeavrsEndToEnd.*:SecondCoreEndToEnd.ConvergesAtProductionTolerances:SecondCoreEndToEnd.EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded:SecondCoreEndToEnd.CriticalBoronSearchFindsTheBoronOfTheSecondCore:SecondCoreEndToEnd.CriticalBoronSearchAtVerificationTolerances"
+            "BeavrsEndToEnd.*:SecondCoreEndToEnd.ConvergesAtProductionTolerances:SecondCoreEndToEnd.EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded:SecondCoreEndToEnd.CriticalBoronSearchFindsTheBoronOfTheSecondCore:SecondCoreEndToEnd.CriticalBoronSearchAtVerificationTolerances:SecondCoreEndToEnd.EquilibriumXenonAgreesWithTheInputDensitiesItProduces"
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
             ${NTS_TEST_THREADS} "UrusEndToEnd.*:SecondCoreEndToEnd.*")

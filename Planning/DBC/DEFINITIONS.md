@@ -347,6 +347,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | effective full power day | EFPD: the energy of one day at rated power; the exposure axis of the BEAVRS boron measurements. | BEAVRS Nomenclature, §3.3.3 |
 | boron letdown curve | The measured critical boron concentration against exposure over a cycle. | BEAVRS §3.3.3, Tables 24–25 |
 | burnup bias | The difference between a measurement after some exposure and what a fresh-fuel model can compute for it, from absorber and fuel depletion and samarium build-up. Computed from single-assembly depletion runs to about 30 effective full-power days. (2026-12-25; before: "**Open:** estimated or computed, Milestone 2 plan Proposal 1.") | Milestone 2 plan §1.2, §5; Captain, 2026-12-25 |
+| burnup run | A lattice calculation of the burnup campaign: an unrodded assembly burnt from fresh to 30 effective full-power days at the core-average power, or the same assembly fresh with equilibrium xenon and samarium. | Milestone 2 plan §3, 2.8 groundwork, 2026-12-25 |
 
 ## Tooling and working words
 
