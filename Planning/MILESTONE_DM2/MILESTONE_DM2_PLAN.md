@@ -1,8 +1,7 @@
 # Data milestone DM2 Plan · Full-core references
 
-**Status.** Approved by the Captain, 2026-12-25, with the `reference` run list (§2.2) and the
-statistics targets (§2.3). Whether the optional `reference-grids` campaign runs is still hers to
-say. The runs start on banyan after DM1.6.
+**Status.** Approved by the Captain, 2026-12-25, with the run list (§2.2, all 24 runs) and
+the statistics targets (§2.3). The runs start on banyan after DM1.6.
 
 **Outcome** (Project plan §4). Full-core OpenMC solutions of BEAVRS at uniform library states,
 with node and pin fission-rate tallies and their standard deviations, in a reference file the
@@ -26,7 +25,7 @@ geometry the library never saw.
 | Feature | In the reference | Why |
 |---|---|---|
 | Instrument tubes | None | The lattice library has none. BEAVRS's 58 tubes also break the core's octant symmetry, which DM2 closes on |
-| Spacer grids 1–7, over the active fuel | None in the two main cases; kept in the optional third (§2.2) | The lattice slice lies between two grids, so the library has no grids |
+| Spacer grids 1–7, over the active fuel | None in the two main cases; kept in the third (§2.2) | The lattice slice lies between two grids, so the library has no grids |
 | Grid 8, above the fuel | Kept | The top reflector model holds it (DM1 plan §3.1) |
 | Rods | At 228 steps when out, at 0 when in; the builder's full rod | The library's rod states. Withdrawn rods stand in the top reflector of the rodded positions, which the top reflector data leave out (DM1 plan §6 DM1.6), and their steel tips fill the guide tubes of the top 1.87 cm of fuel in 53 assemblies, where the library has water: known differences |
 | Vessel, barrel, baffle, neutron shield, nozzles | The builder's core, vacuum at the vessel and at 0 and 460 cm | As built |
@@ -40,13 +39,13 @@ Fuel 600 K, moderator 550 K, 0.8 g/cm³, 975 ppm: close to hot zero power, and a
 production grid and, but for the fuel temperature the reflector data do not depend on, of the
 reflector grid. The comparison carries no interpolation error.
 
-### 2.2 Run list (approved 2026-12-25; `reference-grids` open)
+### 2.2 Run list (approved 2026-12-25)
 
 | Campaign | Case | Runs | What it is for |
 |---|---|---|---|
 | `reference` | `core-aro`: all rods out | 8 | Node powers, pin powers and eigenvalue without rods |
 | `reference` | `core-d-in`: bank D fully inserted | 8 | The same with five rodded assemblies; the bank worth |
-| `reference-grids` (optional) | `core-aro-grids`: all rods out, spacer grids as built | 8 | The effect of the grids the library leaves out, the part of a later difference from the plant that no nodal method can remove |
+| `reference-grids` | `core-aro-grids`: all rods out, spacer grids as built | 8 | The effect of the grids the library leaves out, the part of a later difference from the plant that no nodal method can remove |
 
 A hot-full-power-like state is not included: without feedback in OpenMC it tests the same method
 at another table point.
@@ -76,8 +75,7 @@ inference until the first case is done. If a target is missed, more seeds are ad
 
 [INFERENCE, from the campaign's planning rate of 15,000 active histories per second on 16 threads
 of banyan, inactive batches three times faster:] about 11.7 hours for one run on 16 threads. The
-machine holds 24 such runners, so all 24 runs, or the 16 of the main campaign, end together in
-about 12 hours. The pin tally's cost at full statistics is not measured.
+machine holds 24 such runners, so all 24 runs end together in about 12 hours. The pin tally's cost at full statistics is not measured.
 
 ### 2.5 Order and pin
 
@@ -148,3 +146,4 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 |---|---|
 | 2026-12-25 | First draft, for the Captain's approval. |
 | 2026-12-25 | Approved by the Captain; the optional `reference-grids` campaign stays open. |
+| 2026-12-25 | The Captain approves `reference-grids` as well: 24 runs. |

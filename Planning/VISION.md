@@ -154,3 +154,5 @@ rejected when it is read.
 - Plant systems around the core (pressurizer, steam generator secondary side, separate
   loops, automatic control and trips), once the core simulator is finished (proposal
   recorded 2026-12-25, Project plan §6 P10): in scope later or not?
+- Fuel depletion over cycle 1, after milestone 2 (proposal recorded 2026-12-25, Project plan
+  §6 P11): in scope later or not? Until decided the answer above stands.
