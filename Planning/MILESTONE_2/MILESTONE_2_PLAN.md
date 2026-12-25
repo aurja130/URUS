@@ -878,7 +878,7 @@ DM2 on banyan. Work in `external/BEAVRS_minimal`: `dm1_sizing/depletion.py` (the
 - **Left out.** The spread of assembly powers about the core average, the axial power shape, bank D
   at step 207 and the power history before 25 EFPD (48.6 % to 98.5 %).
 - **Acceptance.** Tests pass; smoke runs of every run go through the report; a reviewer approves.
-  The runs start when the Captain has approved the run list.
+  The Captain approved the run list 2026-12-25; the runs start after DM2's.
 - **State.** Built and reviewed 2026-12-25; the 19 smoke runs (2,000 particles, laptop) finish and go
   through the report; their values are not data. In them the burnt fuel's xenon and samarium at
   25 EFPD lie within 4 % of the `equilibrium` runs', and the uranium burnt matches the energy
