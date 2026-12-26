@@ -1004,6 +1004,57 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     coefficients lack the reflector's part. The full-core references (DM2) separate power shape from
     rodded data.
 
+  - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
+    interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
+
+    | Case | k (pcm) | Assembly power rms | Centre assembly | Bank D worth (751 pcm) |
+    |---|---|---|---|---|
+    | As predicted before the references were known | +344 | 9.9 % | −21.8 % | 714 |
+    | Thermal diffusion coefficient corrected too | +300 | 8.9 % | −19.7 % | — |
+    | Edge assemblies with the cross sections of the slab runs | −71 | 1.9 % | −1.2 % | — |
+    | Leakage law in every fuel node (prototype) | −14 | 2.0 % | −3.2 % | 758 |
+
+    With bank D in the law gives −21 pcm and 2.4 % against +377 and 11.5 %. Differences are in reactivity and
+    against the octant mean of the reference. The axial shape agrees within about 1 % but in the 5 cm bottom layer
+    (−9 to −11 %) and the topmost layer (+2 % with the law).
+  - **Cause of the tilt.** Assembly cross sections come from an infinite lattice. Where fast neutrons leak out they
+    leave before slowing down, and the effective down-scatter falls: 3 % in an assembly beside the reflector.
+    In the flat-face slabs the engine's data are 890 to 1,150 pcm too high in k, and 30 pcm with the edge
+    assembly's own cross sections. In 33 assembly positions (flat-face and corner runs, rodded assembly
+    study) the change of each cross section is linear in the node's leakage per removal,
+    $\ell_1=L_1/(\Sigma_{r1}\phi_1)$ and $\ell_2=L_2/(\Sigma_{a2}\phi_2)$:
+
+    | Per unit of | $\Sigma_{12}$ | $\Sigma_{a1}$ | $\Sigma_{a2}$ | $\nu\Sigma_{f1}$ | $\nu\Sigma_{f2}$ |
+    |---|---|---|---|---|---|
+    | $\ell_1$, unrodded | −0.195 | −0.011 | −0.019 | −0.039 | −0.020 |
+    | $\ell_2$, unrodded | −0.113 | 0.082 | −0.100 | −0.072 | −0.144 |
+    | $\ell_1$, rodded | −0.212 | −0.097 | 0.018 | −0.001 | 0.003 |
+    | $\ell_2$, rodded | −0.599 | −0.162 | 0.089 | −0.441 | −0.177 |
+
+    The rms change of $\Sigma_{12}$ in the 27 unrodded positions is 1.5 % before and 0.28 % after the fit; in the six
+    rodded ones 7.1 % and 0.56 %, where two numbers per quantity fit six points, so the split between
+    $\ell_1$ and $\ell_2$ is uncertain there.
+  - **Plant comparison** with the edge assemblies' cross sections shifted by the slab's ratios (interim nominal
+    library, thermal coefficient × 1.17; a trial, not a validation): 16 of 18 rows pass, 12 before. Critical boron
+    within 14 ppm in all five configurations; seven banks 5,756 of 6,042 pcm; temperature coefficients within 1.3
+    pcm/°F. Bank A 406 (548) and SE 348 (461) still fail; NUREG's PARCS gives 374 and 342. The ratios were taken at
+    0.8 g/cm³ and used at every state, so part of the agreement may be luck.
+  - **Status.** Prototype scripts outside the engine (`build/interim/`, not kept in git), unreviewed. The
+    numbers are to be made again by reviewed code before anything rests on them.
+
+#### Proposal 6 (for the Captain): how the leakage effect enters
+
+PARCS's manual has no such correction in its two-group kernel; SIMULATE-5 solves many groups and so sees the
+spectrum change. Either way is a choice to approve.
+
+| Option | What | For | Against |
+|---|---|---|---|
+| A | Extra compositions for the assemblies at the reflector, from the reflector grid that is running (it tallies the fuel beside the reflector at all 216 states) | No change of the engine; no departure; no new runs | Core edge only; banks inside the core and other cores' leakage patterns uncorrected |
+| B (recommended) | The law in the engine: each fuel node's cross sections follow its own leakage, with coefficients stored in the library | Works in every node, rodded ones and transients included, and for the second core; best result above | A departure from PARCS [OURS]; one more nonlinearity to converge; the coefficients' dependence on state must be measured, from the running grid and a few runs of the 3 × 3 model |
+
+With B, the present single-assembly runs stay as they are. The reflector grid gives the coefficients' dependence
+on density, temperature and boron for two fuels.
+
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
 **State.** Not started. Needs DM1 closed and the DM2 node references (§1.3). The Captain, 2026-12-26: it

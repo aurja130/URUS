@@ -139,6 +139,23 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
   follow the reflector grid (DM1 plan §12.4), but the threads stood idle: started 2026-12-26 beside the
   `reference` runs at nice 19, below the grid's 18.
 
+- **Results of `reference`, 2026-12-27.** All 16 runs done, 588 to 730 minutes each, none failed. Reference file
+  `~/Programming/OpenMC_inputs/DM2/reference.h5` (not final).
+
+  | Quantity | All rods out | Bank D in | Target |
+  |---|---|---|---|
+  | k_eff | 0.999771 ± 0.000013 | 0.992319 ± 0.000017 | 0.00005 |
+  | Assembly power, σ rms | 0.49 % | 0.51 % | 0.3 % **missed** |
+  | Node power, σ rms | 0.71 % | 0.69 % | 1 % |
+  | Pin power, σ rms | 2.0 % | 2.0 % | 3 % |
+  | Entropy and axial drift, t | 0.44, −0.66 | 0.48, −0.15 | 5 |
+  | Octant symmetry, p | 0.56 | 0.94 | ≥ 0.01 |
+
+  Bank D is worth 751 ± 2 pcm. Every other check passes. **Open, the Captain's:** the missed target. Batches are
+  correlated over the core's slow tilt, which the smoke runs could not show. Reaching 0.3 % takes 2.7 to 2.9 times the
+  runs: 14 to 15 more seeds per case, about 12 hours on the whole machine. Recommended: accept 0.5 %, small against
+  the proposed 2 % tolerance and carried in it.
+
 ## 6. Risks
 
 | Risk | Consequence | Response |

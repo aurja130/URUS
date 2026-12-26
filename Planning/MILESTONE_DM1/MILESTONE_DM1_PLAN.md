@@ -1145,7 +1145,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H4 | Rodded assemblies are computed in an infinite lattice of rodded assemblies. **Measured 2026-12-26 (DM1.6-x1): at most 3.6 % of the worth once H1 is corrected; most of what follows was H1** | All nine banks 8013 against 8951 ± 59 pcm (coarse library, made-up reflector). About 460 pcm from the factors, 130 from the fast spectrum, 350 unexplained. H1 was in that library, so the split is to be redone | Rodded data from a model of a rodded assembly among unrodded ones | New model; the rodded compositions' states |
 | H5 | Reflector data at one state only (580 K, 0.712 g/cm³, 975 ppm) | No reflector feedback: the temperature coefficients (−3.82 against −1.75 pcm/F, rods out) and the boron and power rows are incomplete | The reflector grid | 1,728 |
 | H6 | No reflector data at the state of the full-core references (550 K, 0.8 g/cm³, 975 ppm) | The DM2 comparison would mix a reflector state error with the method's; size unknown | The 8 grid runs at that state first; they are part of H5 | 8 of the 1,728 |
-| H7 | Assembly data beside the reflector are those of an infinite lattice | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |
+| H7 | Assembly data beside the reflector are those of an infinite lattice. **Cause found 2026-12-27: the down-scatter falls where fast neutrons leak out; it tilts the core's power by 22 % at the centre (milestone 2 plan §3 2.8, Proposal 6)** | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |
 
 ### 12.2 Parts the models leave out
 
@@ -1165,7 +1165,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H14 | A diffusion coefficient was never checked against a flux gradient before 16,200 runs were spent | Test each quantity against an independent calculation, and run the whole chain to BEAVRS on a coarse library, before the campaign |
 | H15 | β_eff per delayed group has 2–8 % noise per state | Accepted 2026-12-01 (A7); reconsider for kinetics (milestone 3) |
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
-| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | Never studied; size unknown. Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7, about −0.2 of the down-scatter per unit of leakage over removal, in every assembly.** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
 
 ### 12.4 Which hole is closed where (the path agreed by the Captain, 2026-12-26)
 
