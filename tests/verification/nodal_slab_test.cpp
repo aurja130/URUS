@@ -322,20 +322,32 @@ TEST_P(NodalSlab, AnmReproducesTheAnalyticSlab) {
     }
 }
 
-// A factor matrix on every reflector face (TM Eq. (5.29)), the vacuum face included: ANM reproduces
-// the analytic slab, and along every axis and mirrored it gives the same eigenvalue, so each face
-// takes its own matrix.
+// A factor matrix on every reflector face (TM Eq. (5.29)) and another one on the vacuum face: ANM
+// reproduces the analytic slab along every axis and mirrored. The transverse faces, reflective,
+// carry a third one that must not matter, so each face takes its own matrix.
 TEST_P(NodalSlab, AnmReproducesTheAnalyticSlabWithAFactorMatrix) {
-    const auto with_matrix = [](SlabCase slab) {
+    const auto with_matrix = [](SlabCase slab, std::size_t axis, bool mirrored) {
+        const auto set_face = [](NodeCrossSections& xs, std::size_t face, double f11, double f21,
+                                 double f22) {
+            xs.discontinuity_factor[face * energy_group_count] = f11;
+            xs.discontinuity_factor[(face * energy_group_count) + 1] = f22;
+            xs.thermal_factor_from_fast[face] = f21;
+        };
         for (NodeCrossSections& xs : slab.xs) {
             if (xs.nu_fission_per_cm[1] > 0.0) {
                 continue; // the fuel keeps its factors
             }
             for (std::size_t face = 0; face < face_count; ++face) {
-                xs.discontinuity_factor[(face * energy_group_count) + 1] = 0.53;
-                xs.thermal_factor_from_fast[face] = -0.16;
+                if (face / 2 == axis) {
+                    set_face(xs, face, 0.97, -0.16, 0.53);
+                } else {
+                    set_face(xs, face, 3.0, 5.0, 2.0);
+                }
             }
         }
+        // Faces in the order minus, plus per axis; nodes ascend along the axis.
+        NodeCrossSections& outermost = mirrored ? slab.xs.front() : slab.xs.back();
+        set_face(outermost, (2 * axis) + (mirrored ? 0 : 1), 0.9, 0.1, 0.7);
         return slab;
     };
     for (const double width : {30.0, 15.0}) {
@@ -344,7 +356,8 @@ TEST_P(NodalSlab, AnmReproducesTheAnalyticSlabWithAFactorMatrix) {
             for (const bool mirrored : {false, true}) {
                 const std::string label = "matrix " + std::to_string(width) + " cm axis " +
                                           std::to_string(axis) + (mirrored ? " mirrored" : "");
-                const SlabCase slab = with_matrix(build_slab(width, true, axis, mirrored));
+                const SlabCase slab =
+                    with_matrix(build_slab(width, true, axis, mirrored), axis, mirrored);
                 const SteadyState state =
                     solve(label, slab, KernelChoice::anm, GetParam(), reference.k_eff);
                 ASSERT_TRUE(state.convergence.converged) << label;

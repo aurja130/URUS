@@ -336,6 +336,7 @@ void expect_node_near(const NodeCrossSections& actual, const NodeCrossSections& 
     expect_near_relative(actual.delayed_fraction, expected.delayed_fraction);
     expect_near_relative(actual.decay_constant_per_s, expected.decay_constant_per_s);
     expect_near_relative(actual.discontinuity_factor, expected.discontinuity_factor);
+    expect_near_relative(actual.thermal_factor_from_fast, expected.thermal_factor_from_fast);
     ASSERT_EQ(actual.fission_per_cm.has_value(), expected.fission_per_cm.has_value());
     if (expected.fission_per_cm && actual.fission_per_cm) {
         expect_near_relative(*actual.fission_per_cm, *expected.fission_per_cm);
@@ -355,6 +356,7 @@ void expect_node_identical(const NodeCrossSections& actual, const NodeCrossSecti
     EXPECT_EQ(actual.delayed_fraction, expected.delayed_fraction);
     EXPECT_EQ(actual.decay_constant_per_s, expected.decay_constant_per_s);
     EXPECT_EQ(actual.discontinuity_factor, expected.discontinuity_factor);
+    EXPECT_EQ(actual.thermal_factor_from_fast, expected.thermal_factor_from_fast);
 }
 
 // The unit weight of the flux-weighting factors, volume weighting (contract §6a).
@@ -436,6 +438,42 @@ TEST(RoddedMixing, HalfInsertedAbsorberWithAlphaWeightsFlux) {
                                      Term{.input = absorber_a_input, .weight = {0.3, 0.4}}};
     for (std::size_t n = 0; n < 2; ++n) {
         expect_node_near(node_of(problem, n), expected_node(terms, true));
+    }
+}
+
+// A factor matrix (TM Eq. (5.29)) mixes like the factors on its diagonal; F_21, a thermal surface
+// flux, takes the thermal weights.
+TEST(RoddedMixing, FactorMatrixMixesItsLowerElementWithTheThermalWeight) {
+    Problem problem = make_problem(fuel_input, {single_zone_bank(5.0, 10.0, {0.6, 0.8})}, {0.0});
+    const auto lower_element = [](std::size_t input, std::size_t face) {
+        return 0.1 * static_cast<double>(face + 1) * (input == fuel_input ? 1.0 : -3.0);
+    };
+    std::size_t input = 0;
+    for (CompositionSet& set : problem.library.composition_sets) {
+        QuantityTable table;
+        table.components = 4 * face_components / group_count;
+        for (std::size_t c = 0; c < set.composition_names.size(); ++c, ++input) {
+            for (std::size_t face = 0; face < face_components / group_count; ++face) {
+                const std::size_t fast = face * group_count;
+                table.value.insert(table.value.end(),
+                                   {value_of(Quantity::discontinuity_factor, input, fast), 0.0,
+                                    lower_element(input, face),
+                                    value_of(Quantity::discontinuity_factor, input, fast + 1)});
+            }
+        }
+        table.std_dev.assign(table.value.size(), 0.0);
+        set.quantities[static_cast<std::size_t>(Quantity::discontinuity_factor)].reset();
+        set.quantities[static_cast<std::size_t>(Quantity::discontinuity_matrix)] = std::move(table);
+    }
+    const std::vector<Term> terms = {Term{.input = fuel_input, .weight = {0.7, 0.6}},
+                                     Term{.input = absorber_a_input, .weight = {0.3, 0.4}}};
+    NodeCrossSections expected = expected_node(terms, true);
+    for (std::size_t face = 0; face < face_components / group_count; ++face) {
+        expected.thermal_factor_from_fast[face] =
+            (0.6 * lower_element(fuel_input, face)) + (0.4 * lower_element(absorber_a_input, face));
+    }
+    for (std::size_t n = 0; n < 2; ++n) {
+        expect_node_near(node_of(problem, n), expected);
     }
 }
 

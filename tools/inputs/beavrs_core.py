@@ -188,9 +188,8 @@ def radial_reflectors(fuel: NDArray[np.bool_]) -> dict[Position, str]:
     """The reflector composition of each radial reflector position.
 
     A position beside one or two fuel faces takes the flat-face or inner-corner composition of that
-    orientation. One that touches fuel only at a corner takes the flat-face data (DM1 plan §3.1),
-    whose factor belongs to a fuel face it does not have: the factor is put on an outer face, away
-    from the fuel [OURS].
+    orientation. One that touches fuel only at a corner takes the flat-face cross sections (DM1
+    plan §3.1) without a factor matrix, since it has no fuel face.
     """
     size = fuel.shape[0]
 
@@ -214,8 +213,7 @@ def radial_reflectors(fuel: NDArray[np.bool_]) -> dict[Position, str]:
         elif len(faces) == 2 and faces[0][0] == "X" and faces[1][0] == "Y":
             names[position] = f"REFLECTOR-CORNER-{faces[0]}{faces[1]}"
         elif not faces:
-            outer = [n for n, step in FACES.items() if _shifted(position, step) not in ring]
-            names[position] = f"REFLECTOR-FACE-{outer[0]}"
+            names[position] = "REFLECTOR-CORNER-ONLY"
         else:
             raise ValueError(f"reflector position {position} has fuel on faces {faces}")
     return names

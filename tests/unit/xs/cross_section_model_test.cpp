@@ -171,6 +171,7 @@ void expect_same(const NodeCrossSections& a, const NodeCrossSections& b) {
     EXPECT_EQ(a.delayed_fraction, b.delayed_fraction);
     EXPECT_EQ(a.decay_constant_per_s, b.decay_constant_per_s);
     EXPECT_EQ(a.discontinuity_factor, b.discontinuity_factor);
+    EXPECT_EQ(a.thermal_factor_from_fast, b.thermal_factor_from_fast);
 }
 
 class CrossSectionModelTest : public testing::Test {

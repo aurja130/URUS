@@ -977,6 +977,32 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     Every output dataset outside the provenance is bit-identical to the run before the change at
     1, 4, 8 and 20 threads.
 
+  - First run on real reflector data, 2026-12-26: the interim library (DM1 plan §6 DM1.6), a check that
+    the code works and not a validation. All 26 runs converged with no clamped state.
+
+    | Quantity | Computed | Plant | Difference | Tolerance |
+    |---|---|---|---|---|
+    | Critical boron, bank D at step 213 (ppm) | 1003.8 | 975 | 28.8 | 50 |
+    | Critical boron, seven banks in (ppm) | 564.4 | 508 | 56.4 | 50 |
+    | Critical boron, hot full power (ppm) | 638.2 | 598 | 40.2 | 90 |
+    | Bank D (pcm) | 762 | 788 | −26 | 118 |
+    | Bank C (pcm) | 1054 | 1203 | −149 | 180 |
+    | Bank B (pcm) | 1319 | 1171 | 148 | 176 |
+    | Bank A (pcm) | 240 | 548 | −308 | 100 |
+    | Bank SE (pcm) | 228 | 461 | −233 | 100 |
+    | Bank SD (pcm) | 685 | 772 | −87 | 116 |
+    | Bank SC (pcm) | 937 | 1099 | −162 | 165 |
+    | All seven banks (pcm) | 5225 | 6042 | −817 | 604 |
+    | Temperature coefficient, rods out (pcm/F) | −3.82 | −1.75 | −2.07 | 2 |
+    | Temperature coefficient, D in (pcm/F) | −5.23 | −2.75 | −2.48 | 2 |
+
+    The fast diffusion coefficient matters most: uncorrected, boron is 91 to 202 ppm high and bank A
+    58 pcm. A more leaking edge raises banks A and SE and lowers boron [measured by raising only the
+    reflector's fast coefficient, an inconsistent change]; the same direction as the k excess of the DM1
+    slab cases with the corrected coefficient. The reflector data hold at one state, so the temperature
+    coefficients lack the reflector's part. The full-core references (DM2) separate power shape from
+    rodded data.
+
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
 **State.** Not started. Needs DM1 closed and the DM2 node references (§1.3).

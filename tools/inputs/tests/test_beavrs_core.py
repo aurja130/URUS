@@ -50,8 +50,10 @@ def test_axial_mesh_is_the_beavrs_axial_mesh() -> None:
 
 def test_reflector_positions_take_the_composition_of_their_fuel_faces() -> None:
     names = beavrs_core.radial_reflectors(beavrs_core.fuel_map())
-    counts = Counter(name.rsplit("-", 1)[0] for name in names.values())
-    assert counts == {"REFLECTOR-FACE": 52, "REFLECTOR-CORNER": 12}
+    counts = Counter(
+        name if name.endswith("-ONLY") else name.rsplit("-", 1)[0] for name in names.values()
+    )
+    assert counts == {"REFLECTOR-FACE": 36, "REFLECTOR-CORNER": 12, "REFLECTOR-CORNER-ONLY": 16}
     # On the core's middle row and column the fuel is on the inner side.
     assert names[16, 8] == "REFLECTOR-FACE-XM"
     assert names[0, 8] == "REFLECTOR-FACE-XP"
@@ -64,21 +66,16 @@ def test_reflector_positions_take_the_composition_of_their_fuel_faces() -> None:
     assert names[2, 2] == "REFLECTOR-CORNER-XPYP"
 
 
-def test_a_corner_only_position_has_its_factor_on_an_outer_face() -> None:
+def test_only_a_position_without_a_fuel_face_is_corner_only() -> None:
     fuel = beavrs_core.fuel_map()
     names = beavrs_core.radial_reflectors(fuel)
-    checked = 0
     for (i, j), name in names.items():
         beside = [
             (i + di, j + dj)
             for di, dj in beavrs_core.FACES.values()
             if 0 <= i + di < 17 and 0 <= j + dj < 17 and fuel[j + dj, i + di]
         ]
-        if not beside:
-            di, dj = beavrs_core.FACES[name.removeprefix("REFLECTOR-FACE-")]
-            assert (i + di, j + dj) not in names
-            checked += 1
-    assert checked == 16
+        assert (name == "REFLECTOR-CORNER-ONLY") == (not beside)
 
 
 def test_rod_banks_stand_where_the_specification_puts_them() -> None:

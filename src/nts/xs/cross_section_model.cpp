@@ -384,7 +384,8 @@ double mix(const std::vector<Participant>& participants, std::size_t group, Valu
 
 // The data of a rodded node (TM Eq. (8.2)). A single participant is taken unchanged. Otherwise
 // Σ_a, νΣ_f, κΣ_f, 1/v, Σ_f and the discontinuity factors are mixed with the weight of their
-// group, Σ_12 with w_{a,1}, β_k and λ_k with w_{a,2}, and 1/(3D) is mixed before D is formed.
+// group, a factor matrix's F_21 with w_{a,2}, Σ_12 with w_{a,1}, β_k and λ_k with w_{a,2}, and
+// 1/(3D) is mixed before D is formed.
 // The poison data are mixed with the same weights (σ^X_ag with w_{a,g}, yields with w_{a,2}),
 // each only when every participant has it. Removal is formed after mixing, without poisons.
 InterpolatedComposition mix_participants(const std::vector<Participant>& participants) {

@@ -890,6 +890,31 @@ and records it here; at its close, the nodes go to `implemented`.
   - The Captain, 2026-12-26: work on the present data with a simple correction factor, make the code work,
     and redo the runs later if necessary (item 8 below).
 
+- **Fine-group diffusion coefficient, 2026-12-26.** 16 lattice runs with XMAS-172 flux, total and P1
+  scattering tallies (`dm1_sizing/diffusion_check.py`, 1e5 × (40 + 100), no pin; laptop copy
+  `DM1_production/diffusion`). The P1 equations with in-scatter give 1.434 to 1.439 cm in the fast group for
+  A16, B24 and C31 at the nominal state, where the axial runs measured 1.44 to 1.48; the out-scatter formula
+  gives 1.56. From the same tallies, OpenMC's formula gives the library's 1.105 to 1.107.
+
+  | A16, nominal except | Fast, over the library's | Thermal, over the library's |
+  |---|---|---|
+  | nominal | 1.298 | 1.167 |
+  | density 0.5 g/cm³ | 1.268 | 1.154 |
+  | density 0.6 | 1.283 | 1.160 |
+  | density 0.8 | 1.308 | 1.169 |
+  | density 0.9 | 1.321 | 1.171 |
+  | density 1.01 | 1.331 | 1.174 |
+  | boron 0 / 2500 ppm | 1.297 / 1.299 | 1.159 / 1.176 |
+  | moderator 294 K | 1.299 | 1.238 |
+  | fuel 294 / 2500 K | 1.295 / 1.304 | 1.166 / 1.166 |
+
+  Other assemblies at the nominal state: fast 1.291 (A16-AIC) to 1.301 (B24), thermal 1.166 to 1.191. So the
+  fast correction depends on density and hardly on anything else.
+- **Interim library, 2026-12-26**: `libraries/interim_reflector.h5`, the production assemblies with the fast
+  coefficient × 1.30 and the reflector set from the nominal runs. Taken from the tallies above, not from
+  the plant. On BEAVRS, a density-dependent fast and thermal correction instead moves critical boron by 3 to
+  8 ppm and no bank worth by more than 17 pcm, so one number is enough for now. Results: milestone 2 plan §3 2.8.
+
 #### Contract: the factor matrix of the reflector nodes (approved by the Captain and frozen 2026-12-26)
 
 1. **Definition.** On a reflector node's fuel face the true surface flux is

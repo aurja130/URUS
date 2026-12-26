@@ -232,7 +232,8 @@ writer, because a statepoint does not record its nuclear data library), `batches
 | `seed` | integer | The run's random-number seed |
 
 `/provenance/composition_sets/<set>/run_index`: int32 `[N, axes…]`, the run each entry was
-extracted from (row of `/provenance/runs`).
+extracted from (row of `/provenance/runs`); in the reflector set `[N, axes…, 2]`, the runs beside
+the two fuels in the order of `fuels`.
 
 `/provenance/tally_mesh` (present library): attributes `dimension` (3 integers, x, y, z),
 `lower_left` and `upper_right` (3 float64, cm) of the mesh the tallies were scored on.
@@ -461,7 +462,7 @@ fuel temperature is the same in every run, else the writer stops.
 **Set.** Axes `moderator_density`, `moderator_temperature`, `boron`, each the sorted distinct
 values of the runs. An axis with one value is left out: the set then has no such axis, its data
 serve every value of it, and the provenance names the runs' value. Each of the four models must
-have exactly one run beside each of the two fuels at every branch state of the tensor, else the writer stops and names the missing and the repeated entries. The ten
+have exactly one run beside each of the two fuels at every branch state of the tensor, else the writer stops and names the missing and the repeated entries. The eleven
 compositions, in sorted name order, are named after the faces they share with fuel; each is
 its model's entry moved by the symmetry $T$ of §7.5 (face and corner quantities moved,
 node-average quantities copied):
@@ -469,6 +470,7 @@ node-average quantities copied):
 | Composition | Model | Fuel faces | $T$ |
 |---|---|---|---|
 | `REFLECTOR-BOTTOM` | `bottom` | z+ | identity |
+| `REFLECTOR-CORNER-ONLY` | `face` | none: the unit matrix on every face | — |
 | `REFLECTOR-CORNER-XMYM` | `corner` | x−, y− | identity |
 | `REFLECTOR-CORNER-XMYP` | `corner` | x−, y+ | reflection y → −y |
 | `REFLECTOR-CORNER-XPYM` | `corner` | x+, y− | reflection x → −x |
@@ -555,4 +557,4 @@ format version.
 | 2026-12-15 | Writer change decided by the Captain before any production file (no format change: shapes, units and entry rules unchanged): the side and corner factors are averaged over the faces and corners the layout symmetry makes equal instead of over all four, which leaves eight-fold symmetric compositions unchanged; a layout without eight-fold symmetry is written as one rotated composition per BEAVRS orientation, its face, corner and pin data moved by the symmetry (§7.5). The development library was written before the change. |
 | 2026-12-15 | Clarified at the start of DM1.5 (no format change): the writer report's side-strip and corner comparison is defined on the strip tallies, with the standard deviation of the strip's difference from its set's mean (§7.5); the text said only "in units of their standard deviations". |
 | 2026-12-23 | Additive, frozen at the start of DM1.6 (no format change): the optional quantity `albedo` (§3.3); the provenance group `/provenance/reflectors` (§6); the reflector library and its set `beavrs_reflectors` (§7.6); the writer writes a lattice and a reflector set into one file. |
-| 2026-12-26 | Additive, approved by the Captain (no format change): the optional quantity `discontinuity_matrix` (§3.3). The reflector set carries it, from runs beside A16 and C31, in place of `discontinuity_factor` and `albedo` (§7.6), and leaves out an axis with one value; provenance `fuels` and `fixed_<axis>` replace `radial_fuel` and `axial_fuel`; the lattice provenance states `fast_diffusion_factor`. `albedo` stays an optional quantity. |
+| 2026-12-26 | Additive, approved by the Captain (no format change): the optional quantity `discontinuity_matrix` (§3.3). The reflector set carries it, from runs beside A16 and C31, in place of `discontinuity_factor` and `albedo` (§7.6), and leaves out an axis with one value; its `run_index` names both runs of an entry; the composition `REFLECTOR-CORNER-ONLY` has no fuel face; provenance `fuels` and `fixed_<axis>` replace `radial_fuel` and `axial_fuel`; the lattice provenance states `fast_diffusion_factor`. `albedo` stays an optional quantity. |
