@@ -1010,7 +1010,10 @@ the fine-group tallies.
 1. with the library's data and the corrected diffusion coefficients;
 2. with the middle assembly's cross sections taken from the 3 × 3 run;
 3. with its discontinuity factors taken from there as well (from the tallied currents and surface fluxes);
-4. with every assembly's data from there: what remains is the nodal method's own error.
+4. with every assembly's data from there: what remains is the nodal method's own error. (Made precise
+   2026-12-26: the factors are built from the run, with the engine's own leakage shape, so that the engine
+   must give it back; this step checks the tallies, the factors and the solver together, and the 2 % is its
+   bound. A 1e6-history trial of A16 gave the tallied k within 12 pcm and every flux within 0.5 %.)
 
 The steps split the deficit into spectrum, factors, neighbours and method.
 
