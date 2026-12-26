@@ -5,9 +5,10 @@
 
 The slab is fuel 0-120 cm (IAEA material 2 without axial buckling) and reflector 120-150 cm
 (IAEA material 4), reflective at x = 0 and Marshak vacuum at x = 150 cm. Each case is solved
-without discontinuity factors and with factors on every fuel and every reflector face. Node
-averages are written by ``python3 -m tools.references.nodal_slab <output.csv>``; the verification
-test reads the committed table ``tests/verification/nodal_slab_reference.csv``.
+without discontinuity factors, with factors on every fuel and every reflector face, and with a
+factor matrix on every reflector face. Node averages are written by
+``python3 -m tools.references.nodal_slab <output.csv>``; the verification test reads the committed
+table ``tests/verification/nodal_slab_reference.csv``.
 
 Method. Inside a homogeneous region the group fluxes satisfy -D phi'' + A phi = 0 with A of TM
 Eq. (5.2) at lambda = 1/k (TM Eq. (3.4)). For the state y = (phi, J), J = -D phi', one has
@@ -97,10 +98,28 @@ class Factors:
 
     fuel: tuple[float, float]
     reflector: tuple[float, float]
+    # F_21 of the reflector's factor matrix (TM Eq. (5.29)): f phi becomes F phi with F_12 = 0.
+    reflector_thermal_from_fast: float = 0.0
+
+    def reflector_matrix(self) -> Array:
+        matrix = np.diag(np.asarray(self.reflector, dtype=np.float64))
+        matrix[1, 0] = self.reflector_thermal_from_fast
+        return matrix
+
+    def interface_ratio(self) -> Array:
+        """F_refl^-1 diag(f_fuel), which takes the fuel's flux at 120 cm to the reflector's."""
+        f1, f2 = self.fuel
+        r1, r2 = self.reflector
+        lower = -self.reflector_thermal_from_fast * f1 / (r1 * r2)
+        return np.array([[f1 / r1, 0.0], [lower, f2 / r2]], dtype=np.float64)
 
 
 NO_FACTORS: Final = Factors(fuel=(1.0, 1.0), reflector=(1.0, 1.0))
 FACTORED: Final = Factors(fuel=(1.05, 0.92), reflector=(0.97, 1.15))
+# The size of a real radial reflector's matrix (DM1 plan, section 6, DM1.6: 0.97, -0.16, 0.53).
+MATRIX: Final = Factors(
+    fuel=(1.05, 0.92), reflector=(0.97, 0.53), reflector_thermal_from_fast=-0.16
+)
 
 
 @dataclass(frozen=True)
@@ -109,7 +128,11 @@ class Case:
     factors: Factors
 
 
-CASES: Final = (Case("no_factors", NO_FACTORS), Case("factors", FACTORED))
+CASES: Final = (
+    Case("no_factors", NO_FACTORS),
+    Case("factors", FACTORED),
+    Case("matrix", MATRIX),
+)
 
 
 def _expm(matrix: Array) -> Array:
@@ -218,16 +241,14 @@ def _interface_matrix(k_eff: float, factors: Factors, transfer: Array) -> Array:
     """W(k) with W c = 0 when the Marshak and interface conditions hold (TM §4.2, Eqs. (5.1)-(5.2)).
 
     The condition is Q1 phi_fuel(120) + Q2 J_fuel(120) = 0 with the reflector transfer matrix
-    T, the interface factor ratio P = f_fuel/f_refl and the Marshak surface factor F_refl.
+    T, the interface ratio P = F_refl^-1 f_fuel and the Marshak surface factor F_refl.
     """
     modes = fuel_modes(k_eff)
     ends = [_mode_value(s, FUEL_WIDTH_CM) for s in modes.s]
     g = np.array([e[0] for e in ends], dtype=np.float64)
     gp = np.array([e[1] for e in ends], dtype=np.float64)
-    f_fuel = np.asarray(factors.fuel, dtype=np.float64)
-    f_refl = np.asarray(factors.reflector, dtype=np.float64)
-    ratio = np.diag(f_fuel / f_refl)
-    refl_f = np.diag(f_refl)
+    ratio = factors.interface_ratio()
+    refl_f = factors.reflector_matrix()
     diffusion = np.diag(np.asarray(FUEL.diffusion_cm, dtype=np.float64))
     t11 = transfer[:2, :2]
     t12 = transfer[:2, 2:]
@@ -332,10 +353,7 @@ def solve_slab(factors: Factors) -> SlabSolution:
         coefficients = -coefficients
 
     fuel_end = _fuel_state(modes, coefficients, FUEL_WIDTH_CM)
-    ratio = np.asarray(factors.fuel, dtype=np.float64) / np.asarray(
-        factors.reflector, dtype=np.float64
-    )
-    entry = np.concatenate((ratio * fuel_end[:2], fuel_end[2:]))
+    entry = np.concatenate((factors.interface_ratio() @ fuel_end[:2], fuel_end[2:]))
     solution = SlabSolution(k_eff, modes, coefficients, entry)
     _assert_positive(solution)
     return solution

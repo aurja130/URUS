@@ -336,7 +336,7 @@ The zero-incoming-current value follows from the P1 partial currents
 $J^\pm=\tfrac14\phi\pm\tfrac12 J$ (PARCS Eq. (4.62)).
 
 **Albedo from the library [OURS].** PARCS takes $\alpha_b$ as input. Here a face may instead take
-the albedo $\alpha_g$ that the reflector equivalence (§5.9) gave for the composition of the node
+the albedo $\alpha_g$ that a library gives for the composition of the node
 behind it, interpolated at the node state by (7.2) like every other quantity, linearly in
 $\alpha_g$. (4.4), (4.5) and (5.25) are unchanged; only $\alpha_b$ depends on the node and follows
 its state: with feedback, and with the boron search, it is evaluated again with the node's cross
@@ -846,7 +846,7 @@ Eqs. (4.48)–(4.56)).
 At the interface the net current is continuous and the heterogeneous surface flux is
 continuous. The homogeneous flux of each node is multiplied by that node's discontinuity
 factor on that face (PARCS Eqs. (4.46)–(4.47), (4.98)–(4.99); Dem Eq. (3.584)). With
-$\mathbf f=\mathrm{diag}(f_1,f_2)$, the `+` face of the left node meeting the `−` face of
+$\mathbf f=\mathrm{diag}(f_1,f_2)$ (a reflector's may be the full matrix of (5.29)), the `+` face of the left node meeting the `−` face of
 the right node:
 
 $$
@@ -925,9 +925,29 @@ calculations with zero net current on the boundary, where the homogeneous flux i
 $f=\phi^\text{het}_\text{face}/\bar\phi^\text{het}$ (PARCS §9.2; S5 §2.3). The same
 calculation gives the cross sections and the form functions of §13. Reflector nodes get their
 cross sections and discontinuity factors from a fuel-plus-reflector calculation (NUREG §2.2.4).
-The reflector equivalence (DM1 plan §3.2) solves the one-dimensional two-group problem across
-the reflector node of such a calculation and gives its fuel-face factor and an outer-face albedo,
-used as the boundary condition of §4.2 where the reflector node is the domain's last.
+
+**Factor matrix of a reflector node [OURS].** A factor per group taken beside one fuel does not
+hold beside another: the thermal surface flux depends on the fast flux that slows down in the
+reflector as well. A matrix keeps both (after the matrix discontinuity factors of Machach and
+Hébert, Eq. (7), who take the full matrix in one dimension):
+
+$$
+\begin{pmatrix}\phi_1^{*}\\\phi_2^{*}\end{pmatrix}
+=\begin{pmatrix}F_{11}&0\\F_{21}&F_{22}\end{pmatrix}
+\begin{pmatrix}\phi_1\\\phi_2\end{pmatrix}\quad\text{at the face},
+\tag{5.29}
+$$
+
+$\phi^{*}$ the heterogeneous surface flux that is continuous. $F_{12}=0$: thermal neutrons do not
+feed the fast surface flux, since effective down-scatter already holds the up-scatter. $\mathbf F$
+stands in (5.23) and (5.25) where $\mathbf f$ does; for fuel it is $\mathrm{diag}(f_1,f_2)$. Runs
+of the same reflector beside two fuels fix it. For each the homogeneous flux at the fuel face is
+the one-dimensional two-group solution across the reflector node with the tallied current at the
+fuel face and no incoming current at the outer face, so the domain's outer face must be `vacuum`:
+what truly lies beyond is contained in $\mathbf F$. The matrix reproduces the tallied current and
+surface flux beside both fuels by construction; a third fuel tests it (DM1 plan §6 DM1.6). It
+corrects the reflector's side only: errors of the fuel's diffusion solution at the interface stay.
+In a partly rodded node $F_{21}$ is mixed as a thermal factor (§8.2).
 
 The present library comes from full-core Monte Carlo tallies and holds no discontinuity
 factors. §19.3 and decision O1 deal with this. Until they exist the code runs with $f=1$,

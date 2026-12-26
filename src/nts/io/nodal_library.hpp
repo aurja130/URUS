@@ -62,9 +62,10 @@ enum class Quantity : std::uint8_t {
     sigma_a_Sm149,
     fission_yield,
     decay_heat_fraction,
-    albedo
+    albedo,
+    discontinuity_matrix
 };
-inline constexpr std::size_t quantity_count = 27;
+inline constexpr std::size_t quantity_count = 28;
 inline constexpr std::size_t delayed_group_count = 8;
 inline constexpr std::size_t face_count = 6;
 inline constexpr std::size_t energy_group_count = 2;
@@ -74,8 +75,10 @@ enum class EntryRule : std::uint8_t {
     positive,         // x > 0
     non_negative,     // x >= 0
     delayed_fraction, // every component >= 0, their sum < 1
-    decay_constant    // every component >= 0, and > 0 where the entry's beta or beta_effective
+    decay_constant,   // every component >= 0, and > 0 where the entry's beta or beta_effective
                       // component is > 0
+    factor_matrix     // per face [g][g']: the diagonal > 0, [fast][thermal] = 0, and any
+                      // [thermal][fast]
 };
 
 // How the extra dimensions of a quantity's tables are known (contract §3.3).

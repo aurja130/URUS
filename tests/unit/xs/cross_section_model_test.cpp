@@ -539,6 +539,46 @@ TEST_F(CrossSectionModelTest, DiscontinuityFactorsReproduceAtGridPointByFaceAndG
     }
 }
 
+// The factor matrix (TM Eq. (5.29)): its diagonal becomes the factors, [thermal][fast] the
+// coupling, each interpolated element by element at the state and on its own face.
+TEST_F(CrossSectionModelTest, FactorMatrixIsInterpolatedByFaceAndElement) {
+    FixtureLibrary fixture = make_valid_fixture();
+    fixture.format_version = 2;
+    FixtureSet& fixture_set = fixture.sets.front();
+    nts::test::FixtureQuantity matrix = fixture_set.quantities.at("discontinuity_factor");
+    fixture_set.quantities.erase("discontinuity_factor");
+    const std::size_t entries = matrix.value.size() / matrix.components;
+    matrix.components = 24;
+    matrix.shape.push_back(2);
+    matrix.value.clear();
+    for (std::size_t entry = 0; entry < entries; ++entry) {
+        const double scale = 1.0 + (0.01 * static_cast<double>(entry));
+        for (std::size_t face = 0; face < nts::face_count; ++face) {
+            const double shift = 0.1 * static_cast<double>(face);
+            matrix.value.insert(
+                matrix.value.end(),
+                {(0.9 + shift) * scale, 0.0, (-0.3 + shift) * scale, (0.5 + shift) * scale});
+        }
+    }
+    matrix.std_dev.assign(matrix.value.size(), 0.0);
+    fixture_set.quantities.emplace("discontinuity_matrix", std::move(matrix));
+    const NodalLibrary library = read_library(fixture);
+    const NodeCrossSections xs =
+        interpolate(library, fuel_composition, make_state(800.0, 700.0)).cross_sections;
+    // Entry s of the fuel (composition 0) has the scale 1 + s/100; states run boron fastest.
+    std::array<double, 4> scales{};
+    for (std::size_t corner = 0; corner < scales.size(); ++corner) {
+        scales[corner] = 1.0 + (0.01 * static_cast<double>(grid_state(corner / 2, corner % 2)));
+    }
+    const double scale = bilinear(scales, fuel_fraction(800.0), boron_fraction(700.0));
+    for (std::size_t face = 0; face < nts::face_count; ++face) {
+        const double shift = 0.1 * static_cast<double>(face);
+        EXPECT_NEAR(xs.discontinuity_factor[2 * face], (0.9 + shift) * scale, 1.0e-14);
+        EXPECT_NEAR(xs.discontinuity_factor[(2 * face) + 1], (0.5 + shift) * scale, 1.0e-14);
+        EXPECT_NEAR(xs.thermal_factor_from_fast[face], (-0.3 + shift) * scale, 1.0e-14);
+    }
+}
+
 // ----- Fission cross section ----------------------------------------------------------------
 
 TEST_F(CrossSectionModelTest, FissionIsInterpolatedWhenBothGroupsArePresent) {

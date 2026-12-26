@@ -253,7 +253,8 @@ void expect_anm_matches_exact(const NodeCrossSections& xs, const NodeProblem& pr
     if (!left.has_value() || !right.has_value()) {
         return std::nullopt;
     }
-    return interface_current(*left, *right, Vector2::Ones(), Vector2::Ones());
+    return interface_current(*left, *right, Eigen::Matrix2d::Identity(),
+                             Eigen::Matrix2d::Identity());
 }
 
 [[nodiscard]] NodeProblem mirrored(NodeProblem problem) {
@@ -344,9 +345,10 @@ TEST(NodeResponseTest, MirroredPairReversesInterfaceCurrent) {
         ASSERT_TRUE(mirror_left.has_value());
         ASSERT_TRUE(mirror_right.has_value());
 
-        const auto j = interface_current(checked(left), checked(right), factor_l, factor_r);
-        const auto j_mirror =
-            interface_current(checked(mirror_left), checked(mirror_right), factor_r, factor_l);
+        const auto j = interface_current(checked(left), checked(right), factor_l.asDiagonal(),
+                                         factor_r.asDiagonal());
+        const auto j_mirror = interface_current(checked(mirror_left), checked(mirror_right),
+                                                factor_r.asDiagonal(), factor_l.asDiagonal());
         ASSERT_TRUE(j.has_value());
         ASSERT_TRUE(j_mirror.has_value());
         EXPECT_LE((checked(j_mirror) + checked(j)).cwiseAbs().maxCoeff(),

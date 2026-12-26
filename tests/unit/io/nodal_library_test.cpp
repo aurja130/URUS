@@ -136,6 +136,7 @@ constexpr std::array<ContractQuantity, nts::quantity_count> contract_quantities{
     contract_row_v2("fission_yield", "1", 3, non_negative),
     contract_row_v2("decay_heat_fraction", "1", 0, nts::EntryRule::delayed_fraction),
     contract_row_v2("albedo", "1", 2, non_negative),
+    contract_row_v2("discontinuity_matrix", "1", 24, nts::EntryRule::factor_matrix),
 };
 
 // Contract §5: "delayed group <k>", or "face <face>, group <g>" over the [6, 2] C-order
@@ -1273,6 +1274,10 @@ TEST(NodalLibraryDescription, NamesTheVersion2Components) {
     EXPECT_EQ(nts::describe_component(Quantity::fission_yield, 2), "nuclide Pm-149");
     EXPECT_EQ(nts::describe_component(Quantity::decay_heat_fraction, 3), "decay-heat group 3");
     EXPECT_EQ(nts::describe_component(Quantity::albedo, 1), "group 2");
+    EXPECT_EQ(nts::describe_component(Quantity::discontinuity_matrix, 0),
+              "face x-, group 1 from group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::discontinuity_matrix, 22),
+              "face z+, group 2 from group 1");
 }
 
 TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
@@ -1284,6 +1289,10 @@ TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
     const nts::CompositionSet& set = library->composition_sets.front();
     for (const auto& spec : nts::quantity_specs()) {
         const nts::QuantityTable* table = set.find(spec.quantity);
+        if (spec.quantity == Quantity::discontinuity_matrix) {
+            EXPECT_EQ(table, nullptr); // the set holds discontinuity_factor instead
+            continue;
+        }
         ASSERT_NE(table, nullptr) << spec.name;
         const auto& expected = fixture.sets.front().quantities.at(std::string(spec.name));
         EXPECT_EQ(table->value, expected.value) << spec.name;
@@ -1619,6 +1628,79 @@ TEST_F(NodalLibraryTest, RejectsANaNAlbedo) {
     expect_one(diagnostics, set_path() + "/albedo/value", "is not finite");
     ASSERT_EQ(diagnostics.size(), 1U);
     EXPECT_EQ(diagnostics.front().entry, std::format("{}, group 1", probe_text(reflector)));
+}
+
+// The version 2 fixture with `discontinuity_matrix` in place of `discontinuity_factor`: on every
+// face the matrix [[0.9, 0], [-0.2, 0.6]] (contract §3.3).
+FixtureLibrary make_matrix_fixture() {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    auto& set = only_set(fixture);
+    nts::test::FixtureQuantity matrix = set.quantities.at("discontinuity_factor");
+    set.quantities.erase("discontinuity_factor");
+    const std::size_t entries = matrix.value.size() / matrix.components;
+    matrix.components = 24;
+    matrix.shape.push_back(2);
+    matrix.value.clear();
+    for (std::size_t i = 0; i < entries * nts::face_count; ++i) {
+        matrix.value.insert(matrix.value.end(), {0.9, 0.0, -0.2, 0.6});
+    }
+    matrix.std_dev.assign(matrix.value.size(), 0.01);
+    set.quantities.emplace("discontinuity_matrix", std::move(matrix));
+    return fixture;
+}
+
+TEST_F(NodalLibraryTest, ReadsAFactorMatrixWithANegativeElement) {
+    const auto library = read(make_matrix_fixture());
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    const nts::QuantityTable* table =
+        library->composition_sets.front().find(Quantity::discontinuity_matrix);
+    ASSERT_NE(table, nullptr);
+    EXPECT_EQ(table->extra, (std::vector<std::size_t>{6, 2, 2}));
+    EXPECT_EQ(table->value.at(2), -0.2);
+}
+
+TEST_F(NodalLibraryTest, RejectsAFactorMatrixThatBreaksItsRule) {
+    struct Case {
+        std::size_t component;
+        double value;
+        std::string message;
+        std::string component_text;
+    };
+    const std::vector<Case> cases{{.component = 4,
+                                   .value = 0.0,
+                                   .message = "breaks the rule > 0",
+                                   .component_text = "face x+, group 1 from group 1"},
+                                  {.component = 5,
+                                   .value = 1.0e-3,
+                                   .message = "breaks the rule = 0",
+                                   .component_text = "face x+, group 1 from group 2"},
+                                  {.component = 6,
+                                   .value = std::numeric_limits<double>::quiet_NaN(),
+                                   .message = "is not finite",
+                                   .component_text = "face x+, group 2 from group 1"},
+                                  {.component = 7,
+                                   .value = -0.6,
+                                   .message = "breaks the rule > 0",
+                                   .component_text = "face x+, group 2 from group 2"}};
+    for (const Case& broken : cases) {
+        SCOPED_TRACE(broken.component);
+        FixtureLibrary fixture = make_matrix_fixture();
+        entry_value(only_set(fixture), "discontinuity_matrix", reflector, probe_state,
+                    broken.component) = broken.value;
+        const auto diagnostics = rejected(fixture);
+        expect_one(diagnostics, set_path() + "/discontinuity_matrix/value", broken.message);
+        ASSERT_EQ(diagnostics.size(), 1U);
+        EXPECT_EQ(diagnostics.front().entry,
+                  std::format("{}, {}", probe_text(reflector), broken.component_text));
+    }
+}
+
+TEST_F(NodalLibraryTest, RejectsASetWithFactorsAndAFactorMatrix) {
+    FixtureLibrary fixture = make_matrix_fixture();
+    FixtureLibrary plain = make_valid_v2_fixture();
+    only_set(fixture).quantities.emplace("discontinuity_factor",
+                                         only_set(plain).quantities.at("discontinuity_factor"));
+    expect_one(rejected(fixture), set_path() + "/discontinuity_matrix", "may hold one of them");
 }
 
 // Version 1 files ignore the version 2 root groups, so a malformed /decay_heat is not read.

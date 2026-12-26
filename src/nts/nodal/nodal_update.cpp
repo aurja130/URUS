@@ -82,9 +82,13 @@ struct Candidates {
     return (static_cast<std::size_t>(face) * energy_group_count) + group;
 }
 
-[[nodiscard]] Eigen::Vector2d factor_of(const NodeCrossSections& xs, Face face) {
-    return {xs.discontinuity_factor[factor_index(face, 0)],
-            xs.discontinuity_factor[factor_index(face, 1)]};
+// The factor matrix of face `face` (TM Eq. (5.29)).
+[[nodiscard]] Eigen::Matrix2d factor_of(const NodeCrossSections& xs, Face face) {
+    Eigen::Matrix2d factor = Eigen::Matrix2d::Zero();
+    factor(0, 0) = xs.discontinuity_factor[factor_index(face, 0)];
+    factor(1, 1) = xs.discontinuity_factor[factor_index(face, 1)];
+    factor(1, 0) = xs.thermal_factor_from_fast[static_cast<std::size_t>(face)];
+    return factor;
 }
 
 // Node-averaged flux φ̄ of node `node` (cm^-2 s^-1), one entry per group.

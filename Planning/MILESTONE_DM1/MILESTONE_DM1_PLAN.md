@@ -28,7 +28,7 @@ carries its uncertainty and validity flag. The statepoints are on Zenodo with th
 | DM1.3 Library contract version 2 and the lattice library writer | Get every data item L1–L3, L6–L10, L12–L14 from lattice statepoints into a library file the engine reads, shown end to end on the development library | `LibraryContract`, `LatticeGeneration` (the writer), `LibraryReader` (reads version 2) |
 | DM1.4 Pilot | See one assembly at one state go through the whole chain at production settings, with the run time measured | `LatticeGeneration` |
 | DM1.5 Production runs and library | Use the production library of the 15 assembly compositions | `LatticeGeneration`, `BranchGrid` |
-| DM1.6 Reflector models | Use radial, top and bottom reflector data with their discontinuity factors and outer albedos | `ReflectorData` |
+| DM1.6 Reflector models | Use radial, top and bottom reflector data with their factor matrices | `ReflectorData` |
 | DM1.7 Closing checks and archive | Trust the final library on the closing checks, and cite its statepoints by DOI | all of the above |
 
 DM1.2 and DM1.3 run side by side; DM1.4 needs DM1.1–DM1.3; DM1.5 needs DM1.4; DM1.6 needs
@@ -174,11 +174,10 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
 
 - Positions are numbered from the core centre in assembly pitches (21.50364 cm), x east and y
   north, as the core map; index 7 is the outermost fuel column.
-- Fuel is C31 radially (the outer ring of BEAVRS cycle 1 is region 3) and B24 axially, the
-  lattice campaign's universes. The sensitivity runs repeat the top and bottom models with A16
-  and C31 at the nominal state.
+- Every model runs beside two fuels, A16 and C31, the lattice campaign's universes; B24 at the
+  nominal state is the test fuel. (2026-12-26; was C31 radially and B24 axially.)
 - State axes (R3): moderator temperature × density × boron on the branch-grid points, 216
-  states per model; the fuel stays at 900 K. 4 × 216 = 864 runs. At the nominal state (§6
+  states per model and fuel; the fuel stays at 900 K. 4 × 2 × 216 = 1,728 runs. At the nominal state (§6
   DM1.6), off the grid: the four models with their own fuel, and the four sensitivity runs, 8
   runs. The engine evaluates the radial reflector at the bypass channel state, the bottom at
   the inlet and the top at the outlet (TM §18.1).
@@ -193,7 +192,11 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
   face data in every position; the top data used at the bottom), for the reflector-sensitivity
   comparison of the full-core results.
 
-### 3.2 Reflector discontinuity factors and albedo
+### 3.2 Reflector equivalence
+
+**Superseded 2026-12-26 by the factor matrix** (§6 DM1.6, the matrix contract; library contract §7.6;
+TM Eq. 5.29): the same slab, but with a black outer face instead of the tallied node-average flux, and
+without an albedo. What follows is the form of 2026-12-23, kept for its reasons.
 
 Generalized equivalence theory (TM §5.9, Eq. 5.28; Dem §3.9), reflector side only. In each
 group the homogeneous diffusion equation of the reflector node, with its tallied cross
@@ -884,9 +887,10 @@ and records it here; at its close, the nodes go to `implemented`.
     recomputed from them. Cross sections, factors and form functions do not use it.
   - The reflector matrix does not depend on it at the fuel face. The other libraries (development,
     second core, present) come from the same tally type [INFERENCE: equally low].
-  - **Open, the Captain's:** the correction (contract draft below, item 8).
+  - The Captain, 2026-12-26: work on the present data with a simple correction factor, make the code work,
+    and redo the runs later if necessary (item 8 below).
 
-#### Contract draft: the factor matrix of the reflector nodes (for the Captain's approval)
+#### Contract: the factor matrix of the reflector nodes (approved by the Captain and frozen 2026-12-26)
 
 1. **Definition.** On a reflector node's fuel face the true surface flux is
    $\phi^*_g=\sum_{g'}F_{gg'}\phi_{g'}$, $\phi$ the homogeneous flux of the reflector node at that face
@@ -915,7 +919,9 @@ and records it here; at its close, the nodes go to `implemented`.
    measured 1.36 with a quarter added, since eight repeats fix it only to about that.
 8. **Diffusion coefficient first.** Before the grid starts, a fine-group transport tally is chosen on a few
    nominal runs so that the fast coefficient reproduces the measured 1.44 to 1.48 cm in the fuel, and is
-   added to the reflector runs. How the 16,200 production runs are corrected is decided on that result.
+   added to the reflector runs. Amended by the Captain 2026-12-26: until then an **interim library** carries
+   the assemblies' fast coefficient times one recorded factor and the reflector set from the nominal runs,
+   which holds at one state and has no state axes. Runs are redone later if the results need it.
 9. **Not covered.** The inner corner is approximate in this method; the full-core run measures it.
    Whether the matrix should also absorb the fuel side's error (the paper's normalization) is decided
    after item 8, because the wrong coefficient hides it.
@@ -932,7 +938,7 @@ and records it here; at its close, the nodes go to `implemented`.
 | C1 | The engine reads the library | Library contract §4 | All checks pass; zero diagnostics |
 | C2 | Infinite-medium two-group eigenvalue from the library entry against the Monte Carlo k of its run: z = (k_lib − k_MC)/σ_k | The lattice calculation itself | Every \|z\| ≤ 5, rms z ≤ 1.2, \|mean z\| ≤ 0.1. In 185 sizing runs: mean −0.09, rms 0.96, max 2.69. Among 16,200 normal draws, \|z\| > 5 has probability 0.009; a mean of 0.1σ_k is about 3 pcm at 1e7 (σ_k about 27 pcm), far below the 50 pcm criterion |
 | C3 | Every entry with σ and validity flag; no invalid entry in an assembly composition | Library contract §3.4 | Zero invalid entries: every assembly composition is used in BEAVRS, and the engine rejects a used composition with one |
-| C4 | Reflector equivalence: the homogeneous one-dimensional solution with the stored cross sections, the generated albedo at the outer face and the tallied fuel-face current reproduces the tallied node flux, and with the generated factor the tallied strip flux (library contract §7.6) | §3.2 | 1e-10 relative: it is the same equation solved back. The tallied outer-face current is not part of C4: it agrees with the balance only within noise, reported as the balance z. Changed 2026-12-23 at the DM1.6 freeze; was "reproduces the tallied face currents and node flux" |
+| C4 | Factor matrix: the homogeneous one-dimensional solution with the stored cross sections, the tallied fuel-face current and the black outer face, times the stored matrix, reproduces the tallied thermal strip flux beside both fuels (library contract §7.6) | §6 DM1.6 | 1e-10 relative: it is the same equation solved back. The fast element is a fit: its two runs agree within 5 standard deviations. Changed 2026-12-26 with the factor matrix; was the node flux and the strip flux from the factor and the albedo of §3.2 |
 
 C2 is not a check of the grid's interpolation accuracy; DM1.1 and DM1.2 cover that against the
 accuracy criterion.
@@ -987,3 +993,4 @@ updated.
 | 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): the top and bottom reflector nodes are one assembly pitch high, 21.50364 cm (§3.1); the risk of §10 resolved. |
 | 2026-12-23 | The Captain allows OpenMC on the laptop for DM1.6 smoke runs only (about 2,000 particles × 10 batches); the albedo-sign measurement runs on banyan as the first `reflector-nominal` runs (§10). |
 | 2026-12-23 | DM1.6 started; its contract frozen (§6): the four models as windows of the BEAVRS builder's core (§3.1), the `reflector-nominal`, `reflector` and `fullcore` campaigns with their own required pin, the tallies, the reflector writer and `albedo` (library contract §3.3, §6, §7.6, additive), the reader change, the full-core check. Freeze-time changes, each with its reason in place: no neutron shield in the flat-face model and 60 cm of water past the axial nodes (§3.1); the two constants from the fuel-face current and the node flux, the outer current compared as a balance z (§3.2, C4); 8 nominal runs instead of 4 sensitivity runs (§3.1). |
+| 2026-12-26 | The Captain approves the factor matrix and its contract (§6 DM1.6), and that work goes on with the present data and a simple correction factor on the fast diffusion coefficient; runs are redone later if necessary. |

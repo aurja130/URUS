@@ -202,6 +202,19 @@ void fill_cross_sections(const CompositionSet& set, std::size_t composition, con
                 combine(set, Quantity::discontinuity_factor, composition, c, corners);
         }
     }
+    if (set.find(Quantity::discontinuity_matrix) != nullptr) {
+        constexpr std::size_t per_face = energy_group_count * energy_group_count;
+        const auto element = [&](std::size_t face, std::size_t row, std::size_t column) {
+            return combine(set, Quantity::discontinuity_matrix, composition,
+                           (face * per_face) + (row * energy_group_count) + column, corners);
+        };
+        for (std::size_t face = 0; face < face_count; ++face) {
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                node.discontinuity_factor[(face * energy_group_count) + g] = element(face, g, g);
+            }
+            node.thermal_factor_from_fast[face] = element(face, 1, 0);
+        }
+    }
     // Σ_f is optional for both groups together; a lone table is not used.
     if (set.find(Quantity::sigma_f1) != nullptr && set.find(Quantity::sigma_f2) != nullptr) {
         std::array<double, energy_group_count> fission{};
@@ -419,6 +432,11 @@ InterpolatedComposition mix_participants(const std::vector<Participant>& partici
             mix(participants, c % energy_group_count, [c](const Participant& p) {
                 return p.data.cross_sections.discontinuity_factor[c];
             });
+    }
+    for (std::size_t face = 0; face < face_count; ++face) {
+        node.thermal_factor_from_fast[face] = mix(participants, 1, [face](const Participant& p) {
+            return p.data.cross_sections.thermal_factor_from_fast[face];
+        });
     }
     // Σ_f is mixed only when every participant has it (contract §5).
     const bool fission_everywhere = std::ranges::all_of(participants, [](const Participant& p) {

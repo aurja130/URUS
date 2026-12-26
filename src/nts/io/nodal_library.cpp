@@ -96,6 +96,9 @@ constexpr std::array<QuantitySpec, quantity_count> specs{
               EntryRule::delayed_fraction, 2, ExtraShape::decay_heat),
     make_spec(Quantity::albedo, "albedo", "1", energy_group_count, false, EntryRule::non_negative,
               2),
+    make_spec(Quantity::discontinuity_matrix, "discontinuity_matrix", "1",
+              face_count * energy_group_count * energy_group_count, false, EntryRule::factor_matrix,
+              2),
 };
 
 constexpr std::array<StateAxis, state_axis_count> axis_vocabulary{
@@ -332,6 +335,8 @@ std::vector<std::size_t> extra_extents(Quantity quantity) {
         return {delayed_group_count};
     case Quantity::discontinuity_factor:
         return {face_count, energy_group_count};
+    case Quantity::discontinuity_matrix:
+        return {face_count, energy_group_count, energy_group_count};
     case Quantity::corner_discontinuity_factor:
         return {corner_count, energy_group_count};
     case Quantity::detector_cross_section:
@@ -573,6 +578,16 @@ std::optional<std::string> component_rule_message(const QuantitySpec& spec,
         return x > 0.0 ? std::nullopt
                        : std::optional(std::format("value {} breaks the rule > 0", x));
     }
+    if (spec.rule == EntryRule::factor_matrix) {
+        const std::size_t row = (component / energy_group_count) % energy_group_count;
+        const std::size_t column = component % energy_group_count;
+        if (row == column) {
+            return x > 0.0 ? std::nullopt
+                           : std::optional(std::format("value {} breaks the rule > 0", x));
+        }
+        return row == 0 && x != 0.0 ? std::optional(std::format("value {} breaks the rule = 0", x))
+                                    : std::nullopt;
+    }
     if (x < 0.0) {
         return std::format("value {} breaks the rule >= 0", x);
     }
@@ -715,6 +730,11 @@ std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets
         }
         static_cast<void>(
             read_quantity(reporter, set_group, set_path, spec, leading, decay_heat_groups, set));
+    }
+    if (set.find(Quantity::discontinuity_factor) != nullptr &&
+        set.find(Quantity::discontinuity_matrix) != nullptr) {
+        reporter.add(set_path + "/discontinuity_matrix",
+                     "the set holds discontinuity_factor too; it may hold one of them");
     }
     const bool flags_read = read_valid(reporter, set_group, set_path, leading, set);
     // Item 5 runs whenever the flags were read, flags other than 0 and 1 included, so a
@@ -1074,6 +1094,12 @@ std::string describe_component(Quantity quantity, std::size_t component,
     case Quantity::discontinuity_factor:
         return std::format("face {}, group {}", face_names.at(component / energy_group_count),
                            (component % energy_group_count) + 1);
+    case Quantity::discontinuity_matrix: {
+        const std::size_t face = component / (energy_group_count * energy_group_count);
+        const std::size_t row = (component / energy_group_count) % energy_group_count;
+        return std::format("face {}, group {} from group {}", face_names.at(face), row + 1,
+                           (component % energy_group_count) + 1);
+    }
     case Quantity::corner_discontinuity_factor:
         return std::format("corner {}, group {}", corner_names.at(component / energy_group_count),
                            (component % energy_group_count) + 1);

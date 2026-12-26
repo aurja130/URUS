@@ -43,7 +43,11 @@ struct NodeCrossSections {
     std::array<double, delayed_group_count> delayed_fraction{};           // β_k
     std::array<double, delayed_group_count> decay_constant_per_s{};       // λ_k
     // f_{g,face} at [face * energy_group_count + g], faces in Face order; 1 when absent.
+    // From the library's `discontinuity_matrix` it is that matrix's diagonal.
     std::array<double, face_count * energy_group_count> discontinuity_factor{};
+    // F_21 per face (TM Eq. (5.29)): the thermal surface flux per homogeneous fast flux; 0 unless
+    // the library holds `discontinuity_matrix`.
+    std::array<double, face_count> thermal_factor_from_fast{};
     // Present when the problem's poison option is not none (TM §10.5); interpolated at the node
     // state and mixed in a rodded node, σ^X_ag with w_{a,g} and the yields with w_{a,2} (TM §8.2).
     std::optional<PoisonData> poison;

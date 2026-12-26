@@ -6,8 +6,8 @@
 The core of the plant comparison: the 193 assemblies on the BEAVRS axial mesh (19 heated layers
 between two reflector layers one assembly pitch high), the 64 radial reflector positions around
 them, and the nine rod banks. Fuel comes from the library set `beavrs_assemblies`, reflectors from
-`beavrs_reflectors`, each radial one in the orientation of its fuel faces; every outer face takes
-the albedo of its reflector node from the library (contract §4, kind `library`).
+`beavrs_reflectors`, each radial one in the orientation of its fuel faces. Every outer face is
+`vacuum`, the edge the reflectors' factor matrices are made with (library contract §7.6).
 
 The map is 17 x 17 in the library frame: y ascends to the north (BEAVRS row 1), x to the east
 (BEAVRS column A).
@@ -320,7 +320,7 @@ def reactor(library: Path) -> pi.ReactorDocument:
         composition_map[0, j, i] = index[REFLECTOR_SET, "REFLECTOR-BOTTOM"]
         composition_map[-1, j, i] = index[REFLECTOR_SET, "REFLECTOR-TOP"]
 
-    outer = pi.BoundaryCondition(pi.BoundaryKind.LIBRARY)
+    outer = pi.BoundaryCondition(pi.BoundaryKind.VACUUM)
     return pi.ReactorDocument(
         reactor=pi.ReactorDescription(
             width_x_cm=(pitch_cm,) * MAP_SIZE,

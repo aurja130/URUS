@@ -322,6 +322,43 @@ TEST_P(NodalSlab, AnmReproducesTheAnalyticSlab) {
     }
 }
 
+// A factor matrix on every reflector face (TM Eq. (5.29)), the vacuum face included: ANM reproduces
+// the analytic slab, and along every axis and mirrored it gives the same eigenvalue, so each face
+// takes its own matrix.
+TEST_P(NodalSlab, AnmReproducesTheAnalyticSlabWithAFactorMatrix) {
+    const auto with_matrix = [](SlabCase slab) {
+        for (NodeCrossSections& xs : slab.xs) {
+            if (xs.nu_fission_per_cm[1] > 0.0) {
+                continue; // the fuel keeps its factors
+            }
+            for (std::size_t face = 0; face < face_count; ++face) {
+                xs.discontinuity_factor[(face * energy_group_count) + 1] = 0.53;
+                xs.thermal_factor_from_fast[face] = -0.16;
+            }
+        }
+        return slab;
+    };
+    for (const double width : {30.0, 15.0}) {
+        const ReferenceMesh reference = reference_mesh("matrix", width);
+        for (const std::size_t axis : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+            for (const bool mirrored : {false, true}) {
+                const std::string label = "matrix " + std::to_string(width) + " cm axis " +
+                                          std::to_string(axis) + (mirrored ? " mirrored" : "");
+                const SlabCase slab = with_matrix(build_slab(width, true, axis, mirrored));
+                const SteadyState state =
+                    solve(label, slab, KernelChoice::anm, GetParam(), reference.k_eff);
+                ASSERT_TRUE(state.convergence.converged) << label;
+                EXPECT_LE(std::abs((state.k_eff / reference.k_eff) - 1.0), anm_k_tolerance_factors)
+                    << label;
+                if (!mirrored) {
+                    expect_reference_fluxes(normalized_flux(slab, state), slab.axial, reference,
+                                            label);
+                }
+            }
+        }
+    }
+}
+
 // The thin three-dimensional slab: each axial layer split into two transverse nodes per axis, with
 // reflective transverse faces. The flux does not depend on y or z, so the transverse leakage of the
 // x problem vanishes; along y and z the shape vanishes too, since the mirror images of equal

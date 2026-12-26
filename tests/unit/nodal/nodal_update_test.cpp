@@ -86,9 +86,13 @@ NodalUpdateRecord update(Line& line, const SolverOptions& options, double k_eff)
 }
 
 // Discontinuity factors of `face`, one per group.
-[[nodiscard]] Eigen::Vector2d factors_of(const NodeCrossSections& xs, Face face) {
+[[nodiscard]] Eigen::Matrix2d factors_of(const NodeCrossSections& xs, Face face) {
     const std::size_t base = static_cast<std::size_t>(face) * energy_group_count;
-    return {xs.discontinuity_factor[base], xs.discontinuity_factor[base + 1]};
+    Eigen::Matrix2d factor = Eigen::Matrix2d::Zero();
+    factor(0, 0) = xs.discontinuity_factor[base];
+    factor(1, 1) = xs.discontinuity_factor[base + 1];
+    factor(1, 0) = xs.thermal_factor_from_fast[static_cast<std::size_t>(face)];
+    return factor;
 }
 
 // The nodal response of node `node` along x of a line (TM §5) with the transverse leakage

@@ -108,7 +108,7 @@ def test_map_layers_and_orientation(library: Path) -> None:
     faces = document.reactor
     for face in (faces.x_minus, faces.y_plus, faces.z_minus, faces.z_plus, faces.exterior):
         assert face is not None
-        assert face.kind is pi.BoundaryKind.LIBRARY
+        assert face.kind is pi.BoundaryKind.VACUUM
 
 
 def test_inserted_absorbers_end_on_layer_boundaries(library: Path) -> None:

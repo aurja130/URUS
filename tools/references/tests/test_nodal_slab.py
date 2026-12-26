@@ -235,7 +235,7 @@ def test_committed_table_matches_generator() -> None:
     assert lines[0] == "case,node_width_cm,k_eff,node,flux_fast,flux_thermal"
     rows = list(csv.DictReader(lines))
     fresh = ns.reference_rows()
-    assert len(rows) == len(fresh) == 30
+    assert len(rows) == len(fresh) == 45
     for row, expected in zip(rows, fresh, strict=True):
         assert row["case"] == expected.case
         assert int(row["node_width_cm"]) == expected.node_width_cm
