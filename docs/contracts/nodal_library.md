@@ -251,7 +251,8 @@ environment's package list) and `nuclear_data_sha256` (SHA-256 of the nuclear da
 `/provenance/reflectors` (reflector library, §7.6): float64 attributes `assembly_pitch_cm`,
 `slice_height_cm`, `reflector_node_height_cm`, `strip_width_cm`, `water_extension_cm`,
 `fuel_temperature_K`; for each state axis the set lacks (§7.6) `fixed_<axis>`, the runs' value;
-string attributes `fuels` (the two fuels of the matrix), `model_commit` (as for
+string attributes `fuels` (the two fuels of the matrix), `diffusion_coefficient` (how `D1` and `D2`
+were formed, §7.6), `model_commit` (as for
 the lattice: `unrecorded` for runs that did not record it). Runs that recorded the
 reproducibility pin add `openmc_package`, `environment_sha256` and `nuclear_data_sha256` as for
 `/provenance/lattice`; every run of the set recorded the same values, else the writer stops
@@ -505,6 +506,15 @@ requires these quantities of every set it binds (problem input contract, check 1
 `std_dev` carries the method of the same quantity in §7.5. No `beta_effective`,
 `corner_discontinuity_factor`, form functions, detector data or `decay_heat_fraction`.
 
+**Diffusion coefficients.** Where the run holds the fine-group tallies `fine flux`, `fine total` and
+`fine scatter` (172 groups $g$ of XMAS on the `nodes` mesh), `D1` and `D2` are the P1 coefficients
+with in-scatter, $D_G=\sum_{g\in G}x_g\phi_g/\sum_{g\in G}\phi_g$ with
+$\Sigma_{t,g}\phi_gx_g-\sum_{g'}\Sigma_{s1,g'\to g}\phi_{g'}x_{g'}=\phi_g/3$: one gradient length common
+to all groups. Fine groups without a collision are left out; above $10^{-3}$ of a group's flux the
+entry is invalid. Their `std_dev` is propagated to first order with the rates taken as
+uncorrelated. Runs without these tallies give OpenMC's coarse-group average, as §7.5; one set never
+mixes the two, and the provenance says which it holds.
+
 **Factor matrix** (DM1 plan §6 DM1.6; TM §5.9, Eq. (5.29)). At each branch state the entry's
 node data are the means of the model's two runs, beside A16 and beside C31, with their standard
 deviations combined as independent. With these data, $x\in[0,h]$ from the fuel face, the current
@@ -559,3 +569,4 @@ format version.
 | 2026-12-15 | Clarified at the start of DM1.5 (no format change): the writer report's side-strip and corner comparison is defined on the strip tallies, with the standard deviation of the strip's difference from its set's mean (§7.5); the text said only "in units of their standard deviations". |
 | 2026-12-23 | Additive, frozen at the start of DM1.6 (no format change): the optional quantity `albedo` (§3.3); the provenance group `/provenance/reflectors` (§6); the reflector library and its set `beavrs_reflectors` (§7.6); the writer writes a lattice and a reflector set into one file. |
 | 2026-12-26 | Additive, approved by the Captain (no format change): the optional quantity `discontinuity_matrix` (§3.3). The reflector set carries it, from runs beside A16 and C31, in place of `discontinuity_factor` and `albedo` (§7.6), and leaves out an axis with one value; its `run_index` names both runs of an entry; the composition `REFLECTOR-CORNER-ONLY` has no fuel face; provenance `fuels` and `fixed_<axis>` replace `radial_fuel` and `axial_fuel`; the lattice provenance states `fast_diffusion_factor`. `albedo` stays an optional quantity. |
+| 2026-12-26 | Reflector sets: `D1` and `D2` from fine-group tallies with in-scatter where the runs hold them (§7.6), item 8 of the approved matrix contract; provenance `diffusion_coefficient`. No format change. |

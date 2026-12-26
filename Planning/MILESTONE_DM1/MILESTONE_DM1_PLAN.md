@@ -917,11 +917,26 @@ and records it here; at its close, the nodes go to `implemented`.
   8 ppm and no bank worth by more than 17 pcm, so one number is enough for now. Results: milestone 2 plan §3 2.8.
 
 - **Reflector runs at the state of the DM2 references, 2026-12-26** (550 K, 0.8 g/cm³, 975 ppm; the first
-  eight of the grid, submodule `7e9b9fa`, 10 to 15 minutes each; `DM1_production/reflector`). Every run
+  eight of the grid, submodule `7e9b9fa`, 10 to 15 minutes each; `DM1_production/reflector-reference-state`). Every run
   passes its check; source drift rms 0.64 radial, 1.56 axial (bounds 1.2, 1.7). Every element of the
   matrices agrees with the nominal state's within 2.5 standard deviations. `libraries/interim_reference_state.h5` holds them with the
   assemblies' fast coefficient × 1.308. BEAVRS there, converged, predicted before any reference is known: k
   1.00323 with all rods out, 0.99609 with bank D in, bank D 714 pcm.
+
+- **Fine-group tallies of the reflector models, 2026-12-26** (contract item 8, §12 H3). Every node keeps its
+  flux, collision rate and P1 scattering matrix in 172 groups; the writer forms the reflector's diffusion
+  coefficients with the in-scatter formula and propagates their standard deviations. The flux must be a
+  track-length estimate: scored at collisions, as in the lattice study, the helium of the rod plenum gave
+  5.3 ± 4.0 cm in the top reflector. Laptop smoke runs (nominal state, A16, 1e5 active histories), fast
+  coefficient against the library formula's: face 1.24 ± 0.02 (0.89), corner 1.19 ± 0.02 (0.82), bottom 1.42 ±
+  0.04 (1.01), top 2.03 ± 0.06 (1.46) cm. The formula assumes one spatial shape for all fine groups, which
+  holds less well in a reflector than in fuel; no independent measurement of the reflector's coefficient
+  exists. The fuel-face response does not depend on it. The grid runs with these tallies, so the
+  eight runs already made at the state of the DM2 references are made again with it. One reviewer approved
+  the change for pinning (`b94d5c6`; the full-core check now leaves out coefficients formed by another
+  method). `REFLECTOR_MODEL_COMMIT` is `b94d5c6`; both the top and corner models read back from smoke runs on
+  banyan. The grid is armed there: `/home/aurja/dm1-reflector/start_grid.sh` starts its 24 runners of 16
+  threads when the last `reference` runner ends (submodule `eb87d0d`).
 
 #### Contract: the factor matrix of the reflector nodes (approved by the Captain and frozen 2026-12-26)
 
@@ -961,12 +976,51 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.6-x1 Rodded assembly study
 
-**State.** Agreed in outline by the Captain 2026-12-26; its contract and run list await her approval.
-Nothing runs before that. **Question.** How much of the missing bank worth (§12 H4) comes from computing
-a rodded assembly among rodded ones, once the diffusion coefficients are corrected. **Outline.** At one
-state, a rodded assembly among unrodded ones, for each absorber, against the present infinite lattice:
-cross sections, factors and the worth in a small nodal model against OpenMC. **Outcome.** A
-correction, a rerun of the rodded compositions, or the present data kept.
+**State.** Contract and run list written 2026-12-26 for the Captain's approval; nothing is built or run
+before it.
+
+**Question.** The nine banks come out 10 % weak (§12 H4). The library computes a rodded assembly in an
+infinite array of rodded assemblies; in the core it stands among unrodded ones. How much of the deficit
+is that, once the diffusion coefficients are corrected?
+
+**Model.** Three by three assemblies on the lattice model's slice, whole assemblies, reflective on every
+side: the rodded assembly in the middle, its four neighbours and the four diagonal ones without rods. The
+engine solves the same nine nodes. The surroundings are those of BEAVRS:
+
+| Set | Middle | Beside it | Diagonal | Stands for |
+|---|---|---|---|---|
+| 1 | A16 | B24-12 | A16 | Banks A and SE (each has three B24-12 and one B24-16 beside it), and most positions of B, C, SB, SC, SD but their neighbours at the core edge |
+| 2 | B24 | B24-16 | A16 | Bank D, four of its five positions |
+| 3 | C31 | C31-16 | C31 | The third rodded fuel of the library (bank SA) |
+
+**Runs.** Each set with the middle unrodded, with Ag-In-Cd and with B₄C: **9 runs** at 600 K, 550 K,
+0.8 g/cm³, 975 ppm, the state of the DM2 references and a point of the production grid, so the
+infinite-lattice data exist already. 400,000 particles × (50 inactive + 100 active), 4e7 active histories:
+about 13 pcm in k and 19 pcm in a worth [scaled from 27 pcm at 1e7]. About 55 minutes each on 16 threads at
+the planning rate of 15,000 histories per second [INFERENCE]; all nine at once beside the reflector grid.
+
+**Tallies.** Per assembly as in the reflector models: two-group data, node flux, currents, edge strips, and
+the fine-group tallies.
+
+**What is compared**, each set and absorber, the bank worth by OpenMC against the engine's:
+
+1. with the library's data and the corrected diffusion coefficients;
+2. with the middle assembly's cross sections taken from the 3 × 3 run;
+3. with its discontinuity factors taken from there as well (from the tallied currents and surface fluxes);
+4. with every assembly's data from there: what remains is the nodal method's own error.
+
+The steps split the deficit into spectrum, factors, neighbours and method.
+
+**Outcome, for the Captain's decision.** If steps 2 and 3 close the gap: rodded data from this model, either
+as a ratio applied to the present rodded compositions or by rerunning them (six compositions at 1,080
+states, 6,480 runs of a nine times larger model, which would belong to DM3). If they do not: the cause
+lies elsewhere and the rodded data stay.
+
+**Not covered.** Banks beside the reflector, partial insertion, other states. Whether the correction
+depends on density and boron is checked afterwards on a few states, if a correction is chosen.
+
+**Acceptance.** Every run passes the per-run checks of DM1.6; step 4 agrees with OpenMC within the
+tolerance the Captain sets with the approval (proposed: 2 % of the worth); results recorded here.
 
 ### DM1.7 Closing checks and archive
 
@@ -1085,7 +1139,7 @@ DM3, a scope proposal (Project plan §4, P12).
 | Hole | In DM1, before milestone 2 closes | Left to DM3 (proposed) |
 |---|---|---|
 | H1, H2 | The present library corrected by a ratio over density, and moderator temperature for the thermal group, from the 16 fine-group runs and the few the other assemblies still need | Fine-group tallies in every run |
-| H3 | The reflector coefficients from a fine-group tally, if the grid is run with it | — |
+| H3 | The reflector coefficients from the fine-group tallies the grid runs with | — |
 | H4 | DM1.6-x1; then a correction or a rerun of the rodded compositions, the Captain's choice | The whole branch grid in the chosen model |
 | H5, H6 | The reflector grid; its eight runs at the state of the DM2 references first | — |
 | H7 | Decided after the DM2 comparison | — |
@@ -1100,8 +1154,8 @@ Order of the work:
 1. The eight reflector runs (done 2026-12-26), then the interim library's comparison with the DM2
    references. What remains there of the holes is H1–H4, H7, H10, H11 and H17.
 2. DM1.6-x1, a small study on runs the Captain approves.
-3. The reflector grid once the `reference` runs free banyan, before `reference-grids` and `depletion`, with the
-   fine-group tally if its review is done by then; then the full-core radial run.
+3. The reflector grid with the fine-group tallies, once the `reference` runs free banyan, before
+   `reference-grids` and `depletion`; then the full-core radial run.
 4. The corrected production library, DM1.7 and the milestone 2 comparison. A bank that still fails goes to
    the Captain as an exception with its cause shown; no tolerance is loosened.
 
