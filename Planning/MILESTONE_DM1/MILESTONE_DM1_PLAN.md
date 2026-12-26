@@ -811,6 +811,36 @@ and records it here; at its close, the nodes go to `implemented`.
   - The entropy drift z of the four has rms 1.47 (bound 1.2, meant for a whole campaign: four
     normal draws exceed it about one time in five), largest |z| 2.55 (bound 5).
 
+- **Captain's decision 2026-12-26: option C, more detail than one outer albedo; before a form is
+  chosen, what other codes and recent research do.** Survey the same day (papers marked * read in
+  abstract only):
+  - Production practice is one reflector node, a black outer edge in the lattice calculation, and
+    discontinuity factors at the fuel face from the homogeneous solution: CASMO5/SIMULATE (CASMO5 PWR
+    Methods and Validation Report, ML15355A290, §2.3.8), McCARD/MASTER (Energies 18, 5065, 2025),
+    Scarabée (source, `reseau/reflector`). CASMO5 gives typical factors 1.25–1.30 fast, 0.20–0.35
+    thermal. SIMULATE5 can also model the baffle explicitly (ML15083A470).
+  - The negative flux at the outer edge is known: Scarabée raises both diffusion coefficients in 1 %
+    steps until it is positive.
+  - An albedo matrix at the fuel face: Lefebvre-Lebigot (Marguet §13.7–13.8), from slabs with two
+    driver spectra. Response-matrix equivalence puts it into a reflector node and depends less on the
+    neighbouring fuel: Müller, NSE 103 (1989)* and 109 (1991)*, Machach and Hébert, NSE 201 (2027)*.
+    The 1991 paper warns of significant power errors from one-dimensional data at core corners.
+  - The in-scatter diffusion coefficient improved the core power in every benchmark of Machach et al.,
+    NSE 199 (2025)*. No source found uses a second reflector node against the negative flux.
+- **Last four nominal runs and tests, 2026-12-26.** All eight are done. The bottom data are invalid with
+  all three fuels.
+  - A second reflector node does not help: with both tallied face currents the slab's outer flux is
+    still negative (flat face −0.043 ± 0.002 and −0.056 ± 0.005 of the average).
+  - One matrix at the fuel face, $J_1=R_{11}\phi_1$, $J_2=-R_{21}\phi_1+R_{22}\phi_2$, fits A16, B24 and
+    C31 within noise: top χ² 2.5 (2 degrees of freedom) and 0.5 (1), bottom 4.0 and 0.3.
+  - The fast diffusion coefficient is suspect. The flat face has 0.89 cm and a fast factor of 0.97; with
+    1.2 to 1.3 cm both outer fluxes are positive and the factors 1.12–1.17 and 0.30–0.31. That it is
+    too small, and that OpenMC's transport correction is why, is [INFERENCE]; the fuel's coefficients
+    come from the same tally type.
+  - The entropy drift z of the eight has rms 1.63 (chance about 0.6 %), largest 3.29 (`top_A16`): the
+    source convergence of these models must be looked at before the grid.
+  - **Open, the Captain's:** the form of C.
+
 ### DM1.7 Closing checks and archive
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
