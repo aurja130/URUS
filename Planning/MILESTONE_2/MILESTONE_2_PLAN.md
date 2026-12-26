@@ -1006,7 +1006,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
-**State.** Not started. Needs DM1 closed and the DM2 node references (§1.3).
+**State.** Not started. Needs DM1 closed and the DM2 node references (§1.3). The Captain, 2026-12-26: it
+closes on the corrected DM1 library, without waiting for the second production library (DM3, Project
+plan §4). A §5 row that still fails goes to her as an exception with its cause shown; no tolerance is
+loosened.
 
 **Builds.** The BEAVRS inputs on the production library with the reflector models, on the
 BEAVRS axial mesh (DEFINITIONS; the Captain's decision of 2026-12-23): a bottom reflector layer

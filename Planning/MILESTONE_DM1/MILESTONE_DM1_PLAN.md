@@ -29,6 +29,7 @@ carries its uncertainty and validity flag. The statepoints are on Zenodo with th
 | DM1.4 Pilot | See one assembly at one state go through the whole chain at production settings, with the run time measured | `LatticeGeneration` |
 | DM1.5 Production runs and library | Use the production library of the 15 assembly compositions | `LatticeGeneration`, `BranchGrid` |
 | DM1.6 Reflector models | Use radial, top and bottom reflector data with their factor matrices | `ReflectorData` |
+| DM1.6-x1 Rodded assembly study | Know why the bank worths are low, and choose how the rodded data are corrected or remade | `LatticeGeneration` |
 | DM1.7 Closing checks and archive | Trust the final library on the closing checks, and cite its statepoints by DOI | all of the above |
 
 DM1.2 and DM1.3 run side by side; DM1.4 needs DM1.1–DM1.3; DM1.5 needs DM1.4; DM1.6 needs
@@ -951,6 +952,15 @@ and records it here; at its close, the nodes go to `implemented`.
    Whether the matrix should also absorb the fuel side's error (the paper's normalization) is decided
    after item 8, because the wrong coefficient hides it.
 
+### DM1.6-x1 Rodded assembly study
+
+**State.** Agreed in outline by the Captain 2026-12-26; its contract and run list await her approval.
+Nothing runs before that. **Question.** How much of the missing bank worth (§12 H4) comes from computing
+a rodded assembly among rodded ones, once the diffusion coefficients are corrected. **Outline.** At one
+state, a rodded assembly among unrodded ones, for each absorber, against the present infinite lattice:
+cross sections, factors and the worth in a small nodal model against OpenMC. **Outcome.** A
+correction, a rerun of the rodded compositions, or the present data kept.
+
 ### DM1.7 Closing checks and archive
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
@@ -1021,7 +1031,7 @@ updated.
 | 2026-12-26 | The Captain asks for every hole in the data to be logged for a second production library: §12. |
 | 2026-12-26 | The Captain approves the factor matrix and its contract (§6 DM1.6), and that work goes on with the present data and a simple correction factor on the fast diffusion coefficient; runs are redone later if necessary. |
 
-## 12. Holes in the data, for the second production library
+## 12. Holes in the data, for the second production library (DM3)
 
 Every known shortcoming of the present data, logged 2026-12-26 on the Captain's instruction, so that the
 second production library (DEFINITIONS) closes them together. New holes are added here when found; a
@@ -1060,11 +1070,33 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
 | H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | Never studied; size unknown. Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
 
-### 12.4 Before the second campaign
+### 12.4 Which hole is closed where (the path agreed by the Captain, 2026-12-26)
 
-1. Compare the interim library with the DM2 references (needs H6). They share H8 and H9 with the library,
-   so what remains of the holes is H1–H4, H7, H10, H11 and H17.
-2. Settle H4 and H7 on small runs, then H17 on one state.
-3. Decide the size: a full rerun, or the present 16,200 runs with corrected diffusion coefficients (H1, H2
-   as ratios) and new rodded and reflector data. The other quantities are not known to be wrong.
-4. The Captain approves the list and the machine time.
+DM1 and milestone 2 close on the present runs with corrected data. The second production library is
+DM3, a scope proposal (Project plan §4, P12).
+
+| Hole | In DM1, before milestone 2 closes | Left to DM3 (proposed) |
+|---|---|---|
+| H1, H2 | The present library corrected by a ratio over density, and moderator temperature for the thermal group, from the 16 fine-group runs and the few the other assemblies still need | Fine-group tallies in every run |
+| H3 | The reflector coefficients from a fine-group tally, if the grid is run with it | — |
+| H4 | DM1.6-x1; then a correction or a rerun of the rodded compositions, the Captain's choice | The whole branch grid in the chosen model |
+| H5, H6 | The reflector grid; its eight runs at the state of the DM2 references first | — |
+| H7 | Decided after the DM2 comparison | — |
+| H8–H10 | Measured where DM2 can; reported | Closed if they matter |
+| H11 | The full-core radial run | — |
+| H12 | The bias from the `depletion` runs (milestone 2) | Not proposed |
+| H13, H14, H17 | — | Before and in the campaign |
+| H15, H16 | Accepted | Reconsidered |
+
+Order of the work:
+
+1. The eight reflector runs (started 2026-12-26), then the interim library's comparison with the DM2
+   references. What remains there of the holes is H1–H4, H7, H10, H11 and H17.
+2. DM1.6-x1, a small study on runs the Captain approves.
+3. The reflector grid once the `reference` runs free banyan, before `reference-grids` and `depletion`, with the
+   fine-group tally if its review is done by then; then the full-core radial run.
+4. The corrected production library, DM1.7 and the milestone 2 comparison. A bank that still fails goes to
+   the Captain as an exception with its cause shown; no tolerance is loosened.
+
+**Open, the Captain's:** the Zenodo record. DM1 closes on its DOI (§8), and she wants no upload before a
+real production version (§1.3): whether the corrected library is that version or DM3's.
