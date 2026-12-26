@@ -916,6 +916,13 @@ and records it here; at its close, the nodes go to `implemented`.
   the plant. On BEAVRS, a density-dependent fast and thermal correction instead moves critical boron by 3 to
   8 ppm and no bank worth by more than 17 pcm, so one number is enough for now. Results: milestone 2 plan §3 2.8.
 
+- **Reflector runs at the state of the DM2 references, 2026-12-26** (550 K, 0.8 g/cm³, 975 ppm; the first
+  eight of the grid, submodule `7e9b9fa`, 10 to 15 minutes each; `DM1_production/reflector`). Every run
+  passes its check; source drift rms 0.64 radial, 1.56 axial (bounds 1.2, 1.7). Every element of the
+  matrices agrees with the nominal state's within 2.5 standard deviations. `libraries/interim_reference_state.h5` holds them with the
+  assemblies' fast coefficient × 1.308. BEAVRS there, converged, predicted before any reference is known: k
+  1.00323 with all rods out, 0.99609 with bank D in, bank D 714 pcm.
+
 #### Contract: the factor matrix of the reflector nodes (approved by the Captain and frozen 2026-12-26)
 
 1. **Definition.** On a reflector node's fuel face the true surface flux is
@@ -1090,7 +1097,7 @@ DM3, a scope proposal (Project plan §4, P12).
 
 Order of the work:
 
-1. The eight reflector runs (started 2026-12-26), then the interim library's comparison with the DM2
+1. The eight reflector runs (done 2026-12-26), then the interim library's comparison with the DM2
    references. What remains there of the holes is H1–H4, H7, H10, H11 and H17.
 2. DM1.6-x1, a small study on runs the Captain approves.
 3. The reflector grid once the `reference` runs free banyan, before `reference-grids` and `depletion`, with the
