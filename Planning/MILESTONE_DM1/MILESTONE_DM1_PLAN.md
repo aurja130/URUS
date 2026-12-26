@@ -976,8 +976,11 @@ and records it here; at its close, the nodes go to `implemented`.
 
 ### DM1.6-x1 Rodded assembly study
 
-**State.** Contract and run list written 2026-12-26 for the Captain's approval; nothing is built or run
-before it.
+**State.** Contract, run list and the 2 % tolerance approved by the Captain 2026-12-26. Model and campaign
+`rodded` built (submodule `ae1f137`); one reviewer approved them for pinning after comparing material and
+temperature at 3,600 points of each of the 81 assemblies with the library's lattice models, without a
+mismatch. His correction to the table below: set 1 does not stand for banks B, SB, SC and SD, nor set 3 for
+bank SA in place.
 
 **Question.** The nine banks come out 10 % weak (§12 H4). The library computes a rodded assembly in an
 infinite array of rodded assemblies; in the core it stands among unrodded ones. How much of the deficit
@@ -989,9 +992,9 @@ engine solves the same nine nodes. The surroundings are those of BEAVRS:
 
 | Set | Middle | Beside it | Diagonal | Stands for |
 |---|---|---|---|---|
-| 1 | A16 | B24-12 | A16 | Banks A and SE (each has three B24-12 and one B24-16 beside it), and most positions of B, C, SB, SC, SD but their neighbours at the core edge |
+| 1 | A16 | B24-12 | A16 | Banks A and SE (three B24-12 and one B24-16 beside each), and exactly the four inner positions of bank C. Banks B, SB, SC and SD have C31 beside them on one to three sides |
 | 2 | B24 | B24-16 | A16 | Bank D, four of its five positions |
-| 3 | C31 | C31-16 | C31 | The third rodded fuel of the library (bank SA) |
+| 3 | C31 | C31-16 | C31 | The third rodded fuel of the library; bank SA itself stands at the reflector, with other neighbours |
 
 **Runs.** Each set with the middle unrodded, with Ag-In-Cd and with B₄C: **9 runs** at 600 K, 550 K,
 0.8 g/cm³, 975 ppm, the state of the DM2 references and a point of the production grid, so the
@@ -1019,8 +1022,8 @@ lies elsewhere and the rodded data stay.
 **Not covered.** Banks beside the reflector, partial insertion, other states. Whether the correction
 depends on density and boron is checked afterwards on a few states, if a correction is chosen.
 
-**Acceptance.** Every run passes the per-run checks of DM1.6; step 4 agrees with OpenMC within the
-tolerance the Captain sets with the approval (proposed: 2 % of the worth); results recorded here.
+**Acceptance.** Every run passes the per-run checks of DM1.6; step 4 agrees with OpenMC within
+2 % of the worth; results recorded here.
 
 ### DM1.7 Closing checks and archive
 
