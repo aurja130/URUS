@@ -1028,6 +1028,31 @@ depends on density and boron is checked afterwards on a few states, if a correct
 **Acceptance.** Every run passes the per-run checks of DM1.6; step 4 agrees with OpenMC within
 2 % of the worth; results recorded here.
 
+**Result, 2026-12-26.** Nine runs, 33 to 68 minutes each, every one passing its check (submodule `6d33dd6`; copy
+`DM1_production/rodded`; study library `libraries/rodded_study.h5`, submodule `ab9452e`). 36 engine runs, all
+converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
+
+| Middle | OpenMC (pcm) | As the library is, D not corrected | 1. Library, D corrected | 2. + middle's cross sections | 3. + its factors | 4. All from the run |
+|---|---|---|---|---|---|---|
+| A16-AIC | 2859 ± 20 | −10.0 % | −3.6 % | −2.7 % | −1.2 % | +0.4 % |
+| A16-B4C | 3139 ± 20 | −10.4 % | −3.3 % | −2.2 % | −0.6 % | +1.1 % |
+| B24-AIC | 3775 ± 21 | +0.6 % | +0.7 % | −1.1 % | −0.8 % | −0.5 % |
+| B24-B4C | 4174 ± 21 | −0.2 % | +0.9 % | −0.7 % | −0.3 % | +0.1 % |
+| C31-AIC | 2064 ± 15 | −11.3 % | −1.2 % | −1.8 % | −1.2 % | −1.1 % |
+| C31-B4C | 2300 ± 16 | −11.6 % | −0.5 % | −0.7 % | +0.1 % | +0.2 % |
+
+- Step 4 is within the 2 % bound: the tallies, the factors and the engine agree.
+- The 10 % deficit in A16 and C31 came mostly from the diffusion coefficients (D1 × 1.308, D2 × 1.1685 here). The
+  thermal one matters little: without it the first step is 0.2 to 0.6 % lower.
+- What the infinite rodded lattice costs is at most 3.6 %, in A16: its down-scatter is 7 to 9 % too low
+  and its fast absorption 3 to 4 %, and its thermal factor 3 % too high. In B24 the errors cancel.
+- Reading for banks A and SE: their surroundings are set 1, so the lattice's rodded data cost them about 3 %, some
+  15 pcm, not the 300 pcm they miss. The power shape remains the suspect; the DM2 references show it.
+- One state only (600 K, 550 K, 0.8 g/cm³, 975 ppm), mid-core positions, full insertion.
+
+**Recommended to the Captain:** keep the present rodded data with corrected diffusion coefficients; no rerun of the
+6,480 rodded states.
+
 ### DM1.7 Closing checks and archive
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
@@ -1112,7 +1137,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H1 | Fast diffusion coefficient of the assemblies too low: OpenMC averages the transport cross section over the group and inverts the average | 1.105–1.107 cm against 1.434–1.439 by the in-scatter formula and 1.44–1.48 measured. Ratio 1.268 (0.5 g/cm³) to 1.331 (1.01), 1.291–1.301 over six assemblies. On BEAVRS (corrected to 1.31 against uncorrected) 64 to 149 ppm of boron, 1,168 pcm of the seven banks | In-scatter formula from fine-group tallies in every run. Until then × 1.30 | Every state; or a small campaign over density, composition and moderator temperature, applied as a ratio |
 | H2 | Thermal diffusion coefficient too low, same cause | Ratio 1.154–1.191, 1.238 at 294 K moderator. With H1 varying by density: at most 9 ppm and 18 pcm per bank. Not corrected in the interim library, not checked against a measured gradient | As H1; check against the thermal gradient of the axial runs | With H1 |
 | H3 | Diffusion coefficients of the reflector nodes come from the same tally type | Fast 0.82–0.89 cm radial, 1.01 bottom, 1.46 top; correct values unknown. The response at the fuel face does not depend on them once the matrix is refitted; transverse leakage does | Fine-group tally on the reflector node, then refit the matrix | With the reflector grid |
-| H4 | Rodded assemblies are computed in an infinite lattice of rodded assemblies | All nine banks 8013 against 8951 ± 59 pcm (coarse library, made-up reflector). About 460 pcm from the factors, 130 from the fast spectrum, 350 unexplained. H1 was in that library, so the split is to be redone | Rodded data from a model of a rodded assembly among unrodded ones | New model; the rodded compositions' states |
+| H4 | Rodded assemblies are computed in an infinite lattice of rodded assemblies. **Measured 2026-12-26 (DM1.6-x1): at most 3.6 % of the worth once H1 is corrected; most of what follows was H1** | All nine banks 8013 against 8951 ± 59 pcm (coarse library, made-up reflector). About 460 pcm from the factors, 130 from the fast spectrum, 350 unexplained. H1 was in that library, so the split is to be redone | Rodded data from a model of a rodded assembly among unrodded ones | New model; the rodded compositions' states |
 | H5 | Reflector data at one state only (580 K, 0.712 g/cm³, 975 ppm) | No reflector feedback: the temperature coefficients (−3.82 against −1.75 pcm/F, rods out) and the boron and power rows are incomplete | The reflector grid | 1,728 |
 | H6 | No reflector data at the state of the full-core references (550 K, 0.8 g/cm³, 975 ppm) | The DM2 comparison would mix a reflector state error with the method's; size unknown | The 8 grid runs at that state first; they are part of H5 | 8 of the 1,728 |
 | H7 | Assembly data beside the reflector are those of an infinite lattice | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |

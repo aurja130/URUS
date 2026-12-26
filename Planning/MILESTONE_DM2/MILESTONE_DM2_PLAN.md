@@ -135,8 +135,9 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 - **State.** The 16 runs of `reference` started 2026-12-26 at 05:56 EST on banyan (16 runners × 16
   threads, nice 18, submodule `1189fc9`), before DM1.6, whose grid waits for a decision (DM1 plan §6
   DM1.6); they use no reflector data, and "after DM1.6" was the order on the machine. The 8 runs of
-  `reference-grids` wait, so that 128 threads stay free for the reflector runs; since 2026-12-26 they follow
-  the whole reflector grid (DM1 plan §12.4).
+  `reference-grids` wait, so that 128 threads stay free for the reflector runs; since 2026-12-26 they were to
+  follow the reflector grid (DM1 plan §12.4), but the threads stood idle: started 2026-12-26 beside the
+  `reference` runs at nice 19, below the grid's 18.
 
 ## 6. Risks
 
