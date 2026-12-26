@@ -463,7 +463,8 @@ fuel temperature is the same in every run, else the writer stops.
 values of the runs. An axis with one value is left out: the set then has no such axis, its data
 serve every value of it, and the provenance names the runs' value. Each of the four models must
 have exactly one run beside each of the two fuels at every branch state of the tensor, else the writer stops and names the missing and the repeated entries. The eleven
-compositions, in sorted name order, are named after the faces they share with fuel; each is
+compositions, in sorted name order, are named after the faces they share with fuel (`REFLECTOR-CORNER-ONLY`, with the unit matrix
+on every face, shares none); each is
 its model's entry moved by the symmetry $T$ of §7.5 (face and corner quantities moved,
 node-average quantities copied):
 

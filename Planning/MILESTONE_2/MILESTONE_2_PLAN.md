@@ -923,7 +923,8 @@ result of DM1.6 or DM2; every run is a code-path exercise.
   - BEAVRS input: `tools/inputs/beavrs_core.py`. No reflector composition exists for the 16
     corner-only positions; the flat-face factor on their outer face changes k by 0.03 pcm and no
     assembly power by more than 0.004 % against unit factors there (0.5 pcm and 0.08 % on the
-    inner face), so no further composition is needed [measured with a made-up reflector].
+    inner face), so no further composition is needed [measured with a made-up reflector]. (2026-12-26: with the factor
+    matrix they take a composition of their own without a matrix, `REFLECTOR-CORNER-ONLY`.)
   - Comparisons: `tools/comparisons/beavrs_plant.py`, 28 runs in under 3 minutes on the laptop without
     the two DM2 cases. Exercised on the coarse production library with a made-up reflector whose
     leakage was set by hand to the OpenMC k of the core-map check; every run converged. Nothing in it
