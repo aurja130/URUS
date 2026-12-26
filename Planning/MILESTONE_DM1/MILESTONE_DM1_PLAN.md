@@ -1010,7 +1010,7 @@ the fine-group tallies.
 1. with the library's data and the corrected diffusion coefficients;
 2. with the middle assembly's cross sections taken from the 3 × 3 run;
 3. with its discontinuity factors taken from there as well (from the tallied currents and surface fluxes);
-4. with every assembly's data from there: what remains is the nodal method's own error. (Made precise
+4. with every assembly's data from there. (Made precise
    2026-12-26: the factors are built from the run, with the engine's own leakage shape, so that the engine
    must give it back; this step checks the tallies, the factors and the solver together, and the 2 % is its
    bound. A 1e6-history trial of A16 gave the tallied k within 12 pcm and every flux within 0.5 %.)
@@ -1047,8 +1047,13 @@ converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
 - What the infinite rodded lattice costs is at most 3.6 %, in A16: its down-scatter is 7 to 9 % too low
   and its fast absorption 3 to 4 %, and its thermal factor 3 % too high. In B24 the errors cancel.
 - Reading for banks A and SE: their surroundings are set 1, so the lattice's rodded data cost them about 3 %, some
-  15 pcm, not the 300 pcm they miss. The power shape remains the suspect; the DM2 references show it.
+  15 pcm (4 % with the interim library, which has no thermal correction), not the 300 pcm they miss. The power shape remains the suspect; the DM2 references show it.
 - One state only (600 K, 550 K, 0.8 g/cm³, 975 ppm), mid-core positions, full insertion.
+
+- **Review.** One reviewer confirmed the conclusion: every table cell reproduced, the lattice data at all nodes
+  bit-identical to the library's, the factors rebuilt from a statepoint within noise, and the worths by a
+  fine-mesh solver of his own within 0.9 % of the engine's. By that solver the infinite rodded lattice
+  alone costs A16 2.5 to 2.9 %. The "D not corrected" column is `production.h5` with `--thermal-factor 1`.
 
 **Recommended to the Captain:** keep the present rodded data with corrected diffusion coefficients; no rerun of the
 6,480 rodded states.

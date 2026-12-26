@@ -104,7 +104,9 @@ def problem(study: Path, pitch_cm: float, case: str, step: str) -> pi.ProblemInp
         ),
         settings=pi.SettingsDocument(
             solver_options=pi.SolverOptions(
+                # Every node analytic: the runs' factors are built on that kernel's shape.
                 kernel=pi.KernelChoice.HYBRID,
+                kernel_switch_threshold=0.0,
                 eigenvalue_tolerance=1.0e-9,
                 fission_source_l2_tolerance=1.0e-8,
                 fission_source_linf_tolerance=1.0e-8,
