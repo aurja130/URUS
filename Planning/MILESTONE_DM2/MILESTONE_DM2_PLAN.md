@@ -153,7 +153,7 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 
   Bank D is worth 751 ± 2 pcm. Every other check passes. **Open, the Captain's:** the missed target. Batches are
   correlated over the core's slow tilt, which the smoke runs could not show. Reaching 0.3 % takes 2.7 to 2.9 times the
-  runs: 14 to 15 more seeds per case, about 12 hours on the whole machine. Recommended: accept 0.5 %, small against
+  runs: 14 to 15 more seeds per case, about a day of the whole machine. Recommended: accept 0.5 %, small against
   the proposed 2 % tolerance and carried in it.
 
 ## 6. Risks

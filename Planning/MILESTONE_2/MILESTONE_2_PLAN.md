@@ -1017,6 +1017,9 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     With bank D in the law gives −21 pcm and 2.4 % against +377 and 11.5 %. Differences are in reactivity and
     against the octant mean of the reference. The axial shape agrees within about 1 % but in the 5 cm bottom layer
     (−9 to −11 %) and the topmost layer (+2 % with the law).
+    In the measure of §5 (differences relative to each assembly's own power): rms 11.0 and 12.2 % as predicted, 2.1
+    and 2.3 % with the law, against the proposed 3.0 %; largest 22.5 and 27.3 %, then 6.2 and 6.3 %, against 5.4
+    and 5.2 %, still outside.
   - **Cause of the tilt.** Assembly cross sections come from an infinite lattice. Where fast neutrons leak out they
     leave before slowing down, and the effective down-scatter falls: 3 % in an assembly beside the reflector.
     In the flat-face slabs the engine's data are 890 to 1,150 pcm too high in k, and 30 pcm with the edge
