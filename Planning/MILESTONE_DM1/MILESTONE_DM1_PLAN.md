@@ -839,7 +839,26 @@ and records it here; at its close, the nodes go to `implemented`.
     come from the same tally type.
   - The entropy drift z of the eight has rms 1.63 (chance about 0.6 %), largest 3.29 (`top_A16`): the
     source convergence of these models must be looked at before the grid.
-  - **Open, the Captain's:** the form of C.
+- **Machach and Hébert read in full, 2026-12-26** (NSE, DOI 10.1080/00295639.2025.2607283; also the
+  SIMULATE5 slides ML15083A470: SIMULATE-3 has the baffle implicit from 1D data, SIMULATE5 explicit on a
+  submesh from 2D data).
+  - Their method (LERM, §II): one reflector node with its own averaged cross sections; at the fuel face
+    a 2 × 2 factor matrix, $\phi^*=\mathbf F\phi$ (Eq. 7), from as many driver fuels as groups (Eq. 12);
+    at the outer edge an albedo matrix from both tallied face currents (Eq. 16). A core corner is only
+    approximate in it (§II.B.4).
+  - On our runs, matrix from A16 and C31. As published, the outer albedo matrix is unusable (top
+    −27, 14; −7.9, 4.1; bottom −0.4, −3.4; 0.0, −1.1). With a black outer edge (1/2) instead,
+    $\mathbf F=\mathbf R^{-1}\mathbf M$, where R is the tallied response $J=\mathbf R\phi^*$ and M that of the
+    homogeneous node: no outer flux enters. It predicts the currents beside B24 within noise: errors
+    (0.0001 ± 0.0013, −0.0006 ± 0.0008) top and (0.0006 ± 0.0010, 0.0003 ± 0.0005) bottom, in units of
+    the fast face flux.
+  - One-fuel factors from C31 used beside A16 miss the thermal current by 0.0029 ± 0.0010 (top) and
+    0.0041 ± 0.0008 (bottom), of −0.020 and −0.011.
+  - The response at the fuel face is the same for any diffusion coefficient, which F absorbs. The paper's
+    own fast reflector factor is 0.90 (Table 2, heavy steel reflector), so our 0.97 alone does not show
+    that the coefficient is wrong.
+  - The engine's two-node solve (TM Eq. 5.23) takes a full matrix in place of the diagonal factors.
+  - **Open, the Captain's:** the form of C; proposed: this matrix with the black outer edge.
 
 ### DM1.7 Closing checks and archive
 
