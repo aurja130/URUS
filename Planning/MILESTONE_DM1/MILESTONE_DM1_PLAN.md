@@ -1018,4 +1018,53 @@ updated.
 | 2026-12-23 | The Captain decides the BEAVRS axial mesh (mesh A, DEFINITIONS): the top and bottom reflector nodes are one assembly pitch high, 21.50364 cm (§3.1); the risk of §10 resolved. |
 | 2026-12-23 | The Captain allows OpenMC on the laptop for DM1.6 smoke runs only (about 2,000 particles × 10 batches); the albedo-sign measurement runs on banyan as the first `reflector-nominal` runs (§10). |
 | 2026-12-23 | DM1.6 started; its contract frozen (§6): the four models as windows of the BEAVRS builder's core (§3.1), the `reflector-nominal`, `reflector` and `fullcore` campaigns with their own required pin, the tallies, the reflector writer and `albedo` (library contract §3.3, §6, §7.6, additive), the reader change, the full-core check. Freeze-time changes, each with its reason in place: no neutron shield in the flat-face model and 60 cm of water past the axial nodes (§3.1); the two constants from the fuel-face current and the node flux, the outer current compared as a balance z (§3.2, C4); 8 nominal runs instead of 4 sensitivity runs (§3.1). |
+| 2026-12-26 | The Captain asks for every hole in the data to be logged for a second production library: §12. |
 | 2026-12-26 | The Captain approves the factor matrix and its contract (§6 DM1.6), and that work goes on with the present data and a simple correction factor on the fast diffusion coefficient; runs are redone later if necessary. |
+
+## 12. Holes in the data, for the second production library
+
+Every known shortcoming of the present data, logged 2026-12-26 on the Captain's instruction, so that the
+second production library (DEFINITIONS) closes them together. New holes are added here when found; a
+closed one keeps its row with the date. The evidence is in §6 DM1.6 and milestone 2 plan §3 (2.8
+groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing here is approved to run.
+
+### 12.1 Wrong or missing data
+
+| ID | Hole | Evidence and size | Fix | Runs |
+|---|---|---|---|---|
+| H1 | Fast diffusion coefficient of the assemblies too low: OpenMC averages the transport cross section over the group and inverts the average | 1.105–1.107 cm against 1.434–1.439 by the in-scatter formula and 1.44–1.48 measured. Ratio 1.268 (0.5 g/cm³) to 1.331 (1.01), 1.291–1.301 over six assemblies. On BEAVRS (corrected to 1.31 against uncorrected) 64 to 149 ppm of boron, 1,168 pcm of the seven banks | In-scatter formula from fine-group tallies in every run. Until then × 1.30 | Every state; or a small campaign over density, composition and moderator temperature, applied as a ratio |
+| H2 | Thermal diffusion coefficient too low, same cause | Ratio 1.154–1.191, 1.238 at 294 K moderator. With H1 varying by density: at most 9 ppm and 18 pcm per bank. Not corrected in the interim library, not checked against a measured gradient | As H1; check against the thermal gradient of the axial runs | With H1 |
+| H3 | Diffusion coefficients of the reflector nodes come from the same tally type | Fast 0.82–0.89 cm radial, 1.01 bottom, 1.46 top; correct values unknown. The response at the fuel face does not depend on them once the matrix is refitted; transverse leakage does | Fine-group tally on the reflector node, then refit the matrix | With the reflector grid |
+| H4 | Rodded assemblies are computed in an infinite lattice of rodded assemblies | All nine banks 8013 against 8951 ± 59 pcm (coarse library, made-up reflector). About 460 pcm from the factors, 130 from the fast spectrum, 350 unexplained. H1 was in that library, so the split is to be redone | Rodded data from a model of a rodded assembly among unrodded ones | New model; the rodded compositions' states |
+| H5 | Reflector data at one state only (580 K, 0.712 g/cm³, 975 ppm) | No reflector feedback: the temperature coefficients (−3.82 against −1.75 pcm/F, rods out) and the boron and power rows are incomplete | The reflector grid | 1,728 |
+| H6 | No reflector data at the state of the full-core references (550 K, 0.8 g/cm³, 975 ppm) | The DM2 comparison would mix a reflector state error with the method's; size unknown | The 8 grid runs at that state first; they are part of H5 | 8 of the 1,728 |
+| H7 | Assembly data beside the reflector are those of an infinite lattice | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |
+
+### 12.2 Parts the models leave out
+
+| ID | Hole | Evidence and size | Fix |
+|---|---|---|---|
+| H8 | No spacer grids over the active fuel | Unknown; the DM2 case `reference-grids` measures it | Smeared or explicit grids in the lattice model, if the case shows it matters |
+| H9 | No instrument tubes (58 in BEAVRS) | Unknown | A composition with the tube, or a correction |
+| H10 | Withdrawn rods missing from the top reflector; their tips missing from the top 1.87 cm of fuel in 53 assemblies | Unknown; the DM2 references hold them | A top reflector model with the withdrawn rod |
+| H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | Not measured | The full-core radial run |
+| H12 | Fresh fuel only: no burnup axis | Hot full power is compared at 25 EFPD; bias not yet computed | The `depletion` runs give the bias; a burnup axis is not planned before the simulator is finished |
+
+### 12.3 Lessons for the campaign itself
+
+| ID | Hole | Fix |
+|---|---|---|
+| H13 | Finished statepoints hold two-group sums only, so a wrong group formula cannot be repaired from them | Keep fine-group flux, total and P1 scattering in every run |
+| H14 | A diffusion coefficient was never checked against a flux gradient before 16,200 runs were spent | Test each quantity against an independent calculation, and run the whole chain to BEAVRS on a coarse library, before the campaign |
+| H15 | β_eff per delayed group has 2–8 % noise per state | Accepted 2026-12-01 (A7); reconsider for kinetics (milestone 3) |
+| H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
+| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | Never studied; size unknown. Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+
+### 12.4 Before the second campaign
+
+1. Compare the interim library with the DM2 references (needs H6). They share H8 and H9 with the library,
+   so what remains of the holes is H1–H4, H7, H10, H11 and H17.
+2. Settle H4 and H7 on small runs, then H17 on one state.
+3. Decide the size: a full rerun, or the present 16,200 runs with corrected diffusion coefficients (H1, H2
+   as ratios) and new rodded and reflector data. The other quantities are not known to be wrong.
+4. The Captain approves the list and the machine time.

@@ -37,7 +37,9 @@ geometry the library never saw.
 
 Fuel 600 K, moderator 550 K, 0.8 g/cm³, 975 ppm: close to hot zero power, and a node of the
 production grid and, but for the fuel temperature the reflector data do not depend on, of the
-reflector grid. The comparison carries no interpolation error.
+reflector grid. The comparison carries no interpolation error. (2026-12-26: the reflector grid has not
+run; the interim reflector data are at 580 K and 0.712 g/cm³, so the comparison first needs the eight
+reflector runs at this state, DM1 plan §12 H6.)
 
 ### 2.2 Run list (approved 2026-12-25)
 
