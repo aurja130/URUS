@@ -714,7 +714,7 @@ and records it here; at its close, the nodes go to `implemented`.
     sign, balance z, entropy) before `reflector` is launched.
   - `reflector`: the four models × 216 states (§3.1: moderator 294, 400, 500, 550, 600,
     650 K × density 0.5, 0.6, 0.71187, 0.8, 0.9, 1.01 g/cm³ × boron 0, 500, 975, 1500, 2000,
-    2500 ppm; fuel 900 K), 864 runs, identifiers `<model>_refl_tm<K>_rho<g/cm³>_b<ppm>`,
+    2500 ppm; fuel 900 K), 864 runs (2026-12-26: 1,728, beside A16 and beside C31, `<model>_<fuel>_refl_…`), identifiers `<model>_refl_tm<K>_rho<g/cm³>_b<ppm>`,
     models in turn, purpose `reflector`.
   - `fullcore`: one run `fullcore_radial_nominal`, the BEAVRS cycle-1 two-dimensional core
     (the builder's loading, the 10 cm slice, all rods out, vacuum at the vessel) at the

@@ -298,6 +298,38 @@ shift_rule_test_name(const testing::TestParamInfo<WielandtShiftRule>& info) {
 
 class NodalSlab : public testing::TestWithParam<WielandtShiftRule> {};
 
+// One face's factor matrix [[f11, 0], [f21, f22]] (TM Eq. (5.29)).
+void set_matrix(NodeCrossSections& xs, std::size_t face, double f11, double f21, double f22) {
+    xs.discontinuity_factor[face * energy_group_count] = f11;
+    xs.discontinuity_factor[(face * energy_group_count) + 1] = f22;
+    xs.thermal_factor_from_fast[face] = f21;
+}
+
+// The slab with the factor matrices of the reference case `matrix` on the reflector's faces along
+// `axis`, the vacuum face having its own, and a matrix that must not matter on its other faces. The
+// fuel keeps its factors.
+SlabCase with_matrix(SlabCase slab, std::size_t axis, bool mirrored) {
+    for (NodeCrossSections& xs : slab.xs) {
+        if (xs.nu_fission_per_cm[1] > 0.0) {
+            continue;
+        }
+        for (std::size_t face = 0; face < face_count; ++face) {
+            if (face / 2 == axis) {
+                set_matrix(xs, face, 0.97, -0.16, 0.53);
+            } else {
+                set_matrix(xs, face, 3.0, 5.0, 2.0);
+            }
+        }
+    }
+    // Faces in the order minus, plus per axis; nodes ascend along the axis.
+    if (mirrored) {
+        set_matrix(slab.xs.front(), 2 * axis, 0.9, 0.1, 0.7);
+    } else {
+        set_matrix(slab.xs.back(), (2 * axis) + 1, 0.9, 0.1, 0.7);
+    }
+    return slab;
+}
+
 } // namespace
 
 // ANM reproduces the analytic eigenvalue and node fluxes on both meshes, with and without
@@ -326,30 +358,6 @@ TEST_P(NodalSlab, AnmReproducesTheAnalyticSlab) {
 // reproduces the analytic slab along every axis and mirrored. The transverse faces, reflective,
 // carry a third one that must not matter, so each face takes its own matrix.
 TEST_P(NodalSlab, AnmReproducesTheAnalyticSlabWithAFactorMatrix) {
-    const auto with_matrix = [](SlabCase slab, std::size_t axis, bool mirrored) {
-        const auto set_face = [](NodeCrossSections& xs, std::size_t face, double f11, double f21,
-                                 double f22) {
-            xs.discontinuity_factor[face * energy_group_count] = f11;
-            xs.discontinuity_factor[(face * energy_group_count) + 1] = f22;
-            xs.thermal_factor_from_fast[face] = f21;
-        };
-        for (NodeCrossSections& xs : slab.xs) {
-            if (xs.nu_fission_per_cm[1] > 0.0) {
-                continue; // the fuel keeps its factors
-            }
-            for (std::size_t face = 0; face < face_count; ++face) {
-                if (face / 2 == axis) {
-                    set_face(xs, face, 0.97, -0.16, 0.53);
-                } else {
-                    set_face(xs, face, 3.0, 5.0, 2.0);
-                }
-            }
-        }
-        // Faces in the order minus, plus per axis; nodes ascend along the axis.
-        NodeCrossSections& outermost = mirrored ? slab.xs.front() : slab.xs.back();
-        set_face(outermost, (2 * axis) + (mirrored ? 0 : 1), 0.9, 0.1, 0.7);
-        return slab;
-    };
     for (const double width : {30.0, 15.0}) {
         const ReferenceMesh reference = reference_mesh("matrix", width);
         for (const std::size_t axis : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
