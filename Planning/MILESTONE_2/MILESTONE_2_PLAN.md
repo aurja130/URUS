@@ -1045,18 +1045,39 @@ result of DM1.6 or DM2; every run is a code-path exercise.
   - **Status.** Prototype scripts outside the engine (`build/interim/`, not kept in git), unreviewed. The
     numbers are to be made again by reviewed code before anything rests on them.
 
+  - **Critique, 2026-12-27** (an independent critic; he reproduced every number and ran variants). The cause stands at the
+    core's edge: the slabs close with the edge assembly's own cross sections, the edge assemblies' thermal to fast
+    flux ratio is 3.3 % off the reference without the correction and 0.3 % with it, and no plausible diffusion
+    coefficient gives the tilt. The law as a general relation does not stand:
+
+    | Variant, all rods out | k (pcm) | Assembly power rms |
+    |---|---|---|
+    | The law in every node | −14 | 2.0 % |
+    | In the 56 assemblies touching the reflector only | +10 | 2.5 % |
+    | In all other assemblies only | +283 | 8.4 % |
+    | Coefficients from the rodded study's positions alone | +184 | 5.9 % |
+    | Coefficients from the reflector runs alone | −124 | 2.5 % |
+    | Leakage limited to the range of the runs | +19 | 3.7 % |
+
+    Core edge nodes leak more (0.16 to 0.18 per removal) than the slab runs that measured the effect (0.13),
+    because those are not critical. The fast absorption changes in opposite directions beside a reflector and
+    beside fuel. Fuel data were never tallied in the axial models.
+
 #### Proposal 6 (for the Captain): how the leakage effect enters
 
-PARCS's manual has no such correction in its two-group kernel; SIMULATE-5 solves many groups and so sees the
-spectrum change. Either way is a choice to approve.
+PARCS's manual has no such correction in its two-group kernel. SIMULATE-5 computes each node's cross sections again
+with its actual leakage, on a finer mesh inside the assembly (Studsvik paper, section 2.3), and its results change little
+with the number of groups. (Corrected 2026-12-27; the first version said it sees the effect through many groups, and
+recommended B.)
 
 | Option | What | For | Against |
 |---|---|---|---|
-| A | Extra compositions for the assemblies at the reflector, from the reflector grid that is running (it tallies the fuel beside the reflector at all 216 states) | No change of the engine; no departure; no new runs | Core edge only; banks inside the core and other cores' leakage patterns uncorrected |
-| B (recommended) | The law in the engine: each fuel node's cross sections follow its own leakage, with coefficients stored in the library | Works in every node, rodded ones and transients included, and for the second core; best result above | A departure from PARCS [OURS]; one more nonlinearity to converge; the coefficients' dependence on state must be measured, from the running grid and a few runs of the 3 × 3 model |
+| A (recommended, for 2.8) | Extra compositions for the assemblies at the reflector: the library's data times the change measured in the reflector grid that is running, at all 216 states, one and two reflector sides apart | What the evidence supports: −71 pcm and 1.8 % relative rms in the trial with constant ratios. No engine change, no departure, no new method to verify | The core's edge only. The grid's slabs leak less than a critical core's edge; the size of that is to be checked with a few runs near k = 1 |
+| B | The law in the engine, every fuel node by its own leakage | Would act everywhere and in transients | Not proven outside the edge, see the critique; a departure from PARCS [OURS] |
+| C | Cross sections recomputed in the engine from a finer solution with the actual leakage, as SIMULATE-5 | The reference method; no fitted law | A large piece of work, milestone 5 at the earliest; whether two groups suffice for the slowing-down spectrum is open |
 
-With B, the present single-assembly runs stay as they are. The reflector grid gives the coefficients' dependence
-on density, temperature and boron for two fuels.
+With A, the edge assemblies of BEAVRS are C31 and C31-06, and the grid has C31 beside the reflector. The ratios are taken
+at 900 K fuel and assumed the same at other fuel temperatures. The axial ends stay uncorrected.
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 

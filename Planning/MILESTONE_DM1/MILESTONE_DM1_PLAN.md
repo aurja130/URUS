@@ -1165,7 +1165,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H14 | A diffusion coefficient was never checked against a flux gradient before 16,200 runs were spent | Test each quantity against an independent calculation, and run the whole chain to BEAVRS on a coarse library, before the campaign |
 | H15 | β_eff per delayed group has 2–8 % noise per state | Accepted 2026-12-01 (A7); reconsider for kinetics (milestone 3) |
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
-| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7, about −0.2 of the down-scatter per unit of leakage over removal, in every assembly.** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7, about −0.2 of the down-scatter per unit of leakage over removal; other cross sections follow no single rule.** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
 
 ### 12.4 Which hole is closed where (the path agreed by the Captain, 2026-12-26)
 
