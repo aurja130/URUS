@@ -858,7 +858,67 @@ and records it here; at its close, the nodes go to `implemented`.
     own fast reflector factor is 0.90 (Table 2, heavy steel reflector), so our 0.97 alone does not show
     that the coefficient is wrong.
   - The engine's two-node solve (TM Eq. 5.23) takes a full matrix in place of the diagonal factors.
-  - **Open, the Captain's:** the form of C; proposed: this matrix with the black outer edge.
+  - The Captain approves this form 2026-12-26 (the matrix with the black outer edge), and the small runs
+    below; the contract that follows is for her approval.
+- **Check runs, 2026-12-26** (`reflector-check`, submodule `8a491ef`, own checkout
+  `/home/aurja/dm1-reflector` on banyan; 12 runs, none failed, 12 to 19 minutes each).
+  - Matrix from A16 and C31, tested on B24, error in the current over its standard deviation (fast,
+    thermal), lower triangular: flat face −1.3, 0.5; inner corner −0.4, −0.2; top 0.4, −0.9; bottom 0.8,
+    0.4. One-fuel factors from C31 used beside A16 miss the thermal current by 39 % (flat face, z 23)
+    and 31 % (inner corner, z 14).
+  - The upper off-diagonal element is zero within noise in all four models; setting it to zero cuts the
+    standard deviation of the fast element from 0.02–0.03 to 0.001–0.006.
+  - Source drift: not an unconverged source. Repeats of `top_A16` drift with either sign after 40
+    inactive batches (z −0.4, 1.8, 2.3, −0.6) and after 240 (−0.1, −2.4, 0.0, 0.4), rms 1.36; the
+    interface ratios agree between the two groups within 0.0005, and their spread does not exceed the
+    reported standard deviations. The z understates the noise of slow axial modes.
+- **The fast diffusion coefficient of the library is too low, 2026-12-26.** Unrodded A16,
+  B24 and C31 have 1.11 cm in the production library at the nominal state; the others not checked.
+  - Measured inside the fuel of the six axial runs, as minus the tallied current over the flux gradient:
+    1.44 to 1.48 cm, 30 to 34 % higher (σ 0.01 to 0.03).
+  - Library fuel with the tallied reflector response gives k above OpenMC in all nine slab cases: 2,270
+    to 2,830 pcm (flat face, 15 % leakage), 570 to 650 (top, 3 %), 800 to 1,070 (bottom, 5 %). With the
+    fast coefficient 1.3 times larger: 570 to 660, 90 to 125 and 130 to 240.
+  - Cause: OpenMC's `DiffusionCoefficient` averages the transport cross section over the whole fast
+    group and inverts the average. The statepoints hold only the two-group sums, so it cannot be
+    recomputed from them. Cross sections, factors and form functions do not use it.
+  - The reflector matrix does not depend on it at the fuel face. The other libraries (development,
+    second core, present) come from the same tally type [INFERENCE: equally low].
+  - **Open, the Captain's:** the correction (contract draft below, item 8).
+
+#### Contract draft: the factor matrix of the reflector nodes (for the Captain's approval)
+
+1. **Definition.** On a reflector node's fuel face the true surface flux is
+   $\phi^*_g=\sum_{g'}F_{gg'}\phi_{g'}$, $\phi$ the homogeneous flux of the reflector node at that face
+   (Machach and Hébert, Eq. 7), with $F_{12}=0$: up-scatter is folded into $\Sigma_{12}$, so the thermal
+   flux does not act on the fast one. Departure from the paper: the outer edge is black, albedo 1/2 in
+   both groups, instead of an albedo matrix.
+2. **Runs.** Each of the four models at the 216 states with A16 and with C31: 1,728 runs, statistics
+   unchanged. B24 at the nominal state is the test fuel.
+3. **Equivalence.** Node cross sections: the mean of the two runs. Per run, the slab of §3.2 with the
+   tallied fuel-face current and transverse leakage and the black outer edge gives $\phi$; the
+   reflector-side strip gives $\phi^*$. $F_{11}$ is the least-squares fit of the two runs, $F_{21}$ and
+   $F_{22}$ solve them exactly. The inner corner is averaged over its diagonal as now. Standard deviations
+   by first-order propagation.
+4. **Library contract.** New optional quantity `discontinuity_matrix`, `[6, 2, 2]`, unit `1`, the unit
+   matrix on faces without fuel; the reflector set holds it instead of `discontinuity_factor`, never
+   both. Valid when finite, $F_{11}>0$, $F_{22}>0$, $F_{12}=0$. The writer no longer writes `albedo`; the
+   reader and the boundary kind `library` stay.
+5. **Engine.** TM Eq. (5.23) takes the full matrix; interpolation per element. The outer faces of the
+   BEAVRS input become `vacuum`. In a reflector node the hybrid kernel is the analytic one, as in item 3;
+   with pure NEM or finite differences the response differs, and that is reported.
+6. **Checks.** The stored data solved back give the tallied thermal strip flux of both fuels to 1e-10; the
+   fast fit's residual at most 5 standard deviations. B24 at the nominal state: every current within 3
+   standard deviations. Engine: a diagonal matrix gives today's result bit for bit; a slab with a
+   reflector node reproduces the response of item 3 for each fuel; forward and adjoint k agree as today.
+7. **Source drift.** Per run |z| ≤ 5 as now. The campaign bound 1.2 becomes 1.7 for the axial models: the
+   measured 1.36 with a quarter added, since eight repeats fix it only to about that.
+8. **Diffusion coefficient first.** Before the grid starts, a fine-group transport tally is chosen on a few
+   nominal runs so that the fast coefficient reproduces the measured 1.44 to 1.48 cm in the fuel, and is
+   added to the reflector runs. How the 16,200 production runs are corrected is decided on that result.
+9. **Not covered.** The inner corner is approximate in this method; the full-core run measures it.
+   Whether the matrix should also absorb the fuel side's error (the paper's normalization) is decided
+   after item 8, because the wrong coefficient hides it.
 
 ### DM1.7 Closing checks and archive
 
