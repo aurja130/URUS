@@ -563,6 +563,22 @@ and records it here; at its close, the nodes go to `implemented`.
     - C3: 0 of 5,376 entries invalid.
     - Orientation check: largest eight-fold symmetric rms, side strips 1.28 (A16-AIC), corners
       1.05 (C31); bounds 1.60 and 1.31. C31-06 1.23 and 0.99; C31-15 1.17 and 1.04. Passes.
+- **Production runs and library 2026-12-26.** The campaign ended 2026-12-25 at 19:25 EST: 16,200
+  of 16,200 runs, none failed. The banyan checkout went to submodule `1189fc9`, the Captain's
+  replacement run was adopted, and the campaign, `production.replaced/` and `oneoff/` were copied to
+  the laptop. The copies on banyan are kept; nothing there was deleted.
+  - Per-run check: 16,200 of 16,200 pass. Entropy drift z rms 1.02 (bound 1.2), largest |z| 4.37
+    (bound 5); largest batch deviation 5.09 sd (bound 5.5).
+  - Production library `~/Programming/OpenMC_inputs/DM1_production/libraries/production.h5`
+    (199,804,529 bytes, SHA-256 `566b678e…c3e85`, recorded in the submodule): 21 compositions ×
+    1,080 states.
+    - C1: the engine's reader reads it with no diagnostic, every composition usable (the
+      development-library test run against it: 8 of 9 pass; the ninth asserts the development grid).
+    - C2: mean z −0.091 (bound 0.1), rms 0.962, max |z| 3.905.
+    - C3: 0 of 22,680 entries invalid.
+    - Orientation check: largest eight-fold symmetric rms, side strips 1.27 (A16-AIC), corners 1.02;
+      bounds 1.59 and 1.28. C31-06 1.23 and 0.99; C31-15 1.14 and 1.06. Passes.
+  - Left for the close: the DBC statuses and the gate.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
@@ -764,6 +780,37 @@ and records it here; at its close, the nodes go to `implemented`.
     reflector set passes the engine's validation (C1); the full-core check and the
     sensitivities reported.
 
+- **First four runs 2026-12-26** (`face_C31`, `corner_C31`, `top_B24`, `bottom_B24`, 8 to 10 minutes
+  each). The `reflector` grid is held: the flat-face and bottom data are invalid, with negative
+  albedos in both groups.
+  - The risk of §10 did not occur. The tallied outer-face current points outward in both groups in
+    all four runs, by 9 standard deviations or more, and agrees with the node balance (largest
+    balance z 1.79).
+  - The cause is the equivalence of §3.2. The nodes are 2.9 to 9 diffusion lengths thick, and
+    fixing the slab by its fuel-face current and node-average flux leaves the outer-face flux as a
+    small remainder of large terms. The heterogeneous node (baffle, water, barrel) is not that slab.
+
+    | Model | Slab flux at the outer face / node average, fast and thermal | Tallied there | Albedo now | Tallied current / tallied flux |
+    |---|---|---|---|---|
+    | Flat face | −0.043, −0.070 | 0.121, 0.254 | −0.75, −0.18 | 0.266, 0.044 |
+    | Inner corner | 0.317, 0.282 | 0.387, 0.228 | 0.128, 0.055 | 0.107, 0.072 |
+    | Top | 0.124, 0.060 | not tallied | 0.34 ± 0.11, 0.47 ± 0.49 | – |
+    | Bottom | −0.040, −0.004 | not tallied | −0.92 ± 0.29, −2.1 ± 23 | – |
+
+  - The outer albedo hardly matters to the fuel. Fixing it beforehand and solving the slab from the
+    fuel-face current and that albedo, the fuel-face factor (which then keeps the tallied fuel-face
+    flux and current) changes by at most 0.4 % for an albedo of 1/2 (its sd is 0.2 to 1.5 %), and by
+    at most 0.7 % radially and 1.9 % axially for any albedo from 0.03 to zero flux. The slab's node
+    flux is then no longer the tallied one: up to 2.4 % off (flat face, top, bottom) and 5.6 %
+    (inner corner) for 1/2.
+  - **Open, the Captain's:** the option. (A) the vacuum albedo 1/2, fixed for every model: no change
+    to models or runs, never negative. (B) the tallied current over the tallied outer-face flux: the
+    axial models need one more strip tally and their runs repeated, and it can still be negative at
+    another state. (C) the options of §10 (two reflector nodes, an albedo matrix). A and B change
+    §3.2, C4, library contract §7.6 and the writer.
+  - The entropy drift z of the four has rms 1.47 (bound 1.2, meant for a whole campaign: four
+    normal draws exceed it about one time in five), largest |z| 2.55 (bound 5).
+
 ### DM1.7 Closing checks and archive
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
@@ -791,8 +838,8 @@ updated.
 ## 9. Workflow
 
 - The orchestrator writes every contract, prepares each campaign directory and the launch
-  command; the Captain transfers and launches it on banyan. Agents never log in to her
-  machines.
+  command; the Captain transfers and launches it on banyan. Agents may log in to
+  banyan and launch there on her word (2026-12-26; was "Agents never log in to her machines").
 - Workers write the generator, the models and the reader change; reviewers review them
   read-only; the orchestrator runs the checks.
 - OpenMC runs only as scheduled here, on time the Captain grants.

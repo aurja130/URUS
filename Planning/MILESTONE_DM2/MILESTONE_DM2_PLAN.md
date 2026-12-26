@@ -130,7 +130,10 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 
 - **Acceptance.** The checks of §4 pass on every case, or the Captain has decided on each one that
   fails; the file's SHA-256 and size are recorded in the submodule.
-- **State.** Not started. Needs DM1.6 done on banyan.
+- **State.** The 16 runs of `reference` started 2026-12-26 at 05:56 EST on banyan (16 runners × 16
+  threads, nice 18, submodule `1189fc9`), before DM1.6, whose grid waits for a decision (DM1 plan §6
+  DM1.6); they use no reflector data, and "after DM1.6" was the order on the machine. The 8 runs of
+  `reference-grids` wait, so that 128 threads stay free for the reflector runs.
 
 ## 6. Risks
 
