@@ -15,7 +15,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | DM2 Full-core references | — | Started 2026-12-25 on the Captain's word ([plan](MILESTONE_DM2/MILESTONE_DM2_PLAN.md), approved 2026-12-25). DM2.1 (models, campaign, reference writer) built and reviewed 2026-12-25: submodule `889cf9f`, `REFERENCE_MODEL_COMMIT` recorded in `5289e00`; 371 submodule tests pass, 24 laptop smoke runs through the writer; done 2026-12-25 (§3). DM2.2 (runs) follows DM1.6 on banyan 2026-12-26: the 16 `reference` runs done 2026-12-27; every check passes but the assembly power's σ, 0.5 % against 0.3 %, which awaits the Captain (DM2 plan §5); the 8 `reference-grids` runs running |
 | DM3 Second production library | — | Scope proposal of 2026-12-26 ([project plan](PROJECT_PLAN.md) §4, P12); scope and size open until the DM2 comparison. No engine milestone waits for it |
 | 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
-| 3 Kinetics | — | Not started |
+| 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) drafted, awaiting her approval; no code before it |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
 | 6 Polishing | — | Not started |
@@ -118,8 +118,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | Plan Proposal 1: hot full power boron reference | Close of 2.7 (held until then, 2026-12-18) | Done 2026-12-25: adopted with the computed burnup bias, from the runs to about 30 EFPD |
 | 2 | Decide | Second-core poison data (raised at the 2.7 freeze) | Start of 2.7 | Done 2026-12-18: Option A, the library writer's subset carries the poison data, regenerated from the development library with the existing data bit-identical |
 | 2 | Decide | Pure ANM left out of the infinite-medium cases (raised 2026-12-17) | Start of 2.7 | Done 2026-12-18: accepted (plan §9) |
-| 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Open |
-| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close | Open |
+| 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Done 2026-12-27: yes |
+| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | Free sources found 2026-12-27 (milestone 3 plan §1.3); completeness and the Captain's approval open |
 | 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
 | 4 | Obtain | Sources for a generic four-loop PWR | Start | Open |
 | 4 | Approve data | Generic four-loop data set | Scope 1 | Open |

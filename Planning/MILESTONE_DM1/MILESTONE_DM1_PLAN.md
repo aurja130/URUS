@@ -1171,6 +1171,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
 | H18 | DM2 assembly powers are known to 0.49–0.51 % rms, target 0.3 % | Accepted for now 2026-12-27; 14 to 15 more seeds per case reach it, about a day of banyan |
 | H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7. Computed from the 16 fine-group runs: Σ12 falls 0.23 per unit of fast leakage per removal; in its critical spectrum C31 has Σ12 4.5 % lower (milestone 2 plan §3 2.8).** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+| H19 | Six delayed groups, not eight: ENDF/B-VII.1 has six, with decay constants that differ by nuclide, so the library's are averages over the fissions; groups 7 and 8 are empty | Logged on the Captain's instruction, 2026-12-27. No effect on steady states. On transients not measured; expected in slow ones and long after a scram [INFERENCE] | True eight-group data with the common half-lives (Spriggs and Campbell): from a nuclear data library that has them, such as JEFF-4.0, or a conversion of the six groups |
 
 **The Captain, 2026-12-27:** the edge compositions, the kept rodded data and the precision of the DM2 references
 (H18) are accepted for now; every hole in this section is to be closed by making the runs again when the code is
@@ -1192,6 +1193,7 @@ DM3, a scope proposal (Project plan §4, P12).
 | H11 | The full-core radial run | — |
 | H12 | The bias from the `depletion` runs (milestone 2) | Not proposed |
 | H13, H14, H17 | — | Before and in the campaign |
+| H19 | — | Eight-group data |
 | H15, H16, H18 | Accepted | Reconsidered |
 
 Order of the work:

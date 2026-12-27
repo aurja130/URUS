@@ -1,0 +1,254 @@
+# Milestone 3 Plan · Kinetics
+
+**Status.** Draft of 2026-12-27, awaiting the Captain's approval. No code before it. Starting beside the open
+sub-milestone 2.8 and the Start decision P7 are hers (2026-12-27, §1.1). The proposals of §1.2 stay open after approval, each
+decided by its due point. Each sub-milestone's contract freezes when its session starts (§4).
+
+**Outcome** (Project plan §3). Transients driven by rod and boron schedules with fuel and coolant feedback, the core
+inlet held at its imposed state: rod withdrawal and ejection, scram with decay heat, xenon and samarium over
+hours and days. Every step converged (departure D1), the PARCS sequence available for comparison between codes. Reactivity split
+by cause.
+
+**Closes on** (Project plan §2, §3, made precise in §5). Null transient; precursor integration weights;
+infinite-medium kinetics ramps; point-kinetics equivalence; decay heat; xenon and samarium in time with the shutdown peak; the LMW
+and NEACRP transient benchmarks; coupled transients (step refinement, energy balance, the PARCS sequence against the
+converged iteration). Every capability also runs on the second core. The run time of one reference transient is recorded (P8).
+
+**Sub-milestones** (§3 gives each one's scope and acceptance):
+
+| Sub-milestone | The Captain can then | Concept nodes it builds |
+|---|---|---|
+| 3.1 Kinetics with schedules | Give rods and boron a schedule in time and get the power history of a core without feedback, with the finite-difference kernel | `KnobSchedule`, `BoronKnob` (uniform), `ThetaMethod`, `ExponentialTransform`, `PrecursorIntegration`, `TransientFixedSource`, `HistoryOutput` (first part); `RodKnob` changes |
+| 3.2 Nodal kernels in time | The same with the nodal kernels, renewed only when needed, and the LMW benchmark | `NodalUpdateTest`, `Kinetics`; `NodalKernels` changes |
+| 3.3 Reactivity and point kinetics | See the reactivity of a transient split by cause, and the core's delayed fractions and generation time | `DynamicReactivity`, `PointKineticsParameters`, `AdjointEdits` |
+| 3.4 Fuel rod in time and decay heat | Follow the fuel's temperatures as its power changes, and the heat that remains after shutdown | `RodTransient`, `DecayHeat` |
+| 3.5 Coolant channels in time | Follow each channel's temperature, density and flow as the power changes | `ChannelTransient`; `FlowDistribution` changes |
+| 3.6 Coupled transients | Run a rod or boron transient at power with feedback, every time step converged | `TransientStep`, `TimeStepControl`, `TsSetKnobs`, `TsPredict`, `TsTimeData`, `TsAdvanceThermal`, `TsCrossSections`, `TsSolveNeutronics`, `TsUpdate`, `TsConverged`, `TsCommit`; `Coupling`, `BalanceChecks` changes |
+| 3.7 Xenon and samarium in time | Follow xenon over days: a power change, a shutdown, a restart | `XsStep`, `XenonSamarium` |
+| 3.8 Benchmarks and milestone gate | Compare rod ejections with the NEACRP benchmark | `HistoryOutput` complete; every node above `implemented` |
+
+```mermaid
+flowchart LR
+    A["3.1 Kinetics with schedules"] --> B["3.2 Nodal kernels in time"]
+    B --> C["3.3 Reactivity"]
+    D["3.4 Fuel rod, decay heat"] --> F["3.6 Coupled transients"]
+    E["3.5 Channels"] --> F
+    B --> F
+    F --> G["3.7 Xenon in time"]
+    G --> H["3.8 Benchmarks, gate"]
+    C --> H
+```
+
+3.3, 3.4 and 3.5 can be done in any order after 3.2.
+
+## 1. Decisions and prerequisites
+
+### 1.1 Decided at the start, 2026-12-27
+
+| Item | Decision | Consequence |
+|---|---|---|
+| Start beside 2.8 | Milestone 3 starts while 2.8 stays open. 2.8 is not counted as cleared | §1.4 |
+| P7 | The six-group benchmarks enter as eight-group data with two groups of zero abundance | An empty group has β = 0 and λ = 0, as the library contract allows and the DM1 library already holds. (11.4) divides by λ, so the engine must treat an empty group as carrying nothing (3.1) |
+
+Decided earlier and used here: D1 (every step converged, the PARCS sequence as an option), D3 (exact xenon and samarium
+steps), D4 (decay heat with the power linear over a step), O5 (effective delayed fractions tallied into the
+library), O6 (uniform boron first; injection with transport is milestone 4), L8 (the decay-heat data).
+
+### 1.2 Proposed in this plan
+
+| Item | Proposal | Alternative | Due |
+|---|---|---|---|
+| Proposal 1: which delayed fractions drive the kinetics | The effective ones, β_eff, since the model gives a delayed neutron the importance of a prompt one (TM §9.3), which makes physical fractions about 4 % too large for the BEAVRS fuels. Each state's tallied β_eff has 2 to 8 % noise per group (hole H15), so the engine would see β jump as the state changes. Therefore: β_eff,k = r_k β_k with one ratio r_k per composition, averaged over all states of the library, and the physical β_k of the state. An input setting chooses physical fractions, which the benchmarks use [OURS] | β_eff as tallied per state: noisy. Physical β only, as PARCS: about 4 % high | Start of 3.1 |
+| Proposal 2: a rod tip inside a node, before milestone 5 | Keep the uncorrected mixing, and run the rod benchmarks on a refined axial mesh with the cusping error measured by refinement. A result with a moving tip states it | Bring the three-node correction (TM §8.3) forward from milestone 5 into 3.2. To be taken if refinement cannot bring LMW within its tolerance at a reasonable cost | Close of 3.2 |
+| Proposal 3: the adjoint with nodal kernels | The adjoint of the transposed system is partly negative for BEAVRS on the interim library (1,344 entries, the uniform state; before 2 × 2 nodes as after). It weights every reactivity of 3.3. Find the cause first; then, if it is the coupling corrections in the transposed system, propose a remedy with its rationale | Weight with the finite-difference adjoint, positive by construction but of a slightly different operator | Start of 3.3 |
+| Proposal 4: time steps | The input gives the step sizes; every kink and jump of a schedule is a time level. Automatic halving and doubling (TM §18.5) is built in 3.6 and off by default, so that refinement studies are clean | On by default | Start of 3.6 |
+| Proposal 5: the reference transient of P8 | A BEAVRS bank D withdrawal from hot zero power with feedback, 10 s, a code-path exercise until 2.8 closes | The NEACRP case C1 | Start of 3.8 |
+
+### 1.3 Prerequisites
+
+| Category | Item | Due | State |
+|---|---|---|---|
+| Decide | P7 | Start | Done 2026-12-27 |
+| Obtain | NEACRP specification: Finnemann and Galati, NEACRP-L-335 (Revision 1), free from the NEA (`oecd-nea.org/upload/docs/application/pdf/2020-01/neacrp-l-1991-335.pdf`) | Start of 3.6 | Found 2026-12-27; to be read for completeness, then approved by the Captain and put into `Resources/benchmarks/` |
+| Obtain | NEACRP reference results: NEA report NSC/DOC(93)25, free from the NEA (`…/2020-01/nsc-doc93-25.pdf`) | Start of 3.8 | As above |
+| Obtain | LMW specification and reference: the nodal expansion method report in INIS (`inis.iaea.org/records/gjs2k-qpc27`), whose appendix describes it; the original is Langenbuch, Maurer and Werner (1977) | Start of 3.2 | As above; whether it holds a converged reference solution is not yet checked |
+| Approve data | The input data of both benchmarks, every value with its source | Close of 3.2 (LMW), of 3.8 (NEACRP) | — |
+| Obtain | Published PARCS or SIMULATE transient results for BEAVRS, if any exist | Close, optional | — |
+
+### 1.4 Beside 2.8
+
+- `milestone-3` is branched from `milestone-2.8` when this plan is approved, so that it holds the 2 × 2 nodes. Engine changes that 2.8
+  still needs are made on `milestone-2.8` and merged into `milestone-3`.
+- **No BEAVRS transient counts as a result before 2.8 closes.** Each is labelled a code-path exercise.
+- The unexplained part of the power tilt may lie in how the engine uses its data. If it does, the fix belongs to 2.8, and the physics suite
+  of this milestone runs again on it. Nothing in §5 rests on BEAVRS data.
+- When the full-core runs or another 2.8 item is ready, the Captain is told; she says which goes first.
+
+## 2. Engineering baseline (all sub-milestones)
+
+As milestone 2 plan §2. Additions:
+
+- **Layout.** `src/nts/kinetics/` (schedules, time integration, the fixed-source problem, point kinetics, the transient step);
+  the rod and channel transients beside their steady forms in `src/nts/th/`; decay heat in `src/nts/couple/`.
+- **One solver.** The fixed-source problem uses the linear solver and preconditioner of the eigenvalue problem.
+- **Node level.** Fluxes, fission sources and neutron precursors live on the nodal mesh (problem input contract §3). Decay heat, xenon,
+  samarium, fuel rods and channels are per assembly node, on summed powers and averaged fluxes.
+- **Committed and tentative state.** A step works on a copy; the state at the step's start changes only when the step is accepted
+  (TM §18.3). A repeated or halved step gives what a fresh one would, bit for bit.
+- **Steady runs stay as they are.** An input without a transient gives its earlier output bit for bit, new datasets aside; checked at every close.
+- **References.** As in milestone 2: scripts in `tools/references/` that share no code with the engine, or obtained tables.
+
+### 2.1 Tolerances of a time step (proposed)
+
+| Set | Linear residual (11.9), L2 | Change of node power, T_D, ρ_m per pass (relative, L∞) | Used for |
+|---|---|---|---|
+| Production | 1e-6 | 1e-5 | Solver defaults, BEAVRS runs |
+| Verification | 1e-12 | 1e-10 | Every verification case of §5 |
+
+PARCS's default residual is 1e-3 (TM §11.5). The production values are tighter because the error adds up over
+steps: at 1e-6 per step, a thousand steps leave at most about 1e-3 in power [INFERENCE: errors adding with one sign]. Checked by a
+tolerance study in 3.6, and changed there if it shows otherwise.
+
+## 3. Sub-milestones
+
+### 3.1 Kinetics with schedules
+
+**Builds.** The transient part of the input and output contracts; schedules; TM §11.1–§11.5 with D̂ = 0; stated node states.
+- *Input.* The control signals document takes a table of times and positions per rod bank and a table for uniform
+  boron, linear between points; two values at one time are a jump. The settings take the end time, the step
+  sizes over time, θ, the transform switch and its limits, and the step tolerances.
+- *Start.* The converged steady state with λ₀ = 1/k_eff, precursors in equilibrium (TM §11.4).
+- *Jumps.* The step after a jump takes θ = 1 (TM §11.4).
+- *Empty groups.* β = λ = 0 contributes nothing; no division by λ (TM §7.5).
+- *Output.* Per step: time, total power, step size, iteration counts, residual, knob values. Full fields at chosen times.
+- *Delayed fractions.* Proposal 1.
+
+**Non-goals.** Nodal kernels in time, feedback, reactivity.
+**Acceptance.** §5 rows: precursor weights, infinite-medium ramps, limits of a step, null transient (finite differences), empty groups, schedules, thread count.
+
+### 3.2 Nodal kernels in time
+
+**Builds.** The transient source terms in the transverse leakage of the two-node problems (TM §11.6), the conditional nodal update (TM §11.7),
+moving rods with the current rodded fraction (TM §8.1–§8.2).
+**Non-goals.** The cusping correction, unless Proposal 2 is decided otherwise.
+**Acceptance.** §5 rows: null transient with every kernel, spatial kinetics against a fine mesh, conditional update, LMW.
+
+### 3.3 Reactivity and point kinetics
+
+**Builds.** TM §9.2–§9.3: dynamic reactivity, its split into rods, boron, Doppler, moderator, poisons and coupling corrections, the
+remainder, β_eff and Λ; a point-kinetics solver in `tools/references/` for comparison only. First: the cause of the partly
+negative adjoint (Proposal 3).
+**Acceptance.** §5 rows: point-kinetics equivalence, static reactivity, the split's remainder; the BEAVRS adjoint positive, or a decision of the Captain.
+
+### 3.4 Fuel rod in time and decay heat
+
+**Builds.** Ring heat capacities and implicit conduction in time (TM §14.5), with the heat capacities of UO₂ and Zircaloy of TM §14.7
+(Kolev; Kolev printed one Zircaloy constant wrongly, so both are checked against MATPRO, which is in `Resources/`); the decay-heat groups (TM §12, D4) from the library, the step-mean heat (18.1).
+**Contract point.** A library without decay-heat data runs with decay heat off, and says so.
+**Acceptance.** §5 rows: lumped rod, rod step refinement, rod energy, decay heat, energy after shutdown.
+
+### 3.5 Coolant channels in time
+
+**Builds.** TM §15.5: implicit donor-cell mass and energy balances, the flow's inertia in the pressure drop, the flow split over channels in every step;
+the bypass channel.
+**Consequence to settle at the freeze.** The steady channel (TM §15.4) is second order in the cell height, the transient one first order.
+The transient must start from a state that is steady for its own equations, or the null transient drifts. Recommended: a steady solve
+of the transient's equations as its start, with the difference to the ordinary steady state reported.
+**Acceptance.** §5 rows: channel null transient, enthalpy front, channel mass and energy, identical channels.
+
+### 3.6 Coupled transients
+
+**Builds.** The step of TM §18.3 with every pass restarted from the step's start; the PARCS sequence as an option; the step control of TM §18.5 (Proposal 4);
+the energy account of every step.
+**Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; the second core with a rod withdrawal
+and a boron ramp. A scram from power with decay heat runs to 1,000 s.
+
+### 3.7 Xenon and samarium in time
+
+**Builds.** TM §10.3 (D3) inside the coupled pass; the options frozen and transient (TM §10.5).
+**Long steps.** Steps of minutes to hours, with the neutronics nearly steady in each. Shown at the freeze by a prototype: that θ = 1 and the transform off are right there.
+**Acceptance.** §5 rows: one-step closed form, shutdown peak, equilibrium from zero, very long steps.
+
+### 3.8 Benchmarks and milestone gate
+
+**Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.
+**Acceptance.** §5 and §6.
+
+## 4. Contract freeze and status flips
+
+As milestone 2 plan §4. This milestone finishes `XenonSamarium`, `AdjointEdits`, `Kinetics` and `DecayHeat`. Parts stay open in `ControlRods` (cusping, milestone 5),
+`CoreThermalHydraulics` and `Closures` (two-phase, milestone 5), `Coupling`, `BalanceChecks` and `KnobSchedule` (loop, milestone 4).
+The transient input and output are additive in format version 3 if they can be; otherwise a new version.
+
+## 5. Benchmarks, references and tolerances (proposed)
+
+Verification cases run at the verification tolerances of §2.1. A tolerance marked (freeze) is fixed at its sub-milestone's contract freeze,
+from a prototype, before the engine's result is known.
+
+| Case | Sub | Reference | Tolerance | Justification |
+|---|---|---|---|---|
+| Precursor weights (11.5) | 3.1 | Numerical integration of a parabolic source, unequal steps, x from 1e-8 to 1e3 | 1e-11 relative; the weights' sum within 1e-15 of 1 − κ | TM §19.1 row 3: 3e-12 and 4e-17 |
+| Infinite-medium ramps | 3.1 | Stiff integration of the ordinary equations at 1e-11; ramps to 0.56 $ in 0.5 s and 1.2 $ in 0.1 s | Order 2 ± 0.1 for θ = ½ with and without the transform, 1 ± 0.1 for θ = 1 | TM §19.1 row 4 |
+| A step with a jump | 3.1 | The same, a step in Σ_a2 | Order 1 at least with θ = 1 on the step after it, order 2 of the rest of the run (freeze) | TM §11.4 |
+| Limits of a step | 3.1 | Δt → ∞ with θ = 1 against the steady equations | 1e-10 relative per node flux | TM §11.4; 100 × the residual tolerance |
+| Null transient, stated states | 3.1, 3.2 | The initial state after 1,000 steps, every kernel | 1e-8 relative in power | The residual of the start, 1e-12, over 1,000 steps, with a factor 10 [INFERENCE] |
+| Empty groups | 3.1 | Six groups in eight places against the same data with the empty places moved | Bit-identical | Nothing is added for an empty group |
+| Schedules | 3.1 | Values at, between and beside the points of a table by hand; every kink a time level | Exact | Arithmetic |
+| Thread count | 3.1, 3.6 | 1, 2, 4 and 8 threads | Bit-identical | Coding standards §6 |
+| Steady inputs unchanged | each | The engine at the milestone's start | Bit-identical but for new datasets | §2 |
+| Spatial kinetics | 3.2 | A two-region slab with a local ramp, against a fine-mesh, small-step script | (freeze) | The nodal method's own space error at the coarse mesh |
+| Conditional nodal update | 3.2 | Updates in every step | 1e-3 relative in power at the default threshold (freeze) | PARCS §10.2.1 [INFERENCE on the size] |
+| LMW | 3.2 | The reference solution of the obtained source: total power over 60 s | 2 % at every tabled time, on a mesh where halving the axial nodes moves it by less than 0.5 % (freeze) | Published nodal solutions agree within a few percent [INFERENCE; to be replaced by the source's numbers] |
+| Point-kinetics equivalence | 3.3 | A spatially uniform core against point kinetics with (9.2) and (9.4) | 1e-8 relative in power | The shape is constant, so the two are the same equations; 100 × the tolerances, and the reference at 1e-11 |
+| Static reactivity | 3.3 | (9.2) for a small uniform change of absorption against the change of 1/k | 1e-3 relative at 10 pcm, falling in proportion to the change | First-order perturbation |
+| Split by cause | 3.3 | The sum of parts against ρ | The remainder reported; zero within 1e-12 when one cause alone changes | (9.3) |
+| Lumped rod | 3.4 | A rod with a very high conductivity: the exponential of a single heat capacity | Order 1 and 2 ± 0.1 in the step for θ = 1 and ½ | Closed form |
+| Rod step refinement | 3.4 | A BEAVRS rod, power step, against 1/16 of the step | Order 1 ± 0.1 for θ = 1 | TM §14.5 |
+| Rod energy | 3.4 | Heat in − heat out − change of stored heat | 1e-10 relative with constant heat capacity | A sum that telescopes. With real heat capacities the scheme's own error is reported |
+| Decay heat, one step | 3.4 | (12.3) against numerical integration with linear power | 1e-12 relative | TM §19.1 row 6: 3e-13 |
+| Energy after shutdown | 3.4 | The released decay energy against the energy stored at shutdown | 1e-10 relative | (12.1) summed over time |
+| Decay-heat curve | 3.4 | Schrock 1979, Table 2, through the engine | 0.1 % | TM §12.3: the constants reproduce it within 0.05 % |
+| Channel null transient | 3.5 | The steady start after 1,000 steps | 1e-9 relative in enthalpy and flow | As above |
+| Enthalpy front | 3.5 | A change of inlet enthalpy carried through an unheated channel | Transit time within one cell; order 1 ± 0.2 in cell and step (freeze) | First-order donor cell |
+| Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells | 1e-12 relative | Sums that telescope |
+| Coupled null transient | 3.6 | The converged steady state after 1,000 steps, verification core and second core | 1e-7 relative in power, T_D and ρ_m (freeze) | TM §18.6: within the steady state's own tolerances |
+| Coupled step refinement | 3.6 | Second core, rod withdrawal at power, steps halved four times | Order 1 ± 0.2 (freeze) | The channels and rods are first order in time |
+| Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative (freeze) | (18.1) |
+| PARCS sequence | 3.6 | The same transient with converged steps | The two approach each other at order 1 as the step falls | The lag is one step (D1) |
+| Repeated step | 3.6 | A step rejected and taken again | Bit-identical | §2 |
+| Xenon and samarium, one step | 3.7 | Integration of (10.1)–(10.2) at 1e-12, with the limits a → 0, a → λ | 1e-11 relative | TM §19.1 row 6: 3e-13 |
+| Shutdown peak | 3.7 | The time and height of the xenon peak from the two-nuclide solution | Height 1e-6 relative at 100 s steps; the time within one step | Exact between steps when the flux is zero |
+| Equilibrium from zero | 3.7 | (10.3) after long constant power | 1e-8 relative | (10.5)–(10.8) tend to it exactly |
+| NEACRP rod ejections (PWR cases) | 3.8 | The reference results of the NEA report: peak power and its time, power at the end, Doppler and coolant temperatures, critical boron | Within the spread of the report's own solutions, stated per quantity (freeze) | The participants differ in method and water properties; ours are IAPWS-IF97 |
+| Reference transient run time (P8) | 3.8 | None | Recorded | P8 |
+
+## 6. Gate
+
+As milestone 2 plan §6: one verified snapshot, the whole physics suite, then the full local CI, every §5 case passed or reported as not run with its
+reason, every capability run on the second core, reviewers' approval with a gate reviewer, DBC current.
+
+If 2.8 is still open then, milestone 3 can close, since no §5 row rests on BEAVRS; its record says that no BEAVRS transient is
+validated. It merges into `main` only after milestone 2.
+
+## 7. Workflow per sub-milestone
+
+As milestone 2 plan §7, on `milestone-3` with branches `milestone-3.<k>`. New physics tests carry the label `physics`.
+
+## 8. Risks
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| The tilt's cause lies in the engine | The shared nodal part changes under milestone 3 | §1.4: fixed in 2.8, merged, physics suite again |
+| Rod cusping while a rod moves | False ripples on the power; LMW missed | Axial refinement with its error measured; Proposal 2's alternative |
+| The adjoint partly negative | Reactivity edits without meaning on BEAVRS | Proposal 3, before 3.3 builds on it |
+| Noise in β_eff | False changes of the delayed source as the state moves | Proposal 1 |
+| Coupled passes slow or oscillating near prompt critical | Long or rejected steps | Predictor (TM §18.3 step 3), under-relaxation, step halving; a step not converged is reported, never accepted in silence |
+| Steady and transient channels differ in their mesh error | The null transient drifts | 3.5: start from the transient's own steady state |
+| A benchmark source is incomplete | The row is not run | Named in §1.3 and read before the sub-milestone starts; never filled from memory |
+| Long run times: thousands of steps | Slow tests | Small cores for code tests; time per step measured from 3.2 on |
+
+## 9. Changes
+
+| Date | Change |
+|---|---|
+| 2026-12-27 | First draft, for the Captain's approval |
