@@ -1,6 +1,6 @@
 # Milestone 3 Plan · Kinetics
 
-**Status.** Draft of 2026-12-27, awaiting the Captain's approval. No code before it. Starting beside the open
+**Status.** Approved by the Captain 2026-12-27. Starting beside the open
 sub-milestone 2.8 and the Start decision P7 are hers (2026-12-27, §1.1). The proposals of §1.2 stay open after approval, each
 decided by its due point. Each sub-milestone's contract freezes when its session starts (§4).
 
@@ -58,7 +58,7 @@ library), O6 (uniform boron first; injection with transport is milestone 4), L8 
 
 | Item | Proposal | Alternative | Due |
 |---|---|---|---|
-| Proposal 1: which delayed fractions drive the kinetics | The effective ones, β_eff, since the model gives a delayed neutron the importance of a prompt one (TM §9.3), which makes physical fractions about 4 % too large for the BEAVRS fuels. Each state's tallied β_eff has 2 to 8 % noise per group (hole H15), so the engine would see β jump as the state changes. Therefore: β_eff,k = r_k β_k with one ratio r_k per composition, averaged over all states of the library, and the physical β_k of the state. An input setting chooses physical fractions, which the benchmarks use [OURS] | β_eff as tallied per state: noisy. Physical β only, as PARCS: about 4 % high | Start of 3.1 |
+| Proposal 1: which delayed fractions drive the kinetics. **Decided 2026-12-27 by the Captain: effective, with one ratio per composition, the same for all groups** | The effective ones, β_eff, since the model gives a delayed neutron the importance of a prompt one (TM §9.3), which makes physical fractions about 4 % too large for the BEAVRS fuels. Each state's tallied β_eff has 2 to 8 % noise per group (hole H15), so the engine would see β jump as the state changes. Therefore: β_eff,k = r_k β_k with one ratio r_k per composition, averaged over all states of the library, and the physical β_k of the state. An input setting chooses physical fractions, which the benchmarks use [OURS] | β_eff as tallied per state: noisy. Physical β only, as PARCS: about 4 % high | Start of 3.1 |
 | Proposal 2: a rod tip inside a node, before milestone 5 | Keep the uncorrected mixing, and run the rod benchmarks on a refined axial mesh with the cusping error measured by refinement. A result with a moving tip states it | Bring the three-node correction (TM §8.3) forward from milestone 5 into 3.2. To be taken if refinement cannot bring LMW within its tolerance at a reasonable cost | Close of 3.2 |
 | Proposal 3: the adjoint with nodal kernels | The adjoint of the transposed system is partly negative for BEAVRS on the interim library (1,344 entries, the uniform state; before 2 × 2 nodes as after). It weights every reactivity of 3.3. Find the cause first; then, if it is the coupling corrections in the transposed system, propose a remedy with its rationale | Weight with the finite-difference adjoint, positive by construction but of a slightly different operator | Start of 3.3 |
 | Proposal 4: time steps | The input gives the step sizes; every kink and jump of a schedule is a time level. Automatic halving and doubling (TM §18.5) is built in 3.6 and off by default, so that refinement studies are clean | On by default | Start of 3.6 |
@@ -121,7 +121,13 @@ tolerance study in 3.6, and changed there if it shows otherwise.
 - *Jumps.* The step after a jump takes θ = 1 (TM §11.4).
 - *Empty groups.* β = λ = 0 contributes nothing; no division by λ (TM §7.5).
 - *Output.* Per step: time, total power, step size, iteration counts, residual, knob values. Full fields at chosen times.
-- *Delayed fractions.* Proposal 1.
+- *Delayed fractions.* Proposal 1, decided 2026-12-27: the physical fractions of the state times one ratio per library composition.
+- *Contract* (frozen 2026-12-27): problem input contract §8.1, §9 and items 17–18; output contract §5c, §6. The boron schedule is a
+  change against the steady state, so that it also follows a critical boron search.
+- *Freeze-time prototype* (`build/interim/kin.py`, C31-20 near critical, six delayed groups, 20 to 640 steps against Radau at 1e-11). Ramp of 1.2 $ in 0.1 s, power × 106 at
+  0.12 s: θ = ½ order 1.99 to 2.20, with the transform 2.03 to 2.35 and 7 to 9 times more accurate at the same step; θ = 1 order 1.03. Ramp of 0.56 $
+  in 0.5 s: order 2.0 to 2.2 with θ = ½. Jumps of 0.5 $ and −3 $: order 0.96 to 1.0 with θ = 1; with θ = ½ between 1 and 1.8, since 20 to 640 steps do not
+  resolve the prompt response (Λ/β = 2.4 ms). The limits of the transform (1, and a step ratio of 2) did not act on the ramps.
 
 **Non-goals.** Nodal kernels in time, feedback, reactivity.
 **Acceptance.** §5 rows: precursor weights, infinite-medium ramps, limits of a step, null transient (finite differences), empty groups, schedules, thread count.
@@ -188,9 +194,9 @@ from a prototype, before the engine's result is known.
 | Case | Sub | Reference | Tolerance | Justification |
 |---|---|---|---|---|
 | Precursor weights (11.5) | 3.1 | Numerical integration of a parabolic source, unequal steps, x from 1e-8 to 1e3 | 1e-11 relative; the weights' sum within 1e-15 of 1 − κ | TM §19.1 row 3: 3e-12 and 4e-17 |
-| Infinite-medium ramps | 3.1 | Stiff integration of the ordinary equations at 1e-11; ramps to 0.56 $ in 0.5 s and 1.2 $ in 0.1 s | Order 2 ± 0.1 for θ = ½ with and without the transform, 1 ± 0.1 for θ = 1 | TM §19.1 row 4 |
-| A step with a jump | 3.1 | The same, a step in Σ_a2 | Order 1 at least with θ = 1 on the step after it, order 2 of the rest of the run (freeze) | TM §11.4 |
-| Limits of a step | 3.1 | Δt → ∞ with θ = 1 against the steady equations | 1e-10 relative per node flux | TM §11.4; 100 × the residual tolerance |
+| Infinite-medium ramps | 3.1 | Stiff integration of the ordinary equations at 1e-11; ramps to 0.56 $ in 0.5 s and 1.2 $ in 0.1 s | θ = ½, with and without the transform: order 2 ± 0.15 from 160 to 640 steps on both ramps; θ = 1: order 1 ± 0.1 on the 1.2 $ ramp; the transform at least 4 times more accurate there at 320 steps | TM §19.1 row 4; the prototype gives 1.98 to 2.13, 1.03 and 8. On the slow ramp θ = 1 shows order 2 at these steps, its first-order part being tiny, so it is not judged |
+| A step with a jump | 3.1 | The same, jumps of 0.5 $ and −3 $ | Order ≥ 0.9 from 160 to 640 steps; error ≤ 1e-3 at 640 steps | Frozen 2026-12-27: the prototype gives 0.96 and more, and at most 2.7e-4. Order 2 needs steps below the prompt response (TM §11.4) |
+| Limits of a step | 3.1 | One step of 1e5 s with θ = 1 and nothing changed keeps the steady flux | 1e-7 relative per node flux | Frozen 2026-12-27: the system tends to the singular steady one as 1/Δt, so round-off and the start's residual grow by about β/(β−ω) = λΔt, 1e3 to 1e5 |
 | Null transient, stated states | 3.1, 3.2 | The initial state after 1,000 steps, every kernel | 1e-8 relative in power | The residual of the start, 1e-12, over 1,000 steps, with a factor 10 [INFERENCE] |
 | Empty groups | 3.1 | Six groups in eight places against the same data with the empty places moved | Bit-identical | Nothing is added for an empty group |
 | Schedules | 3.1 | Values at, between and beside the points of a table by hand; every kink a time level | Exact | Arithmetic |
@@ -251,4 +257,4 @@ As milestone 2 plan §7, on `milestone-3` with branches `milestone-3.<k>`. New p
 
 | Date | Change |
 |---|---|
-| 2026-12-27 | First draft, for the Captain's approval |
+| 2026-12-27 | First draft; approved by the Captain the same day, with the download of the benchmark documents |

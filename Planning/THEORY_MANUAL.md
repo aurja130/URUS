@@ -1407,7 +1407,14 @@ F(t)=\sum_m V^m\phi_{0,1}^{*m}\,\psi^m(t),\qquad
 \tag{9.4}
 $$
 
-These are edits. They also drive a point-kinetics solver used for verification: a problem
+**Fractions used [OURS]** (the Captain, 2026-12-27; milestone 3 plan §1.2 Proposal 1). The kinetics equations take
+$\beta_k^m=r\,\beta_k$ with the physical $\beta_k$ of the node state and one ratio $r=\overline{\sum_k\beta_{\text{eff},k}/\sum_k\beta_k}$ per
+library composition, averaged over its states. In the production library (1,080 states each) $r$ is 0.948 to 0.965 for unrodded and
+0.902 to 0.939 for rodded compositions and the same for all six groups within about 1 %, while one group's ratio scatters by 2 to 12 % from state to
+state, mostly noise. The average leaves out a trend with boron (A16: 0.965 at 0 to 0.932 at 2500 ppm). The physical fractions are an option;
+benchmarks use them.
+
+The parameters (9.4) are edits. They also drive a point-kinetics solver used for verification: a problem
 whose flux shape does not change must give the same power history from the spatial solver
 and from point kinetics with (9.2) and (9.4) (PARCS §9.8.1, last paragraph before §9.8.2).
 Kobayashi derives nodal kinetics equations and their point-reactor limit from the transport
@@ -1635,7 +1642,7 @@ $$
 Rules the PARCS manual does not state [OURS]: $\alpha=0$ on the first step, in any node where
 either flux in (11.3) is not positive, and on the step after a time-step-size change by more
 than an input ratio; $|\alpha\Delta t_n|$ is limited to an input maximum. The transform is
-optional; when it is off, $\alpha$ from (11.3) is still used for the initial guess
+optional (limits, defaults $|\alpha\Delta t_n|\le1$ and a step ratio of 2, milestone 3 plan §3 3.1); when it is off, $\alpha$ from (11.3) is still used for the initial guess
 $\bar\phi^{\,n}\approx\bar\phi^{\,n-1}e^{\alpha\Delta t_n}$ of the linear solve (PARCS §10.2.4).
 
 ### 11.3 Precursors: second-order analytic integration [PARCS]
@@ -1718,8 +1725,10 @@ initial state to solver tolerance. Both are tests.
 **Discontinuous changes** [OURS]. $R^{n-1}$ in (11.2) is the balance at the end of the
 previous step, with the previous cross sections. If a cross section jumps at $t_{n-1}$, the
 Crank–Nicolson step that follows uses a stale $R^{n-1}$ and is only first order (seen in
-§19.1 item 4). Knob schedules are therefore piecewise linear in time, and a step containing
-a genuine jump is taken with $\theta=1$.
+§19.1 item 4). Knob schedules are therefore piecewise linear in time, and the step after a
+jump is taken with $\theta=1$, $\alpha=0$ and the linear source of a first step in (11.5). Until
+the steps resolve the prompt response the error after a jump still falls only at first order, with any θ
+(prototype of 2026-12-27: a jump of 0.5 \$ observed at the end of 1 s, order 0.96 for θ = 1 and 1.2 rising to 1.8 for θ = ½ over 20 to 640 steps).
 
 ### 11.5 Convergence of a time step [PARCS]
 
@@ -3242,8 +3251,8 @@ $$
 
 They are the normalized moments
 $\int_0^{\Delta t}\tau^je^{-\lambda(\Delta t-\tau)}d\tau=\Delta t^{\,j+1}E_j(\lambda\Delta t)$
-for j = 0, 1, 2. The recurrences in (B.1) cancel catastrophically for small x; below
-$x=10^{-2}$ use the series
+for j = 0, 1, 2. The recurrences in (B.1) cancel for small x, losing a factor $x^{-2}$ in $E_2$; below
+$x=0.5$ (changed 2026-12-27, was $10^{-2}$) use the series
 
 $$
 E_0=1-\frac x2+\frac{x^2}{6}-\frac{x^3}{24}+\dots,\qquad

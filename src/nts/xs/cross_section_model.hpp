@@ -102,4 +102,11 @@ struct CrossSectionField {
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem,
                                                         std::span<const NodeState> node_states);
 
+// The same with the rod banks at `rod_bank_position` (steps, one per bank; ignored without banks):
+// a time level of a transient. With Problem::delayed_fraction_ratio set, β_k of every input
+// composition taking part is multiplied by its ratio before the mixing of a rodded node (TM §9.3).
+[[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem,
+                                                        std::span<const NodeState> node_states,
+                                                        std::span<const double> rod_bank_position);
+
 } // namespace nts

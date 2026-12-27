@@ -424,10 +424,35 @@ before the boron step (TM §18.2 step 3). The densities follow the flux scaled t
 run gives what it gave before this setting existed, bit for bit. Equilibrium then transient
 is milestone 3.
 
+### 8.1 Transient
+
+The optional group `transient` of the settings makes the run a **transient**: from the converged steady state at
+time 0 the engine advances the core in time (TM §11). It holds, times in s:
+
+| Dataset | Symbol | Type | Rule | Default | Source of the default |
+|---|---|---|---|---|---|
+| `step_end_time` | — | float64 `[n]`, n ≥ 1 | finite, > 0, strictly increasing; the last is the end of the transient | required | — |
+| `step_size` | Δt | float64 `[n]` | finite, > 0; the largest step until `step_end_time[i]` | required | — |
+| `field_time` | — | float64 `[m]`, m ≥ 1 | finite, > 0, strictly increasing, not after the end; the times whose fields the output holds | none | — |
+| `theta` | θ of TM Eq. (11.1) | float64 | 0.5 ≤ θ ≤ 1 | 0.5 | TM §11.8 |
+| `exponential_transform` | — | integer | 0 (off) or 1 (on, TM §11.2) | 1 | TM §11.8 |
+| `transform_exponent_limit` | the largest \|α Δt\| of TM §11.2 | float64 | finite, > 0 | 1 | [OURS] (milestone 3 plan §3 3.1) |
+| `transform_step_ratio_limit` | the largest ratio of successive steps, either way, with α ≠ 0 | float64 | finite, ≥ 1 | 2 | [OURS] |
+| `step_residual_tolerance` | ε_r2 of TM Eq. (11.9) | float64 | 0 < ε < 1 | 1e-6 | milestone 3 plan §2.1 |
+| `step_iteration_limit` | linear iterations of one step | integer | ≥ 1 | 500 | [OURS] |
+| `delayed_fractions` | — | string | `effective` or `physical` | `effective` | the Captain, 2026-12-27 (TM §9.3) |
+
+- **Time levels.** Every `step_end_time`, `field_time` and schedule time (§9) up to the end is a time level. Between two such
+  neighbours the steps are equal, as few as `step_size` allows.
+- **Delayed fractions.** `physical` takes the library's β_k. `effective` takes β_k of the node state times one ratio per
+  library composition: Σ_k β_eff,k / Σ_k β_k averaged over the composition's states with Σβ > 0; 1 for a composition without
+  delayed neutrons.
+- **Xenon and samarium** keep the densities of the steady state (TM §10.5, frozen).
+- This version provides the transient with `feedback` 0 and the kernel `finite_difference`; others are rejected (§10 item 17).
+
 ## 9. Control signals
 
-The control signals document will hold the knob schedules (milestones 3 and 4). Version 3
-holds the constant positions of the rod banks, the rod knob of this version:
+The control signals document holds the knobs: the positions of the rod banks, and for a transient (§8.1) their schedules.
 
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
@@ -435,6 +460,20 @@ holds the constant positions of the rod banks, the rod knob of this version:
 
 A reactor with rod banks therefore needs the control signals document. Without rod banks the
 document may be absent or empty.
+
+The optional group `schedules`, only with a transient (§8.1), holds one group per knob that changes:
+
+| Group | Dataset | Type and shape | Units | Rule |
+|---|---|---|---|---|
+| `schedules/rod_banks/<b>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `position` | float64 `[n]` | `1` | steps, the bounds of `rod_bank_position`; the first equals `rod_bank_position[b]` |
+| `schedules/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
+
+`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
+Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
+first value up to and at that time and the second one after it. Three points at one time are rejected. A knob without a
+schedule is constant. The boron is given as a change, so that it also applies to the boron a critical boron search finds.
 
 ## 10. Validation and diagnostics
 
@@ -509,6 +548,16 @@ not listed. The rules checked, in this order, all of them on every run:
     the set and the quantity. An `exterior` group no node uses is not checked. Skipped when the
     library or an input composition does not resolve, or the map is unusable.
 
+17. Transient (§8.1): the members of the group, `step_size` of another length than `step_end_time`; at `/settings/transient`,
+    `feedback` 1 or a kernel other than `finite_difference`; at `/settings/transient/delayed_fractions`, with `effective`, each
+    composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
+    skipped when the library or an input composition does not resolve.
+18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+    the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
+    `critical_boron_search` and with `allow_table_clamps` 0, each boron change that takes a node's stated boron below 0 or outside
+    an axis of a set it uses, naming the point, the node with the smallest or largest boron and the bound. With the search the
+    boron is not known in advance: a node outside its tables in a time step is clamped and counted (output contract §5c).
+
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
 <c>`, of `zone_length` as `zone <a>`, of `flux_weighting_factor` as `zone <a> group <g>`
@@ -554,3 +603,4 @@ changes and of the problem input.
 | 2026-12-18 | Text only, at the 2.7 review: item 15 checks the set of every input composition, rodded ones included, whatever the rod banks are; it said the rodded compositions were skipped when the rod banks were unusable, which the implementation never did. The result of an input is unchanged; only the diagnostics of an input already rejected for its rod banks can differ from that text. |
 | 2026-12-25 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork): the boundary `kind` `library` (§4), the albedo of each node's own composition from the library at the node state; validation item 16 (§10). An input without it keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork; 2 × 2 nodes approved by the Captain): `/geometry/nodes_per_assembly` (§3), the nodal mesh. An input without it keeps its meaning and its result bit for bit. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the settings group `transient` (§8.1), whose presence makes the run a transient; the control signals group `schedules` (§9); validation items 17 and 18. An input without them keeps its meaning and its result bit for bit. |
