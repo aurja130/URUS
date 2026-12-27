@@ -1004,6 +1004,26 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     coefficients lack the reflector's part. The full-core references (DM2) separate power shape from
     rodded data.
 
+  - **CORRECTION, 2026-12-27: the edge results of that night are wrong.** The reflector runs have fuel at 900 K; the
+    trial scripts divided their cross sections by lattice data at 600 K, so the "leakage" ratios also held a
+    Doppler change. The trial also applied the ratios twice to assemblies with two reflector sides, where the change
+    is in fact smaller. This voids, in the items below: the edge and leakage-law rows, the law's coefficients (all
+    fits that used reflector runs), the slab's "890 to 1,150 pcm", the trial against the plant (16 of 18 rows) and
+    the variants of the critique, which reused the ratios. The rows without an edge correction stand. With both
+    sides at 900 K, from the reflector grid:
+
+    | Check | No correction | Edge data, clean | The night's trial |
+    |---|---|---|---|
+    | Full core, all rods out: k (pcm) | +293 | +196 | −77 |
+    | Centre assembly | −19.3 % | −14.8 % | −0.9 % |
+    | Assembly power rms | 8.8 % | 6.5 % | 1.9 % |
+
+    (Thermal diffusion coefficient × 1.198, the grid's value at this state, in every column.)
+    In the flat-face slab, five states from 0.6 to 0.9 g/cm³ and both fuels: k is 170 to 670 pcm high with lattice
+    data, −121 to +85 pcm with the assembly's own data and the matrix. The leakage effect is real but about a third
+    of the size claimed, and **the larger part of the core's tilt has no known cause.** At the state of the
+    references the ratios of C31 are, for one and two reflector sides: Σ12 0.976 and 0.986, Σa1 0.986 and 0.993,
+    Σa2 0.998 and 0.997, νΣf1 0.992 and 0.994, νΣf2 0.998 and 0.996.
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
@@ -1063,7 +1083,11 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     because those are not critical. The fast absorption changes in opposite directions beside a reflector and
     beside fuel. Fuel data were never tallied in the axial models.
 
-#### Proposal 6 (for the Captain): how the leakage effect enters
+#### Proposal 6: how the leakage effect enters (option A approved by the Captain, 2026-12-27)
+
+**The approval rests on the trial voided above; it goes back to the Captain with the clean numbers.**
+Approved as a temporary measure: the holes stay logged (DM1 plan §12) and the runs are made again once the code is
+fully built.
 
 PARCS's manual has no such correction in its two-group kernel. SIMULATE-5 computes each node's cross sections again
 with its actual leakage, on a finer mesh inside the assembly (Studsvik paper, section 2.3), and its results change little

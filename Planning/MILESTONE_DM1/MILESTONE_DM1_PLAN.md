@@ -1145,7 +1145,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H4 | Rodded assemblies are computed in an infinite lattice of rodded assemblies. **Measured 2026-12-26 (DM1.6-x1): at most 3.6 % of the worth once H1 is corrected; most of what follows was H1** | All nine banks 8013 against 8951 ± 59 pcm (coarse library, made-up reflector). About 460 pcm from the factors, 130 from the fast spectrum, 350 unexplained. H1 was in that library, so the split is to be redone | Rodded data from a model of a rodded assembly among unrodded ones | New model; the rodded compositions' states |
 | H5 | Reflector data at one state only (580 K, 0.712 g/cm³, 975 ppm) | No reflector feedback: the temperature coefficients (−3.82 against −1.75 pcm/F, rods out) and the boron and power rows are incomplete | The reflector grid | 1,728 |
 | H6 | No reflector data at the state of the full-core references (550 K, 0.8 g/cm³, 975 ppm) | The DM2 comparison would mix a reflector state error with the method's; size unknown | The 8 grid runs at that state first; they are part of H5 | 8 of the 1,728 |
-| H7 | Assembly data beside the reflector are those of an infinite lattice. **Cause found 2026-12-27: the down-scatter falls where fast neutrons leak out; it tilts the core's power by 22 % at the centre (milestone 2 plan §3 2.8, Proposal 6)** | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |
+| H7 | Assembly data beside the reflector are those of an infinite lattice. **2026-12-27: the down-scatter falls 1 to 5 % where fast neutrons leak out. It explains 97 of 293 pcm and a quarter of the core's tilt; the rest is open (milestone 2 plan §3 2.8, Correction)** | With the fast coefficient × 1.3, k of the slab cases still 570–660 pcm high (flat face, 15 % leakage), 90–125 (top), 130–240 (bottom). BEAVRS errors point the same way [INFERENCE: same cause] | Open: let the matrix absorb it (the paper's normalization), or fuel data from the reflector models. Decide after DM2 | Perhaps none |
 
 ### 12.2 Parts the models leave out
 
@@ -1165,7 +1165,12 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H14 | A diffusion coefficient was never checked against a flux gradient before 16,200 runs were spent | Test each quantity against an independent calculation, and run the whole chain to BEAVRS on a coarse library, before the campaign |
 | H15 | β_eff per delayed group has 2–8 % noise per state | Accepted 2026-12-01 (A7); reconsider for kinetics (milestone 3) |
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
-| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7, about −0.2 of the down-scatter per unit of leakage over removal; other cross sections follow no single rule.** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+| H18 | DM2 assembly powers are known to 0.49–0.51 % rms, target 0.3 % | Accepted for now 2026-12-27; 14 to 15 more seeds per case reach it, about a day of banyan |
+| H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7.** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
+
+**The Captain, 2026-12-27:** the edge compositions, the kept rodded data and the precision of the DM2 references
+(H18) are accepted for now; every hole in this section is to be closed by making the runs again when the code is
+fully built.
 
 ### 12.4 Which hole is closed where (the path agreed by the Captain, 2026-12-26)
 
@@ -1174,16 +1179,16 @@ DM3, a scope proposal (Project plan §4, P12).
 
 | Hole | In DM1, before milestone 2 closes | Left to DM3 (proposed) |
 |---|---|---|
-| H1, H2 | The present library corrected by a ratio over density, and moderator temperature for the thermal group, from the 16 fine-group runs and the few the other assemblies still need | Fine-group tallies in every run |
+| H1, H2 | The present library corrected by the ratio of the fine-group to the coarse coefficient, tallied in the fuel of the reflector grid at all 216 states beside A16 and C31 (found 2026-12-27; noise 0.06 %, fast ratio 1.266 to 1.331 by density alone, thermal 1.147 to 1.286 by moderator temperature first). No further runs. The rodded and burnable-absorber assemblies take it from the 16 fine-group runs [to be checked] | Fine-group tallies in every run |
 | H3 | The reflector coefficients from the fine-group tallies the grid runs with | — |
-| H4 | DM1.6-x1; then a correction or a rerun of the rodded compositions, the Captain's choice | The whole branch grid in the chosen model |
+| H4 | Decided by the Captain 2026-12-27: the present rodded data stay, with the diffusion coefficients corrected | The whole branch grid in the chosen model |
 | H5, H6 | The reflector grid; its eight runs at the state of the DM2 references first | — |
-| H7 | Decided after the DM2 comparison | — |
+| H7 | Decided by the Captain 2026-12-27: edge compositions from the reflector grid (milestone 2 plan §3, Proposal 6 option A) | Fuel data in their real surroundings, axial ends included |
 | H8–H10 | Measured where DM2 can; reported | Closed if they matter |
 | H11 | The full-core radial run | — |
 | H12 | The bias from the `depletion` runs (milestone 2) | Not proposed |
 | H13, H14, H17 | — | Before and in the campaign |
-| H15, H16 | Accepted | Reconsidered |
+| H15, H16, H18 | Accepted | Reconsidered |
 
 Order of the work:
 
