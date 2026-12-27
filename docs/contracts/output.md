@@ -197,6 +197,27 @@ point; S is the number of steps.
 `urus` prints `critical boron: <boron> ppm` with the steps, the last boron change and the
 eigenvalue deviation on standard output after the eigenvalue.
 
+## 5c. Transient
+
+`/transient/`, present exactly when the settings hold the group `transient` (problem input contract §8.1) and the steady state
+converged. Everything else in this file describes that steady state, time 0. S is the number of accepted time steps; entry 0 of a history is
+the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `history/time` | float64 `[S+1]` | `s` | t_n |
+| `history/power` | float64 `[S+1]` | `W` | the core's fission power (TM Eq. (3.10)) |
+| `history/step_size` | float64 `[S+1]` | `s` | Δt_n; 0 at entry 0 |
+| `history/theta` | float64 `[S+1]` | `1` | θ of the step, 1 after a jump (TM §11.4); 0 at entry 0 |
+| `history/residual` | float64 `[S+1]` | `1` | δ_2 of TM Eq. (11.9) at the end of the step; 0 at entry 0 |
+| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step |
+| `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
+| `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
+| `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
+| `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
+| `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
+| `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
+
 ## 6. Run record
 
 `/run_record/` carries the attributes
@@ -270,6 +291,23 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |
 | `nucleate_boiling_cells` | integer | — | cells whose wall is in nucleate boiling (TM §16.3) |
 
+**`transient_convergence/`**, present as `/transient/` (§5c):
+
+| Dataset | Type | Units | Value |
+|---|---|---|---|
+| `converged` | integer | — | 1 when every step up to the end was accepted |
+| `steps` | integer | — | S |
+| `linear_iterations` | integer | — | summed over all steps |
+| `largest_residual` | float64 | `1` | the largest δ_2 of an accepted step |
+| `smallest_step`, `largest_step` | float64 | `s` | over the accepted steps; 0 without any |
+| `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
+| `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
+
+A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance` and every flux
+entry is finite. The first step that is not ends the run: exit status 3 with the reason `not converged: time step <n> at <t> s`,
+`<t>` the time the step would have ended at. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
+node-axis clamps in a time step`, `<n>` the largest `clamped_nodes`, unless the steady state clamps already.
+
 **`table_clamps/`**:
 
 | Dataset | Type | Value |
@@ -281,7 +319,8 @@ contract §8 under the same name and type (`kernel`, `transverse_leakage`, `wiel
 `initial_power_shape`, `inlet_flow_split` and `xenon_samarium` strings; `adjoint`,
 `allow_table_clamps`, `feedback` and `critical_boron_search` integers 0 or 1), whether it was
 given or defaulted, the coupling options included when `feedback` is 0 and the critical boron
-options when `critical_boron_search` is 0. Settings carry no `units`.
+options when `critical_boron_search` is 0. Settings carry no `units`. With a transient the group `options/transient/` holds the
+members of problem input contract §8.1, defaults included.
 
 **`methods/`**: scalar strings naming the methods used.
 
@@ -356,3 +395,4 @@ removed member) needs a new format version.
 | 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison densities `fields/xenon_density` and `fields/samarium_density`, present when the setting `xenon_samarium` is not `none`, and `fields/iodine_density` and `fields/promethium_density` with `equilibrium` (§5); `convergence/poison_updates`, `poison_skipped_nodes` and `xenon_density_change` with `equilibrium`; with `equilibrium`, `convergence/converged` also needs a poison update that skipped no node; `options/xenon_samarium` and `methods/poisons`. A run with `none` keeps its output bit for bit except the two new string datasets. |
 | 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |
 | 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `methods/nodes_per_assembly`, the nodal mesh of problem input contract §3; with more than one node per assembly every field stays per position of the input, and §5 says what the adjoint's normalization refers to. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the root group `transient/` (§5c) and `run_record/transient_convergence/`; the reason `not converged: time step <n> at <t> s`; the settings of problem input contract §8.1 under `options/transient/`. A run without a transient keeps its output bit for bit. |

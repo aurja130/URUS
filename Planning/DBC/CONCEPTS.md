@@ -39,14 +39,14 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class PrimaryLoop planned
-class Parallelism,CoreThermalHydraulics,Knobs,Tooling implemented
-class NodalLibrary,Coupling,ProblemInput,Neutronics,Results partial
+class Parallelism,CoreThermalHydraulics,Tooling implemented
+class NodalLibrary,Coupling,ProblemInput,Neutronics,Results,Knobs partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from four input documents (reactor, operating state, control signals, settings), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | partial |
-| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | implemented |
+| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | partial |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | partial |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | partial |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
@@ -94,15 +94,16 @@ KnobSchedule["Knob schedule"] -->|bank positions| RodKnob["Rod knob"]
 KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
-class KnobSchedule,BoronKnob,FlowKnob,HeatLoadKnob planned
+class FlowKnob,HeatLoadKnob planned
 class RodKnob implemented
+class BoronKnob,KnobSchedule partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | planned |
+| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
-| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | planned |
+| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
 | `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | planned |
 | `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | planned |
 
@@ -186,9 +187,9 @@ Kinetics["Kinetics"] -->|transient source and terms| CmfdSolve
 CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
-class Kinetics,DecayHeat,PinPower planned
+class DecayHeat,PinPower planned
+class Kinetics,EigenvalueSolve partial
 class NodalKernels,CmfdSolve,AdjointEdits,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
-class EigenvalueSolve partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -201,7 +202,7 @@ class EigenvalueSolve partial
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
-| `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | planned |
+| `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | partial |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | planned |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
 
@@ -250,8 +251,7 @@ EsNodalUpdate --> EsLimit
 EsLimit -->|no| EsShift
 EsLimit -->|yes| EsFinish
 EsFinish --> EsModeCheck["Check the flux is the fundamental mode"]
-class EsStart,EsShift,EsLimit,EsInner,EsUpdate,EsModeCheck,EsFinish implemented
-class EsBracket implemented
+class EsStart,EsShift,EsLimit,EsInner,EsUpdate,EsModeCheck,EsFinish,EsBracket implemented
 class EsConverged,EsNodalUpdate,EsNodalDue partial
 ```
 
@@ -322,8 +322,7 @@ XsZero --> XsData
 XsKeep --> XsData
 XsEquilibrium --> XsData
 XsAbsorption -->|"in a transient"| XsStep["Exact change of the densities over a time step"]
-class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux implemented
-class XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium implemented
+class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux,XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium implemented
 class XsStep planned
 ```
 
@@ -353,8 +352,7 @@ RodBanks["Rod banks"] -->|tip positions, absorber zones| RoddedMixing["Rodded mi
 RodBanks -->|tip positions| CuspingCorrection["Cusping correction"]
 CuspingCorrection -->|flux weights| RoddedMixing
 class CuspingCorrection planned
-class RodBanks implemented
-class RoddedMixing implemented
+class RodBanks,RoddedMixing implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -400,15 +398,17 @@ ExponentialTransform["Exponential transform"] -->|inverse period| ThetaMethod["T
 PrecursorIntegration["Precursor integration"] -->|delayed source| TransientFixedSource["Transient fixed-source problem"]
 ThetaMethod -->|time-discretized terms| TransientFixedSource
 NodalUpdateTest["Nodal update test"] -.->|requests kernel updates| TransientFixedSource
-class ExponentialTransform,ThetaMethod,PrecursorIntegration,TransientFixedSource,NodalUpdateTest planned
+class NodalUpdateTest planned
+class PrecursorIntegration,ExponentialTransform,ThetaMethod implemented
+class TransientFixedSource partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ThetaMethod` | Time differencing of the flux equation that weights the two ends of a step by theta; one half for second order, one on steps with a discontinuity. | theta method, time step | planned |
-| `ExponentialTransform` | Factoring out an exponential with the current inverse period so that the theta method differences only the slowly varying part. | exponential transform, inverse period | planned |
-| `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | planned |
-| `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | planned |
+| `ThetaMethod` | Time differencing of the flux equation that weights the two ends of a step by theta; one half for second order, one on steps with a discontinuity. | theta method, time step | implemented |
+| `ExponentialTransform` | Factoring out an exponential with the current inverse period so that the theta method differences only the slowly varying part. | exponential transform, inverse period | implemented |
+| `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | implemented |
+| `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | partial |
 | `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step. | coupling correction, nodal update | planned |
 
 #### L3 · Adjoint and reactivity edits (`AdjointEdits`)
@@ -635,10 +635,8 @@ ScBoron --> ScCrossSections["Cross sections and finite-difference couplings at t
 ScBoron -->|"critical boron beyond the range end"| ScFinish
 ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
-class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish implemented
-class ScThermal,ScBoron implemented
+class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish,ScThermal,ScBoron,ScCrossSections,ScXenon implemented
 class ScFieldTest partial
-class ScCrossSections,ScXenon implemented
 class ScLoopInit planned
 class EsNodalUpdate external
 ```
@@ -700,16 +698,14 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 BalanceChecks["Balance checks"] -->|balance residuals| RunRecord["Run record"]
 RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
-class HistoryOutput planned
-class BalanceChecks implemented
-class FieldOutput implemented
-class RunRecord partial
+class HistoryOutput,RunRecord partial
+class BalanceChecks,FieldOutput implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, node states, rod temperatures, densities, flows and boron. Changed 2026-12-06; was "… adjoint fluxes, powers, temperatures, densities, …". | solution field, adjoint flux, output | implemented |
-| `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | planned |
+| `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | partial |
 | `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, how the result was computed (engine build and thread count) and, with the critical boron search, the critical boron and the search history. A run whose converged state is clamped is not valid. Changed 2026-12-17; was without the critical boron search. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count, search history | partial |
 | `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check, core energy balance | implemented |
 

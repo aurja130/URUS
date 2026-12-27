@@ -33,6 +33,9 @@ struct SteadyState {
     ConvergenceState convergence;
     // Present exactly when options.adjoint and convergence.converged (milestone 1 plan §3 1.7).
     std::optional<AdjointSolution> adjoint;
+    // The scaled flux of the nodal mesh (problem input contract §3), unknown_index layout over the
+    // solve nodes, from which a transient starts; empty when it is `flux` itself (m = 1).
+    std::vector<double> nodal_flux;
 };
 
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the

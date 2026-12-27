@@ -165,8 +165,24 @@ struct OperatingState {
 
 // ----- Control signals (§9) ----------------------------------------------------------------
 
+// A knob over time (§9): linear between points, constant after the last; two points at one time are
+// a jump. `time_s` starts at 0 and never decreases.
+struct KnobTable {
+    std::vector<double> time_s;
+    std::vector<double> value;
+};
+
+// The knobs that change in a transient (§9); a knob without a table is constant.
+struct KnobSchedules {
+    // Per rod bank, in steps; empty when no bank has a schedule, else one entry per bank. The first
+    // value is the bank's rod_bank_position.
+    std::vector<std::optional<KnobTable>> rod_banks;
+    std::optional<KnobTable> boron_change_ppm; // against the steady state; the first value is 0
+};
+
 struct ControlSignals {
     std::vector<double> rod_bank_position; // s_b in steps, one per rod bank; empty without banks
+    KnobSchedules schedules;               // empty without a transient
 };
 
 // ----- Solver options (§8) -----------------------------------------------------------------
@@ -231,6 +247,23 @@ struct CriticalBoronOptions {
     double tolerance_ppm = 0.05;    // ε_B, ppm, > 0
 };
 
+// The delayed-neutron fractions of a transient (§8.1, TM §9.3).
+enum class DelayedFractions : std::uint8_t { effective, physical };
+
+// The transient options (§8.1); times in s. Defaults are those of the contract.
+struct TransientOptions {
+    std::vector<double> step_end_time_s; // strictly increasing; the last ends the transient
+    std::vector<double> step_size_s;     // per interval, the largest step in it
+    std::vector<double> field_time_s;    // strictly increasing; empty when no fields are asked for
+    double theta = 0.5;                  // θ of TM Eq. (11.1)
+    bool exponential_transform = true;   // TM §11.2
+    double transform_exponent_limit = 1.0;   // the largest |α Δt|
+    double transform_step_ratio_limit = 2.0; // the largest step-size ratio with α ≠ 0
+    double step_residual_tolerance = 1.0e-6; // ε_r2 of TM Eq. (11.9)
+    std::int64_t step_iteration_limit = 500; // linear iterations of one step
+    DelayedFractions delayed_fractions = DelayedFractions::effective;
+};
+
 // The poison option (§8, TM §10.5): no xenon and samarium, equilibrium (TM Eq. (10.3)) at every
 // nodal-update point, or the input densities of §7 held fixed.
 enum class PoisonOption : std::uint8_t { none, equilibrium, input };
@@ -258,6 +291,7 @@ struct ProblemInput {
     CriticalBoronOptions critical_boron;              // the settings document (§8)
     bool allow_table_clamps = false;                  // the settings document (§8)
     PoisonOption xenon_samarium = PoisonOption::none; // the settings document (§8)
+    std::optional<TransientOptions> transient; // the settings document (§8.1); set for a transient
 };
 
 // Input composition c is composition `composition` of library.composition_sets[set].
@@ -270,6 +304,9 @@ struct Problem {
     ProblemInput input;
     NodalLibrary library;
     std::vector<BoundComposition> compositions; // per input composition
+    // Per input composition, the factor of its β_k in a transient (§8.1): with `effective` the mean
+    // over the valid library states of Σβ_eff / Σβ, else 1. Empty without a transient.
+    std::vector<double> delayed_fraction_ratio;
 };
 
 // The boron search range [C_lo, C_hi] in ppm (§7, TM §6.3): C_lo the largest first point and
@@ -294,5 +331,7 @@ wielandt_shift_rule_name(WielandtShiftRule rule); // "safeguarded", ...
 [[nodiscard]] std::string_view initial_power_shape_name(InitialPowerShape shape); // "cosine", ...
 [[nodiscard]] std::string_view inlet_flow_split_name(th::InletFlowSplit split); // "equal_...", ...
 [[nodiscard]] std::string_view poison_option_name(PoisonOption option);         // "none", ...
+[[nodiscard]] std::string_view
+delayed_fractions_name(DelayedFractions fractions); // "effective", ...
 
 } // namespace nts

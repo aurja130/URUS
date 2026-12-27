@@ -13,6 +13,8 @@ add_executable(nts_unit_tests
     common/parallel_test.cpp
     common/sha256_test.cpp
     common/units_test.cpp
+    kinetics/knob_schedule_test.cpp
+    kinetics/time_integration_test.cpp
     couple/couple_fixture.cpp
     couple/coupled_steady_state_test.cpp
     couple/critical_boron_test.cpp
@@ -30,6 +32,7 @@ add_executable(nts_unit_tests
     io/problem_state_test.cpp
     io/problem_test.cpp
     io/problem_thermal_hydraulics_test.cpp
+    io/problem_transient_test.cpp
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp

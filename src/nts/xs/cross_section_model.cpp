@@ -316,12 +316,20 @@ const BoundComposition& bound_composition(const Problem& problem, std::size_t in
     return bound;
 }
 
-// The data of input composition `input` at `state`.
+// The data of input composition `input` at `state`; in a transient its β_k times the composition's
+// delayed-fraction ratio (TM §9.3).
 InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
                                           const NodeState& state) {
     const BoundComposition& bound = bound_composition(problem, input);
-    return interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
-                                   state, problem.input.xenon_samarium);
+    InterpolatedComposition data =
+        interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
+                                state, problem.input.xenon_samarium);
+    if (!problem.delayed_fraction_ratio.empty()) {
+        for (double& fraction : data.cross_sections.delayed_fraction) {
+            fraction *= problem.delayed_fraction_ratio[input];
+        }
+    }
+    return data;
 }
 
 // Gives `node` the library albedo of input composition `input` at `state` (TM §4.2), linear in α_g.
@@ -496,13 +504,19 @@ InterpolatedComposition mix_participants(const std::vector<Participant>& partici
 
 CrossSectionField evaluate_cross_sections(const Problem& problem,
                                           std::span<const NodeState> node_states) {
+    return evaluate_cross_sections(problem, node_states,
+                                   problem.input.control_signals.rod_bank_position);
+}
+
+CrossSectionField evaluate_cross_sections(const Problem& problem,
+                                          std::span<const NodeState> node_states,
+                                          std::span<const double> rod_bank_position) {
     const ReactorDescription& reactor = problem.input.reactor;
     NTS_ASSERT(node_states.size() == reactor.node_count(), "there is one node state per node");
     // The rod weights at the bank positions (TM §8.1, §8.2); none without rod banks.
     RodWeights rods;
     if (!problem.input.rod_banks.empty()) {
-        rods = rod_weights(reactor, problem.input.rod_banks,
-                           problem.input.control_signals.rod_bank_position);
+        rods = rod_weights(reactor, problem.input.rod_banks, rod_bank_position);
     }
     std::size_t next_rod_node = 0; // rods.nodes is in node order
     const auto is_library = [](const BoundaryCondition& condition) {

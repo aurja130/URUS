@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The transient with stated node states and the finite-difference kernel (TM §11.1–§11.5): rod and
+// boron schedules, theta method with exponential transform, analytic precursors, one fixed-source
+// problem per step.
+
+#include "nts/common/parallel.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/poisons.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace nts::kinetics {
+
+// Entry n of the history (output contract §5c): entry 0 is the steady state, entry n the end of
+// step n. Knob values are those before a jump at that time.
+struct TransientLevel {
+    double time_s = 0.0;
+    double power_w = 0.0;  // Σ_m V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2)
+    double step_s = 0.0;   // 0 at entry 0
+    double theta = 0.0;    // θ of the step, 1 after a jump; 0 at entry 0
+    double residual = 0.0; // δ_2 of TM Eq. (11.9), from the returned flux; 0 at entry 0
+    std::int64_t linear_iterations = 0;
+    std::int64_t clamped_nodes = 0; // node-axis clamps at the node states of this level
+    double boron_change_ppm = 0.0;
+    std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
+};
+
+// The fields at a requested time, per node of the input (problem input contract §3).
+struct TransientFields {
+    double time_s = 0.0;
+    std::vector<double> power_w; // per node
+    std::vector<double> flux;    // unknown_index layout, cm^-2 s^-1
+};
+
+struct Transient {
+    std::vector<TransientLevel> history; // accepted levels, entry 0 included
+    std::vector<TransientFields> fields; // the field times reached, in order
+    bool converged = false;              // every step up to the end was accepted
+    // The step that was not accepted and the time it would have ended at; 0 when converged.
+    std::int64_t failed_step = 0;
+    double failed_time_s = 0.0;
+    std::int64_t non_positive_flux_steps = 0; // accepted steps with a flux entry <= 0
+};
+
+// Advances the core from `steady` through the time levels of the problem's transient options.
+// Every step: knobs at the level; the node states `node_states` with the boron change added; cross
+// sections there with the delayed-fraction ratios (Problem::delayed_fraction_ratio) and the poison
+// densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with D̂ = 0, solved by solve_inner
+// from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds already); then
+// R^n by (11.8) and the precursors by (11.4). A step after a jump takes θ = 1; it and
+// the first step take α = 0 and the linear source. α = 0 also after a step whose size
+// differs from the one before by more than transform_step_ratio_limit. A step whose residual stays
+// above the tolerance after step_iteration_limit iterations, or with a flux entry that is not
+// finite, ends the transient, not converged; nothing of it is kept.
+// Bit-for-bit the same for every thread count.
+// Preconditions: problem.input.transient is set, feedback is 0 and the kernel is
+// finite_difference; steady.convergence.converged; node_states holds one state per node, those the
+// steady state was solved at; poisons is present exactly when the poison option is not none.
+[[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
+                                        std::span<const NodeState> node_states,
+                                        const std::optional<PoisonDensities>& poisons,
+                                        const Parallelism& parallelism);
+
+} // namespace nts::kinetics

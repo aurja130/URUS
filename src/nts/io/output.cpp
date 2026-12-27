@@ -10,6 +10,7 @@
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -166,8 +167,21 @@ void write_double_array(const H5::Group& group, const std::string& name,
                         std::span<const double> values, const std::vector<hsize_t>& dims,
                         std::string_view units) {
     const H5::DataSet dataset = create_array(group, name, H5::PredType::IEEE_F64LE, dims);
-    dataset.write(values.data(), H5::PredType::NATIVE_DOUBLE);
+    if (!values.empty()) {
+        dataset.write(values.data(), H5::PredType::NATIVE_DOUBLE);
+    }
     write_string_attribute(dataset, "units", units);
+}
+
+// Output contract §6, options/: a float64 setting array, without units; an empty array holds no
+// data.
+void write_setting_array(const H5::Group& group, const std::string& name,
+                         std::span<const double> values) {
+    const H5::DataSet dataset =
+        create_array(group, name, H5::PredType::IEEE_F64LE, {static_cast<hsize_t>(values.size())});
+    if (!values.empty()) {
+        dataset.write(values.data(), H5::PredType::NATIVE_DOUBLE);
+    }
 }
 
 void write_int_array(const H5::Group& group, const std::string& name,
@@ -681,11 +695,148 @@ void write_critical_boron(const H5::H5File& file, const couple::CriticalBoronRes
     write_int_array(history_group, "range_clamp", range_clamp, dims);
 }
 
+// Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
+// bank positions only with rod banks.
+void write_transient_history(const H5::Group& group,
+                             std::span<const kinetics::TransientLevel> history) {
+    NTS_ASSERT(!history.empty(), "write_transient_history: the history has no steady state");
+    const std::size_t levels = history.size();
+    const std::size_t banks = history.front().rod_bank_position.size();
+    std::vector<double> time;
+    std::vector<double> power;
+    std::vector<double> step;
+    std::vector<double> theta;
+    std::vector<double> residual;
+    std::vector<double> boron;
+    std::vector<double> bank_positions;
+    std::vector<std::int64_t> linear_iterations;
+    std::vector<std::int64_t> clamped_nodes;
+    bank_positions.reserve(levels * banks);
+    for (const kinetics::TransientLevel& level : history) {
+        NTS_ASSERT(level.rod_bank_position.size() == banks,
+                   "write_transient_history: rod bank positions do not match the banks");
+        time.push_back(level.time_s);
+        power.push_back(level.power_w);
+        step.push_back(level.step_s);
+        theta.push_back(level.theta);
+        residual.push_back(level.residual);
+        boron.push_back(level.boron_change_ppm);
+        linear_iterations.push_back(level.linear_iterations);
+        clamped_nodes.push_back(level.clamped_nodes);
+        bank_positions.insert(bank_positions.end(), level.rod_bank_position.begin(),
+                              level.rod_bank_position.end());
+    }
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(levels)};
+    write_double_array(group, "time", time, dims, time_units);
+    write_double_array(group, "power", power, dims, power_units);
+    write_double_array(group, "step_size", step, dims, time_units);
+    write_double_array(group, "theta", theta, dims, dimensionless_units);
+    write_double_array(group, "residual", residual, dims, dimensionless_units);
+    write_int_array(group, "linear_iterations", linear_iterations, dims);
+    write_int_array(group, "clamped_nodes", clamped_nodes, dims);
+    write_double_array(group, "boron_change", boron, dims, boron_units);
+    if (banks > 0) {
+        write_double_array(group, "rod_bank_position", bank_positions,
+                           {static_cast<hsize_t>(levels), static_cast<hsize_t>(banks)},
+                           dimensionless_units);
+    }
+}
+
+// Output contract §5c, fields/: node fission power and node-average flux at the field times
+// reached, scattered to the positions of the reactor (excluded positions NaN).
+void write_transient_fields(const H5::Group& group, const ReactorDescription& reactor,
+                            std::span<const kinetics::TransientFields> fields) {
+    std::vector<double> times;
+    std::vector<double> power;
+    std::vector<double> flux;
+    for (const kinetics::TransientFields& frame : fields) {
+        times.push_back(frame.time_s);
+        const std::vector<double> frame_power = scatter_node_values(reactor, frame.power_w);
+        power.insert(power.end(), frame_power.begin(), frame_power.end());
+        const std::vector<double> frame_flux = scatter_flux(reactor, frame.flux);
+        flux.insert(flux.end(), frame_flux.begin(), frame_flux.end());
+    }
+    const auto frames = static_cast<hsize_t>(fields.size());
+    std::vector<hsize_t> power_dims{frames};
+    std::vector<hsize_t> flux_dims{frames, static_cast<hsize_t>(energy_group_count)};
+    for (const hsize_t extent : position_dims(reactor)) {
+        power_dims.push_back(extent);
+        flux_dims.push_back(extent);
+    }
+    write_double_array(group, "time", times, {frames}, time_units);
+    write_double_array(group, "power", power, power_dims, power_units);
+    write_double_array(group, "flux", flux, flux_dims, flux_units);
+}
+
+// Output contract §5c: `/transient/`, the history and, when the input asks for field times, the
+// fields group.
+void write_transient(const H5::H5File& file, const ReactorDescription& reactor,
+                     const kinetics::Transient& transient, const TransientOptions& options) {
+    const H5::Group group = file.createGroup("transient");
+    write_transient_history(group.createGroup("history"), transient.history);
+    if (!options.field_time_s.empty()) {
+        write_transient_fields(group.createGroup("fields"), reactor, transient.fields);
+    }
+}
+
+// Output contract §6, transient_convergence/: the summary over the accepted steps, entry 0
+// excluded; the step sizes are 0 without any accepted step.
+void write_transient_convergence(const H5::Group& run_record, const TransientOutput& output) {
+    const kinetics::Transient& transient = output.transient;
+    NTS_ASSERT(!transient.history.empty(),
+               "write_transient_convergence: the history has no steady state");
+    const std::span<const kinetics::TransientLevel> accepted =
+        std::span(transient.history).subspan(1);
+    std::int64_t linear_iterations = 0;
+    double largest_residual = 0.0;
+    for (const kinetics::TransientLevel& level : accepted) {
+        linear_iterations += level.linear_iterations;
+        largest_residual = std::max(largest_residual, level.residual);
+    }
+    double smallest_step = 0.0;
+    double largest_step = 0.0;
+    if (!accepted.empty()) {
+        const auto extremes =
+            std::ranges::minmax_element(accepted, {}, &kinetics::TransientLevel::step_s);
+        smallest_step = extremes.min->step_s;
+        largest_step = extremes.max->step_s;
+    }
+    const H5::Group group = run_record.createGroup("transient_convergence");
+    write_scalar_int(group, "converged", transient.converged ? 1 : 0);
+    write_scalar_int(group, "steps", static_cast<std::int64_t>(accepted.size()));
+    write_scalar_int(group, "linear_iterations", linear_iterations);
+    write_scalar_double(group, "largest_residual", largest_residual, dimensionless_units);
+    write_scalar_double(group, "smallest_step", smallest_step, time_units);
+    write_scalar_double(group, "largest_step", largest_step, time_units);
+    write_scalar_int(group, "non_positive_flux_steps", transient.non_positive_flux_steps);
+    write_double_array(group, "delayed_fraction_ratio", output.delayed_fraction_ratio,
+                       {static_cast<hsize_t>(output.delayed_fraction_ratio.size())},
+                       dimensionless_units);
+}
+
+// Output contract §6, options/transient/: the members of problem input contract §8.1 as used,
+// defaults included.
+void write_transient_options(const H5::Group& options, const TransientOptions& transient) {
+    const H5::Group group = options.createGroup("transient");
+    write_setting_array(group, "step_end_time", transient.step_end_time_s);
+    write_setting_array(group, "step_size", transient.step_size_s);
+    write_setting_array(group, "field_time", transient.field_time_s);
+    write_scalar_double(group, "theta", transient.theta);
+    write_scalar_int(group, "exponential_transform", transient.exponential_transform ? 1 : 0);
+    write_scalar_double(group, "transform_exponent_limit", transient.transform_exponent_limit);
+    write_scalar_double(group, "transform_step_ratio_limit", transient.transform_step_ratio_limit);
+    write_scalar_double(group, "step_residual_tolerance", transient.step_residual_tolerance);
+    write_scalar_int(group, "step_iteration_limit", transient.step_iteration_limit);
+    write_scalar_string(group, "delayed_fractions",
+                        delayed_fractions_name(transient.delayed_fractions));
+}
+
 // Output contract §6.
 void write_run_record(const H5::H5File& file, const RunRecord& record,
                       std::size_t nodes_per_assembly,
                       const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
-                      const std::optional<RodOutput>& rods) {
+                      const std::optional<RodOutput>& rods,
+                      const std::optional<TransientOutput>& transient) {
     const H5::Group group = file.createGroup("run_record");
     const RunClassification& classification = record.classification;
     write_int_attribute(group, "valid", classification.valid ? 1 : 0);
@@ -706,9 +857,15 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     }
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
+    if (record.transient) {
+        write_transient_options(group.openGroup("options"), *record.transient);
+    }
     write_methods(group, record, nodes_per_assembly);
     if (rods) {
         write_scalar_string(group.openGroup("methods"), "rod_mixing", rod_mixing_method);
+    }
+    if (transient) {
+        write_transient_convergence(group, *transient);
     }
     write_provenance(group, record);
 }
@@ -817,6 +974,38 @@ RunClassification classify_run(const ConvergenceState& convergence,
     return {.exit_status = ExitStatus::valid, .valid = true, .reason = "converged"};
 }
 
+RunClassification classify_run_with_transient(const RunClassification& steady,
+                                              const std::optional<kinetics::Transient>& transient) {
+    if (!transient || steady.exit_status == ExitStatus::not_converged) {
+        return steady;
+    }
+    // Output contract §6: a transient not converged gives status 3 whatever the steady state's
+    // clamps; a clamp in a time step then gives status 4 unless the steady state clamps already.
+    if (!transient->converged) {
+        return {.exit_status = ExitStatus::not_converged,
+                .valid = false,
+                .reason = std::format("not converged: time step {} at {} s", transient->failed_step,
+                                      transient->failed_time_s)};
+    }
+    if (steady.exit_status == ExitStatus::clamped) {
+        return steady;
+    }
+    NTS_ASSERT(!transient->history.empty(),
+               "classify_run_with_transient: the history has no steady state");
+    std::int64_t clamped_nodes = 0;
+    for (const kinetics::TransientLevel& level : std::span(transient->history).subspan(1)) {
+        clamped_nodes = std::max(clamped_nodes, level.clamped_nodes);
+    }
+    if (clamped_nodes > 0) {
+        return {.exit_status = ExitStatus::clamped,
+                .valid = false,
+                .reason = std::format("converged with table clamps: {} node-axis clamps in a time "
+                                      "step",
+                                      clamped_nodes)};
+    }
+    return steady;
+}
+
 std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
@@ -824,7 +1013,8 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
              const std::optional<RodOutput>& rods,
              const std::optional<couple::CriticalBoronResult>& boron_search,
-             const std::optional<PoisonDensities>& poisons) {
+             const std::optional<PoisonDensities>& poisons,
+             const std::optional<TransientOutput>& transient) {
     NTS_ASSERT(!rods || !rods->banks.empty(), "write_output: rod output present without rod banks");
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
@@ -860,6 +1050,10 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
                        : (poisons->iodine_per_cm3.empty() && poisons->promethium_per_cm3.empty()),
                    "write_output: iodine and promethium densities do not match the poison option");
     }
+    NTS_ASSERT(transient.has_value() ==
+                   (record.transient.has_value() && state.convergence.converged),
+               "write_output: the transient and the record's transient settings disagree, or the "
+               "steady state did not converge");
 
     const std::filesystem::path directory =
         file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
@@ -890,7 +1084,11 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         if (poisons) {
             write_poison_densities(output, reactor, record.xenon_samarium, *poisons);
         }
-        write_run_record(output, record, reactor.nodes_per_assembly, thermal_hydraulics, rods);
+        if (transient) {
+            write_transient(output, reactor, transient->transient, *record.transient);
+        }
+        write_run_record(output, record, reactor.nodes_per_assembly, thermal_hydraulics, rods,
+                         transient);
         output.close();
         std::filesystem::rename(temporary, file);
     } catch (const H5::Exception& exception) {

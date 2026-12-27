@@ -1465,3 +1465,146 @@ def test_poison_densities_and_option_are_written_only_when_given(tmp_path: Path)
     pi.write_problem_input(_minimal_problem(), path)
     names = set(_dataset_names(path))
     assert not {"xenon_density", "samarium_density", "xenon_samarium"} & names
+
+
+def _transient_options() -> pi.TransientOptions:
+    return pi.TransientOptions(
+        step_end_time_s=(1.0, 5.0, 10.0),
+        step_size_s=(0.1, 0.5, 1.0),
+        field_time_s=(2.5, 10.0),
+        theta=0.6,
+        exponential_transform=False,
+        transform_exponent_limit=0.8,
+        transform_step_ratio_limit=3.0,
+        step_residual_tolerance=1e-7,
+        step_iteration_limit=250,
+        delayed_fractions=pi.DelayedFractions.PHYSICAL,
+    )
+
+
+def _schedules() -> pi.Schedules:
+    return pi.Schedules(
+        rod_banks={
+            0: pi.KnobTable(time=(0.0, 2.0, 2.0, 6.0), value=(200.0, 200.0, 150.0, 150.0)),
+        },
+        boron_change=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -50.0)),
+    )
+
+
+def _transient_problem(
+    options: pi.TransientOptions | None,
+    schedules: pi.Schedules | None,
+) -> pi.ProblemInput:
+    base = _with_settings(_minimal_problem(), pi.SettingsDocument(transient=options))
+    return dataclasses.replace(
+        base,
+        control_signals=pi.ControlSignalsDocument(schedules=schedules),
+    )
+
+
+TRANSIENT_OPTION_CASES: list[tuple[str, object]] = [
+    ("field_time_s", (5.0,)),
+    ("theta", 0.5),
+    ("theta", 1.0),
+    ("exponential_transform", True),
+    ("exponential_transform", False),
+    ("transform_exponent_limit", 1.0),
+    ("transform_step_ratio_limit", 1.0),
+    ("step_residual_tolerance", 1e-6),
+    ("step_iteration_limit", 500),
+    ("delayed_fractions", pi.DelayedFractions.EFFECTIVE),
+    ("delayed_fractions", pi.DelayedFractions.PHYSICAL),
+]
+
+SCHEDULE_CASES: list[pi.Schedules] = [
+    pi.Schedules(rod_banks={0: pi.KnobTable(time=(0.0, 3.0), value=(200.0, 150.0))}),
+    pi.Schedules(boron_change=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -50.0))),
+    _schedules(),
+]
+
+
+def test_transient_and_schedules_round_trip_in_place(tmp_path: Path) -> None:
+    expected = _transient_problem(_transient_options(), _schedules())
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+@pytest.mark.parametrize("linked", LINKED_CASES)
+def test_transient_problem_round_trips_for_every_linked_form(
+    tmp_path: Path,
+    linked: tuple[pi.DocumentKind, ...],
+) -> None:
+    expected = _transient_problem(_transient_options(), _schedules())
+    path = tmp_path / "problem.h5"
+    files = _document_files(tmp_path / "documents", linked)
+    pi.write_problem_input(expected, path, document_files=files)
+    _assert_same(pi.read_problem_input(path), expected)
+
+
+@pytest.mark.parametrize(("option_name", "value"), TRANSIENT_OPTION_CASES)
+def test_each_transient_option_round_trips_alone(
+    tmp_path: Path,
+    option_name: str,
+    value: object,
+) -> None:
+    base = pi.TransientOptions(step_end_time_s=(10.0,), step_size_s=(1.0,))
+    options = dataclasses.replace(base, **{option_name: value})
+    expected = _transient_problem(options, None)
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+@pytest.mark.parametrize("schedules", SCHEDULE_CASES)
+def test_schedules_round_trip_alone(tmp_path: Path, schedules: pi.Schedules) -> None:
+    expected = _transient_problem(None, schedules)
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
+def test_transient_raw_layout_matches_contract_section_8_1(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_transient_problem(_transient_options(), None), path)
+    datasets = _dataset_names(path)
+    for name, length in (("step_end_time", 3), ("step_size", 3), ("field_time", 2)):
+        dtype, shape, units = datasets[name]
+        assert dtype == np.float64
+        assert shape == (length,)
+        assert units is None  # a setting has no units
+    assert datasets["exponential_transform"][0] == np.int64
+
+
+def test_schedules_raw_layout_matches_contract_section_9(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_transient_problem(None, _schedules()), path)
+    with h5py.File(str(path), "r") as file:
+        schedules = _group(_group(file, "control_signals"), "schedules")
+        bank = _group(_group(schedules, "rod_banks"), "0")
+        _check_node_dataset(bank, "time", (4,), "s")
+        _check_node_dataset(bank, "position", (4,), "1")
+        boron = _group(schedules, "boron")
+        _check_node_dataset(boron, "time", (2,), "s")
+        _check_node_dataset(boron, "change", (2,), "ppm")
+
+
+def test_transient_and_schedules_are_written_only_when_given(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    pi.write_problem_input(_minimal_problem(), path)
+    assert not {"step_end_time", "step_size", "time", "position", "change"} & set(
+        _dataset_names(path)
+    )
+
+
+def test_optional_transient_members_are_written_only_when_given(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    options = pi.TransientOptions(step_end_time_s=(10.0,), step_size_s=(1.0,))
+    pi.write_problem_input(_transient_problem(options, None), path)
+    names = set(_dataset_names(path))
+    assert {"step_end_time", "step_size"} <= names
+    optional = {
+        "field_time",
+        "theta",
+        "exponential_transform",
+        "transform_exponent_limit",
+        "transform_step_ratio_limit",
+        "step_residual_tolerance",
+        "step_iteration_limit",
+        "delayed_fractions",
+    }
+    assert not optional & names

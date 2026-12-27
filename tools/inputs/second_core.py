@@ -19,9 +19,12 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
-[--target-eigenvalue K] [--xenon-samarium none|equilibrium]`
+[--target-eigenvalue K] [--xenon-samarium none|equilibrium]
+[--transient END_S STEP_S [--bank-schedule NAME=S:STEP,...]... [--boron-schedule S:PPM,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
-values.
+values. `--transient` makes the case a transient of milestone 3.1: `feedback` 0 at the node states
+TRANSIENT_*, the finite-difference kernel and physical delayed fractions (this library has no
+effective ones).
 """
 
 from __future__ import annotations
@@ -168,6 +171,11 @@ VERIFICATION_TOLERANCES: Final = Tolerances(
     boron=1e-8,
 )
 
+# The node states of a transient without feedback [OURS]: near the core averages at power.
+TRANSIENT_DOPPLER_K: Final = 850.0
+TRANSIENT_DENSITY_KG_M3: Final = 720.0
+TRANSIENT_MODERATOR_K: Final = 578.0
+
 VERIFICATION_SIZE: Final = 5
 VERIFICATION_LOADING: Final[Mapping[Position, int]] = {
     (2, 2): A16,
@@ -223,6 +231,16 @@ class Overrides:
 
 
 NO_OVERRIDES: Final = Overrides()
+
+
+@dataclass(frozen=True)
+class TransientCase:
+    """The transient of `--transient`: its end, its largest step and its schedules."""
+
+    end_s: float
+    step_s: float
+    bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
+    boron_schedule: pi.KnobTable | None = None
 
 
 @dataclass(frozen=True)
@@ -624,11 +642,57 @@ CASES: Final[dict[str, CaseBuilder]] = {
 }
 
 
+def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDocuments:
+    """The documents without feedback, at the TRANSIENT_* node states, with the transient.
+
+    Fields are output at the end. Raises ValueError for a schedule of an unknown rod bank.
+    """
+    index = {bank.name: number for number, bank in enumerate(documents.reactor.rod_banks)}
+    for name in transient.bank_schedules:
+        if name not in index:
+            raise ValueError(f"no rod bank {name!r}; known banks: {', '.join(index) or 'none'}")
+    signals = documents.control_signals or pi.ControlSignalsDocument()
+    settings = documents.settings
+    return replace(
+        documents,
+        state=replace(
+            documents.state,
+            doppler_temperature_k=TRANSIENT_DOPPLER_K,
+            moderator_density_kg_m3=TRANSIENT_DENSITY_KG_M3,
+            moderator_temperature_k=TRANSIENT_MODERATOR_K,
+            system_pressure_pa=None,
+            inlet_temperature_k=None,
+            core_flow_kg_s=None,
+        ),
+        settings=replace(
+            settings,
+            solver_options=replace(
+                settings.solver_options, kernel=pi.KernelChoice.FINITE_DIFFERENCE
+            ),
+            coupling_options=pi.CouplingOptions(feedback=False),
+            transient=pi.TransientOptions(
+                step_end_time_s=(transient.end_s,),
+                step_size_s=(transient.step_s,),
+                field_time_s=(transient.end_s,),
+                delayed_fractions=pi.DelayedFractions.PHYSICAL,
+            ),
+        ),
+        control_signals=replace(
+            signals,
+            schedules=pi.Schedules(
+                rod_banks={index[name]: table for name, table in transient.bank_schedules.items()},
+                boron_change=transient.boron_schedule,
+            ),
+        ),
+    )
+
+
 def write_case(
     case_name: str,
     output_dir: Path,
     library: Path,
     options: Overrides = NO_OVERRIDES,
+    transient: TransientCase | None = None,
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
@@ -645,6 +709,8 @@ def write_case(
         if name not in banks:
             known = ", ".join(sorted(banks)) or "none"
             raise ValueError(f"case {case_name!r} has no rod bank {name!r}; known banks: {known}")
+    if transient is not None:
+        documents = _as_transient(documents, transient)
     output_dir.mkdir(parents=True, exist_ok=True)
     problem_path = output_dir / PROBLEM_FILE
     problem = pi.ProblemInput(
@@ -667,6 +733,24 @@ def _bank_position(text: str) -> tuple[str, float]:
     except ValueError as error:
         raise argparse.ArgumentTypeError(f"expected NAME=STEP, got {text!r}") from error
     return name, value
+
+
+def _schedule(text: str) -> pi.KnobTable:
+    """An `S:VALUE,S:VALUE,...` option value: times in s and the knob's values."""
+    try:
+        points = [tuple(float(part) for part in point.split(":")) for point in text.split(",")]
+        times, values = zip(*((time, value) for time, value in points), strict=True)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"expected S:VALUE,..., got {text!r}") from error
+    return pi.KnobTable(time=times, value=values)
+
+
+def _bank_schedule(text: str) -> tuple[str, pi.KnobTable]:
+    """A `NAME=S:STEP,...` option value."""
+    name, separator, points = text.partition("=")
+    if not separator or not name:
+        raise argparse.ArgumentTypeError(f"expected NAME=S:STEP,..., got {text!r}")
+    return name, _schedule(points)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -713,9 +797,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=pi.PoisonOption.NONE,
         help="poison option: none (default) or equilibrium xenon and samarium (TM §10)",
     )
+    parser.add_argument(
+        "--transient",
+        nargs=2,
+        type=float,
+        metavar=("END_S", "STEP_S"),
+        help="a transient without feedback to END_S in steps of at most STEP_S",
+    )
+    parser.add_argument(
+        "--bank-schedule",
+        action="append",
+        default=[],
+        type=_bank_schedule,
+        metavar="NAME=S:STEP,...",
+        help="positions of a rod bank over time, repeatable; the first is its --bank-position",
+    )
+    parser.add_argument(
+        "--boron-schedule",
+        type=_schedule,
+        metavar="S:PPM,...",
+        help="change of the boron over time against the steady state, from 0",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
+    if args.transient is None and (args.bank_schedule or args.boron_schedule is not None):
+        parser.error("--bank-schedule and --boron-schedule require --transient")
+    transient = None
+    if args.transient is not None:
+        transient = TransientCase(
+            end_s=args.transient[0],
+            step_s=args.transient[1],
+            bank_schedules=dict(args.bank_schedule),
+            boron_schedule=args.boron_schedule,
+        )
     options = Overrides(
         kernel=args.kernel,
         nodal_update_period=args.nodal_update_period,
@@ -731,7 +846,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         xenon_samarium=args.xenon_samarium,
     )
     try:
-        print(write_case(args.case, args.output_dir, args.library, options))
+        print(write_case(args.case, args.output_dir, args.library, options, transient))
     except ValueError as error:
         parser.error(str(error))
     return 0

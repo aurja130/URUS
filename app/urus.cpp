@@ -15,6 +15,7 @@
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -233,6 +234,19 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
                    .poisons = std::move(coupled->poisons)};
 }
 
+// The node states the output records and a transient starts from (output contract §5): those of
+// the coupled solve, those at the found boron, or the stated ones.
+std::span<const nts::NodeState> recorded_node_states(const nts::Problem& problem,
+                                                     const Forward& forward) {
+    if (forward.thermal_hydraulics) {
+        return forward.thermal_hydraulics->node_states;
+    }
+    if (forward.boron_node_states) {
+        return *forward.boron_node_states;
+    }
+    return problem.input.operating_state.node_states;
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -264,6 +278,14 @@ int run_urus(int argc, char** argv) {
     if (!forward) {
         return forward.error();
     }
+    // The transient (output contract §5c) starts from the steady state at the node states the
+    // output records; it is solved only when the steady state converged.
+    const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
+    std::optional<nts::kinetics::Transient> transient;
+    if (problem.input.transient && forward->state.convergence.converged) {
+        transient = nts::kinetics::solve_transient(problem, forward->state, node_states,
+                                                   forward->poisons, parallelism);
+    }
     const double solve_wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
@@ -273,8 +295,10 @@ int run_urus(int argc, char** argv) {
     if (forward->state.adjoint) {
         adjoint_convergence = forward->state.adjoint->convergence;
     }
-    record.classification = nts::classify_run(forward->state.convergence, adjoint_convergence,
-                                              options.outer_iteration_limit, forward->clamp_counts);
+    record.classification = nts::classify_run_with_transient(
+        nts::classify_run(forward->state.convergence, adjoint_convergence,
+                          options.outer_iteration_limit, forward->clamp_counts),
+        transient);
     record.convergence = forward->state.convergence;
     record.adjoint_convergence = adjoint_convergence;
     record.clamp_counts = forward->clamp_counts;
@@ -283,20 +307,13 @@ int run_urus(int argc, char** argv) {
     record.coupling_options = problem.input.coupling_options;
     record.critical_boron = problem.input.critical_boron;
     record.xenon_samarium = problem.input.xenon_samarium;
+    record.transient = problem.input.transient;
     record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
     record.solve_wall_time_s = solve_wall_time_s;
 
     const nts::SteadyState& state = forward->state;
-    // The node states the output records: those of the coupled solve, those at the found boron, or
-    // the stated ones.
-    std::span<const nts::NodeState> node_states(problem.input.operating_state.node_states);
-    if (forward->thermal_hydraulics) {
-        node_states = forward->thermal_hydraulics->node_states;
-    } else if (forward->boron_node_states) {
-        node_states = *forward->boron_node_states;
-    }
     std::optional<nts::ThermalHydraulicOutput> thermal_output;
     if (forward->thermal_hydraulics) {
         thermal_output.emplace(nts::ThermalHydraulicOutput{.layout = forward->layout,
@@ -312,9 +329,14 @@ int run_urus(int argc, char** argv) {
                                     .positions = problem.input.control_signals.rod_bank_position,
                                     .weights = *rod_weights_value});
     }
-    const std::expected<void, std::string> written =
-        nts::write_output(output_file, problem.input.reactor, state, node_states, record,
-                          thermal_output, rods, forward->boron_search, forward->poisons);
+    std::optional<nts::TransientOutput> transient_output;
+    if (transient) {
+        transient_output.emplace(nts::TransientOutput{
+            .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
+    }
+    const std::expected<void, std::string> written = nts::write_output(
+        output_file, problem.input.reactor, state, node_states, record, thermal_output, rods,
+        forward->boron_search, forward->poisons, transient_output);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
@@ -343,6 +365,16 @@ int run_urus(int argc, char** argv) {
     print_bracket("", state.convergence);
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
+    if (transient) {
+        const nts::kinetics::TransientLevel& last = transient->history.back();
+        const double largest_residual =
+            std::ranges::max(transient->history, {}, &nts::kinetics::TransientLevel::residual)
+                .residual;
+        std::println("transient converged = {}, steps = {}, end time = {:.6e} s, power = {:.6e} W, "
+                     "largest residual = {:.3e}",
+                     transient->converged, transient->history.size() - 1, last.time_s, last.power_w,
+                     largest_residual);
+    }
     if (forward->thermal_hydraulics.has_value()) { // present exactly with feedback 1
         const nts::ConvergenceState& convergence = state.convergence;
         const nts::couple::ThermalHydraulicState& thermal = *forward->thermal_hydraulics;
