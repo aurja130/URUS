@@ -1135,6 +1135,38 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     node average at that face, so a factor difference of that size would do the same as the raised coefficient. The two cannot be
     told apart in the corner runs; the full-core runs, with currents at every face, can test them. **The × 1.022 is
     therefore not proposed as a library correction yet.** The bottom runs, free of grids at their fuel face, repeat this check when done.
+  - **The spectrum's answer to leakage, 2026-12-27** (hole H17; `build/interim/critspec.py`, `leakspec.py`, `lawtest.py`, `lawfuel.py`,
+    unreviewed). **The edge ratios of the reflector grid are too small for the core, because the runs leak less than the
+    core's edge.** From the fine-group lattice runs, without any fit to a core or reflector run: per unit of fast leakage per
+    removal the down-scatter falls by 0.23 and the fast absorption by 0.12, nearly the same in every unrodded assembly.
+    - Against cross sections tallied elsewhere (mean change in %):
+
+      | Where | Σ12 tallied | Σ12 predicted | Σa1 tallied | Σa1 predicted |
+      |---|---|---|---|---|
+      | One assembly in from the reflector, A16, 216 runs | −3.12 | −3.15 | −1.70 | −1.61 |
+      | The same, C31, 212 runs | −3.03 | −3.19 | −1.74 | −1.68 |
+      | Beside a flat reflector, C31, 216 runs | −2.87 | −3.61 | −1.60 | −1.90 |
+      | Beside a corner reflector, C31, 424 nodes | −1.67 | −2.97 | −0.85 | −1.57 |
+      | A16 among B24-12 (600 K) | +0.26 | +1.32 | +0.50 | +0.67 |
+
+      It holds one assembly in from the reflector. Beside the reflector the level is off, since neutrons coming back change the spectrum,
+      but the change from state to state is followed (correlation 0.99). Between unlike assemblies it overstates Σ12, so it is not used there.
+    - At the state of the references the runs leak 0.135 (one reflector side) and 0.108 (two), the core's edge 0.18 in both. Moving
+      the tallied ratios by the slope gives Σ12 0.965 and 0.969 in place of 0.976 and 0.986.
+    - In the core, 2 × 2 nodes, thermal diffusion coefficient × 1.198, no other change of a coefficient; every run converged:
+
+      | Data | k, rods out (pcm) | Centre | Power rms | k, D in (pcm) | Centre | Power rms |
+      |---|---|---|---|---|---|---|
+      | Lattice data | +247 | −17.4 % | 9.4 % | +283 | −22.6 % | 10.7 % |
+      | Edge as tallied | +152 | −12.8 % | 6.7 % | +171 | −17.7 % | 7.6 % |
+      | Edge moved to the core's leakage | +103 | −10.2 % | 5.2 % | +109 | −14.7 % | 5.8 % |
+      | And inner assemblies as tallied beside unlike ones, factors too | +137 | −10.7 % | 5.5 % | +138 | −15.0 % | 5.9 % |
+      | And D raised by the same spectra | +122 | −10.0 % | 5.1 % | +121 | −14.3 % | 5.5 % |
+
+      With the law in the inner assemblies in place of the tallied data the centre would be −8.4 %; not credited, see above.
+    - **About −10 % at the centre and +120 pcm stay unexplained, without the × 1.022 and × 1.14 on the diffusion coefficients.**
+    - Proposal 6 option A needs this shift: the edge compositions must be made for the core's leakage, not the
+      grid's. The full-core runs hold the edge assemblies at their true leakage and will test the 0.965 and 0.969 directly.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full

@@ -80,7 +80,9 @@ input tools and tests; committed together with this file.
    with the full-core runs.
 4. When the full-core runs end: from the net currents at every assembly face, measure the diffusion coefficients and factors in
    place, make reflector data by position, and find which assemblies leak too little. The runs are at 600 K fuel, the grid at 900 K.
-5. A cheap test still open: the assembly data are for infinite lattices, not for a critical spectrum (hole H17).
+5. Done 2026-12-27: the spectrum's answer to leakage (hole H17). The grid's edge ratios must be moved to the core's leakage; the centre is
+   then at about −10 % without raising the diffusion coefficients (milestone 2 plan §3). Test the moved ratios (Σ12 0.965
+   and 0.969) against the edge assemblies of the full-core runs.
 6. Then: the edge compositions (Proposal 6), the corrected library, the DM2 and plant comparisons, DM1 and 2.8 close.
 
 ## The Captain's decisions
