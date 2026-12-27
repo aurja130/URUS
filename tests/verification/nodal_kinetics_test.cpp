@@ -162,7 +162,9 @@ TEST(NodalKinetics, ConditionalUpdatesKeepThePower) {
     const Transient some =
         run(slab(KernelChoice::nem, 5, TransientOptions{}.nodal_update_threshold));
     ASSERT_TRUE(every.converged && some.converged);
-    EXPECT_GE(updates(every), steps);
+    for (std::size_t n = 1; n < every.history.size(); ++n) {
+        EXPECT_GT(every.history[n].nodal_updates, 0) << n;
+    }
     EXPECT_GT(updates(some), 0);
     EXPECT_LT(4 * updates(some), updates(every));
     ASSERT_EQ(some.history.size(), every.history.size());

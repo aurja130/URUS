@@ -125,9 +125,10 @@ Problem lmw(std::size_t axial, double step_s, std::size_t nodes_per_assembly = 1
         if (layer == 0 || layer == 9) {
             composition = reflector;
         }
-        // The rods pass through the upper reflector. Both sources give region 2 there; a later
-        // report (FEMFFUSION, 2022) gives reflector with absorber, with which k is 0.99950 and not
-        // Smith's 0.99966.
+        // The rods pass through the upper reflector. The figures of both sources give region 2
+        // there. A later report (FEMFFUSION, 2022) gives reflector with absorber, with which this
+        // engine's k falls by 16 pcm; that report quotes 0.99965 from PARCS for it, so that the
+        // eigenvalue does not decide between them.
         const Assembly here{i, j};
         if (layer == 9 &&
             (std::ranges::contains(group_1, here) || std::ranges::contains(group_2, here))) {

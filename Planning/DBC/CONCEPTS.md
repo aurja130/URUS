@@ -398,7 +398,7 @@ ExponentialTransform["Exponential transform"] -->|inverse period| ThetaMethod["T
 PrecursorIntegration["Precursor integration"] -->|delayed source| TransientFixedSource["Transient fixed-source problem"]
 ThetaMethod -->|time-discretized terms| TransientFixedSource
 NodalUpdateTest["Nodal update test"] -.->|requests kernel updates| TransientFixedSource
-class NodalUpdateTest partial
+class NodalUpdateTest implemented
 class PrecursorIntegration,ExponentialTransform,ThetaMethod implemented
 class TransientFixedSource partial
 ```
@@ -409,7 +409,7 @@ class TransientFixedSource partial
 | `ExponentialTransform` | Factoring out an exponential with the current inverse period so that the theta method differences only the slowly varying part. | exponential transform, inverse period | implemented |
 | `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | implemented |
 | `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | partial |
-| `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step: when a removal cross section has moved by the nodal update threshold since the last time. | coupling correction, nodal update, nodal update threshold | partial |
+| `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step: when a removal cross section has moved by the nodal update threshold since the last time. | coupling correction, nodal update, nodal update threshold | implemented |
 
 #### L3 · Adjoint and reactivity edits (`AdjointEdits`)
 ```mermaid

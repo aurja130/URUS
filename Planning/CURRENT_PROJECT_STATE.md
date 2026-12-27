@@ -15,7 +15,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | DM2 Full-core references | — | Started 2026-12-25 on the Captain's word ([plan](MILESTONE_DM2/MILESTONE_DM2_PLAN.md), approved 2026-12-25). DM2.1 (models, campaign, reference writer) built and reviewed 2026-12-25: submodule `889cf9f`, `REFERENCE_MODEL_COMMIT` recorded in `5289e00`; 371 submodule tests pass, 24 laptop smoke runs through the writer; done 2026-12-25 (§3). DM2.2 (runs) follows DM1.6 on banyan 2026-12-26: the 16 `reference` runs done 2026-12-27; every check passes but the assembly power's σ, 0.5 % against 0.3 %, which awaits the Captain (DM2 plan §5); the 8 `reference-grids` runs running |
 | DM3 Second production library | — | Scope proposal of 2026-12-26 ([project plan](PROJECT_PLAN.md) §4, P12); scope and size open until the DM2 comparison. No engine milestone waits for it |
 | 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
-| 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 done 2026-12-27; next 3.2 (nodal kernels in time), which needs the LMW benchmark source |
+| 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 and 3.2 done 2026-12-27; next 3.3 (reactivity and point kinetics), which starts with the cause of the partly negative adjoint (Proposal 3) |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
 | 6 Polishing | — | Not started |
@@ -56,7 +56,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Sub-milestone | Branch | State |
 |---|---|---|
 | 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Proposal 6 decided 2026-12-27, built in 3.2 |
-| 3.2 Nodal kernels in time | `milestone-3.2` | Built 2026-12-27 (plan §3 3.2): transients with every kernel, nodal updates only when the cross sections have moved, the slab and LMW benchmarks. Open: the Captain's decision on the LMW reference (plan §5) |
+| 3.2 Nodal kernels in time | `milestone-3.2` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.2): transients with every kernel, nodal updates only when the cross sections have moved, the slab and LMW benchmarks. LMW reference and Proposal 2 decided by the Captain |
 
 ### 1.3 DM1 sub-milestones
 

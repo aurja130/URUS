@@ -325,6 +325,7 @@ TEST(Transient, ThreadCountChangesNothing) {
 // TM §11.7: at the default tolerance the coupling corrections have settled in every step, also
 // after a jump and when later steps do not update them. One update alone leaves the power up to
 // 2.2 % off here.
+// The limit, ten times the tolerance, was set before the result (2026-12-27).
 TEST(Transient, NodalUpdatesSettleAtTheDefaultTolerance) {
     const auto history = [](double tolerance) {
         Problem problem = moving_core();
