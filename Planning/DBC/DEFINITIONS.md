@@ -12,6 +12,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | node | A box of the 3D Cartesian mesh with one composition and one average flux per energy group; radially one assembly or a part of one, axially the layers shared with the coolant channels. | Vision §2.1; TM §3.2 |
+| nodal mesh, coarse node | The nodes the neutronics are solved on. Each node of the input, a coarse node of one assembly width, is divided into m × m equal parts in x and y; the parts share its cross sections, coolant channel and fuel rod, the face factors act only on its outline, and results are reported per coarse node. m = 1 leaves the input's nodes undivided. | The Captain, 2026-12-27; Problem input contract §3 |
 | energy group, group structure | The engine has exactly two energy groups (fast and thermal, every fission neutron born fast) and eight delayed-neutron groups. Any other structure is rejected. | O2, 2026-11-16; Vision §2.1, §5; TM §0.1 |
 | two-group nodal diffusion | Neutron diffusion in two energy groups, solved per node with node-average fluxes and face currents. | TM §3 |
 | delayed-neutron precursor | A fission product that emits a neutron after a delay; eight groups with fixed half-lives from 55.6 s to 0.195 s, abundances from the library. | TM §3.1, §7.5 |

@@ -97,6 +97,20 @@ position is a **node** of the problem, made of input composition `composition_ma
 At least one position is a node. The engine numbers the nodes in position order, x fastest,
 skipping excluded positions.
 
+`/geometry/` may also hold the integer scalar `nodes_per_assembly` m, 1 ≤ m ≤ 8, 1 when absent
+(added 2026-12-27; additive, the format version stays 3). It sets the **nodal mesh** the neutronics are
+solved on: every node of the input, a coarse node, is divided into m × m equal nodes in x and y; the axial mesh is
+unchanged. Everything else in this contract and in the output contract stays on the input's positions:
+
+- Cross sections are evaluated once per coarse node, at its state, composition and rods, and hold in each of its parts.
+- The discontinuity factors and the factor matrix (library contract §3.3) of a face act on the parts of that face on
+  the coarse node's outline. On the faces between parts of one coarse node the flux is continuous: factor 1, no matrix.
+- Channels, fuel rods, stated node fields, rod positions and poisons are per coarse node. A channel cell and its fuel rod
+  take the power summed over the parts.
+- Every reported node field is per coarse node: powers and rates summed, fluxes averaged over its volume.
+  Iteration counts, residuals and the count of non-positive fluxes are those of the nodal mesh.
+- With m = 1 every result is bit for bit that of an input without the dataset.
+
 ## 4. Reactor: boundary conditions
 
 The six **bounding faces** of the box are named `x_minus`, `x_plus`, `y_minus`, `y_plus`,
