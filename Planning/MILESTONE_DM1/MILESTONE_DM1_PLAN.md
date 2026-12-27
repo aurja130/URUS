@@ -186,7 +186,11 @@ next to two (an inner corner of the core outline) and 16 touching fuel only at a
   The top and bottom reflector nodes are 21.50364 cm high (one assembly pitch), the reflector
   layers of the BEAVRS axial mesh (the Captain's decision of 2026-12-23, milestone 2 plan §3
   2.8).
-- **Full-core radial check (R1).** One two-dimensional full-core run at the nominal state with
+- **Full-core radial check (R1).** Amended 2026-12-27 (the Captain's go-ahead for the run at the state of the DM2
+  references; eight seeds instead of one, since one run's power shape is too noisy): 1,000,000 particles × (400 inactive + 500
+  active) batches each, submodule `ac1cbce`. It starts by itself on banyan when the reflector grid ends
+  (`/home/aurja/dm1-fullcore/start_after_grid.sh`, 8 runners × 32 threads); the paused spacer-grid runs resume beside it.
+  It is to give the net currents at every assembly face and reflector data for each position. Before: One two-dimensional full-core run at the nominal state with
   node-wise tallies in every reflector position: each position's data against the model that
   serves it. Reported for milestone 2; not a pass/fail check.
 - **For milestone 2.** The models also give NUREG-style variants without new OpenMC runs (flat-

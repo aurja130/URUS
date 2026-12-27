@@ -1059,6 +1059,21 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | (7,4) corner beside the flat | 0 | 17 % | +8 % | −8 % |
 
       So one flat-face and one corner set cannot serve every position (hole H11).
+    - Which adjustment moves the tilt (centre −15.2 % at the start, each applied alone): two-sided edge assemblies −7.9 %,
+      inner assemblies −11.5 %, one-sided edge assemblies −13.1 %, the whole radial reflector −14.0 %, its cross
+      sections alone −15.4 %. The reflector positions are a real error but not the main cause of the tilt.
+  - **Literature on the tilt, 2026-12-27.** Read in full where marked F, otherwise abstract or search excerpt only (A).
+
+    | Source | What it says | Bears on |
+    |---|---|---|
+    | Tahara, Kanagawa, Sekimoto, J. Nucl. Sci. Technol. 37 (2000) 986 (A) | One flat and one corner set from one-dimensional models give 3 to 4 % errors in the assemblies along the core's corners; constants from the two-dimensional geometry outside the core give 0.5 % for any loading | Corner reflector data |
+    | Choi, Jeong, Kim, KNS Spring Meeting 2025 (F) | Serpent data, flat and L-shaped reflector models against a two-dimensional quarter core: the simple models give a higher reactivity, with thermal flux too high and fast flux too low at the L-shaped interface | Same method and same sign as ours |
+    | Park, Park, Energies 18 (2025) 5065 (F to section 2) | Radial reflector data for two established code systems come from a two-dimensional core calculation | Practice |
+    | Machach, Hébert, Nucl. Sci. Eng. (2026), in `Resources/` (introduction) | The reflector changes with the azimuthal position; data by position are more accurate, at the cost of simplicity | Our matrix's source |
+    | Heo, Kim, Trans. Am. Nucl. Soc. 114 (2016) 761 (A) | Two-group constants of a PWR assembly depend clearly on its position in the core, most when rodded | Edge assemblies |
+    | Dall'Osso, J. Nucl. Eng. 6 (2025) 14 (F to section 2.1) | Review of corrections for the assembly's surroundings (rehomogenization, leakage). Lattice data are usually made at a critical spectrum by a buckling search | Edge assemblies; hole H17: ours are not |
+    | Serpent 2 and KIKO3DMG, VVER-1200, Nucl. Eng. Des. (2026), S0029549326003560 (A) | The same tilt: too much power in the outermost assemblies, too little at the centre | The symptom |
+
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
