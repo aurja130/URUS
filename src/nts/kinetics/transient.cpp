@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/kinetics/transient.hpp"
+
+#include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/kinetics/knob_schedule.hpp"
+#include "nts/kinetics/time_integration.hpp"
+#include "nts/solve/inner_solve.hpp"
+#include "nts/solve/nodal_mesh.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
+
+#include <Eigen/Core>
+#include <Eigen/SparseCore>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace nts::kinetics {
+namespace {
+
+// The knob values of one time level.
+struct Knobs {
+    std::vector<double> rod_bank_position;
+    double boron_change_ppm = 0.0;
+
+    [[nodiscard]] bool operator==(const Knobs&) const = default;
+};
+
+Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double time_s) {
+    Knobs knobs{.rod_bank_position = problem.input.control_signals.rod_bank_position};
+    for (std::size_t bank = 0; bank < schedules.rod_banks.size(); ++bank) {
+        const std::optional<KnobTable>& table = schedules.rod_banks[bank];
+        if (table) {
+            knobs.rod_bank_position[bank] = knob_value(*table, time_s);
+        }
+    }
+    if (schedules.boron_change_ppm) {
+        knobs.boron_change_ppm = knob_value(*schedules.boron_change_ppm, time_s);
+    }
+    return knobs;
+}
+
+// The core's data at the knob values of one level: the cross sections of the solve nodes and the
+// finite-difference system they give. Evaluated again only when a knob has moved.
+class CoreData {
+public:
+    CoreData(const Problem& problem, const NodalMesh& mesh, std::span<const NodeState> node_states,
+             const std::optional<PoisonDensities>& poisons, const Parallelism& parallelism)
+        : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
+          parallelism_(&parallelism) {}
+
+    void set_knobs(const Knobs& knobs) {
+        if (knobs_ && *knobs_ == knobs) {
+            return;
+        }
+        std::vector<NodeState> states(node_states_.begin(), node_states_.end());
+        for (NodeState& state : states) {
+            state.boron_ppm += knobs.boron_change_ppm;
+        }
+        coarse_ = evaluate_cross_sections(*problem_, states, knobs.rod_bank_position);
+        if (poisons_->has_value()) {
+            apply_poison_absorption(coarse_.nodes, **poisons_);
+        }
+        nodes_ = mesh_->expand(coarse_.nodes, expanded_);
+        const CmfdCoupling coupling = make_cmfd_coupling(mesh_->solve(), nodes_);
+        system_ = assemble_cmfd_system(mesh_->solve(), coupling, nodes_, *parallelism_);
+        knobs_ = knobs;
+    }
+
+    [[nodiscard]] std::span<const NodeCrossSections> nodes() const { return nodes_; }
+    [[nodiscard]] const CmfdSystem& system() const { return system_; }
+    [[nodiscard]] std::int64_t clamped_nodes() const {
+        std::size_t count = 0;
+        for (const auto& [below, above] : coarse_.clamp_counts) {
+            count += below + above;
+        }
+        return static_cast<std::int64_t>(count);
+    }
+
+private:
+    const Problem* problem_;
+    const NodalMesh* mesh_;
+    std::span<const NodeState> node_states_;
+    const std::optional<PoisonDensities>* poisons_;
+    const Parallelism* parallelism_;
+    std::optional<Knobs> knobs_;
+    CrossSectionField coarse_;
+    std::vector<NodeCrossSections> expanded_;
+    std::span<const NodeCrossSections> nodes_;
+    CmfdSystem system_;
+};
+
+Eigen::Index row_of(std::size_t node, std::size_t group) {
+    return static_cast<Eigen::Index>(unknown_index(node, group));
+}
+
+// ψ = λ_0 (νΣ_f1 φ_1 + νΣ_f2 φ_2) of one node.
+double fission_source(const NodeCrossSections& xs, const Eigen::VectorXd& flux, std::size_t node,
+                      double inverse_k) {
+    return inverse_k * ((xs.nu_fission_per_cm[0] * flux(row_of(node, 0))) +
+                        (xs.nu_fission_per_cm[1] * flux(row_of(node, 1))));
+}
+
+// The committed state at a time level, over the solve nodes.
+struct KineticState {
+    Eigen::VectorXd flux;                       // φ^{n-1}
+    Eigen::VectorXd flux_before;                // φ^{n-2}
+    Eigen::VectorXd residual;                   // R^{n-1}, TM Eq. (11.8)
+    std::vector<PastFissionSource> source;      // ψ^{n-2}, ψ^{n-1} per node
+    std::vector<PrecursorDensities> precursors; // C_k^{n-1} per node
+    double step_before_s = 0.0;                 // Δt_{n-1}; 0 at the start
+};
+
+// How one step is taken (TM §11.2, §11.4).
+struct StepRule {
+    double step_s = 0.0;
+    double theta = 1.0;
+    bool transform = false;  // α of TM Eq. (11.3), else 0
+    double step_ratio = 0.0; // γ of TM Eq. (11.5), 0 for the linear source
+};
+
+StepRule step_rule(const TransientOptions& options, double step_s, double step_before_s,
+                   bool after_jump) {
+    StepRule rule{.step_s = step_s, .theta = after_jump ? 1.0 : options.theta};
+    if (after_jump || step_before_s == 0.0) {
+        return rule;
+    }
+    rule.step_ratio = step_s / step_before_s;
+    const double limit = options.transform_step_ratio_limit;
+    // The excess lets steps that are equal up to round-off pass a limit of 1.
+    constexpr double round_off = 1.0e-9;
+    rule.transform = options.exponential_transform &&
+                     std::max(rule.step_ratio, 1.0 / rule.step_ratio) <= limit * (1.0 + round_off);
+    return rule;
+}
+
+// The fixed-source problem A φ^n = s of TM Eq. (11.7) and what recovers R^n from its solution.
+struct StepProblem {
+    SparseMatrix matrix;               // A
+    Eigen::VectorXd right_hand_side;   // S_g + S̃_d in the fast row, S_g in the thermal row
+    Eigen::VectorXd guess;             // φ^{n-1} e^{αΔt}
+    Eigen::VectorXd theta_removal;     // 1/(θvΔt) + α/v
+    Eigen::VectorXd theta_source;      // S_g
+    std::vector<GroupWeights> weights; // per node
+};
+
+StepProblem make_step(const CoreData& core, const KineticState& state, const StepRule& rule,
+                      double exponent_limit, double inverse_k, const Parallelism& parallelism) {
+    const std::span<const NodeCrossSections> nodes = core.nodes();
+    const Eigen::Index size = state.flux.size();
+    StepProblem step{.matrix = {},
+                     .right_hand_side = Eigen::VectorXd(size),
+                     .guess = Eigen::VectorXd(size),
+                     .theta_removal = Eigen::VectorXd(size),
+                     .theta_source = Eigen::VectorXd(size),
+                     .weights = std::vector<GroupWeights>(nodes.size())};
+    Eigen::VectorXd prompt = Eigen::VectorXd::Zero(size); // β_p λ_0 in the fast rows
+    for_each_range(parallelism, nodes.size(), node_block_size, [&](BlockRange range) {
+        for (std::size_t node = range.begin; node < range.end; ++node) {
+            const NodeCrossSections& xs = nodes[node];
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                const Eigen::Index row = row_of(node, g);
+                const double alpha =
+                    rule.transform
+                        ? inverse_period(state.flux(row), state.flux_before(row),
+                                         state.step_before_s, rule.step_s, exponent_limit)
+                        : 0.0;
+                const ThetaTerms terms =
+                    theta_terms(rule.theta, alpha, xs.inverse_velocity_s_per_cm[g], rule.step_s,
+                                state.flux(row), state.residual(row));
+                step.guess(row) = state.flux(row) * std::exp(alpha * rule.step_s);
+                step.theta_removal(row) = terms.removal;
+                step.theta_source(row) = terms.source;
+                step.right_hand_side(row) = terms.source;
+            }
+            step.weights[node] =
+                group_weights(xs.decay_constant_per_s, rule.step_s, rule.step_ratio);
+            const DelayedSource delayed =
+                delayed_source(xs.delayed_fraction, xs.decay_constant_per_s, step.weights[node],
+                               state.precursors[node], state.source[node]);
+            const Eigen::Index fast = row_of(node, 0);
+            step.right_hand_side(fast) += delayed.known;
+            prompt(fast) = inverse_k * (1.0 - delayed.total_fraction + delayed.weight);
+        }
+    });
+    // A = M + diag(1/(θvΔt) + α/v) − β_p λ_0 F (TM Eq. (11.7)).
+    step.matrix = core.system().migration - (prompt.asDiagonal() * core.system().production);
+    step.matrix.makeCompressed();
+    for_each_range(parallelism, static_cast<std::size_t>(size), vector_block_size,
+                   [&](BlockRange range) {
+                       for (std::size_t row = range.begin; row < range.end; ++row) {
+                           const auto i = static_cast<Eigen::Index>(row);
+                           step.matrix.coeffRef(i, i) += step.theta_removal(i);
+                       }
+                   });
+    return step;
+}
+
+// The solution of a step's linear system, with δ_2 of TM Eq. (11.9) from the returned flux.
+struct StepSolution {
+    Eigen::VectorXd flux;
+    double residual = 0.0;
+    std::int64_t iterations = 0;
+    bool accepted = false;
+};
+
+StepSolution solve_step(const StepProblem& step, const CmfdLayout& layout,
+                        const TransientOptions& options, const Parallelism& parallelism) {
+    const auto residual_norm = [&](const Eigen::VectorXd& flux) {
+        Eigen::VectorXd product;
+        parallel_multiply(step.matrix, flux, product, parallelism);
+        product = step.right_hand_side - product;
+        return std::sqrt(parallel_dot(product, product, parallelism));
+    };
+    const double source_norm =
+        std::sqrt(parallel_dot(step.right_hand_side, step.right_hand_side, parallelism));
+    const double target = options.step_residual_tolerance * source_norm;
+    StepSolution solution{.flux = step.guess};
+    double norm = residual_norm(solution.flux);
+    // One solve reaches the target but for the drift between BiCGSTAB's recurrence residual and
+    // the true one, so it aims at half of it and starts again from the true residual if needed.
+    constexpr double aim = 0.5;
+    while (std::isfinite(norm) && norm > target &&
+           solution.iterations < options.step_iteration_limit) {
+        const InnerSolveResult inner = solve_inner(
+            layout, step.matrix, step.right_hand_side, solution.flux, aim * target / norm,
+            options.step_iteration_limit - solution.iterations, parallelism);
+        solution.iterations += inner.iterations;
+        norm = inner.final_residual;
+        if (inner.iterations == 0) {
+            break; // a breakdown at the start: no iteration can help
+        }
+    }
+    solution.residual = source_norm > 0.0 ? norm / source_norm : norm;
+    solution.accepted = std::isfinite(norm) && norm <= target && solution.flux.allFinite();
+    return solution;
+}
+
+// Commits an accepted step: R^n (TM Eq. (11.8)), C_k^n (11.4), ψ^n and the fluxes.
+void commit(const CoreData& core, const StepProblem& step, const StepRule& rule, double inverse_k,
+            Eigen::VectorXd flux, KineticState& state, const Parallelism& parallelism) {
+    const std::span<const NodeCrossSections> nodes = core.nodes();
+    for_each_range(parallelism, nodes.size(), node_block_size, [&](BlockRange range) {
+        for (std::size_t node = range.begin; node < range.end; ++node) {
+            const NodeCrossSections& xs = nodes[node];
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                const Eigen::Index row = row_of(node, g);
+                state.residual(row) =
+                    (step.theta_removal(row) * flux(row)) - step.theta_source(row);
+            }
+            const double source = fission_source(xs, flux, node, inverse_k);
+            state.precursors[node] =
+                advance_precursors(xs.delayed_fraction, xs.decay_constant_per_s, step.weights[node],
+                                   state.precursors[node], state.source[node], source);
+            state.source[node] = {.before_previous = state.source[node].previous,
+                                  .previous = source};
+        }
+    });
+    state.flux_before = std::exchange(state.flux, std::move(flux));
+    state.step_before_s = rule.step_s;
+}
+
+// The state of the converged steady state (TM §11.4): R = 0, precursors in equilibrium.
+KineticState start_state(const CoreData& core, const SteadyState& steady, double inverse_k) {
+    const std::vector<double>& flux = steady.nodal_flux.empty() ? steady.flux : steady.nodal_flux;
+    const std::span<const NodeCrossSections> nodes = core.nodes();
+    NTS_ASSERT(flux.size() == nodes.size() * energy_group_count,
+               "the steady flux is that of the nodal mesh");
+    const auto size = static_cast<Eigen::Index>(flux.size());
+    KineticState state;
+    state.flux = Eigen::Map<const Eigen::VectorXd>(flux.data(), size);
+    state.flux_before = state.flux;
+    state.residual = Eigen::VectorXd::Zero(size);
+    state.source.resize(nodes.size());
+    state.precursors.resize(nodes.size());
+    for (std::size_t node = 0; node < nodes.size(); ++node) {
+        const double source = fission_source(nodes[node], state.flux, node, inverse_k);
+        state.source[node] = {.before_previous = source, .previous = source};
+        state.precursors[node] = equilibrium_precursors(nodes[node].delayed_fraction,
+                                                        nodes[node].decay_constant_per_s, source);
+    }
+    return state;
+}
+
+// The fission power of each solve node, V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2) (TM Eq. (3.10)).
+std::vector<double> solve_node_powers(const ReactorDescription& reactor,
+                                      std::span<const NodeCrossSections> nodes,
+                                      const Eigen::VectorXd& flux) {
+    std::vector<double> power_w(nodes.size());
+    const std::size_t nx = reactor.nx();
+    const std::size_t ny = reactor.ny();
+    for (std::size_t node = 0; node < nodes.size(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        const double volume_cm3 = reactor.width_x_cm[position % nx] *
+                                  reactor.width_y_cm[(position / nx) % ny] *
+                                  reactor.width_z_cm[position / (nx * ny)];
+        power_w[node] =
+            volume_cm3 * ((nodes[node].kappa_fission_j_per_cm[0] * flux(row_of(node, 0))) +
+                          (nodes[node].kappa_fission_j_per_cm[1] * flux(row_of(node, 1))));
+    }
+    return power_w;
+}
+
+} // namespace
+
+Transient solve_transient(const Problem& problem, const SteadyState& steady,
+                          std::span<const NodeState> node_states,
+                          const std::optional<PoisonDensities>& poisons,
+                          const Parallelism& parallelism) {
+    NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
+    NTS_ASSERT(!problem.input.coupling_options.feedback &&
+                   problem.input.solver_options.kernel == KernelChoice::finite_difference,
+               "this transient has stated node states and the finite-difference kernel");
+    NTS_ASSERT(steady.convergence.converged, "a transient starts from a converged steady state");
+    NTS_ASSERT(node_states.size() == problem.input.reactor.node_count(),
+               "one node state per node is needed");
+    NTS_ASSERT(problem.delayed_fraction_ratio.size() == problem.compositions.size(),
+               "one delayed-fraction ratio per input composition is needed");
+    const TransientOptions& options = *problem.input.transient;
+    const TimeGrid grid = time_grid(options, problem.input.control_signals.schedules);
+    const NodalMesh mesh(problem.input.reactor);
+    const double inverse_k = 1.0 / steady.k_eff; // λ_0
+
+    CoreData core(problem, mesh, node_states, poisons, parallelism);
+    Knobs knobs = knobs_at(problem, grid.schedules, 0.0);
+    core.set_knobs(knobs);
+    KineticState state = start_state(core, steady, inverse_k);
+
+    Transient result;
+    const auto record = [&](const TimeLevel& level, TransientLevel entry) {
+        std::vector<double> power_w = solve_node_powers(mesh.solve(), core.nodes(), state.flux);
+        entry.time_s = level.time_s;
+        entry.power_w = deterministic_sum(parallelism, power_w.size(), node_block_size,
+                                          [&power_w](std::size_t node) { return power_w[node]; });
+        entry.clamped_nodes = core.clamped_nodes();
+        entry.boron_change_ppm = knobs.boron_change_ppm;
+        entry.rod_bank_position = knobs.rod_bank_position;
+        result.history.push_back(std::move(entry));
+        if (level.field >= 0) {
+            const std::span<const double> flux(state.flux.data(),
+                                               static_cast<std::size_t>(state.flux.size()));
+            result.fields.push_back(TransientFields{.time_s = level.time_s,
+                                                    .power_w = mesh.sum_parts(std::move(power_w)),
+                                                    .flux = mesh.average_flux(flux)});
+        }
+    };
+    record(grid.levels.front(), {});
+
+    for (std::size_t n = 1; n < grid.levels.size(); ++n) {
+        const TimeLevel& before = grid.levels[n - 1];
+        const TimeLevel& level = grid.levels[n];
+        const StepRule rule =
+            step_rule(options, level.time_s - before.time_s, state.step_before_s, before.jump);
+        knobs = knobs_at(problem, grid.schedules, level.time_s);
+        core.set_knobs(knobs);
+        const StepProblem step =
+            make_step(core, state, rule, options.transform_exponent_limit, inverse_k, parallelism);
+        StepSolution solution = solve_step(step, core.system().layout, options, parallelism);
+        if (!solution.accepted) {
+            result.failed_step = static_cast<std::int64_t>(n);
+            result.failed_time_s = level.time_s;
+            return result;
+        }
+        if (solution.flux.minCoeff() <= 0.0) {
+            ++result.non_positive_flux_steps;
+        }
+        commit(core, step, rule, inverse_k, std::move(solution.flux), state, parallelism);
+        TransientLevel entry;
+        entry.step_s = rule.step_s;
+        entry.theta = rule.theta;
+        entry.residual = solution.residual;
+        entry.linear_iterations = solution.iterations;
+        record(level, std::move(entry));
+    }
+    result.converged = true;
+    return result;
+}
+
+} // namespace nts::kinetics

@@ -4,9 +4,10 @@
 
 #pragma once
 
-// Helpers shared by the problem input readers (problem.cpp and problem_thermal_hydraulics.cpp):
-// the location and member checks of the HDF5 tree, the scalar readers with their rules, and the
-// unit names of docs/contracts/problem_input.md. Internal to the reader; not part of the API.
+// Helpers shared by the problem input readers (problem.cpp, problem_thermal_hydraulics.cpp and
+// problem_transient.cpp): the location and member checks of the HDF5 tree, the scalar readers with
+// their rules, the unit names of docs/contracts/problem_input.md, and the bank, position and flag
+// helpers. Internal to the reader; not part of the API.
 
 #include "nts/common/units.hpp"
 #include "nts/io/hdf5_reading.hpp"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace nts::problem_detail {
@@ -326,6 +329,46 @@ inline constexpr std::string_view unit_square_metre = "m^2";
 inline constexpr std::string_view unit_w_per_m_k = "W m^-1 K^-1";
 inline constexpr std::string_view unit_w_per_m2_k = "W m^-2 K^-1";
 
+// The bank index that the group name `name` spells (§6a): decimal, with no leading zero.
+inline std::optional<std::size_t> bank_index_of(const std::string& name) {
+    if (name.empty() || (name.size() > 1 && name.front() == '0')) {
+        return std::nullopt;
+    }
+    std::size_t index = 0;
+    const char* const last = name.data() + name.size();
+    const auto [end, error] = std::from_chars(name.data(), last, index);
+    if (error != std::errc{} || end != last) {
+        return std::nullopt;
+    }
+    return index;
+}
+
+// "position (i, j, k)" of a row-major position (§3): the location of a node in a diagnostic.
+inline std::string position_entry(const ReactorDescription& reactor, std::size_t position) {
+    const std::size_t i = position % reactor.nx();
+    const std::size_t j = (position / reactor.nx()) % reactor.ny();
+    const std::size_t k = position / (reactor.nx() * reactor.ny());
+    return std::format("position ({}, {}, {})", i, j, k);
+}
+
+// A 0 or 1 integer scalar `name` of the group at `path` (§8) into `flag`. Any other value is
+// reported and leaves `flag` unchanged.
+inline void read_flag(Reporter& reporter, const H5::Group& group, const std::string& path,
+                      const std::string& name, bool& flag) {
+    if (!group.nameExists(name)) {
+        return;
+    }
+    const std::optional<std::int64_t> value = read_integer_scalar(reporter, group, path, name);
+    if (!value) {
+        return;
+    }
+    if (*value != 0 && *value != 1) {
+        reporter.add(child_location(path, name), std::format("value {} is not 0 or 1", *value));
+        return;
+    }
+    flag = *value == 1;
+}
+
 // Check 9 (§6), in problem_thermal_hydraulics.cpp: the thermal-hydraulic description of the
 // reactor document, or nullopt when it is absent or unusable (diagnosed). With `feedback` 1 the
 // description is required (§6, §8).
@@ -333,5 +376,46 @@ std::optional<ThermalHydraulicDescription>
 read_thermal_hydraulics(Reporter& reporter, const Document& reactor,
                         const GeometryUsability& geometry, const ReactorDescription& description,
                         bool feedback);
+
+// The rod banks as the schedules (§9, check 18) need them: their count (nullopt when the bank
+// groups are unusable, diagnosed at check 10) and, per bank, its maximum_step (nullopt when
+// unusable).
+struct ScheduleBanks {
+    std::optional<std::size_t> count;
+    std::vector<std::optional<double>> maximum_step;
+};
+
+// Check 17 (§8.1, §10 items 17 and 18), in problem_transient.cpp: the transient group of the
+// settings document, or nullopt when it is absent or unusable (diagnosed). A feedback 1 or a
+// kernel other than finite_difference is rejected at /settings/transient. With effective delayed
+// fractions, each composition set with delayed neutrons needs beta_effective; `library` and
+// `compositions` are nullopt when unusable, and that check is then skipped.
+std::optional<TransientOptions>
+read_transient(Reporter& reporter, const Document& settings, const SolverOptions& solver,
+               const CouplingOptions& coupling, const std::optional<NodalLibrary>& library,
+               const std::optional<std::vector<BoundComposition>>& compositions);
+
+// Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals
+// document, empty when absent or unusable (diagnosed). `transient_present` tells whether the
+// settings carry the transient group, which the schedules need. `rod_positions` are the values of
+// rod_bank_position (check 12), nullopt when unusable; they give the first position of each bank.
+KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                             const ScheduleBanks& banks,
+                             const std::optional<std::vector<double>>& rod_positions);
+
+// Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
+// the critical boron search is off and table clamps are not allowed. Each change adds to the stated
+// boron of every node (there are none with feedback 1) and must keep it within the boron axis of
+// the set of the node's own composition and not below 0 ppm.
+void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,
+                          const std::optional<NodalLibrary>& library,
+                          const std::optional<std::vector<BoundComposition>>& compositions);
+
+// The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its
+// valid states with a positive beta sum of sum(beta_effective) / sum(beta), or 1 when there is none
+// or the fractions are physical. Implemented in problem_transient.cpp.
+std::vector<double> delayed_fraction_ratios(const NodalLibrary& library,
+                                            const std::vector<BoundComposition>& compositions,
+                                            DelayedFractions fractions);
 
 } // namespace nts::problem_detail

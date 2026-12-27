@@ -146,7 +146,12 @@ SteadyState finish_steady_state(const NodalMesh& mesh,
         result.adjoint = solve_adjoint(final_system, flux, powers.volume_cm3, options, parallelism);
     }
     // §3: the results are per coarse node.
-    result.flux = mesh.average_flux(std::move(flux));
+    if (mesh.refined()) {
+        result.flux = mesh.average_flux(std::span<const double>(flux));
+        result.nodal_flux = std::move(flux);
+    } else {
+        result.flux = std::move(flux);
+    }
     result.volume_cm3 = mesh.sum_parts(std::move(powers.volume_cm3));
     result.power_w = mesh.sum_parts(std::move(powers.power_w));
     if (result.adjoint) {

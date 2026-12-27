@@ -105,15 +105,15 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Precursor integration weights
 **Concepts:** `PrecursorIntegration`
-**Comments:** 2026-11-16, orchestrator: TM §19.1 row 3, equations checked (largest relative difference 3e-12; weights sum to 1 − κ within 4e-17).
-**Reference:** Numerical quadrature of the convolution integral with a quadratic fission source, unequal steps, the eight library decay constants.
-**Tolerance:** 1e-10 relative.
+**Comments:** 2026-11-16, orchestrator: TM §19.1 row 3, equations checked (largest relative difference 3e-12; weights sum to 1 − κ within 4e-17). 2026-12-27, orchestrator: built; `tests/verification/infinite_medium_kinetics_test.cpp` passes. The reference is now a series in 1000-digit arithmetic, which needs no quadrature error estimate, over λΔt from 1e-8 to 1e3.
+**Reference:** The convolution integral of a parabolic fission source through three levels, unequal steps, by `tools/references/infinite_medium_kinetics.py`; committed as `tests/verification/infinite_medium_kinetics_reference.csv`.
+**Tolerance:** 1e-11 relative (was 1e-10 until 2026-12-27; TM §19.1 found 3e-12); the sum within 1e-15 of 1 − κ (round-off).
 
 ## Infinite-medium kinetics ramps
 **Concepts:** `Kinetics`, `ThetaMethod`, `ExponentialTransform`
-**Comments:** 2026-11-16, orchestrator: TM §19.1 row 4, equations checked: θ = 1/2 order 2.0 over 20 to 320 steps, also with the transform; θ = 1 order 1; a step change drops θ = 1/2 to order 1.
-**Reference:** Stiff ODE integration (Radau, relative tolerance 1e-11) of the two-group, eight-precursor infinite medium with the central library node's data; ramps to 0.56 dollars of reactivity in 0.5 s and 1.2 dollars in 0.1 s.
-**Tolerance:** Observed order within 0.1 of the theoretical order.
+**Comments:** 2026-11-16, orchestrator: TM §19.1 row 4, equations checked: θ = 1/2 order 2.0 over 20 to 320 steps, also with the transform; θ = 1 order 1; a step change drops θ = 1/2 to order 1. 2026-12-27, orchestrator: built with jumps added; passes. θ = 1 with the transform has order 0.79 on the upward jump at these steps and 0.95 at finer ones; the frozen criterion was measured without that combination, so only its error is judged. On the second core with 0.1 s steps the power rings by 1 to 3 % for some steps after a jump, less with shorter steps; two θ = 1 steps would damp it but double the final error.
+**Reference:** Stiff ODE integration (Radau, relative tolerance 1e-11) of a two-group infinite medium with six precursor groups near the 3.1 % fuel's data, by `tools/references/infinite_medium_kinetics.py`; boron ramps to 0.56 dollars of reactivity in 0.5 s and 1.2 dollars in 0.1 s, jumps of 0.5 and −3 dollars.
+**Tolerance:** From 160 to 640 steps, set from a prototype before the engine ran: ramps with θ = 1/2 order 2 ± 0.15, with θ = 1 order 1 ± 0.1 (1.2 dollars), the transform at least 4 times more accurate there at 320 steps; jumps order at least 0.9 and an error of at most 1e-3 at 640 steps.
 
 ## Point-kinetics equivalence
 **Concepts:** `Kinetics`, `AdjointEdits`
@@ -123,7 +123,7 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Null transient
 **Concepts:** `TransientStep`, `SteadyCoupledSolve`, `Kinetics`, `FuelRod`, `PrimaryLoop`
-**Comments:** 2026-11-16, orchestrator: TM §18.6; the first test of every transient capability. Not run.
+**Comments:** 2026-11-16, orchestrator: TM §18.6; the first test of every transient capability. Not run. 2026-12-27, orchestrator: built for the neutronics at stated node states with finite differences, on a small core with whole and divided nodes and step sizes that change, 1,000 steps: power held within 1e-8. One step of 1e5 s with θ = 1 holds it within 1e-7 (step residual 1e-10, since 1e-12 of so small a source is below round-off).
 **Reference:** The converged steady state.
 **Tolerance:** Power, temperatures, flows and precursor densities held within the steady-state tolerances for an arbitrary number of steps.
 

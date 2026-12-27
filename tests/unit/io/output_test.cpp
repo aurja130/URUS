@@ -9,6 +9,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -1888,4 +1889,109 @@ TEST(RunRecord, FileMembersMatchOutputContractWithInputPoisons) {
                                test_poisons(reactor, option))
                     .has_value());
     expect_members(file, contract_members(false, false, option));
+}
+
+TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient = nts::TransientOptions{
+        .step_end_time_s = {1.0}, .step_size_s = {0.5}, .field_time_s = {0.75}};
+    nts::kinetics::Transient transient;
+    transient.converged = true;
+    transient.history.resize(3);
+    transient.history[0].power_w = 1.0e6;
+    transient.history[1] = {.time_s = 0.5,
+                            .power_w = 1.1e6,
+                            .step_s = 0.5,
+                            .theta = 1.0,
+                            .residual = 1.0e-7,
+                            .linear_iterations = 12,
+                            .rod_bank_position = {}};
+    transient.history[2] = {.time_s = 0.75,
+                            .power_w = 1.2e6,
+                            .step_s = 0.25,
+                            .theta = 0.5,
+                            .residual = 3.0e-7,
+                            .linear_iterations = 10,
+                            .rod_bank_position = {}};
+    transient.fields.push_back(
+        nts::kinetics::TransientFields{.time_s = 0.75,
+                                       .power_w = std::vector<double>(reactor.node_count(), 2.0e6),
+                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.5)});
+    const std::vector<double> ratios{1.0, 1.0};
+    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    record.classification = nts::classify_run_with_transient(record.classification, transient);
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                  std::nullopt, std::nullopt, output)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group transient_group = h5.openGroup("transient");
+    const H5::Group history = transient_group.openGroup("history");
+    EXPECT_EQ(double_array(history, "time", 3), (std::vector<double>{0.0, 0.5, 0.75}));
+    EXPECT_EQ(int_array(history, "linear_iterations", 3), (std::vector<std::int64_t>{0, 12, 10}));
+    EXPECT_FALSE(history.nameExists("rod_bank_position"));
+    const H5::Group fields = transient_group.openGroup("fields");
+    EXPECT_EQ(double_array(fields, "time", 1), (std::vector<double>{0.75}));
+    EXPECT_EQ(dims_of(fields.openDataSet("flux")),
+              (std::vector<hsize_t>{1, 2, static_cast<hsize_t>(reactor.nz()),
+                                    static_cast<hsize_t>(reactor.ny()),
+                                    static_cast<hsize_t>(reactor.nx())}));
+
+    const H5::Group run_record = h5.openGroup("run_record");
+    const H5::Group convergence = run_record.openGroup("transient_convergence");
+    EXPECT_EQ(int_dataset(convergence, "converged"), 1);
+    EXPECT_EQ(int_dataset(convergence, "steps"), 2);
+    EXPECT_EQ(int_dataset(convergence, "linear_iterations"), 22);
+    EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_residual"), 3.0e-7);
+    EXPECT_DOUBLE_EQ(double_dataset(convergence, "smallest_step"), 0.25);
+    EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_step"), 0.5);
+    EXPECT_EQ(double_array(convergence, "delayed_fraction_ratio", 2), ratios);
+    EXPECT_EQ(int_dataset(run_record.openGroup("options").openGroup("transient"),
+                          "exponential_transform"),
+              1);
+}
+
+TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
+    nts::kinetics::Transient transient;
+    transient.failed_step = 4;
+    transient.failed_time_s = 2.5;
+    const nts::RunClassification steady =
+        nts::classify_run(converged_state(), std::nullopt, 10000, nts::ClampCounts{});
+    const nts::RunClassification result = nts::classify_run_with_transient(steady, transient);
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "not converged: time step 4 at 2.5 s");
+}
+
+TEST(RunRecord, ClassifiesTransientClampsAsStatusFourWithTheLargestStep) {
+    nts::kinetics::Transient transient;
+    transient.converged = true;
+    transient.history.resize(4);
+    transient.history[2].clamped_nodes = 5;
+    transient.history[3].clamped_nodes = 1;
+    const nts::RunClassification steady =
+        nts::classify_run(converged_state(), std::nullopt, 10000, nts::ClampCounts{});
+    const nts::RunClassification result = nts::classify_run_with_transient(steady, transient);
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
+    EXPECT_FALSE(result.valid);
+    EXPECT_EQ(result.reason, "converged with table clamps: 5 node-axis clamps in a time step");
+}
+
+TEST(RunRecord, SteadyClampsKeepTheirReasonOverTransientClamps) {
+    nts::ClampCounts clamps{};
+    clamps[0][1] = 2;
+    const nts::RunClassification steady =
+        nts::classify_run(converged_state(), std::nullopt, 10000, clamps);
+    nts::kinetics::Transient transient;
+    transient.converged = true;
+    transient.history.resize(2);
+    transient.history[1].clamped_nodes = 4;
+    const nts::RunClassification result = nts::classify_run_with_transient(steady, transient);
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
+    EXPECT_EQ(result.reason, "converged with table clamps: 2 node-axis clamps");
 }

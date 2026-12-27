@@ -690,5 +690,52 @@ pi.write_problem_input(updated, target)
         }
     }
 }
+
+// Milestone 3 plan §3 3.1: a transient from input file to output file, on a core that is not
+// BEAVRS. It starts from the critical boron search; the bank AIC goes in for 1 s, and the boron
+// falls by 20 ppm at 1.5 s.
+TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
+    const RunResult run =
+        solve("second_core", "transient",
+              "--critical-boron --bank-position AIC=100 --transient 2 0.1 "
+              "--bank-schedule AIC=0:100,1:90 --boron-schedule 0:0,1.5:0,1.5:-20");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    EXPECT_NE(run.out.find("transient converged = true, steps = 20"), std::string::npos) << run.out;
+
+    const H5::H5File file((root_ / "transient.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group transient = root.openGroup("transient");
+    const H5::Group history = transient.openGroup("history");
+    const std::vector<double> power = doubles(history, "power");
+    const std::vector<double> bank = doubles(history, "rod_bank_position"); // [level][AIC, B4C]
+    const std::vector<double> boron = doubles(history, "boron_change");
+    ASSERT_EQ(power.size(), 21U);
+    ASSERT_EQ(bank.size(), 42U);
+    EXPECT_NEAR(power[0], thermal_power_w, 1e-9 * thermal_power_w);
+    EXPECT_EQ(doubles(history, "time").back(), 2.0);
+    EXPECT_NEAR(bank[std::size_t{2} * 5], 95.0, 1e-9);
+    EXPECT_EQ(bank[std::size_t{2} * 20], 90.0);
+    EXPECT_EQ(bank[(std::size_t{2} * 20) + 1], 200.0);
+    EXPECT_EQ(boron[15], 0.0);
+    EXPECT_EQ(boron[16], -20.0);
+    for (std::size_t n = 1; n <= 15; ++n) { // the rods go in, then delayed neutrons decay
+        EXPECT_LT(power[n], power[n - 1]) << n;
+    }
+    EXPECT_GT(power[16], 1.2 * power[15]); // the prompt rise
+
+    const H5::Group fields = transient.openGroup("fields");
+    EXPECT_EQ(doubles(fields, "time"), std::vector<double>{2.0});
+    double total = 0.0;
+    for (const double node : doubles(fields, "power")) {
+        total += std::isnan(node) ? 0.0 : node; // NaN at excluded positions
+    }
+    EXPECT_NEAR(total, power.back(), 1e-12 * total);
+
+    const H5::Group convergence = root.openGroup("run_record").openGroup("transient_convergence");
+    EXPECT_EQ(scalar_int(convergence, "converged"), 1);
+    EXPECT_EQ(scalar_int(convergence, "steps"), 20);
+    EXPECT_LE(scalar_double(convergence, "largest_residual"), 1e-6);
+}
+
 } // namespace
 } // namespace nts::test

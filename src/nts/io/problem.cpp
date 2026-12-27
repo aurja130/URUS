@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -107,6 +106,16 @@ std::string_view kernel_choice_name(KernelChoice kernel) {
         return "anm";
     case KernelChoice::hybrid:
         return "hybrid";
+    }
+    std::unreachable();
+}
+
+std::string_view delayed_fractions_name(DelayedFractions fractions) {
+    switch (fractions) {
+    case DelayedFractions::effective:
+        return "effective";
+    case DelayedFractions::physical:
+        return "physical";
     }
     std::unreachable();
 }
@@ -201,7 +210,7 @@ constexpr std::array<std::string_view, 10> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
     "boron",         "system_pressure",     "inlet_temperature", "core_flow",
     "xenon_density", "samarium_density"};
-constexpr std::array<std::string_view, 34> settings_members{"kernel",
+constexpr std::array<std::string_view, 35> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -234,9 +243,10 @@ constexpr std::array<std::string_view, 34> settings_members{"kernel",
                                                             "boron_worth_estimate",
                                                             "boron_step_limit",
                                                             "boron_tolerance",
-                                                            "xenon_samarium"};
+                                                            "xenon_samarium",
+                                                            "transient"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
-constexpr std::array<std::string_view, 1> control_signals_members{"rod_bank_position"};
+constexpr std::array<std::string_view, 2> control_signals_members{"rod_bank_position", "schedules"};
 constexpr std::array<std::string_view, 8> rod_bank_members{
     "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
     "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
@@ -881,20 +891,6 @@ resolve_compositions(Reporter& reporter, const NodalLibrary& library, const std:
 }
 
 // ----- Rod banks (§6a, check 10) and control signals (§9, check 12) ---------------------------
-
-// The bank index that the group name `name` spells: decimal, with no leading zero.
-std::optional<std::size_t> bank_index_of(const std::string& name) {
-    if (name.empty() || (name.size() > 1 && name.front() == '0')) {
-        return std::nullopt;
-    }
-    std::size_t index = 0;
-    const char* const last = name.data() + name.size();
-    const auto [end, error] = std::from_chars(name.data(), last, index);
-    if (error != std::errc{} || end != last) {
-        return std::nullopt;
-    }
-    return index;
-}
 
 // An array dataset: its shape, and its values in row-major order.
 template <typename T> struct ArrayData {
@@ -1579,14 +1575,6 @@ std::string field_message(const ValueField& field, double value) {
     return std::format("{} {} is not {}", value, field.units, field.rule.text);
 }
 
-// "position (i, j, k)" of a row-major position (contract §3).
-std::string position_entry(const ReactorDescription& reactor, std::size_t position) {
-    const std::size_t i = position % reactor.nx();
-    const std::size_t j = (position / reactor.nx()) % reactor.ny();
-    const std::size_t k = position / (reactor.nx() * reactor.ny());
-    return std::format("position ({}, {}, {})", i, j, k);
-}
-
 // The values at the node positions of an array field, in node order. Each invalid one is
 // reported and clears `usable`; values at excluded positions are never read.
 std::vector<double> node_values_of_array(Reporter& reporter, const std::string& location,
@@ -2253,24 +2241,6 @@ void read_integer_options(Reporter& reporter, const H5::Group& group, const std:
     }
 }
 
-// A 0 or 1 integer scalar `name` of the group at `path` (§8) into `flag`. Any other value is
-// reported and leaves `flag` unchanged.
-void read_flag(Reporter& reporter, const H5::Group& group, const std::string& path,
-               const std::string& name, bool& flag) {
-    if (!group.nameExists(name)) {
-        return;
-    }
-    const std::optional<std::int64_t> value = read_integer_scalar(reporter, group, path, name);
-    if (!value) {
-        return;
-    }
-    if (*value != 0 && *value != 1) {
-        reporter.add(child_location(path, name), std::format("value {} is not 0 or 1", *value));
-        return;
-    }
-    flag = *value == 1;
-}
-
 // Check 8 (§8): the settings document. An absent member takes its default. The document's
 // members are checked at check 3.
 void read_settings(Reporter& reporter, const Document& settings, SolverOptions& options,
@@ -2312,6 +2282,23 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
         reporter, group, settings.root_path, "xenon_samarium",
         std::array{PoisonOption::none, PoisonOption::equilibrium, PoisonOption::input},
         poison_option_name, "none, equilibrium or input", poison);
+}
+
+// The rod banks as the schedules need them (§9): none without bank groups, and an unknown count
+// when the groups are unusable.
+ScheduleBanks schedule_banks(bool rod_banks_present, const RodBankReading& reading) {
+    ScheduleBanks banks;
+    if (!rod_banks_present) {
+        banks.count = 0;
+    } else if (reading.count > 0) {
+        banks.count = reading.count;
+    }
+    banks.maximum_step.reserve(reading.banks.size());
+    for (const RodBankRead& bank : reading.banks) {
+        banks.maximum_step.push_back(
+            bank.maximum_known ? std::optional<double>(bank.bank.maximum_step) : std::nullopt);
+    }
+    return banks;
 }
 
 } // namespace
@@ -2497,15 +2484,38 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                              compositions);
         reporter.append(albedo_reporter.take());
 
+        // Check 17 (§8.1, §10 item 17): the transient group, reported in the settings document.
+        Reporter transient_reporter(settings.file.string());
+        input.transient = read_transient(transient_reporter, settings, input.solver_options,
+                                         input.coupling_options, library, compositions);
+        reporter.append(transient_reporter.take());
+
+        // Check 18 (§9, §10 item 18): the schedules, reported in the control signals document.
+        Reporter schedule_reporter(control_file.string());
+        const bool transient_present = settings.root && settings.root->nameExists("transient");
+        input.control_signals.schedules =
+            read_schedules(schedule_reporter, control_signals, transient_present,
+                           schedule_banks(rod_banks_present, rod_reading), rod_positions);
+        if (geometry.widths && geometry.map) {
+            check_boron_schedule(schedule_reporter, control_signals, input, library, compositions);
+        }
+        reporter.append(schedule_reporter.take());
+
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());
         }
         input.document_files = {reactor.file, operating.file, control_signals.file, settings.file};
         NTS_ASSERT(library && compositions,
                    "a problem without diagnostics lacks its library or compositions");
+        std::vector<double> ratios;
+        if (input.transient) {
+            ratios = delayed_fraction_ratios(*library, *compositions,
+                                             input.transient->delayed_fractions);
+        }
         return Problem{.input = std::move(input),
                        .library = std::move(*library),
-                       .compositions = std::move(*compositions)};
+                       .compositions = std::move(*compositions),
+                       .delayed_fraction_ratio = std::move(ratios)};
     } catch (const H5::Exception& exception) {
         reporter.add("/", std::format("HDF5 error in {}: {}", exception.getFuncName(),
                                       exception.getDetailMsg()));

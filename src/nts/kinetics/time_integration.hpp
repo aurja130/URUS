@@ -29,10 +29,13 @@ struct PrecursorWeights {
 // κ = 1 and zero weights.
 [[nodiscard]] PrecursorWeights precursor_weights(double x, double step_ratio);
 
-// The delayed neutrons of one node over one step. `source_rate` holds λ_k C_k, the rate at which
-// group k emits neutrons (cm^-3 s^-1), in place of C_k: it needs no division by λ_k, so an empty
-// group (β = λ = 0) stays at 0.
-using DelayedRates = std::array<double, delayed_group_count>;
+// The precursor densities C_k of one node, cm^-3. An empty group (β = λ = 0) stays at 0.
+using PrecursorDensities = std::array<double, delayed_group_count>;
+
+// The equilibrium densities β_k ψ / λ_k (TM §11.4, initial conditions), 0 for an empty group.
+[[nodiscard]] PrecursorDensities
+equilibrium_precursors(const std::array<double, delayed_group_count>& fraction,
+                       const std::array<double, delayed_group_count>& decay, double fission_source);
 
 // The fission sources ψ = λ_0 (νΣ_f1 φ_1 + νΣ_f2 φ_2) of the two levels before the new one.
 struct PastFissionSource {
@@ -47,18 +50,24 @@ struct DelayedSource {
     double total_fraction = 0.0; // β = Σ β_k
 };
 
+// `fraction` β_k and `decay` λ_k are those of the new level; `densities` C_k^{n-1}. The weights
+// hold one entry per group, from precursor_weights with the same λ_k.
+using GroupWeights = std::array<PrecursorWeights, delayed_group_count>;
+[[nodiscard]] GroupWeights group_weights(const std::array<double, delayed_group_count>& decay,
+                                         double step_s, double step_ratio);
+
 [[nodiscard]] DelayedSource delayed_source(const std::array<double, delayed_group_count>& fraction,
                                            const std::array<double, delayed_group_count>& decay,
-                                           const DelayedRates& source_rate,
-                                           const PastFissionSource& past, double step_s,
-                                           double step_ratio);
+                                           const GroupWeights& weights,
+                                           const PrecursorDensities& densities,
+                                           const PastFissionSource& past);
 
-// TM Eq. (11.4) times λ_k: the rates λ_k C_k at the new level, with ψ^n = `fission_source`.
-[[nodiscard]] DelayedRates
-advance_delayed_rates(const std::array<double, delayed_group_count>& fraction,
-                      const std::array<double, delayed_group_count>& decay,
-                      const DelayedRates& source_rate, const PastFissionSource& past,
-                      double fission_source, double step_s, double step_ratio);
+// TM Eq. (11.4): C_k^n with ψ^n = `fission_source`.
+[[nodiscard]] PrecursorDensities
+advance_precursors(const std::array<double, delayed_group_count>& fraction,
+                   const std::array<double, delayed_group_count>& decay,
+                   const GroupWeights& weights, const PrecursorDensities& densities,
+                   const PastFissionSource& past, double fission_source);
 
 // The terms of TM Eq. (11.2) for one node and group.
 struct ThetaTerms {

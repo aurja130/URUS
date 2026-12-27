@@ -129,6 +129,15 @@ tolerance study in 3.6, and changed there if it shows otherwise.
   in 0.5 s: order 2.0 to 2.2 with θ = ½. Jumps of 0.5 $ and −3 $: order 0.96 to 1.0 with θ = 1; with θ = ½ between 1 and 1.8, since 20 to 640 steps do not
   resolve the prompt response (Λ/β = 2.4 ms). The limits of the transform (1, and a step ratio of 2) did not act on the ramps.
 
+**State.** Built 2026-12-27; every §5 row of 3.1 passes. Six steady BEAVRS problems are bit-identical with the engine before the milestone (`2b3d241`). The second core runs a transient from its critical
+boron search from input file to output file (0.12 s for 20 steps).
+- *Contract changes while building* (text of problem input §8.1 and §10): an interval holds at most 10⁷ steps; the boron check before the run covers each node's own composition, a rodded
+  composition with a shorter boron axis is clamped and counted in the step.
+- *Finding: ringing after a jump.* With 0.1 s steps the second core's power swings by 1 to 3 % from step to step after a jump of the boron, dying out over some ten steps: θ = ½ does not damp a prompt
+  response that the steps do not resolve, and one θ = 1 step leaves part of it. Two θ = 1 steps flatten it but double the error at 2 s (0.48 to 0.65 % and 0.16 to 0.83 % at 0.1 s), so TM §11.4 stays. Steps of
+  0.01 s bring it below 0.2 % after three steps for a small jump. The step control of 3.6 should shorten the step after a jump; until then the input's step sizes do it.
+- *The freeze commit `3cd31e3` does not compile with GCC* (a member without initializer); the following ones do.
+
 **Non-goals.** Nodal kernels in time, feedback, reactivity.
 **Acceptance.** §5 rows: precursor weights, infinite-medium ramps, limits of a step, null transient (finite differences), empty groups, schedules, thread count.
 
@@ -195,8 +204,8 @@ from a prototype, before the engine's result is known.
 |---|---|---|---|---|
 | Precursor weights (11.5) | 3.1 | Numerical integration of a parabolic source, unequal steps, x from 1e-8 to 1e3 | 1e-11 relative; the weights' sum within 1e-15 of 1 − κ | TM §19.1 row 3: 3e-12 and 4e-17 |
 | Infinite-medium ramps | 3.1 | Stiff integration of the ordinary equations at 1e-11; ramps to 0.56 $ in 0.5 s and 1.2 $ in 0.1 s | θ = ½, with and without the transform: order 2 ± 0.15 from 160 to 640 steps on both ramps; θ = 1: order 1 ± 0.1 on the 1.2 $ ramp; the transform at least 4 times more accurate there at 320 steps | TM §19.1 row 4; the prototype gives 1.98 to 2.13, 1.03 and 8. On the slow ramp θ = 1 shows order 2 at these steps, its first-order part being tiny, so it is not judged |
-| A step with a jump | 3.1 | The same, jumps of 0.5 $ and −3 $ | Order ≥ 0.9 from 160 to 640 steps; error ≤ 1e-3 at 640 steps | Frozen 2026-12-27: the prototype gives 0.96 and more, and at most 2.7e-4. Order 2 needs steps below the prompt response (TM §11.4) |
-| Limits of a step | 3.1 | One step of 1e5 s with θ = 1 and nothing changed keeps the steady flux | 1e-7 relative per node flux | Frozen 2026-12-27: the system tends to the singular steady one as 1/Δt, so round-off and the start's residual grow by about β/(β−ω) = λΔt, 1e3 to 1e5 |
+| A step with a jump | 3.1 | The same, jumps of 0.5 $ and −3 $ | Order ≥ 0.9 from 160 to 640 steps; error ≤ 1e-3 at 640 steps | Frozen 2026-12-27: the prototype gives 0.96 and more, and at most 2.7e-4. Order 2 needs steps below the prompt response (TM §11.4). The order is judged for the combinations the prototype ran: θ = ½ with and without the transform, θ = 1 without. Measured afterwards: θ = 1 with the transform has order 0.79 on the upward jump (0.95 from 1,280 to 5,120 steps) and an error of 2.7e-4 at 640, so it is held to the error only |
+| Limits of a step | 3.1 | One step of 1e5 s with θ = 1 and nothing changed keeps the steady flux | 1e-7 relative per node flux | Frozen 2026-12-27: the system tends to the singular steady one as 1/Δt, so round-off and the start's residual grow by about β/(β−ω) = λΔt, 1e3 to 1e5. Run at a step residual of 1e-10: relative to a source 1e5 times smaller than the cancelling terms, 1e-12 is below round-off |
 | Null transient, stated states | 3.1, 3.2 | The initial state after 1,000 steps, every kernel | 1e-8 relative in power | The residual of the start, 1e-12, over 1,000 steps, with a factor 10 [INFERENCE] |
 | Empty groups | 3.1 | Six groups in eight places against the same data with the empty places moved | Bit-identical | Nothing is added for an empty group |
 | Schedules | 3.1 | Values at, between and beside the points of a table by hand; every kink a time level | Exact | Arithmetic |

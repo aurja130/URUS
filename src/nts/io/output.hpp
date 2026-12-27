@@ -11,6 +11,7 @@
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/control_rods.hpp"
@@ -71,6 +72,14 @@ classify_run(const ConvergenceState& convergence,
              const std::optional<ConvergenceState>& adjoint_convergence,
              std::int64_t outer_iteration_limit, const ClampCounts& clamp_counts);
 
+// Output contract §2, §5c, §6: the classification of the whole run from its steady-state
+// classification `steady` (classify_run) and its transient, when there is one. The steady reasons
+// come first; then a transient not converged gives status 3 with its time step; then a clamped
+// steady state keeps its reason; then clamps in any time step of the transient give status 4.
+[[nodiscard]] RunClassification
+classify_run_with_transient(const RunClassification& steady,
+                            const std::optional<kinetics::Transient>& transient);
+
 // One input file of the run: absolute path and SHA-256 (64 lower-case hex digits); both empty
 // for an absent optional document.
 struct FileProvenance {
@@ -96,6 +105,7 @@ struct RunRecord {
     CouplingOptions coupling_options;
     CriticalBoronOptions critical_boron;              // `options/` (output contract §6)
     PoisonOption xenon_samarium = PoisonOption::none; // `options/`, `methods/poisons`
+    std::optional<TransientOptions> transient; // options/transient/ (§6); with a transient (§8.1)
 };
 
 // Output contract §5: the thermal-hydraulic results of the last coupled pass, with the layout
@@ -112,6 +122,14 @@ struct RodOutput {
     std::span<const RodBank> banks;
     std::span<const double> positions;
     const RodWeights& weights;
+};
+
+// Output contract §5c: the transient of the run and the delayed-fraction ratio of each input
+// composition (`Problem::delayed_fraction_ratio`). Present exactly when the steady state converged
+// and the input is a transient.
+struct TransientOutput {
+    const kinetics::Transient& transient;
+    std::span<const double> delayed_fraction_ratio;
 };
 
 // Output contract §5a: the cusping note of a run with partly rodded nodes; `urus` prints the same
@@ -136,6 +154,8 @@ inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {
 // `critical_boron/`); poisons is present exactly when record.xenon_samarium is not none, with
 // xenon and samarium one entry per node, and iodine and promethium one entry per node with
 // `equilibrium`, empty with `input` (output contract §5, the poison densities).
+// transient (output contract §5c) is present exactly when record.transient is set (the input is a
+// transient) and the steady state converged; then it is written with its options (§6).
 [[nodiscard]] std::expected<void, std::string>
 write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
              const SteadyState& state, std::span<const NodeState> node_states,
@@ -143,6 +163,7 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
              const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
              const std::optional<RodOutput>& rods,
              const std::optional<couple::CriticalBoronResult>& boron_search,
-             const std::optional<PoisonDensities>& poisons);
+             const std::optional<PoisonDensities>& poisons,
+             const std::optional<TransientOutput>& transient = std::nullopt);
 
 } // namespace nts

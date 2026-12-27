@@ -57,7 +57,7 @@ struct Transient {
 // sections there with the delayed-fraction ratios (Problem::delayed_fraction_ratio) and the poison
 // densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with D̂ = 0, solved by solve_inner
 // from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds already); then
-// R^n by (11.8) and the delayed rates by (11.4). A step after a jump takes θ = 1; it and
+// R^n by (11.8) and the precursors by (11.4). A step after a jump takes θ = 1; it and
 // the first step take α = 0 and the linear source. α = 0 also after a step whose size
 // differs from the one before by more than transform_step_ratio_limit. A step whose residual stays
 // above the tolerance after step_iteration_limit iterations, or with a flux entry that is not

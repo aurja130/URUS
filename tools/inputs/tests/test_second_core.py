@@ -547,3 +547,41 @@ def test_xenon_samarium_none_is_not_written(tmp_path: Path) -> None:
     problem = _read(tmp_path, "second_core", "--xenon-samarium", "none")
     assert problem.settings is not None
     assert problem.settings.xenon_samarium is None
+
+
+def test_transient_writes_the_schedules_and_turns_the_feedback_off(tmp_path: Path) -> None:
+    problem = _read(
+        tmp_path,
+        "second_core",
+        *("--transient", "2", "0.1", "--bank-position", "B4C=100"),
+        *("--bank-schedule", "B4C=0:100,1:90", "--boron-schedule", "0:0,1:0,1:-20"),
+    )
+    assert problem.settings is not None
+    assert problem.settings.coupling_options.feedback is False
+    assert problem.settings.solver_options.kernel is pi.KernelChoice.FINITE_DIFFERENCE
+    assert problem.settings.transient == pi.TransientOptions(
+        step_end_time_s=(2.0,),
+        step_size_s=(0.1,),
+        field_time_s=(2.0,),
+        delayed_fractions=pi.DelayedFractions.PHYSICAL,
+    )
+    assert problem.control_signals is not None
+    assert problem.control_signals.rod_bank_position == (200.0, 100.0)
+    assert problem.control_signals.schedules == pi.Schedules(
+        rod_banks={1: pi.KnobTable(time=(0.0, 1.0), value=(100.0, 90.0))},
+        boron_change=pi.KnobTable(time=(0.0, 1.0, 1.0), value=(0.0, 0.0, -20.0)),
+    )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ("--boron-schedule", "0:0"),
+        ("--transient", "1", "0.1", "--bank-schedule", "D=0:200"),
+        ("--transient", "1", "0.1", "--boron-schedule", "0:0:0"),
+    ],
+)
+def test_schedules_that_cannot_be_written_are_usage_errors(
+    tmp_path: Path, options: tuple[str, ...]
+) -> None:
+    assert _usage_error(tmp_path, "second_core", *options) == 2

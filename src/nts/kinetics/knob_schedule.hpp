@@ -27,12 +27,19 @@ struct TimeLevel {
     std::ptrdiff_t field = -1;
 };
 
-// The time levels of a transient (contract §8.1): level 0 at time 0, then every step end time,
-// field time and schedule time up to the end, and between two neighbours of these the fewest equal
-// steps none of which is longer than the step size in force (by more than 1e-9 of it). The last
-// level is the end of the transient; the levels are strictly increasing. Preconditions: options and
-// schedules satisfy problem input contract §8.1 and §9.
-[[nodiscard]] std::vector<TimeLevel> time_levels(const TransientOptions& options,
-                                                 const KnobSchedules& schedules);
+// The time levels of a transient and the schedules its knobs follow.
+struct TimeGrid {
+    std::vector<TimeLevel> levels;
+    // The input schedules with every time that is a level moved onto it: input times that agree
+    // within 1e-12 of the end time are one level, at the earliest of them.
+    KnobSchedules schedules;
+};
+
+// The levels (contract §8.1): level 0 at time 0, then every step end time, field time and schedule
+// time up to the end, and between two neighbours of these the fewest equal steps none of which is
+// longer than the step size in force (by more than 1e-9 of it). The last level is the end of the
+// transient; the levels are strictly increasing.
+// Preconditions: options and schedules satisfy problem input contract §8.1 and §9.
+[[nodiscard]] TimeGrid time_grid(const TransientOptions& options, const KnobSchedules& schedules);
 
 } // namespace nts::kinetics

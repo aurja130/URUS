@@ -128,6 +128,13 @@ class PoisonOption(StrEnum):
     INPUT = "input"
 
 
+class DelayedFractions(StrEnum):
+    """The delayed fractions of the transient (contract §8.1, TM §9.3)."""
+
+    EFFECTIVE = "effective"
+    PHYSICAL = "physical"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -327,6 +334,22 @@ class CriticalBoronOptions:
 
 
 @dataclass(frozen=True)
+class TransientOptions:
+    """Transient options (contract §8.1). None members are not written: the default applies."""
+
+    step_end_time_s: tuple[float, ...]  # s, strictly increasing; the last ends the transient
+    step_size_s: tuple[float, ...]  # s, the largest step up to each end time
+    field_time_s: tuple[float, ...] | None = None  # s, the times whose fields are output
+    theta: float | None = None
+    exponential_transform: bool | None = None  # written as the integer 0 or 1
+    transform_exponent_limit: float | None = None
+    transform_step_ratio_limit: float | None = None
+    step_residual_tolerance: float | None = None
+    step_iteration_limit: int | None = None
+    delayed_fractions: DelayedFractions | None = None
+
+
+@dataclass(frozen=True)
 class ReactorDocument:
     """The reactor document: geometry, boundary conditions, library, compositions (§3-§6a)."""
 
@@ -346,11 +369,32 @@ class OperatingStateDocument:
 
 
 @dataclass(frozen=True)
+class KnobTable:
+    """A schedule of one knob (contract §9): `time` in s from 0, not decreasing, and `value`.
+
+    Two points at one time are a jump; the engine rejects three. A knob is linear in time
+    between points and keeps its last value after the last one.
+    """
+
+    time: tuple[float, ...]  # s
+    value: tuple[float, ...]  # steps for a rod bank, ppm for the boron change
+
+
+@dataclass(frozen=True)
+class Schedules:
+    """The schedules group of the control signals (contract §9). A None member is not written."""
+
+    rod_banks: dict[int, KnobTable] = field(default_factory=dict)  # by bank index
+    boron_change: KnobTable | None = None  # ppm, against the steady state
+
+
+@dataclass(frozen=True)
 class ControlSignalsDocument:
-    """The control signals document (contract §9): the constant rod bank positions, in steps."""
+    """The control signals document (contract §9): rod bank positions and their schedules."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
     rod_bank_position: tuple[float, ...] | None = None  # 1, one per rod bank (contract §9)
+    schedules: Schedules | None = None  # with a transient only (contract §9)
 
 
 @dataclass(frozen=True)
@@ -363,6 +407,7 @@ class SettingsDocument:
     critical_boron_options: CriticalBoronOptions = field(default_factory=CriticalBoronOptions)
     allow_table_clamps: bool | None = None
     xenon_samarium: PoisonOption | None = None  # written as its value when given (contract §8)
+    transient: TransientOptions | None = None  # the transient group (contract §8.1)
 
 
 type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
@@ -564,6 +609,8 @@ def _fill_document(root: _Group, document: Document) -> None:
                     np.asarray(document.rod_bank_position, dtype=np.float64),
                     units="1",
                 )
+            if document.schedules is not None:
+                _write_schedules(root.create_group("schedules"), document.schedules)
 
 
 def _put(
@@ -799,6 +846,8 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
         )
     if settings.xenon_samarium is not None:
         _put(root, "xenon_samarium", settings.xenon_samarium.value, dtype=h5py.string_dtype())
+    if settings.transient is not None:
+        _write_transient(root, settings.transient)
 
 
 def _write_coupling_options(root: _Group, options: CouplingOptions) -> None:
@@ -845,6 +894,62 @@ def _write_critical_boron_options(root: _Group, options: CriticalBoronOptions) -
     ):
         if value is not None:
             _put_float(root, name, value)
+
+
+def _floats(values: Sequence[float]) -> NDArray[np.float64]:
+    return np.asarray(values, dtype=np.float64)
+
+
+def _write_transient(root: _Group, options: TransientOptions) -> None:
+    """The transient group (contract §8.1); None members are not written."""
+    group = root.create_group("transient")
+    _put_float(group, "step_end_time", _floats(options.step_end_time_s))
+    _put_float(group, "step_size", _floats(options.step_size_s))
+    if options.field_time_s is not None:
+        _put_float(group, "field_time", _floats(options.field_time_s))
+    _put_float_if(group, "theta", options.theta)
+    if options.exponential_transform is not None:
+        _put(
+            group,
+            "exponential_transform",
+            np.asarray(options.exponential_transform, dtype=np.int64),
+        )
+    _put_float_if(group, "transform_exponent_limit", options.transform_exponent_limit)
+    _put_float_if(group, "transform_step_ratio_limit", options.transform_step_ratio_limit)
+    _put_float_if(group, "step_residual_tolerance", options.step_residual_tolerance)
+    if options.step_iteration_limit is not None:
+        _put(
+            group,
+            "step_iteration_limit",
+            np.asarray(options.step_iteration_limit, dtype=np.int64),
+        )
+    if options.delayed_fractions is not None:
+        _put(
+            group,
+            "delayed_fractions",
+            options.delayed_fractions.value,
+            dtype=h5py.string_dtype(),
+        )
+
+
+def _write_schedules(root: _Group, schedules: Schedules) -> None:
+    """The schedules group (contract §9): one group per knob that changes."""
+    if schedules.rod_banks:
+        banks = root.create_group("rod_banks")
+        for index, table in schedules.rod_banks.items():
+            _write_knob(banks.create_group(str(index)), table, value_name="position", units="1")
+    if schedules.boron_change is not None:
+        _write_knob(
+            root.create_group("boron"),
+            schedules.boron_change,
+            value_name="change",
+            units="ppm",
+        )
+
+
+def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
+    _put_float(group, "time", _floats(table.time), units="s")
+    _put_float(group, value_name, _floats(table.value), units=units)
 
 
 def _check_format_version(root: _Group) -> None:
@@ -1102,9 +1207,41 @@ def _read_rod_bank(group: _Group) -> RodBank:
 
 
 def _read_control_signals(group: _Group) -> ControlSignalsDocument:
-    if "rod_bank_position" not in group:
-        return ControlSignalsDocument()
-    return ControlSignalsDocument(rod_bank_position=_float_tuple(group, "rod_bank_position"))
+    return ControlSignalsDocument(
+        rod_bank_position=(
+            _float_tuple(group, "rod_bank_position") if "rod_bank_position" in group else None
+        ),
+        schedules=(_read_schedules(_group(group, "schedules")) if "schedules" in group else None),
+    )
+
+
+def _read_schedules(group: _Group) -> Schedules:
+    banks: dict[int, KnobTable] = {}
+    if "rod_banks" in group:
+        bank_group = _group(group, "rod_banks")
+        for name in sorted(bank_group.keys(), key=int):
+            banks[int(name)] = _read_knob(_group(bank_group, name), "position")
+    boron = _read_knob(_group(group, "boron"), "change") if "boron" in group else None
+    return Schedules(rod_banks=banks, boron_change=boron)
+
+
+def _read_knob(group: _Group, value_name: str) -> KnobTable:
+    return KnobTable(time=_float_tuple(group, "time"), value=_float_tuple(group, value_name))
+
+
+def _read_transient(group: _Group) -> TransientOptions:
+    return TransientOptions(
+        step_end_time_s=_float_tuple(group, "step_end_time"),
+        step_size_s=_float_tuple(group, "step_size"),
+        field_time_s=_float_tuple(group, "field_time") if "field_time" in group else None,
+        theta=_optional_float(group, "theta"),
+        exponential_transform=_optional_flag(group, "exponential_transform"),
+        transform_exponent_limit=_optional_float(group, "transform_exponent_limit"),
+        transform_step_ratio_limit=_optional_float(group, "transform_step_ratio_limit"),
+        step_residual_tolerance=_optional_float(group, "step_residual_tolerance"),
+        step_iteration_limit=_optional_int(group, "step_iteration_limit"),
+        delayed_fractions=_optional_enum(group, "delayed_fractions", DelayedFractions),
+    )
 
 
 def _read_operating_state(root: _Group) -> OperatingState:
@@ -1204,4 +1341,5 @@ def _read_settings(group: _Group) -> SettingsDocument:
         critical_boron_options=_read_critical_boron_options(group),
         allow_table_clamps=_optional_flag(group, "allow_table_clamps"),
         xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonOption),
+        transient=(_read_transient(_group(group, "transient")) if "transient" in group else None),
     )

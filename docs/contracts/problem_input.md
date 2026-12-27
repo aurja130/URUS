@@ -427,12 +427,12 @@ is milestone 3.
 ### 8.1 Transient
 
 The optional group `transient` of the settings makes the run a **transient**: from the converged steady state at
-time 0 the engine advances the core in time (TM §11). It holds, times in s:
+time 0 the engine advances the core in time (TM §11). It holds, times in s and, as every setting, without `units`:
 
 | Dataset | Symbol | Type | Rule | Default | Source of the default |
 |---|---|---|---|---|---|
 | `step_end_time` | — | float64 `[n]`, n ≥ 1 | finite, > 0, strictly increasing; the last is the end of the transient | required | — |
-| `step_size` | Δt | float64 `[n]` | finite, > 0; the largest step until `step_end_time[i]` | required | — |
+| `step_size` | Δt | float64 `[n]` | finite, > 0; the largest step until `step_end_time[i]`; at most 10⁷ steps in an interval | required | — |
 | `field_time` | — | float64 `[m]`, m ≥ 1 | finite, > 0, strictly increasing, not after the end; the times whose fields the output holds | none | — |
 | `theta` | θ of TM Eq. (11.1) | float64 | 0.5 ≤ θ ≤ 1 | 0.5 | TM §11.8 |
 | `exponential_transform` | — | integer | 0 (off) or 1 (on, TM §11.2) | 1 | TM §11.8 |
@@ -445,7 +445,7 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s:
 - **Time levels.** Every `step_end_time`, `field_time` and schedule time (§9) up to the end is a time level. Between two such
   neighbours the steps are equal, as few as `step_size` allows.
 - **Delayed fractions.** `physical` takes the library's β_k. `effective` takes β_k of the node state times one ratio per
-  library composition: Σ_k β_eff,k / Σ_k β_k averaged over the composition's states with Σβ > 0; 1 for a composition without
+  library composition: Σ_k β_eff,k / Σ_k β_k averaged over the composition's valid states with Σβ > 0; 1 for a composition without
   delayed neutrons.
 - **Xenon and samarium** keep the densities of the steady state (TM §10.5, frozen).
 - This version provides the transient with `feedback` 0 and the kernel `finite_difference`; others are rejected (§10 item 17).
@@ -555,8 +555,9 @@ not listed. The rules checked, in this order, all of them on every run:
 18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change that takes a node's stated boron below 0 or outside
-    an axis of a set it uses, naming the point, the node with the smallest or largest boron and the bound. With the search the
-    boron is not known in advance: a node outside its tables in a time step is clamped and counted (output contract §5c).
+    the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
+    this cannot foresee, the boron after a search and a rodded composition with a shorter axis, is clamped and counted in the time
+    step (output contract §5c).
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
