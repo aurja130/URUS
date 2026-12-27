@@ -63,6 +63,7 @@ library), O6 (uniform boron first; injection with transport is milestone 4), L8 
 | Proposal 3: the adjoint with nodal kernels | The adjoint of the transposed system is partly negative for BEAVRS on the interim library (1,344 entries, the uniform state; before 2 × 2 nodes as after). It weights every reactivity of 3.3. Find the cause first; then, if it is the coupling corrections in the transposed system, propose a remedy with its rationale | Weight with the finite-difference adjoint, positive by construction but of a slightly different operator | Start of 3.3 |
 | Proposal 4: time steps | The input gives the step sizes; every kink and jump of a schedule is a time level. Automatic halving and doubling (TM §18.5) is built in 3.6 and off by default, so that refinement studies are clean | On by default | Start of 3.6 |
 | Proposal 5: the reference transient of P8 | A BEAVRS bank D withdrawal from hot zero power with feedback, 10 s, a code-path exercise until 2.8 closes | The NEACRP case C1 | Start of 3.8 |
+| Proposal 6: the precursor source after a very short step (2026-12-27, from the 3.1 review) | When a step is far longer than the one before it, take the fission source linear instead of parabolic over it, at the step ratio beyond which the transform is off (default 2). The parabola through two almost equal times multiplies the solver's error by the step ratio: a field time 1e-7 s before a step's end puts about 0.3 % error on the fastest group's delayed source at the default tolerance, 1e-9 s about 30 % [the reviewer's estimate, not measured]. One linear step keeps second order overall [OURS] | As built: the parabola always (TM Eq. (11.5)); the user avoids such times | Start of 3.2 |
 
 ### 1.3 Prerequisites
 
@@ -136,6 +137,10 @@ boron search from input file to output file (0.12 s for 20 steps).
 - *Finding: ringing after a jump.* With 0.1 s steps the second core's power swings by 1 to 3 % from step to step after a jump of the boron, dying out over some ten steps: θ = ½ does not damp a prompt
   response that the steps do not resolve, and one θ = 1 step leaves part of it. Two θ = 1 steps flatten it but double the error at 2 s (0.48 to 0.65 % and 0.16 to 0.83 % at 0.1 s), so TM §11.4 stays. Steps of
   0.01 s bring it below 0.2 % after three steps for a small jump. The step control of 3.6 should shorten the step after a jump; until then the input's step sizes do it.
+- *Review* (2026-12-27, two reviewers on `291c0dc`): no blocker. Fixed: a linked bank schedule was dropped without a diagnostic; the growth rate α gives the first guess also without the transform
+  (TM §11.2); the first position of a bank is checked whatever the other banks' positions; a stated boron outside its table is reported once; tests for rodded nodes with a delayed-fraction ratio, a jump
+  during the transient, the step-ratio limit and more refused inputs. Kept: ψ at a jump is that before it (TM §11.4, first order); a transient also runs when only the adjoint or the mode check failed, and
+  the run's status then stays that of the steady state. Open: Proposal 6.
 - *The freeze commit `3cd31e3` does not compile with GCC* (a member without initializer); the following ones do.
 
 **Non-goals.** Nodal kernels in time, feedback, reactivity.
