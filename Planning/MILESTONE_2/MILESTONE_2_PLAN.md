@@ -1167,6 +1167,50 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     - **About −10 % at the centre and +120 pcm stay unexplained, without the × 1.022 and × 1.14 on the diffusion coefficients.**
     - Proposal 6 option A needs this shift: the edge compositions must be made for the core's leakage, not the
       grid's. The full-core runs hold the edge assemblies at their true leakage and will test the 0.965 and 0.969 directly.
+  - **The core from data tallied in place, night of 2026-12-27** (`build/interim/fullplace.py`, `swap.py`, `leakfit2.py`, `selfcon.py`,
+    unreviewed). **Cause of the tilt found: cross sections and side factors made in infinite lattices, where no neutron leaks out, used
+    in a core where they do.** Source so far: one smoke run of the full-core radial model on the laptop (10 million active
+    histories, 60 inactive batches, k 1.00344 ± 0.00028, source convergence not shown), folded over the core's eight symmetries. The production
+    runs replace it; until then every number below is provisional.
+    - Self-test: with each of the 193 assemblies and each reflector node carrying the cross sections, diffusion coefficients and face
+      factors tallied in its own place, the engine returns the run: k 0 pcm, centre −0.05 %, power rms 0.03 %. The
+      balance of each node was closed on its currents. **So neither the nodal method nor the 1 × 1 mesh makes the tilt.** With the cross sections as
+      tallied, unclosed, the centre is −4.7 % and the rms 1.8 %: that is the noise floor of this run.
+    - Library data put in one kind at a time (all others in place), and all of them; every engine run converged to its default or tighter tolerances:
+
+      | Library data used for | k (pcm) | Centre | Power rms |
+      |---|---|---|---|
+      | Everything | +253 | −24.2 % | 11.6 % |
+      | Fuel cross sections | +127 | −17.1 % | 8.2 % |
+      | Fuel side factors | +106 | −8.0 % | 3.4 % |
+      | Fuel diffusion coefficients (thermal × 1.198) | +14 | −0.8 % | 0.3 % |
+      | Reflectors | −5 | +0.3 % | 0.3 % |
+
+      The reflector data are right, and the diffusion coefficients, with the × 1.198 on the thermal one, matter little.
+    - The change is not confined to the core's edge: it follows each assembly's net leakage. The A16 assemblies inside gain fast neutrons (leakage over flux −0.0018 to
+      −0.0025 per cm) and are 200 to 550 pcm less reactive than the library says; the B24-12 lose them (+0.0016) and are 180 to 700 pcm
+      more reactive, the edge C31 (+0.005) 320 to 570 pcm. Σ12 at the edge: 0.968 to 0.977 of the library's, near the 0.965 and 0.969 predicted.
+      At the reflector the side factors of the fuel are 2 to 7 % (fast) and 9 to 14 % (thermal) above the library's.
+    - Correction tried: each fuel cross section times 1 + a L1/φ1 + b L2/φ2, L the node's net leakage per volume and group, the same a and b for all assemblies
+      (10 numbers); each side factor likewise from its face's current and the node's leakage (8 numbers). Fitted to this core, so
+      the core rows are no validation:
+
+      | Data | k (pcm) | Centre | Power rms |
+      |---|---|---|---|
+      | Library | +253 | −24.2 % | 11.6 % |
+      | Cross sections corrected | +87 | −13.9 % | 6.0 % |
+      | And side factors | −62 | −3.2 % | 3.1 % |
+
+      With the leakage taken from the engine's own solution instead of the run it converges in 12 rounds and gives the same within 0.4 % at the
+      centre (the face currents of the factor term still came from the run). Slopes fitted to the reflector grid, which knows nothing of this core, agree where the
+      two leakages can be told apart (b of νΣf2 −1.71 against −1.73, of Σa2 −1.40 against −1.12); for Σ12 and Σa1 they do not, since in the
+      reflector runs the two leakages rise and fall together. Models with unlike neighbours are needed for those.
+    - References. SIMULATE-5 does this step by other means: it recomputes the homogenized cross sections and side factors in the core from a two-dimensional
+      submesh solution, because the lattice values "are based on zero net current boundary conditions" (Bahadir et al., ANFM 2009, §2.3 step 2).
+      The two-term form is the published albedo-corrected parameterized equivalence constants method (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, §2.1.2, eq. 11, after Kim, Heo,
+      Kim 2017), which fits its slopes to checkerboards of unlike assemblies. PARCS has no such step in its theory manual [search by keyword].
+    - Consequence for Proposal 6: separate edge compositions would treat the edge only and leave the inner assemblies wrong. The choice between a leakage
+      correction and a submesh solution goes to the Captain after the production runs.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
