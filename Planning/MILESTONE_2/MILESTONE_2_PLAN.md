@@ -1137,7 +1137,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     therefore not proposed as a library correction yet.** The bottom runs, free of grids at their fuel face, repeat this check when done.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
-    rule in TM §10.2, a needless copy). With one node per assembly seven BEAVRS cases (hot zero power, hot full
+    rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
     power with xenon, with finite differences too, the uniform state, with the adjoint too, the lattice) are bit-identical with the engine at `b7aeee8`
     outside the provenance and the new dataset. Hot full power with xenon converges: 638.21, 636.58 and 636.51 ppm with 1, 2 and 3.
     The adjoint of the uniform core on the interim library is not positive (1,344 entries, exit status 3), before the change as after it: open.
