@@ -1154,7 +1154,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H8 | No spacer grids over the active fuel | Unknown; the DM2 case `reference-grids` measures it | Smeared or explicit grids in the lattice model, if the case shows it matters |
 | H9 | No instrument tubes (58 in BEAVRS) | Unknown | A composition with the tube, or a correction |
 | H10 | Withdrawn rods missing from the top reflector; their tips missing from the top 1.87 cm of fuel in 53 assemblies | Unknown; the DM2 references hold them | A top reflector model with the withdrawn rod |
-| H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | Not measured | The full-core radial run |
+| H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | **2026-12-27:** 0 to 25 % barrel steel by position against 0 (flat) and 17 % (corner) in the models; OpenMC's reflector flux differs by up to 17 % (milestone 2 plan §3 2.8, Bayesian adjustment) | The full-core radial run: data for each reflector position |
 | H12 | Fresh fuel only: no burnup axis | Hot full power is compared at 25 EFPD; bias not yet computed | The `depletion` runs give the bias; a burnup axis is not planned before the simulator is finished |
 
 ### 12.3 Lessons for the campaign itself

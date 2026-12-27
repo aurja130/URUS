@@ -1039,6 +1039,26 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     reflectors, is 166 (C31) and 295 pcm (A16) too high in k with the assemblies' own data, where the flat face
     closes to −74 and −85: the corner's reflector data let too little out. About two thirds of the tilt
     has no known cause.
+  - **Bayesian adjustment of the data to the references, 2026-12-27** (the Captain's idea; a diagnosis, never a source of
+    library data; prototype `build/interim/adjust2.py`, unreviewed). Gauss-Newton with 118 multipliers: cross sections,
+    diffusion coefficients and factors per assembly class, and per reflector position. Start: lattice data with the
+    measured edge and neighbour changes. Assumed prior deviations: measured cross sections 0.2 to 0.5 %, diffusion coefficients
+    3 %, reflector cross sections 2 to 3 %, matrix 3 to 10 %. Fitted to k, assembly power and both fluxes, all rods out.
+    - Fitted: k 0 pcm, power rms 8.1 → 0.4 %. The rodded core, not fitted: k +238 → +1 pcm, centre −19.4 → −4.7 %,
+      power rms 8.9 → 1.5 %.
+    - Inner assemblies alone cannot do it: k stays +253 pcm.
+    - The solution is not unique: edge assemblies alone, or the reflector alone, also bring power to about 1 %. With one data set
+      for all flat and one for all corner positions the reflector fluxes stay 4 % off; by position they fit to about 1 %.
+    - The largest shifts agree with geometry the adjustment does not know. The reflector models stand at (8,0) and (6,6),
+      in pitches from the centre:
+
+      | Position | Barrel steel in the node | In the model used | Adjustment of Σ12 | of Σa2 |
+      |---|---|---|---|---|
+      | (8,3) flat, last | 24 % | 0 | −6 % | +6 % |
+      | (7,5) step | 25 % | 0 | −11 % | +4 % |
+      | (7,4) corner beside the flat | 0 | 17 % | +8 % | −8 % |
+
+      So one flat-face and one corner set cannot serve every position (hole H11).
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
