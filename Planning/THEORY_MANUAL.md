@@ -1491,6 +1491,8 @@ how; this project fixes the rest.
   the thermal power by (3.10) with the cross sections it was computed with; $\Sigma_{fg}$,
   $\sigma^X_{ag}$ and $\gamma$ are those same cross sections' (interpolated at the node state
   and mixed in a rodded node, §8.2); the decay constants are the library's.
+- *Divided nodes.* With $m\times m$ nodes per assembly (§3.2) (10.3) is evaluated once per assembly
+  node, at its volume-averaged flux; it is not the mean of the densities of the parts.
 - *Nodes without fission.* Where $\Sigma_{f1}=\Sigma_{f2}=0$ (a reflector) every density is
   0: $\mathcal F=0$ gives $N_I=N_\text{Xe}=N_\text{Pm}=0$, and $N_\text{Sm}$, which (10.3)
   leaves at $0/a_\text{Sm}$ or $0/0$, is set to the limit of a node no promethium reaches.

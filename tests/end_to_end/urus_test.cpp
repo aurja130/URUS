@@ -557,6 +557,51 @@ TEST_F(UrusEndToEnd, NodalLineWithTheDefaultHybridKernelConvergesWithoutSkips) {
     EXPECT_EQ(scalar_int(convergence, "skipped_face_updates"), 0);
 }
 
+// Writes nodes_per_assembly = `value` into the geometry group of the problem file at `path`.
+void set_nodes_per_assembly(const fs::path& path, std::int64_t value) {
+    const H5::H5File file(path.string(), H5F_ACC_RDWR);
+    const H5::Group geometry = file.openGroup("reactor/geometry");
+    const H5::DataSet dataset = geometry.createDataSet(
+        "nodes_per_assembly", H5::PredType::NATIVE_INT64, H5::DataSpace(H5S_SCALAR));
+    dataset.write(&value, H5::PredType::NATIVE_INT64);
+}
+
+// Problem input §3 with two parts per coarse node: the solve runs on the divided mesh, the output
+// keeps the coarse shape of the input, and the run record names the division.
+TEST_F(UrusEndToEnd, DividedNodesSolveAndKeepTheCoarseOutputShape) {
+    const std::string input = write_case("valid");
+    set_nodes_per_assembly(root_ / input, 2);
+    const RunResult run = run_urus(std::format("{} -o divided.h5", shell_quote(input)), "divided");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "divided.h5"));
+
+    const H5::H5File file((root_ / "divided.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    expect_solution(root);
+    EXPECT_EQ(scalar_int(root.openGroup("run_record").openGroup("methods"), "nodes_per_assembly"),
+              2);
+}
+
+// nodes_per_assembly 1 is the coarse mesh itself: the eigenvalue and the flux are bit for bit those
+// of the input without the dataset.
+TEST_F(UrusEndToEnd, SinglePartDivisionIsTheCoarseMeshBitForBit) {
+    const std::string input = write_case("valid");
+    const RunResult plain = run_urus(std::format("{} -o plain.h5", shell_quote(input)), "plain");
+    ASSERT_EQ(plain.status, status_ok) << plain.err;
+    set_nodes_per_assembly(root_ / input, 1);
+    const RunResult single = run_urus(std::format("{} -o single.h5", shell_quote(input)), "single");
+    ASSERT_EQ(single.status, status_ok) << single.err;
+
+    const H5::H5File plain_file((root_ / "plain.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File single_file((root_ / "single.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group plain_root = plain_file.openGroup("/");
+    const H5::Group single_root = single_file.openGroup("/");
+    EXPECT_EQ(scalar_double(plain_root.openGroup("eigenvalue"), "k_eff"),
+              scalar_double(single_root.openGroup("eigenvalue"), "k_eff"));
+    EXPECT_EQ(doubles(plain_root.openGroup("fields"), "flux"),
+              doubles(single_root.openGroup("fields"), "flux"));
+}
+
 TEST_F(UrusEndToEnd, AdjointSolvesTheTransposedSystemAndWritesItsMembers) {
     const std::string input = write_case("adjoint");
     const RunResult run = run_urus(std::format("{} -o adjoint.h5", shell_quote(input)), "adjoint");

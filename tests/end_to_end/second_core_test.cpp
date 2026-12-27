@@ -364,6 +364,40 @@ TEST_F(SecondCoreEndToEnd, ConvergesAtProductionTolerances) {
     EXPECT_NEAR(total, thermal_power_w, 1e-10 * thermal_power_w);
 }
 
+TEST_F(SecondCoreEndToEnd, VerificationCoreConvergesOnTheDividedMesh) {
+    // Problem input contract §3: coupled passes with the nodal kernel on 2 x 2 nodes per position.
+    // The coolant takes the power summed over the parts, and every field keeps the input's shape.
+    const std::string input = write_second_core("verification_core", "");
+    const RunResult whole = run_urus(std::format("{} -o whole.h5", shell_quote(input)), "whole");
+    ASSERT_EQ(whole.status, status_ok) << whole.err;
+    {
+        const H5::H5File file((root_ / input).string(), H5F_ACC_RDWR);
+        const std::int64_t two = 2;
+        file.openGroup("reactor/geometry")
+            .createDataSet("nodes_per_assembly", H5::PredType::NATIVE_INT64,
+                           H5::DataSpace(H5S_SCALAR))
+            .write(&two, H5::PredType::NATIVE_INT64);
+    }
+    const RunResult divided =
+        run_urus(std::format("{} -o divided.h5", shell_quote(input)), "divided");
+    ASSERT_EQ(divided.status, status_ok) << divided.err;
+
+    const H5::H5File whole_file((root_ / "whole.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File divided_file((root_ / "divided.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = divided_file.openGroup("/");
+    EXPECT_EQ(doubles(root.openGroup("fields"), "flux").size(),
+              doubles(whole_file.openGroup("fields"), "flux").size());
+    EXPECT_LE(std::abs(scalar_double(root.openGroup("thermal_hydraulics/energy_balance"),
+                                     "relative_imbalance")),
+              energy_balance_tolerance);
+    // The division moves k by the mesh error: more than the convergence tolerance of 5e-6, less
+    // than 1 %, far below what a lost or doubled part of the source would do.
+    const double difference = std::abs(scalar_double(root.openGroup("eigenvalue"), "k_eff") -
+                                       scalar_double(whole_file.openGroup("eigenvalue"), "k_eff"));
+    EXPECT_GT(difference, 1e-5);
+    EXPECT_LT(difference, 1e-2);
+}
+
 TEST_F(SecondCoreEndToEnd, ThermalHydraulicFailureExitsFive) {
     // Output contract §2, status 5: a coupled pass whose sub-solve fails (here the power of the
     // verification core is raised until a water state leaves the envelope) ends the run with no

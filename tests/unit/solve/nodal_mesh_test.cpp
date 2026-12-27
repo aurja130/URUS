@@ -139,13 +139,12 @@ TEST(NodalMesh, PowersAreSummedAndFluxesAveragedOverTheParts) {
     EXPECT_DOUBLE_EQ(averaged[3], 112.5);
 }
 
-// Without factors a divided node is two smaller nodes: the results equal those of the same core
-// written with the divided widths and map.
+// Without factors a divided node is so many smaller nodes: the results, the adjoint flux averaged
+// over the parts included, equal those of the same core written with the divided widths and map.
 TEST(NodalMesh, EqualsTheSameCoreDividedByHand) {
     for (const HeterogeneousGrid& grid : heterogeneous_grids()) {
         SCOPED_TRACE(grid.name);
         const std::size_t m = 2;
-        ReactorDescription by_hand = grid.reactor;
         const auto halves = [](const std::vector<double>& widths) {
             std::vector<double> half;
             for (const double width : widths) {
@@ -171,11 +170,13 @@ TEST(NodalMesh, EqualsTheSameCoreDividedByHand) {
             parent.push_back(static_cast<std::size_t>(node));
             xs.push_back(grid.xs[parent.back()]);
         }
-        by_hand = make_reactor(halves(grid.reactor.width_x_cm), halves(grid.reactor.width_y_cm),
-                               grid.reactor.width_z_cm, grid.reactor.bounding_faces,
-                               grid.reactor.exterior, excluded);
-        const SteadyState divided = solve(grid.reactor, grid.xs, verification_options(), m);
-        const SteadyState expected = solve(by_hand, xs, verification_options(), 1);
+        const ReactorDescription by_hand = make_reactor(
+            halves(grid.reactor.width_x_cm), halves(grid.reactor.width_y_cm),
+            grid.reactor.width_z_cm, grid.reactor.bounding_faces, grid.reactor.exterior, excluded);
+        SolverOptions options = verification_options();
+        options.adjoint = true;
+        const SteadyState divided = solve(grid.reactor, grid.xs, options, m);
+        const SteadyState expected = solve(by_hand, xs, options, 1);
         EXPECT_NEAR(divided.k_eff, expected.k_eff, 1.0e-10);
         std::vector<double> power_w(grid.reactor.node_count(), 0.0);
         for (std::size_t node = 0; node < parent.size(); ++node) {
@@ -184,6 +185,20 @@ TEST(NodalMesh, EqualsTheSameCoreDividedByHand) {
         ASSERT_EQ(divided.power_w.size(), power_w.size());
         for (std::size_t node = 0; node < power_w.size(); ++node) {
             EXPECT_NEAR(divided.power_w[node], power_w[node], 1.0e-7 * thermal_power_w);
+        }
+        if (!divided.adjoint || !expected.adjoint) {
+            FAIL() << "a solve gave no adjoint";
+        }
+        std::vector<double> adjoint(divided.adjoint->flux.size(), 0.0);
+        for (std::size_t part = 0; part < parent.size(); ++part) {
+            const double share = expected.volume_cm3[part] / divided.volume_cm3[parent[part]];
+            for (std::size_t group = 0; group < energy_group_count; ++group) {
+                adjoint[(parent[part] * energy_group_count) + group] +=
+                    share * expected.adjoint->flux[(part * energy_group_count) + group];
+            }
+        }
+        for (std::size_t index = 0; index < adjoint.size(); ++index) {
+            EXPECT_NEAR(divided.adjoint->flux[index], adjoint[index], 1.0e-7 * adjoint[index]);
         }
     }
 }

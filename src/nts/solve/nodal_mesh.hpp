@@ -50,8 +50,10 @@ public:
     [[nodiscard]] std::vector<double> sum_parts(std::vector<double> solve_values) const;
 
     // Per coarse node and group (unknown_index layout): the solve flux averaged over the volumes
-    // of its solve nodes (§3: fluxes are volume-averaged). m = 1: `solve_flux` itself, moved.
-    [[nodiscard]] std::vector<double> average_flux(std::vector<double> solve_flux) const;
+    // of its solve nodes (§3: fluxes are volume-averaged). m = 1: a copy of `solve_flux`.
+    [[nodiscard]] std::vector<double> average_flux(std::span<const double> solve_flux) const;
+    // The same of a flux no longer needed; m = 1: `solve_flux` itself, moved.
+    [[nodiscard]] std::vector<double> average_flux(std::vector<double>&& solve_flux) const;
 
 private:
     const ReactorDescription* coarse_;

@@ -261,8 +261,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         if (equilibrium) {
             // §3: the poison update works per coarse node, on the flux averaged over its solve
             // nodes.
-            const std::vector<double> coarse_flux =
-                mesh.average_flux(std::vector<double>(flux.begin(), flux.end()));
+            const std::vector<double> coarse_flux = mesh.average_flux(flux);
             poison_record =
                 scaled_poison_update(problem, cross_sections.nodes, coarse_flux, powers.scale,
                                      /*applied=*/!range_end_stop, *poisons);

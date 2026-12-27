@@ -46,8 +46,7 @@ PoisonUpdateRecord equilibrium_update(const NodalMesh& mesh, const DecayChains& 
     const double scale =
         node_powers(mesh.solve(), solve_nodes, solve_flux, thermal_power_w, parallelism).scale;
     // §3: the poison update works per coarse node, on the flux averaged over its solve nodes.
-    std::vector<double> absolute_flux =
-        mesh.average_flux(std::vector<double>(solve_flux.begin(), solve_flux.end()));
+    std::vector<double> absolute_flux = mesh.average_flux(solve_flux);
     for (double& value : absolute_flux) {
         value *= scale;
     }

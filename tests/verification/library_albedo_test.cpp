@@ -207,6 +207,30 @@ TEST(LibraryAlbedo, AConstantLibraryAlbedoIsTheInputAlbedoBitForBit) {
     }
 }
 
+// The same identity on the nodal mesh of two parts per coarse node (problem input §3): the
+// library albedo of a node reaches its outer faces unchanged, so the solves agree bit for bit.
+TEST(LibraryAlbedo, AConstantLibraryAlbedoIsTheInputAlbedoBitForBitOnTheDividedMesh) {
+    for (const KernelChoice kernel : kernels) {
+        SCOPED_TRACE(nts::kernel_choice_name(kernel));
+        Problem library_problem =
+            make_problem(constant_law, boundary(BoundaryKind::library), kernel);
+        Problem stated_problem = make_problem(
+            constant_law, boundary(BoundaryKind::albedo, constant_law.constant), kernel);
+        library_problem.input.reactor.nodes_per_assembly = 2;
+        stated_problem.input.reactor.nodes_per_assembly = 2;
+        const SteadyState library = solve(library_problem);
+        const SteadyState stated = solve(stated_problem);
+        ASSERT_TRUE(library.convergence.converged);
+        if (!library.adjoint || !stated.adjoint) {
+            FAIL() << "a solve gave no adjoint";
+        }
+        EXPECT_EQ(library.k_eff, stated.k_eff);
+        EXPECT_EQ(library.flux, stated.flux);
+        EXPECT_EQ(library.adjoint->k_eff, stated.adjoint->k_eff);
+        EXPECT_EQ(library.adjoint->flux, stated.adjoint->flux);
+    }
+}
+
 TEST(LibraryAlbedo, AStateDependentAlbedoIsTheInputAlbedoAtTheNodeState) {
     const Albedo expected = state_law.at(density_kg_m3, boron_ppm);
     for (const KernelChoice kernel : kernels) {

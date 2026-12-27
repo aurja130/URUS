@@ -1114,6 +1114,38 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     With bank D in, both as measured: +95 pcm, −11.3 %, 4.9 %. The core reacts strongly: 1 % of the fast coefficient moves
     the centre by about 1.5 %. The fitted 9 to 10 % is not measured anywhere and is not to be used; it shows how small the missing
     piece is. Why the P1 value is low is open.
+  - **The same coefficient measured along z, 2026-12-27** (`build/interim/daxial.py`, unreviewed): **the fast in-scatter P1 value
+    is right there, so the 2 % above is not a general error of it.** In the top-reflector runs two fuel nodes of one
+    composition share the face at 382.6 cm. The fuel is uniform along z, so no face factor and no sideways leakage enter. Each
+    node takes its own tallied cross sections, the fission source from its balance. 148 finished grid runs (138 A16, 10 C31), none failed:
+
+    | Over in-scatter P1 | Along z | Radially, corner runs |
+    |---|---|---|
+    | Fast, A16 | 1.0007 ± 0.0008 | 1.0187 ± 0.0003 |
+    | Fast, C31 | 1.0025 ± 0.0028 | 1.0215 ± 0.0003 |
+    | Fast, 0.5 → 1.01 g/cm³ | 1.007 → 0.989 | 1.014 → 1.029 |
+    | Thermal, A16 | 1.086 ± 0.006 | 1.171 ± 0.002 |
+
+    The ± are tally noise. The method's own error is larger: each node alone, against the flux tallied at the face, gives 0.984 (lower) and
+    1.011 (upper), so about 1.5 % for the fast value; 1.19 and 1.01 for the thermal one, so 10 %. The lower node holds 2 cm of spacer grid
+    and its cross sections drift along z. With lattice cross sections in place of the nodes' own the result was 0.977: the method needs the
+    nodes' own data. On an exact made-up slab it returns the coefficient put in.
+    Meaning: the corner runs' excess belongs to the radial direction or to their assumption that two equal
+    assemblies in different spectra have equal face factors. With the P1 values the fast homogeneous flux jumps by 1.8 % (A16) and 1.7 % (C31) of the
+    node average at that face, so a factor difference of that size would do the same as the raised coefficient. The two cannot be
+    told apart in the corner runs; the full-core runs, with currents at every face, can test them. **The × 1.022 is
+    therefore not proposed as a library correction yet.** The bottom runs, free of grids at their fuel face, repeat this check when done.
+  - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
+    blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
+    rule in TM §10.2, a needless copy). With one node per assembly seven BEAVRS cases (hot zero power, hot full
+    power with xenon, with finite differences too, the uniform state, with the adjoint too, the lattice) are bit-identical with the engine at `b7aeee8`
+    outside the provenance and the new dataset. Hot full power with xenon converges: 638.21, 636.58 and 636.51 ppm with 1, 2 and 3.
+    The adjoint of the uniform core on the interim library is not positive (1,344 entries, exit status 3), before the change as after it: open.
+
+    Interim reflector library, all 26 runs converged on both meshes, uncorrected data, not a validation: 14 of 18 rows pass with 2 × 2, 12 with 1 × 1.
+    Still failing: bank A 262 (548 pcm), bank SE 248 (461), all banks 5,352 (6,042), temperature coefficient with D in −5.08 (−2.75 pcm/°F).
+    Against DM2 (not judged, the reference misses its own precision check): k +345 → +298 pcm and +377 → +334 with D in; assembly
+    power rms relative to each assembly 11.0 → 10.0 % and 12.2 → 11.2 %.
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 

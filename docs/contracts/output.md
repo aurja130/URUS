@@ -209,7 +209,8 @@ eigenvalue deviation on standard output after the eigenvalue.
 
 and the groups below.
 
-**`convergence/`**, the convergence state of the eigenvalue solve (TM §4.4–§4.6):
+**`convergence/`**, the convergence state of the eigenvalue solve (TM §4.4–§4.6), over the nodes and faces of the
+nodal mesh (problem input contract §3):
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|

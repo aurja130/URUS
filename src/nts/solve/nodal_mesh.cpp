@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nts {
@@ -131,12 +132,19 @@ std::vector<double> NodalMesh::sum_parts(std::vector<double> solve_values) const
     return sums;
 }
 
-std::vector<double> NodalMesh::average_flux(std::vector<double> solve_flux) const {
+std::vector<double> NodalMesh::average_flux(std::vector<double>&& solve_flux) const {
+    if (!refined()) {
+        return std::move(solve_flux);
+    }
+    return average_flux(std::span<const double>(solve_flux));
+}
+
+std::vector<double> NodalMesh::average_flux(std::span<const double> solve_flux) const {
     NTS_ASSERT(solve_flux.size() ==
                    energy_group_count * (refined() ? parent_.size() : coarse_->node_count()),
                "the solve flux is in unknown_index layout over the solve nodes");
     if (!refined()) {
-        return solve_flux;
+        return {solve_flux.begin(), solve_flux.end()};
     }
     const std::size_t coarse_count = coarse_->node_count();
     std::vector<double> flux(energy_group_count * coarse_count, 0.0);

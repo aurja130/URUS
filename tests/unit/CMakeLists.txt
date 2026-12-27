@@ -17,6 +17,7 @@ add_executable(nts_unit_tests
     couple/coupled_steady_state_test.cpp
     couple/critical_boron_test.cpp
     couple/field_exchange_test.cpp
+    couple/stated_steady_state_test.cpp
     io/library_fixture.cpp
     io/nodal_library_test.cpp
     io/output_test.cpp

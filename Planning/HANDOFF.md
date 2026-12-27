@@ -67,18 +67,17 @@ input tools and tests; committed together with this file.
 
 - Done: builds in dev-clang and release-gcc; 269 affected C++ tests and 283 tests of `tools/inputs` pass; ruff, format and basedpyright
   clean. BEAVRS uniform with 1, 2, 3: 1.003225, 1.002749, 1.002722. Hot zero power (feedback, rods, boron search) converges with 2.
-- **Not done:** review; bit identity of m = 1 against the engine before the change; a run with equilibrium xenon (hot full power) and
-  m = 2; the physics suite; the local CI (`--changed-since 0c9d213`); `tools/comparisons/beavrs_plant.py` has no option for it;
-  the output does not record m; theory manual; a concept node of its own, if it deserves one.
+- Since then: reviewed and approved, notes corrected; bit identity, xenon with 2 × 2, the output record and the option of `beavrs_plant.py`
+  done (milestone 2 plan §3, "Nodes per assembly in the engine"). The gate is recorded in `CURRENT_PROJECT_STATE.md` §3.
 - A worker wrote the engine part and left it untested; its one bug found (the `--kernel` option ignored) is fixed and tested.
 
 ## Next steps
 
-1. Restart the watchers.
-2. Finish `nodes_per_assembly` as listed, then use 2 × 2 in the BEAVRS comparisons.
-3. Bring the Captain the measured diffusion coefficients as a library correction (it changes how data are made, so it needs her
-   approval), with a bound on the method's error. First check it on another geometry than the corner runs, and on the rodded and
-   absorber assemblies, which the grid does not hold.
+1. Done 2026-12-27: the watchers restarted (they belong to the session of that afternoon), `nodes_per_assembly` finished.
+2. Use 2 × 2 in the BEAVRS comparisons (`beavrs_plant --nodes-per-assembly 2`).
+3. The measured diffusion coefficients do **not** go to the Captain as a library correction yet: along z the fast P1 value is right
+   (milestone 2 plan §3). Repeat with the bottom runs when done (`daxial.py`), then decide coefficient against face factor
+   with the full-core runs.
 4. When the full-core runs end: from the net currents at every assembly face, measure the diffusion coefficients and factors in
    place, make reflector data by position, and find which assemblies leak too little. The runs are at 600 K fuel, the grid at 900 K.
 5. A cheap test still open: the assembly data are for infinite lattices, not for a critical spectrum (hole H17).
