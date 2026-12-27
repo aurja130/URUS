@@ -5,8 +5,14 @@
 #include "nts/solve/nodal_mesh.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/xs/cross_section_model.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 namespace nts {
 namespace {

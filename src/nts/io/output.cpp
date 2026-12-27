@@ -487,13 +487,15 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
 }
 
 // Output contract §6, methods/; adjoint_iteration is present exactly when an adjoint was solved.
-void write_methods(const H5::Group& run_record, const RunRecord& record) {
+void write_methods(const H5::Group& run_record, const RunRecord& record,
+                   std::size_t nodes_per_assembly) {
     const SolverOptions& options = record.options;
     const WielandtShiftRule rule = options.wielandt_shift_rule;
     const H5::Group group = run_record.createGroup("methods");
     write_scalar_string(group, "kernel", kernel_choice_name(options.kernel));
     write_scalar_string(group, "transverse_leakage",
                         transverse_leakage_name(options.transverse_leakage));
+    write_scalar_int(group, "nodes_per_assembly", static_cast<std::int64_t>(nodes_per_assembly));
     write_scalar_string(group, "eigenvalue_iteration", eigenvalue_iteration_method(rule));
     write_scalar_string(group, "linear_solver", linear_solver_method);
     write_scalar_string(group, "preconditioner", preconditioner_method);
@@ -681,6 +683,7 @@ void write_critical_boron(const H5::H5File& file, const couple::CriticalBoronRes
 
 // Output contract §6.
 void write_run_record(const H5::H5File& file, const RunRecord& record,
+                      std::size_t nodes_per_assembly,
                       const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
                       const std::optional<RodOutput>& rods) {
     const H5::Group group = file.createGroup("run_record");
@@ -703,7 +706,7 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     }
     write_table_clamps(group, record.clamp_counts);
     write_options(group, record);
-    write_methods(group, record);
+    write_methods(group, record, nodes_per_assembly);
     if (rods) {
         write_scalar_string(group.openGroup("methods"), "rod_mixing", rod_mixing_method);
     }
@@ -887,7 +890,7 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         if (poisons) {
             write_poison_densities(output, reactor, record.xenon_samarium, *poisons);
         }
-        write_run_record(output, record, thermal_hydraulics, rods);
+        write_run_record(output, record, reactor.nodes_per_assembly, thermal_hydraulics, rods);
         output.close();
         std::filesystem::rename(temporary, file);
     } catch (const H5::Exception& exception) {

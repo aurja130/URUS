@@ -609,6 +609,7 @@ Members contract_members(bool with_adjoint, bool feedback,
     }
     add_member(table, "/run_record/methods/coupling", "dataset", "utf8");
     add_member(table, "/run_record/methods/poisons", "dataset", "utf8");
+    add_member(table, "/run_record/methods/nodes_per_assembly", "dataset", "int64");
     if (feedback) {
         add_member(table, "/run_record/methods/inlet_flow_split", "dataset", "utf8");
     }
@@ -880,6 +881,23 @@ TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
     const H5::Group run_record = h5.openGroup("run_record");
     EXPECT_EQ(string_dataset(run_record.openGroup("options"), "transverse_leakage"), "flat");
     EXPECT_EQ(string_dataset(run_record.openGroup("methods"), "transverse_leakage"), "flat");
+}
+
+// The fields have the same shape on every nodal mesh, so only this dataset tells which was solved.
+TEST(RunRecord, WritesTheNodesPerAssembly) {
+    nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const nts::RunRecord record = test_record(state, {});
+    const TestDirectory scratch;
+    for (const std::size_t m : {1U, 3U}) {
+        reactor.nodes_per_assembly = m;
+        const std::filesystem::path file = scratch.path() / "output.h5";
+        ASSERT_TRUE(write_test(file, reactor, state, record).has_value());
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        EXPECT_EQ(
+            int_dataset(h5.openGroup("run_record").openGroup("methods"), "nodes_per_assembly"),
+            static_cast<std::int64_t>(m));
+    }
 }
 
 TEST(RunRecord, WritesParcsShiftRuleToOptionsAndMethods) {

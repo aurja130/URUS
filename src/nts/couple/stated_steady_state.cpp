@@ -18,7 +18,6 @@
 #include "nts/xs/poisons.hpp"
 
 #include <array>
-#include <cstddef>
 #include <optional>
 #include <span>
 #include <utility>

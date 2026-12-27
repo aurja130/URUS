@@ -12,6 +12,7 @@
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/nodal_mesh.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <cstddef>

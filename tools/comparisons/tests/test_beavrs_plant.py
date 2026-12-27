@@ -222,6 +222,25 @@ def test_a_reference_at_another_state_is_rejected(tmp_path: Path) -> None:
         plant.reference_rows(campaign, tmp_path / "reference.h5")
 
 
+def test_every_run_takes_the_nodes_per_assembly_of_the_campaign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written: dict[str, int] = {}
+
+    def record(directory: Path, library: Path, case: core.CoreCase) -> None:
+        written[directory.name] = case.nodes_per_assembly
+
+    def solved(_campaign: plant.Campaign, name: str) -> plant.RunState:
+        return _state(name)
+
+    monkeypatch.setattr(core, "write_case", record)
+    monkeypatch.setattr(plant.Campaign, "_solve", solved)
+    campaign = plant.Campaign(Path("urus"), Path("library.h5"), tmp_path, 1, 1, 2)
+    campaign.run(plant.reference_cases() | plant.boron_cases())
+    assert set(written) == set(campaign.states)
+    assert set(written.values()) == {2}
+
+
 def test_the_report_names_an_exercise_and_every_run() -> None:
     row = plant.Row("boron", "critical boron", "ppm", 1000.0, 975.0, 50.0, ("a",))
     states = {"a": _state("a")}

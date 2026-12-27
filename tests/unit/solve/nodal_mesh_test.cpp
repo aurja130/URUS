@@ -6,6 +6,7 @@
 // coarse node carries, and that solving on it gives the results per coarse node.
 
 #include "nts/common/parallel.hpp"
+#include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -15,7 +16,7 @@
 
 #include <array>
 #include <cstddef>
-#include <utility>
+#include <cstdint>
 #include <vector>
 
 #include "core_fixture.hpp"
@@ -228,7 +229,7 @@ TEST(NodalMesh, SlabWithFactorsDoesNotDependOnTheDivision) {
 }
 
 TEST(NodalMesh, DividedCoreWithFactorsConvergesAndKeepsThePower) {
-    NodeCrossSections fuel = tagged_fuel();
+    const NodeCrossSections fuel = tagged_fuel();
     NodeCrossSections reflector = example_reflector();
     factor(reflector, Face::x_minus, 1) = 0.6;
     factor(reflector, Face::y_minus, 1) = 0.6;
@@ -249,7 +250,9 @@ TEST(NodalMesh, DividedCoreWithFactorsConvergesAndKeepsThePower) {
         EXPECT_DOUBLE_EQ(two.volume_cm3[node], 8000.0);
     }
     EXPECT_NEAR(total_w, thermal_power_w, 1.0e-12 * thermal_power_w);
-    ASSERT_TRUE(two.adjoint.has_value());
+    if (!two.adjoint) {
+        FAIL() << "no adjoint";
+    }
     EXPECT_EQ(two.adjoint->flux.size(), energy_group_count * xs.size());
     EXPECT_NEAR(two.adjoint->k_eff, two.k_eff, 1.0e-9);
 }

@@ -242,6 +242,14 @@ current leaves the node; at face $u-$ a positive current enters it.
 The balance is exact. All the approximation is in the relation between the face currents and
 the node-average fluxes, which §4 and §5 supply.
 
+**Nodal mesh [OURS].** The equations hold for any box-shaped node. The engine takes a node of the
+input, one assembly wide, whole or divided into $m\times m$ equal nodes in x and y (problem input
+contract §3). The parts share the cross sections, the coolant channel and the fuel rod of the
+assembly. The discontinuity factors (5.28) and the factor matrix (5.29) belong to the assembly's
+faces, so they act on its outline only; between its parts the homogeneous flux is continuous,
+$f=1$ and $F_{21}=0$. In one dimension the analytic kernel (§5.5) is exact and the division changes
+nothing; in the core it reduces the error of the quadratic transverse leakage (§5.2).
+
 ### 3.3 Power and flux normalization [PARCS]
 
 The fission power of a node is

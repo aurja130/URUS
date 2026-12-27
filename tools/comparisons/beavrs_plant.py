@@ -22,8 +22,8 @@ production library.
 
 CLI: `python3 -m tools.comparisons.beavrs_plant --library <file> --urus <program>
 --output-dir <dir> [--sections S ...] [--reference <file>] [--burnup-bias RHO SIGMA]
-[--jobs N] [--threads N] [--validation]`. Exit status 0 only when every run is valid and every row
-passes or is only reported; 1 otherwise.
+[--jobs N] [--threads N] [--nodes-per-assembly M] [--validation]`. Exit status 0 only when every
+run is valid and every row passes or is only reported; 1 otherwise.
 """
 
 from __future__ import annotations
@@ -128,12 +128,21 @@ def reactivity_pcm(k_eff: float) -> float:
 class Campaign:
     """The runs of one comparison: written, solved and read by name."""
 
-    def __init__(self, urus: Path, library: Path, output_dir: Path, jobs: int, threads: int):
+    def __init__(
+        self,
+        urus: Path,
+        library: Path,
+        output_dir: Path,
+        jobs: int,
+        threads: int,
+        nodes_per_assembly: int = 1,
+    ):
         self.urus = urus
         self.library = library
         self.output_dir = output_dir
         self.jobs = jobs
         self.threads = threads
+        self.nodes_per_assembly = nodes_per_assembly  # of every run
         self.states: dict[str, RunState] = {}
 
     def output(self, name: str) -> Path:
@@ -143,7 +152,8 @@ class Campaign:
         """Solve `cases`, several at a time; raises RunError when one writes no output."""
         # Written one by one: reading the core map swaps modules in `sys.modules`.
         for name, case in cases.items():
-            core.write_case(self.output_dir / name, self.library, case)
+            divided = replace(case, nodes_per_assembly=self.nodes_per_assembly)
+            core.write_case(self.output_dir / name, self.library, divided)
         with ThreadPoolExecutor(self.jobs) as pool:
             states = list(pool.map(self._solve, cases))
         self.states.update({state.name: state for state in states})
@@ -564,14 +574,19 @@ def _number(value: float | None, digits: int = 2) -> str:
 
 
 def report(
-    rows: Sequence[Row], states: Mapping[str, RunState], library: Path, validation: bool
+    rows: Sequence[Row],
+    states: Mapping[str, RunState],
+    library: Path,
+    validation: bool,
+    nodes_per_assembly: int = 1,
 ) -> str:
     """The Markdown report: the rows, then the convergence state of every run."""
     heading = "Validation" if validation else "Code-path exercise, not a validation result"
     lines = [
         "# BEAVRS cycle 1 comparison",
         "",
-        f"**{heading}.** Library `{library}`. Tolerances: milestone 2 plan §5.",
+        f"**{heading}.** Library `{library}`. Nodes per assembly: {nodes_per_assembly} x "
+        f"{nodes_per_assembly}. Tolerances: milestone 2 plan §5.",
         "",
         "| Quantity | Unit | Computed | Reference | Difference | Tolerance | Verdict | Note |",
         "|---|---|---|---|---|---|---|---|",
@@ -664,6 +679,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4, help="runs at a time")
     parser.add_argument("--threads", type=int, default=4, help="threads of each run")
     parser.add_argument(
+        "--nodes-per-assembly",
+        type=int,
+        choices=range(1, 9),
+        default=1,
+        help="solve nodes per side of each assembly node, in every run",
+    )
+    parser.add_argument(
         "--validation", action="store_true", help="the library is the production library"
     )
     args = parser.parse_args(argv)
@@ -676,18 +698,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     bias = None if args.burnup_bias is None else (args.burnup_bias[0], args.burnup_bias[1])
     output_dir: Path = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
-    campaign = Campaign(args.urus, args.library, output_dir, args.jobs, args.threads)
+    nodes_per_assembly: int = args.nodes_per_assembly
+    campaign = Campaign(
+        args.urus, args.library, output_dir, args.jobs, args.threads, nodes_per_assembly
+    )
     try:
         rows = compare(campaign, sections, reference, bias)
     except RunError as error:
         print(error)
         return 1
     states = campaign.states
-    text = report(rows, states, args.library, args.validation)
+    text = report(rows, states, args.library, args.validation, nodes_per_assembly)
     (output_dir / "report.md").write_text(text, encoding="utf-8")
     data = {
         "validation": args.validation,
         "library": str(args.library),
+        "nodes_per_assembly": nodes_per_assembly,
         "rows": [asdict(row) | {"verdict": verdict(row, states)} for row in rows],
         "runs": [asdict(state) for state in states.values()],
     }

@@ -13,6 +13,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 #include "nts/xs/poisons.hpp"

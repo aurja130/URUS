@@ -146,7 +146,10 @@ The adjoint flux solves the transpose of the volume-integrated CMFD system of th
 forward iteration, D̂ frozen: (VM)ᵀφ* = λ(VF)ᵀφ* (TM Eq. (9.1), PARCS §9.4), with M and F of
 TM Eq. (4.7) and V the diagonal of node volumes. It is dimensionless, scaled so that its
 fast-group mean weighted by the forward fission source is 1:
-Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m.
+Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m. With more than one node per
+assembly (problem input contract §3) the system and these sums are over the nodes of the nodal mesh, and
+`adjoint_flux` holds the volume averages of φ* over each position, so the sums formed from the written
+fields differ slightly.
 
 ## 5a. Rods
 
@@ -294,6 +297,7 @@ options when `critical_boron_search` is 0. Settings carry no `units`.
 | `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
 | `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
 | `poisons` | `none`; `equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption by TM Eq. (10.9)`; or `input xenon and samarium densities, absorption by TM Eq. (10.9)`, after the setting `xenon_samarium` |
+| `nodes_per_assembly` | integer, not a string: m of problem input contract §3, the nodal mesh the neutronics were solved on; 1 when the input has none |
 
 **`provenance/`**:
 
@@ -350,3 +354,4 @@ removed member) needs a new format version.
 | 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |
 | 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison densities `fields/xenon_density` and `fields/samarium_density`, present when the setting `xenon_samarium` is not `none`, and `fields/iodine_density` and `fields/promethium_density` with `equilibrium` (§5); `convergence/poison_updates`, `poison_skipped_nodes` and `xenon_density_change` with `equilibrium`; with `equilibrium`, `convergence/converged` also needs a poison update that skipped no node; `options/xenon_samarium` and `methods/poisons`. A run with `none` keeps its output bit for bit except the two new string datasets. |
 | 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |
+| 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `methods/nodes_per_assembly`, the nodal mesh of problem input contract §3; with more than one node per assembly every field stays per position of the input, and §5 says what the adjoint's normalization refers to. |
