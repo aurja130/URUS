@@ -1024,6 +1024,21 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     of the size claimed, and **the larger part of the core's tilt has no known cause.** At the state of the
     references the ratios of C31 are, for one and two reflector sides: Σ12 0.976 and 0.986, Σa1 0.986 and 0.993,
     Σa2 0.998 and 0.997, νΣf1 0.992 and 0.994, νΣf2 0.998 and 0.996.
+  - **Search for the rest of the tilt, 2026-12-27** (prototype scripts, unreviewed; both sides of every ratio at one
+    fuel temperature; all rods out; thermal diffusion coefficient × 1.198 throughout). Changes are added one after another:
+
+    | Data in the core | k (pcm) | Centre | Assembly power rms |
+    |---|---|---|---|
+    | Lattice data | +293 | −19.3 % | 8.8 % |
+    | Edge assemblies' own change (reflector grid) | +196 | −14.8 % | 6.5 % |
+    | Inner assemblies' change beside their neighbours, factors too (rodded study's unrodded runs, 600 K) | +231 | −15.2 % | 6.9 % |
+    | Two-sided edge assemblies changed until the corner model closes | +184 to +193 | −13 % | 5.6 to 5.9 % |
+
+    Neighbours: A16 loses 120 to 240 pcm of its infinite multiplication, the absorber assemblies gain 95 to 345 pcm.
+    It does not explain the tilt. The corner model, solved by the engine as a 2 × 2 fuel corner with its
+    reflectors, is 166 (C31) and 295 pcm (A16) too high in k with the assemblies' own data, where the flat face
+    closes to −74 and −85: the corner's reflector data let too little out. About two thirds of the tilt
+    has no known cause.
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
