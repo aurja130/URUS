@@ -1066,14 +1066,29 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
     | Source | What it says | Bears on |
     |---|---|---|
-    | Tahara, Kanagawa, Sekimoto, J. Nucl. Sci. Technol. 37 (2000) 986 (A) | One flat and one corner set from one-dimensional models give 3 to 4 % errors in the assemblies along the core's corners; constants from the two-dimensional geometry outside the core give 0.5 % for any loading | Corner reflector data |
+    | Tahara, Kanagawa, Sekimoto, J. Nucl. Sci. Technol. 37 (2000) 986 (F, in `Resources/`) | One flat and one corner set from one-dimensional models: up to 3.8 % at a corner assembly without boron, 1.0 % at 1,000 ppm. Data by position from the two-dimensional geometry: at most 0.64 %, and nearly independent of the loading. Single out the inner corners (twice the baffle) and the flat position that holds barrel (its node 3) | Corner reflector data; the positions our adjustment found |
+    | Bahadir, ANFM 2015 (F, in `Resources/`) | **SIMULATE-5 on BEAVRS itself**, hot zero power, against CASMO5: one-dimensional reflector data −25 pcm, power rms 1.1 %, largest 2.3 %; data by position from a two-dimensional core on a submesh 6 pcm, 0.4 %, 1.0 %. Its tilt is the opposite of ours: centre too high (+1.2 %), edge too low | The crude reflector model costs about 1 %, not 8 % |
     | Choi, Jeong, Kim, KNS Spring Meeting 2025 (F) | Serpent data, flat and L-shaped reflector models against a two-dimensional quarter core: the simple models give a higher reactivity, with thermal flux too high and fast flux too low at the L-shaped interface | Same method and same sign as ours |
     | Park, Park, Energies 18 (2025) 5065 (F to section 2) | Radial reflector data for two established code systems come from a two-dimensional core calculation | Practice |
     | Machach, Hébert, Nucl. Sci. Eng. (2026), in `Resources/` (introduction) | The reflector changes with the azimuthal position; data by position are more accurate, at the cost of simplicity | Our matrix's source |
     | Heo, Kim, Trans. Am. Nucl. Soc. 114 (2016) 761 (A) | Two-group constants of a PWR assembly depend clearly on its position in the core, most when rodded | Edge assemblies |
     | Dall'Osso, J. Nucl. Eng. 6 (2025) 14 (F to section 2.1) | Review of corrections for the assembly's surroundings (rehomogenization, leakage). Lattice data are usually made at a critical spectrum by a buckling search | Edge assemblies; hole H17: ours are not |
-    | Serpent 2 and KIKO3DMG, VVER-1200, Nucl. Eng. Des. (2026), S0029549326003560 (A) | The same tilt: too much power in the outermost assemblies, too little at the centre | The symptom |
+    | Serpent 2 and KIKO3DMG, VVER-1200, Nucl. Eng. Des. (2026), S0029549326003560 (A) | Now read (F for the relevant parts, in `Resources/`). The same direction of tilt, mean error 1.7 %, in a uniform core with a homogeneous reflector and no discontinuity factors; the authors name the missing factors | Little: we have the factors |
 
+  - **Mesh test, 2026-12-27** (prototype `build/interim/refine.py`; matrix and side factors only at the assembly
+    faces, 1 inside). Rods out, measured edge and neighbour data:
+
+    | Nodes per assembly | Core: k (pcm) | Centre | Power rms | Corner model with own data, A16 / C31 (pcm) | Flat model |
+    |---|---|---|---|---|---|
+    | 1 × 1 | +231 | −15.2 % | 8.1 % | +295 / +166 | −74 / −85 |
+    | 2 × 2 | +187 | −13.3 % | 6.9 % | +57 / +19 | −74 / −85 |
+    | 3 × 3 | +184 | −13.1 % | 6.9 % | +52 / +18 | −74 / −85 |
+
+    Without any factor or matrix the solver at 1 × 1 is within 20 pcm and 0.6 % rms of 4 × 4. So the corner's error is
+    neither the solver nor the corner's data but the use of the matrix in one large corner node: the writer fits it with a flat
+    transverse leakage, the engine uses it with the quadratic one [INFERENCE: this is the mechanism; the error's
+    disappearance at 2 × 2 is measured]. It is worth 45 pcm and 2 % at the centre. **About −13 % at the centre and
+    +185 pcm stay unexplained**, and the literature says they are ours: SIMULATE-5 has 1 % on this core.
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
