@@ -186,8 +186,12 @@ SteadyState solve_steady_state(const NodalMesh& mesh,
         };
     }
     EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
-    return finish_steady_state(mesh, solve_xs, options, thermal_power_w, system, std::move(eigen),
-                               parallelism);
+    SteadyState steady = finish_steady_state(mesh, solve_xs, options, thermal_power_w, system,
+                                             std::move(eigen), parallelism);
+    if (options.kernel != KernelChoice::finite_difference) {
+        steady.coupling_corrections = std::move(coupling.d_hat);
+    }
+    return steady;
 }
 
 SteadyState solve_steady_state(const ReactorDescription& reactor,

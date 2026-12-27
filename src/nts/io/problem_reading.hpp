@@ -386,13 +386,13 @@ struct ScheduleBanks {
 };
 
 // Check 17 (§8.1, §10 items 17 and 18), in problem_transient.cpp: the transient group of the
-// settings document, or nullopt when it is absent or unusable (diagnosed). A feedback 1 or a
-// kernel other than finite_difference is rejected at /settings/transient. With effective delayed
+// settings document, or nullopt when it is absent or unusable (diagnosed). A feedback 1 is
+// rejected at /settings/transient. With effective delayed
 // fractions, each composition set with delayed neutrons needs beta_effective; `library` and
 // `compositions` are nullopt when unusable, and that check is then skipped.
 std::optional<TransientOptions>
-read_transient(Reporter& reporter, const Document& settings, const SolverOptions& solver,
-               const CouplingOptions& coupling, const std::optional<NodalLibrary>& library,
+read_transient(Reporter& reporter, const Document& settings, const CouplingOptions& coupling,
+               const std::optional<NodalLibrary>& library,
                const std::optional<std::vector<BoundComposition>>& compositions);
 
 // Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals

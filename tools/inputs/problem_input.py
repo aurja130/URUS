@@ -346,6 +346,9 @@ class TransientOptions:
     transform_step_ratio_limit: float | None = None
     step_residual_tolerance: float | None = None
     step_iteration_limit: int | None = None
+    nodal_update_threshold: float | None = None  # 0 updates the coupling corrections in every step
+    nodal_update_tolerance: float | None = None
+    nodal_update_limit: int | None = None
     delayed_fractions: DelayedFractions | None = None
 
 
@@ -923,6 +926,14 @@ def _write_transient(root: _Group, options: TransientOptions) -> None:
             "step_iteration_limit",
             np.asarray(options.step_iteration_limit, dtype=np.int64),
         )
+    _put_float_if(group, "nodal_update_threshold", options.nodal_update_threshold)
+    _put_float_if(group, "nodal_update_tolerance", options.nodal_update_tolerance)
+    if options.nodal_update_limit is not None:
+        _put(
+            group,
+            "nodal_update_limit",
+            np.asarray(options.nodal_update_limit, dtype=np.int64),
+        )
     if options.delayed_fractions is not None:
         _put(
             group,
@@ -1240,6 +1251,9 @@ def _read_transient(group: _Group) -> TransientOptions:
         transform_step_ratio_limit=_optional_float(group, "transform_step_ratio_limit"),
         step_residual_tolerance=_optional_float(group, "step_residual_tolerance"),
         step_iteration_limit=_optional_int(group, "step_iteration_limit"),
+        nodal_update_threshold=_optional_float(group, "nodal_update_threshold"),
+        nodal_update_tolerance=_optional_float(group, "nodal_update_tolerance"),
+        nodal_update_limit=_optional_int(group, "nodal_update_limit"),
         delayed_fractions=_optional_enum(group, "delayed_fractions", DelayedFractions),
     )
 

@@ -710,6 +710,7 @@ void write_transient_history(const H5::Group& group,
     std::vector<double> boron;
     std::vector<double> bank_positions;
     std::vector<std::int64_t> linear_iterations;
+    std::vector<std::int64_t> nodal_updates;
     std::vector<std::int64_t> clamped_nodes;
     bank_positions.reserve(levels * banks);
     for (const kinetics::TransientLevel& level : history) {
@@ -722,6 +723,7 @@ void write_transient_history(const H5::Group& group,
         residual.push_back(level.residual);
         boron.push_back(level.boron_change_ppm);
         linear_iterations.push_back(level.linear_iterations);
+        nodal_updates.push_back(level.nodal_updates);
         clamped_nodes.push_back(level.clamped_nodes);
         bank_positions.insert(bank_positions.end(), level.rod_bank_position.begin(),
                               level.rod_bank_position.end());
@@ -733,6 +735,7 @@ void write_transient_history(const H5::Group& group,
     write_double_array(group, "theta", theta, dims, dimensionless_units);
     write_double_array(group, "residual", residual, dims, dimensionless_units);
     write_int_array(group, "linear_iterations", linear_iterations, dims);
+    write_int_array(group, "nodal_updates", nodal_updates, dims);
     write_int_array(group, "clamped_nodes", clamped_nodes, dims);
     write_double_array(group, "boron_change", boron, dims, boron_units);
     if (banks > 0) {
@@ -788,9 +791,11 @@ void write_transient_convergence(const H5::Group& run_record, const TransientOut
     const std::span<const kinetics::TransientLevel> accepted =
         std::span(transient.history).subspan(1);
     std::int64_t linear_iterations = 0;
+    std::int64_t nodal_updates = 0;
     double largest_residual = 0.0;
     for (const kinetics::TransientLevel& level : accepted) {
         linear_iterations += level.linear_iterations;
+        nodal_updates += level.nodal_updates;
         largest_residual = std::max(largest_residual, level.residual);
     }
     double smallest_step = 0.0;
@@ -808,6 +813,12 @@ void write_transient_convergence(const H5::Group& run_record, const TransientOut
     write_scalar_double(group, "largest_residual", largest_residual, dimensionless_units);
     write_scalar_double(group, "smallest_step", smallest_step, time_units);
     write_scalar_double(group, "largest_step", largest_step, time_units);
+    write_scalar_int(group, "nodal_updates", nodal_updates);
+    write_scalar_int(group, "skipped_face_updates", transient.skipped_face_updates);
+    write_scalar_double(group, "largest_coupling_correction_ratio",
+                        transient.largest_coupling_correction_ratio, dimensionless_units);
+    write_scalar_double(group, "largest_nodal_power_change", transient.largest_nodal_power_change,
+                        dimensionless_units);
     write_scalar_int(group, "non_positive_flux_steps", transient.non_positive_flux_steps);
     write_double_array(group, "delayed_fraction_ratio", output.delayed_fraction_ratio,
                        {static_cast<hsize_t>(output.delayed_fraction_ratio.size())},
@@ -827,6 +838,9 @@ void write_transient_options(const H5::Group& options, const TransientOptions& t
     write_scalar_double(group, "transform_step_ratio_limit", transient.transform_step_ratio_limit);
     write_scalar_double(group, "step_residual_tolerance", transient.step_residual_tolerance);
     write_scalar_int(group, "step_iteration_limit", transient.step_iteration_limit);
+    write_scalar_double(group, "nodal_update_threshold", transient.nodal_update_threshold);
+    write_scalar_double(group, "nodal_update_tolerance", transient.nodal_update_tolerance);
+    write_scalar_int(group, "nodal_update_limit", transient.nodal_update_limit);
     write_scalar_string(group, "delayed_fractions",
                         delayed_fractions_name(transient.delayed_fractions));
 }

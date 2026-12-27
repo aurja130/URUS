@@ -25,7 +25,7 @@
 namespace nts::problem_detail {
 namespace {
 
-constexpr std::array<std::string_view, 10> transient_members{"step_end_time",
+constexpr std::array<std::string_view, 13> transient_members{"step_end_time",
                                                              "step_size",
                                                              "field_time",
                                                              "theta",
@@ -34,6 +34,9 @@ constexpr std::array<std::string_view, 10> transient_members{"step_end_time",
                                                              "transform_step_ratio_limit",
                                                              "step_residual_tolerance",
                                                              "step_iteration_limit",
+                                                             "nodal_update_threshold",
+                                                             "nodal_update_tolerance",
+                                                             "nodal_update_limit",
                                                              "delayed_fractions"};
 constexpr std::array<std::string_view, 2> schedules_members{"rod_banks", "boron"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
@@ -41,7 +44,6 @@ constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
                                                                    DelayedFractions::physical};
 constexpr std::string_view unit_second = "s";
-constexpr std::int64_t minimum_step_iterations = 1;
 constexpr double maximum_interval_steps = 1.0e7; // §8.1
 
 bool is_theta(double value) {
@@ -230,20 +232,19 @@ bool read_setting_float(Reporter& reporter, const H5::Group& group, const std::s
     return true;
 }
 
-// The integer step_iteration_limit (§8.1), at least 1 when present. False when unusable.
-bool read_iteration_limit(Reporter& reporter, const H5::Group& group, const std::string& path,
-                          std::int64_t& target) {
-    if (!group.nameExists("step_iteration_limit")) {
+// Sets `target` from the integer `name` of the transient group (§8.1) when present; at least 1.
+// False when unusable (diagnosed).
+bool read_count(Reporter& reporter, const H5::Group& group, const std::string& path,
+                const std::string& name, std::int64_t& target) {
+    if (!group.nameExists(name)) {
         return true;
     }
-    const std::optional<std::int64_t> value =
-        read_integer_scalar(reporter, group, path, "step_iteration_limit");
+    const std::optional<std::int64_t> value = read_integer_scalar(reporter, group, path, name);
     if (!value) {
         return false;
     }
-    if (*value < minimum_step_iterations) {
-        reporter.add(child_location(path, "step_iteration_limit"),
-                     std::format("value {} is not at least {}", *value, minimum_step_iterations));
+    if (*value < 1) {
+        reporter.add(child_location(path, name), std::format("value {} is not at least 1", *value));
         return false;
     }
     target = *value;
@@ -572,8 +573,8 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
 } // namespace
 
 std::optional<TransientOptions>
-read_transient(Reporter& reporter, const Document& settings, const SolverOptions& solver,
-               const CouplingOptions& coupling, const std::optional<NodalLibrary>& library,
+read_transient(Reporter& reporter, const Document& settings, const CouplingOptions& coupling,
+               const std::optional<NodalLibrary>& library,
                const std::optional<std::vector<BoundComposition>>& compositions) {
     if (!settings.root || !settings.root->nameExists("transient")) {
         return std::nullopt;
@@ -585,15 +586,10 @@ read_transient(Reporter& reporter, const Document& settings, const SolverOptions
         return std::nullopt;
     }
     check_members(reporter, *group, path, transient_members);
-    // §10 item 17: a transient runs at feedback 0 with the finite_difference kernel.
+    // §10 item 17: a transient runs at feedback 0.
     bool ok = true;
     if (coupling.feedback) {
         reporter.add(path, "a transient needs feedback 0");
-        ok = false;
-    }
-    if (solver.kernel != KernelChoice::finite_difference) {
-        reporter.add(path, std::format("a transient needs kernel finite_difference, not {}",
-                                       kernel_choice_name(solver.kernel)));
         ok = false;
     }
     TransientOptions options;
@@ -611,7 +607,15 @@ read_transient(Reporter& reporter, const Document& settings, const SolverOptions
     ok = read_setting_float(reporter, *group, path, "step_residual_tolerance", open_unit_rule,
                             options.step_residual_tolerance) &&
          ok;
-    ok = read_iteration_limit(reporter, *group, path, options.step_iteration_limit) && ok;
+    ok = read_count(reporter, *group, path, "step_iteration_limit", options.step_iteration_limit) &&
+         ok;
+    ok = read_setting_float(reporter, *group, path, "nodal_update_threshold", non_negative_rule,
+                            options.nodal_update_threshold) &&
+         ok;
+    ok = read_setting_float(reporter, *group, path, "nodal_update_tolerance", open_unit_rule,
+                            options.nodal_update_tolerance) &&
+         ok;
+    ok = read_count(reporter, *group, path, "nodal_update_limit", options.nodal_update_limit) && ok;
     read_named_choice(reporter, *group, path, "delayed_fractions", delayed_fraction_choices,
                       delayed_fractions_name, "'effective' or 'physical'",
                       options.delayed_fractions);

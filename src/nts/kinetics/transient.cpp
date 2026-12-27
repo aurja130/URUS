@@ -11,6 +11,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/knob_schedule.hpp"
 #include "nts/kinetics/time_integration.hpp"
+#include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -21,6 +22,7 @@
 #include <Eigen/SparseCore>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -54,14 +56,19 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
     return knobs;
 }
 
-// The core's data at the knob values of one level: the cross sections of the solve nodes and the
-// finite-difference system they give. Evaluated again only when a knob has moved.
+// The core's data at the knob values of one level: the cross sections of the solve nodes, the
+// coupling with its corrections D̂, and the system they give. The cross sections are evaluated again
+// only when a knob has moved; D̂ is kept until the next nodal update.
 class CoreData {
 public:
+    // `coupling_corrections` are those of the steady state, empty with finite differences.
     CoreData(const Problem& problem, const NodalMesh& mesh, std::span<const NodeState> node_states,
-             const std::optional<PoisonDensities>& poisons, const Parallelism& parallelism)
+             const std::optional<PoisonDensities>& poisons,
+             std::vector<double> coupling_corrections, const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
-          parallelism_(&parallelism) {}
+          parallelism_(&parallelism) {
+        coupling_.d_hat = std::move(coupling_corrections);
+    }
 
     void set_knobs(const Knobs& knobs) {
         if (knobs_ && *knobs_ == knobs) {
@@ -76,9 +83,49 @@ public:
             apply_poison_absorption(coarse_.nodes, **poisons_);
         }
         nodes_ = mesh_->expand(coarse_.nodes, expanded_);
-        const CmfdCoupling coupling = make_cmfd_coupling(mesh_->solve(), nodes_);
-        system_ = assemble_cmfd_system(mesh_->solve(), coupling, nodes_, *parallelism_);
+        CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
+        if (!coupling_.d_hat.empty()) {
+            NTS_ASSERT(coupling_.d_hat.size() == rebuilt.d_hat.size(),
+                       "the coupling corrections are those of the nodal mesh");
+            rebuilt.d_hat = std::move(coupling_.d_hat);
+        }
+        coupling_ = std::move(rebuilt);
+        system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
+        if (!knobs_) {
+            store_removal();
+        }
         knobs_ = knobs;
+    }
+
+    // Whether the step makes nodal updates (TM §11.7): a removal cross section has changed by the
+    // threshold or more since the last one, or since the steady state.
+    [[nodiscard]] bool needs_nodal_update(double threshold) const {
+        if (problem_->input.solver_options.kernel == KernelChoice::finite_difference) {
+            return false;
+        }
+        double largest = 0.0;
+        for (std::size_t node = 0; node < nodes_.size(); ++node) {
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                const double before = removal_[node][g];
+                largest =
+                    std::max(largest, std::abs(nodes_[node].removal_per_cm[g] - before) / before);
+            }
+        }
+        return largest >= threshold;
+    }
+
+    // New D̂ from the flux of the step (TM §11.6) and the system with it.
+    NodalUpdateRecord update_corrections(const Eigen::VectorXd& flux,
+                                         const Eigen::VectorXd& added_leakage, double k_eff) {
+        const auto values = [](const Eigen::VectorXd& vector) {
+            return std::span<const double>(vector.data(), static_cast<std::size_t>(vector.size()));
+        };
+        const NodalUpdateRecord record = update_coupling_corrections(
+            mesh_->solve(), nodes_, problem_->input.solver_options, values(flux), k_eff, coupling_,
+            *parallelism_, values(added_leakage));
+        system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
+        store_removal();
+        return record;
     }
 
     [[nodiscard]] std::span<const NodeCrossSections> nodes() const { return nodes_; }
@@ -92,6 +139,13 @@ public:
     }
 
 private:
+    void store_removal() {
+        removal_.resize(nodes_.size());
+        for (std::size_t node = 0; node < nodes_.size(); ++node) {
+            removal_[node] = nodes_[node].removal_per_cm;
+        }
+    }
+
     const Problem* problem_;
     const NodalMesh* mesh_;
     std::span<const NodeState> node_states_;
@@ -101,7 +155,10 @@ private:
     CrossSectionField coarse_;
     std::vector<NodeCrossSections> expanded_;
     std::span<const NodeCrossSections> nodes_;
+    CmfdCoupling coupling_;
     CmfdSystem system_;
+    // Σ̂_r of TM §11.7: the removal cross sections at the last nodal update.
+    std::vector<std::array<double, energy_group_count>> removal_;
 };
 
 Eigen::Index row_of(std::size_t node, std::size_t group) {
@@ -129,8 +186,9 @@ struct KineticState {
 struct StepRule {
     double step_s = 0.0;
     double theta = 1.0;
-    bool transform = false;  // α of TM Eq. (11.3), else 0
-    double step_ratio = 0.0; // γ of TM Eq. (11.5); 0, the linear source, at the start and restarts
+    bool guess = false;      // the first guess grows with α of TM Eq. (11.3)
+    bool transform = false;  // α enters the equations too, else 0 there
+    double step_ratio = 0.0; // γ of TM Eq. (11.5); 0 for the linear source
 };
 
 StepRule step_rule(const TransientOptions& options, double step_s, double step_before_s,
@@ -139,22 +197,26 @@ StepRule step_rule(const TransientOptions& options, double step_s, double step_b
     if (after_jump || step_before_s == 0.0) {
         return rule;
     }
-    rule.step_ratio = step_s / step_before_s;
-    const double limit = options.transform_step_ratio_limit;
+    rule.guess = true;
+    const double ratio = step_s / step_before_s;
     // The excess lets steps that are equal up to round-off pass a limit of 1.
     constexpr double round_off = 1.0e-9;
-    rule.transform = options.exponential_transform &&
-                     std::max(rule.step_ratio, 1.0 / rule.step_ratio) <= limit * (1.0 + round_off);
+    const double limit = options.transform_step_ratio_limit * (1.0 + round_off);
+    rule.transform = options.exponential_transform && std::max(ratio, 1.0 / ratio) <= limit;
+    // A step that is so much longer takes the linear source: the parabola would extrapolate the
+    // slope of the short step far beyond it (TM §11.3).
+    rule.step_ratio = ratio <= limit ? ratio : 0.0;
     return rule;
 }
 
 // The fixed-source problem A φ^n = s of TM Eq. (11.7) and what recovers R^n from its solution.
 struct StepProblem {
-    SparseMatrix matrix;               // A
     Eigen::VectorXd right_hand_side;   // S_g + S̃_d in the fast row, S_g in the thermal row
     Eigen::VectorXd guess;             // φ^{n-1} e^{αΔt}, with or without the transform
     Eigen::VectorXd theta_removal;     // 1/(θvΔt) + α/v
     Eigen::VectorXd theta_source;      // S_g
+    Eigen::VectorXd prompt;            // β_p λ_0 in the fast rows, else 0
+    Eigen::VectorXd held_back;         // (β − ω) λ_0 in the fast rows, else 0
     std::vector<GroupWeights> weights; // per node
 };
 
@@ -162,13 +224,13 @@ StepProblem make_step(const CoreData& core, const KineticState& state, const Ste
                       double exponent_limit, double inverse_k, const Parallelism& parallelism) {
     const std::span<const NodeCrossSections> nodes = core.nodes();
     const Eigen::Index size = state.flux.size();
-    StepProblem step{.matrix = {},
-                     .right_hand_side = Eigen::VectorXd(size),
+    StepProblem step{.right_hand_side = Eigen::VectorXd(size),
                      .guess = Eigen::VectorXd(size),
                      .theta_removal = Eigen::VectorXd(size),
                      .theta_source = Eigen::VectorXd(size),
+                     .prompt = Eigen::VectorXd::Zero(size),
+                     .held_back = Eigen::VectorXd::Zero(size),
                      .weights = std::vector<GroupWeights>(nodes.size())};
-    Eigen::VectorXd prompt = Eigen::VectorXd::Zero(size); // β_p λ_0 in the fast rows
     for_each_range(parallelism, nodes.size(), node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
             const NodeCrossSections& xs = nodes[node];
@@ -176,10 +238,9 @@ StepProblem make_step(const CoreData& core, const KineticState& state, const Ste
                 const Eigen::Index row = row_of(node, g);
                 // Without the transform α still gives the first guess (TM §11.2).
                 const double growth =
-                    rule.step_ratio > 0.0
-                        ? inverse_period(state.flux(row), state.flux_before(row),
-                                         state.step_before_s, rule.step_s, exponent_limit)
-                        : 0.0;
+                    rule.guess ? inverse_period(state.flux(row), state.flux_before(row),
+                                                state.step_before_s, rule.step_s, exponent_limit)
+                               : 0.0;
                 const double alpha = rule.transform ? growth : 0.0;
                 const ThetaTerms terms =
                     theta_terms(rule.theta, alpha, xs.inverse_velocity_s_per_cm[g], rule.step_s,
@@ -196,73 +257,159 @@ StepProblem make_step(const CoreData& core, const KineticState& state, const Ste
                                state.precursors[node], state.source[node]);
             const Eigen::Index fast = row_of(node, 0);
             step.right_hand_side(fast) += delayed.known;
-            prompt(fast) = inverse_k * (1.0 - delayed.total_fraction + delayed.weight);
+            step.held_back(fast) = inverse_k * (delayed.total_fraction - delayed.weight);
+            step.prompt(fast) = inverse_k * (1.0 - delayed.total_fraction + delayed.weight);
         }
     });
-    // A = M + diag(1/(θvΔt) + α/v) − β_p λ_0 F (TM Eq. (11.7)).
-    step.matrix = core.system().migration - (prompt.asDiagonal() * core.system().production);
-    step.matrix.makeCompressed();
-    for_each_range(parallelism, static_cast<std::size_t>(size), vector_block_size,
-                   [&](BlockRange range) {
-                       for (std::size_t row = range.begin; row < range.end; ++row) {
-                           const auto i = static_cast<Eigen::Index>(row);
-                           step.matrix.coeffRef(i, i) += step.theta_removal(i);
-                       }
-                   });
     return step;
 }
 
-// The solution of a step's linear system, with δ_2 of TM Eq. (11.9) from the returned flux.
+// A = M + diag(1/(θvΔt) + α/v) − β_p λ_0 F (TM Eq. (11.7)), with M of the current D̂.
+SparseMatrix step_matrix(const CmfdSystem& system, const StepProblem& step,
+                         const Parallelism& parallelism) {
+    SparseMatrix matrix = system.migration - (step.prompt.asDiagonal() * system.production);
+    matrix.makeCompressed();
+    for_each_range(parallelism, static_cast<std::size_t>(matrix.rows()), vector_block_size,
+                   [&](BlockRange range) {
+                       for (std::size_t row = range.begin; row < range.end; ++row) {
+                           const auto i = static_cast<Eigen::Index>(row);
+                           matrix.coeffRef(i, i) += step.theta_removal(i);
+                       }
+                   });
+    return matrix;
+}
+
+// What the step adds to the transverse leakage of the nodal problems (TM Eq. (11.10)):
+// (1/(θvΔt) + α/v) φ − S_g, and (β − ω) ψ − S̃_d in the fast group. The defect s − A φ of the solve
+// goes with it, so that the nodal problems hold the balance of the flux they are given (as R^n).
+Eigen::VectorXd added_leakage(const CmfdSystem& system, const StepProblem& step,
+                              const Eigen::VectorXd& flux, const Eigen::VectorXd& defect,
+                              const Parallelism& parallelism) {
+    Eigen::VectorXd production;
+    parallel_multiply(system.production, flux, production, parallelism);
+    return step.theta_removal.cwiseProduct(flux) - step.right_hand_side + defect +
+           step.held_back.cwiseProduct(production);
+}
+
+// The nodal updates of one step or of all (output contract §6).
+struct NodalUpdateSummary {
+    std::int64_t updates = 0;
+    std::int64_t skipped_face_updates = 0;
+    double largest_ratio = 0.0; // the largest |D̂|/D̃ after any update
+    double power_change = 0.0;  // the largest change of a node power by the last update
+
+    void add(const NodalUpdateRecord& record) {
+        ++updates;
+        skipped_face_updates += record.skipped_face_updates;
+        largest_ratio = std::max(largest_ratio, record.largest_coupling_correction_ratio);
+    }
+};
+
+// The solution of a step, with δ_2 of TM Eq. (11.9) from the returned flux and the last matrix.
 struct StepSolution {
     Eigen::VectorXd flux;
+    Eigen::VectorXd defect; // s − A φ
     double residual = 0.0;
     std::int64_t iterations = 0;
     bool accepted = false;
+    NodalUpdateSummary nodal;
 };
 
-StepSolution solve_step(const StepProblem& step, const CmfdLayout& layout,
-                        const TransientOptions& options, const Parallelism& parallelism) {
-    const auto residual_norm = [&](const Eigen::VectorXd& flux) {
-        Eigen::VectorXd product;
-        parallel_multiply(step.matrix, flux, product, parallelism);
-        product = step.right_hand_side - product;
-        return std::sqrt(parallel_dot(product, product, parallelism));
+// Solves A φ = s from solution.flux on.
+void solve_linear(const SparseMatrix& matrix, const StepProblem& step, const CmfdLayout& layout,
+                  const TransientOptions& options, const Parallelism& parallelism,
+                  StepSolution& solution) {
+    const auto residual_norm = [&] {
+        parallel_multiply(matrix, solution.flux, solution.defect, parallelism);
+        solution.defect = step.right_hand_side - solution.defect;
+        return std::sqrt(parallel_dot(solution.defect, solution.defect, parallelism));
     };
     const double source_norm =
         std::sqrt(parallel_dot(step.right_hand_side, step.right_hand_side, parallelism));
     const double target = options.step_residual_tolerance * source_norm;
-    StepSolution solution{.flux = step.guess};
-    double norm = residual_norm(solution.flux);
+    double norm = residual_norm();
+    std::int64_t iterations = 0;
     // One solve reaches the target but for the drift between BiCGSTAB's recurrence residual and
     // the true one, so it aims at half of it and starts again from the true residual if needed.
     constexpr double aim = 0.5;
-    while (std::isfinite(norm) && norm > target &&
-           solution.iterations < options.step_iteration_limit) {
-        const InnerSolveResult inner = solve_inner(
-            layout, step.matrix, step.right_hand_side, solution.flux, aim * target / norm,
-            options.step_iteration_limit - solution.iterations, parallelism);
-        solution.iterations += inner.iterations;
-        norm = inner.final_residual;
+    while (std::isfinite(norm) && norm > target && iterations < options.step_iteration_limit) {
+        const InnerSolveResult inner =
+            solve_inner(layout, matrix, step.right_hand_side, solution.flux, aim * target / norm,
+                        options.step_iteration_limit - iterations, parallelism);
+        iterations += inner.iterations;
+        norm = residual_norm();
         if (inner.iterations == 0) {
             break; // a breakdown at the start: no iteration can help
         }
     }
+    solution.iterations += iterations;
     solution.residual = source_norm > 0.0 ? norm / source_norm : norm;
     solution.accepted = std::isfinite(norm) && norm <= target && solution.flux.allFinite();
+}
+
+// The largest relative change of the fission power of a solve node from `before` to `after`.
+double largest_power_change(std::span<const NodeCrossSections> nodes, const Eigen::VectorXd& before,
+                            const Eigen::VectorXd& after, const Parallelism& parallelism) {
+    const auto power = [&nodes](const Eigen::VectorXd& flux, std::size_t node) {
+        return (nodes[node].kappa_fission_j_per_cm[0] * flux(row_of(node, 0))) +
+               (nodes[node].kappa_fission_j_per_cm[1] * flux(row_of(node, 1)));
+    };
+    return reduce_blocks(
+        parallelism, nodes.size(), node_block_size, 0.0,
+        [&](BlockRange range) {
+            double largest = 0.0;
+            for (std::size_t node = range.begin; node < range.end; ++node) {
+                const double now = power(after, node);
+                if (now != 0.0) {
+                    largest = std::max(largest, std::abs((now - power(before, node)) / now));
+                }
+            }
+            return largest;
+        },
+        [](double a, double b) { return std::max(a, b); });
+}
+
+// The flux of the step. When the cross sections have moved enough since the last nodal update, the
+// coupling corrections are updated from it and the step is solved again until the node powers hold
+// (TM §11.7); a step in which they do not within the limit of updates is not accepted.
+StepSolution solve_step(CoreData& core, const StepProblem& step, const TransientOptions& options,
+                        double inverse_k, const Parallelism& parallelism) {
+    StepSolution solution;
+    solution.flux = step.guess;
+    const auto solve = [&] {
+        const SparseMatrix matrix = step_matrix(core.system(), step, parallelism);
+        solve_linear(matrix, step, core.system().layout, options, parallelism, solution);
+    };
+    solve();
+    bool settled = !core.needs_nodal_update(options.nodal_update_threshold);
+    while (!settled && solution.accepted && solution.nodal.updates < options.nodal_update_limit) {
+        const Eigen::VectorXd added =
+            added_leakage(core.system(), step, solution.flux, solution.defect, parallelism);
+        solution.nodal.add(core.update_corrections(solution.flux, added, 1.0 / inverse_k));
+        const Eigen::VectorXd before = solution.flux;
+        solve();
+        solution.nodal.power_change =
+            largest_power_change(core.nodes(), before, solution.flux, parallelism);
+        settled = solution.nodal.power_change <= options.nodal_update_tolerance;
+    }
+    solution.accepted = solution.accepted && settled;
     return solution;
 }
 
-// Commits an accepted step: R^n (TM Eq. (11.8)), C_k^n (11.4), ψ^n and the fluxes.
+// Commits an accepted step: R^n, C_k^n (TM Eq. (11.4)), ψ^n and the fluxes. R^n is (11.8) plus the
+// defect s − A φ, which is the balance of the flux itself: (11.8) alone holds the defect of the
+// linear solve, a fraction of a source that grows as 1/Δt, and would hand it to the next step.
 void commit(const CoreData& core, const StepProblem& step, const StepRule& rule, double inverse_k,
-            Eigen::VectorXd flux, KineticState& state, const Parallelism& parallelism) {
+            StepSolution solution, KineticState& state, const Parallelism& parallelism) {
+    Eigen::VectorXd& flux = solution.flux;
     const std::span<const NodeCrossSections> nodes = core.nodes();
     for_each_range(parallelism, nodes.size(), node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
             const NodeCrossSections& xs = nodes[node];
             for (std::size_t g = 0; g < energy_group_count; ++g) {
                 const Eigen::Index row = row_of(node, g);
-                state.residual(row) =
-                    (step.theta_removal(row) * flux(row)) - step.theta_source(row);
+                state.residual(row) = (step.theta_removal(row) * flux(row)) -
+                                      step.theta_source(row) + solution.defect(row);
             }
             const double source = fission_source(xs, flux, node, inverse_k);
             state.precursors[node] =
@@ -324,9 +471,10 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           const std::optional<PoisonDensities>& poisons,
                           const Parallelism& parallelism) {
     NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
-    NTS_ASSERT(!problem.input.coupling_options.feedback &&
-                   problem.input.solver_options.kernel == KernelChoice::finite_difference,
-               "this transient has stated node states and the finite-difference kernel");
+    NTS_ASSERT(!problem.input.coupling_options.feedback, "this transient has stated node states");
+    NTS_ASSERT((problem.input.solver_options.kernel == KernelChoice::finite_difference) ==
+                   steady.coupling_corrections.empty(),
+               "a nodal kernel starts from the coupling corrections of the steady state");
     NTS_ASSERT(steady.convergence.converged, "a transient starts from a converged steady state");
     NTS_ASSERT(node_states.size() == problem.input.reactor.node_count(),
                "one node state per node is needed");
@@ -337,7 +485,7 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
     const NodalMesh mesh(problem.input.reactor);
     const double inverse_k = 1.0 / steady.k_eff; // λ_0
 
-    CoreData core(problem, mesh, node_states, poisons, parallelism);
+    CoreData core(problem, mesh, node_states, poisons, steady.coupling_corrections, parallelism);
     Knobs knobs = knobs_at(problem, grid.schedules, 0.0);
     core.set_knobs(knobs);
     KineticState state = start_state(core, steady, inverse_k);
@@ -371,7 +519,7 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
         core.set_knobs(knobs);
         const StepProblem step =
             make_step(core, state, rule, options.transform_exponent_limit, inverse_k, parallelism);
-        StepSolution solution = solve_step(step, core.system().layout, options, parallelism);
+        StepSolution solution = solve_step(core, step, options, inverse_k, parallelism);
         if (!solution.accepted) {
             result.failed_step = static_cast<std::int64_t>(n);
             result.failed_time_s = level.time_s;
@@ -380,12 +528,18 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
         if (solution.flux.minCoeff() <= 0.0) {
             ++result.non_positive_flux_steps;
         }
-        commit(core, step, rule, inverse_k, std::move(solution.flux), state, parallelism);
         TransientLevel entry;
         entry.step_s = rule.step_s;
         entry.theta = rule.theta;
         entry.residual = solution.residual;
         entry.linear_iterations = solution.iterations;
+        entry.nodal_updates = solution.nodal.updates;
+        result.skipped_face_updates += solution.nodal.skipped_face_updates;
+        result.largest_coupling_correction_ratio =
+            std::max(result.largest_coupling_correction_ratio, solution.nodal.largest_ratio);
+        result.largest_nodal_power_change =
+            std::max(result.largest_nodal_power_change, solution.nodal.power_change);
+        commit(core, step, rule, inverse_k, std::move(solution), state, parallelism);
         record(level, std::move(entry));
     }
     result.converged = true;

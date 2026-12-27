@@ -734,7 +734,33 @@ TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
     const H5::Group convergence = root.openGroup("run_record").openGroup("transient_convergence");
     EXPECT_EQ(scalar_int(convergence, "converged"), 1);
     EXPECT_EQ(scalar_int(convergence, "steps"), 20);
+    // The hybrid kernel: the bank and the boron move the cross sections by the threshold of 1e-3
+    // in some steps, and nothing moves after them.
+    const std::vector<std::int64_t> updates = integers(history, "nodal_updates");
+    EXPECT_EQ(updates.front(), 0);
+    EXPECT_EQ(updates.back(), 0);
+    EXPECT_GE(updates[16], 1); // the jump
+    EXPECT_LE(scalar_double(convergence, "largest_nodal_power_change"), 1e-5);
+    EXPECT_EQ(scalar_int(convergence, "nodal_updates"),
+              std::accumulate(updates.begin(), updates.end(), std::int64_t{0}));
+    EXPECT_GT(scalar_double(convergence, "largest_coupling_correction_ratio"), 0.0);
     EXPECT_LE(scalar_double(convergence, "largest_residual"), 1e-6);
+}
+
+TEST_F(SecondCoreEndToEnd, TransientWithFiniteDifferencesMakesNoNodalUpdates) {
+    const RunResult run = solve("second_core", "transient_fd",
+                                "--kernel finite_difference --transient 1 0.1 "
+                                "--boron-schedule 0:0,0.5:-20");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    const H5::H5File file((root_ / "transient_fd.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group history = root.openGroup("transient").openGroup("history");
+    EXPECT_EQ(integers(history, "nodal_updates"), std::vector<std::int64_t>(11, 0));
+    const std::vector<double> power = doubles(history, "power");
+    EXPECT_GT(power.back(), 1.05 * power.front());
+    const H5::Group convergence = root.openGroup("run_record").openGroup("transient_convergence");
+    EXPECT_EQ(scalar_int(convergence, "nodal_updates"), 0);
+    EXPECT_EQ(scalar_double(convergence, "largest_coupling_correction_ratio"), 0.0);
 }
 
 } // namespace

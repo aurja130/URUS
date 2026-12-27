@@ -15,7 +15,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | DM2 Full-core references | — | Started 2026-12-25 on the Captain's word ([plan](MILESTONE_DM2/MILESTONE_DM2_PLAN.md), approved 2026-12-25). DM2.1 (models, campaign, reference writer) built and reviewed 2026-12-25: submodule `889cf9f`, `REFERENCE_MODEL_COMMIT` recorded in `5289e00`; 371 submodule tests pass, 24 laptop smoke runs through the writer; done 2026-12-25 (§3). DM2.2 (runs) follows DM1.6 on banyan 2026-12-26: the 16 `reference` runs done 2026-12-27; every check passes but the assembly power's σ, 0.5 % against 0.3 %, which awaits the Captain (DM2 plan §5); the 8 `reference-grids` runs running |
 | DM3 Second production library | — | Scope proposal of 2026-12-26 ([project plan](PROJECT_PLAN.md) §4, P12); scope and size open until the DM2 comparison. No engine milestone waits for it |
 | 2 Coupled steady state | `milestone-2` | Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
-| 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 done 2026-12-27; next 3.2 (nodal kernels in time), which needs the LMW benchmark source |
+| 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 and 3.2 done 2026-12-27; next 3.3 (reactivity and point kinetics), which starts with the cause of the partly negative adjoint (Proposal 3) |
 | 4 Primary loop | — | Not started |
 | 5 Fidelity | — | Not started |
 | 6 Polishing | — | Not started |
@@ -55,7 +55,8 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
 | Sub-milestone | Branch | State |
 |---|---|---|
-| 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Open for the Captain: milestone 3 Proposal 6 |
+| 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Proposal 6 decided 2026-12-27, built in 3.2 |
+| 3.2 Nodal kernels in time | `milestone-3.2` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.2): transients with every kernel, nodal updates only when the cross sections have moved, the slab and LMW benchmarks. LMW reference and Proposal 2 decided by the Captain |
 
 ### 1.3 DM1 sub-milestones
 
@@ -125,7 +126,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | Second-core poison data (raised at the 2.7 freeze) | Start of 2.7 | Done 2026-12-18: Option A, the library writer's subset carries the poison data, regenerated from the development library with the existing data bit-identical |
 | 2 | Decide | Pure ANM left out of the infinite-medium cases (raised 2026-12-17) | Start of 2.7 | Done 2026-12-18: accepted (plan §9) |
 | 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Done 2026-12-27: yes |
-| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | Free sources found 2026-12-27 (milestone 3 plan §1.3); completeness and the Captain's approval open |
+| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | LMW obtained and complete 2026-12-27 (milestone 3 plan §3 3.2); NEACRP found, its completeness and the Captain's approval open |
 | 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
 | 4 | Obtain | Sources for a generic four-loop PWR | Start | Open |
 | 4 | Approve data | Generic four-loop data set | Scope 1 | Open |
@@ -136,6 +137,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Sub-milestone 3.2 close (nodal kernels in time), 2026-12-27, on snapshot `3a6ea8b`: two reviewers on `c69a3ac` found no blocker; their findings fixed in `b432909`, which both approved, and their last notes in `93710ac`; `3a6ea8b` shortens one test. The Captain approved the LMW reference and decided Proposal 2 (milestone 3 plan §1.2, §5). Six steady BEAVRS problems bit-identical with the engine at `c271985` outside the provenance. Physics tests on `93710ac` (the nodal update, which every nodal case runs, changed, so the whole label): `ctest --preset physics` 44 of 44, 75.8 s. `python3 -m tools.ci.local_ci --changed-since dcc83fb` (REV: the 3.1 gate) passed all 14 steps in 1131.1 s (`dev-gcc` 97.7 s, `dev-clang` 88.5 s, `asan-ubsan-clang` 332.5 s, `tsan-clang` 350.7 s, `release-gcc` 19.1 s, clang-tidy 225.4 s, no finding).
 
 Sub-milestone 3.1 close (kinetics with schedules), 2026-12-27, on snapshot `dcc83fb` (with the change note of the problem input contract in the tree, committed with this record): two reviewers on `291c0dc` found no blocker; the findings fixed in `705c494`, which both approved; one method question is milestone 3 Proposal 6 (milestone 3 plan §1.2, §3 3.1). Six steady BEAVRS problems bit-identical with the engine at `2b3d241` outside the provenance. Physics tests: the evaluation of library cross sections and the reading of rod positions changed, so every case with a library or a transient ran, `ctest --preset physics -R 'InfiniteMediumTransient|CoupledSteadyState|XenonEquilibrium|BeavrsEndToEnd|SecondCoreEndToEnd'`, 25 of 25; left out: the bare slab, IAEA and fundamental-mode cases, with stated cross sections on undivided nodes, whose path did not change. `python3 -m tools.ci.local_ci --changed-since 2b3d241` (REV: the nodes-per-assembly gate) passed all 14 steps in 973.1 s (`dev-gcc` 101.0 s, `dev-clang` 66.4 s, `asan-ubsan-clang` 268.3 s, `tsan-clang` 286.7 s, `release-gcc` 13.4 s, clang-tidy 222.6 s, no finding).
 

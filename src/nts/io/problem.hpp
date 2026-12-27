@@ -260,7 +260,10 @@ struct TransientOptions {
     double transform_exponent_limit = 1.0;   // the largest |α Δt|
     double transform_step_ratio_limit = 2.0; // the largest step-size ratio with α ≠ 0
     double step_residual_tolerance = 1.0e-6; // ε_r2 of TM Eq. (11.9)
-    std::int64_t step_iteration_limit = 500; // linear iterations of one step
+    std::int64_t step_iteration_limit = 500; // linear iterations of one solve
+    double nodal_update_threshold = 1.0e-3;  // ε_Xsec of TM §11.7; 0 updates in every step
+    double nodal_update_tolerance = 1.0e-5;  // of the node powers from one update to the next
+    std::int64_t nodal_update_limit = 50;    // nodal updates of one step
     DelayedFractions delayed_fractions = DelayedFractions::effective;
 };
 

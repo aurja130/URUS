@@ -1669,7 +1669,9 @@ $$
 The three weights sum to $1-\kappa_k$, so a constant source keeps $C_k=\beta_k\psi/\lambda_k$
 exactly. On the first step there is no $\psi^{n-2}$ and the source is taken linear:
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
-which is the $\gamma\to0$ limit of (11.5). (11.5) is the same quadrature as PARCS's
+which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
+than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola would extrapolate
+the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -1713,6 +1715,10 @@ $$
 R_g^{\,n}=\left(\frac{1}{\theta v_g\Delta t_n}+\frac{\alpha_g}{v_g}\right)\bar\phi_g^{\,n}-S_g^{\,n}.
 \tag{11.8}
 $$
+
+The engine adds the defect of the linear solve, $(\mathbf s^n-\mathbf A^n\boldsymbol\phi^n)_g$, to (11.8) [OURS, 2026-12-27]. Both forms are the same for an exact
+solution; with the defect $R_g^{\,n}$ is the balance of the computed flux itself, while (11.8) alone hands the next step a fraction
+$\varepsilon_{r2}$ of a source that grows as $1/\Delta t_n$: at $\varepsilon_{r2}=10^{-6}$ a step of $10^{-7}$ s moved the power of the next one by 1.8 %.
 
 **Initial conditions.** From the converged steady state: $R_g^{\,0}=0$,
 $C_k^{\,0}=\beta_k\psi^0/\lambda_k$, $\lambda_0=1/k_\text{eff}$.
@@ -1780,6 +1786,15 @@ at every step (PARCS §10.2.1):
 3. With the flag set, do at least one nodal update in this step. Without it, do one only if
    the CMFD solution has not converged within an input number of iterations.
 4. At every nodal update store the current $\Sigma_{rg}^m$ as $\hat\Sigma_{rg}^m$.
+
+**Our form** [OURS, milestone 3 plan §3 3.2]. The flag is set by $\Delta\Sigma_\text{max}\ge\varepsilon_\text{Xsec}$, so that 0
+updates in every step, and $\hat\Sigma$ starts from the steady state, whose $\hat D$ the transient takes over. A flagged step solves
+(11.7) to its tolerance, forms (11.10) from that flux, updates $\hat D$ and solves (11.7) again, until no node's power changes by more
+than an input tolerance ($10^{-5}$); a step in which it still does after a limit of updates is not accepted. A step without the flag makes no update,
+whatever its iteration count. One update is not enough in general: on a one-dimensional slab it gives the settled power within
+1e-5, but in a small three-dimensional core with a rod bank it left the power 2.2 % off after a boron jump, and 1.3 % off to
+the end, since the steps after it raise no flag (2026-12-27). Each update there takes off 20 to 40 % of the change. $\bar\ell^\text{eff}$ takes the defect of the
+linear solve as $R^n$ does (§11.4). $\varepsilon_\text{Xsec}=10^{-3}$ made updates in 6 of 80 steps of the slab and moved its power by at most 4e-4.
 
 The three-node rod problems (§8.3) are part of every nodal update, and those of moving tips
 are solved in every step regardless of the flag. The cross sections of step 1 use the

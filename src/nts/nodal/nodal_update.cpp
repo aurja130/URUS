@@ -426,12 +426,10 @@ TransverseShape transverse_shape(const Eigen::Vector2d& self_average, const Neig
     return shape;
 }
 
-NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
-                                              std::span<const NodeCrossSections> cross_sections,
-                                              const SolverOptions& options,
-                                              std::span<const double> flux, double k_eff,
-                                              CmfdCoupling& coupling,
-                                              const Parallelism& parallelism) {
+NodalUpdateRecord update_coupling_corrections(
+    const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
+    const SolverOptions& options, std::span<const double> flux, double k_eff,
+    CmfdCoupling& coupling, const Parallelism& parallelism, std::span<const double> added_leakage) {
     const std::size_t node_count = reactor.node_count();
     NTS_ASSERT(options.kernel != KernelChoice::finite_difference,
                "the nodal update requires a nodal kernel");
@@ -440,6 +438,8 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     NTS_ASSERT(coupling.node_count == node_count && coupling.faces.size() == node_count,
                "the coupling must be made for this reactor");
     NTS_ASSERT(flux.size() == node_count * energy_group_count, "flux size mismatch");
+    NTS_ASSERT(added_leakage.empty() || added_leakage.size() == flux.size(),
+               "added leakage size mismatch");
     for (const NodeCrossSections& xs : cross_sections) {
         for (const double factor : xs.discontinuity_factor) {
             NTS_ASSERT(std::isfinite(factor) && factor > 0.0,
@@ -453,6 +453,11 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
             transverse[node] = transverse_of(leakage_of_node(reactor, coupling, flux, node));
+            if (!added_leakage.empty()) {
+                for (Eigen::Vector2d& leakage : transverse[node]) {
+                    leakage += average_flux_of(added_leakage, node);
+                }
+            }
         }
     });
     std::vector<AxisResponses> responses(node_count);
