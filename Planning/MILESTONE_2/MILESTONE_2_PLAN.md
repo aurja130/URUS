@@ -1107,6 +1107,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     | Both, as measured | +94 | −8.0 % | 4.3 % |
     | Fast × 1.10, a fit | −58 | +1.4 % | 1.2 % |
 
+    Over all 428 corner runs finished by then (`dmeas_all.py`; none failed): fast 1.0187 ± 0.0003 (A16) and 1.0215 ± 0.0003
+    (C31), rising from 1.014 at 0.5 g/cm³ to 1.029 at 1.01, no trend with moderator temperature, 1.022 to 1.018 with boron;
+    thermal 1.171 ± 0.002 and 1.160 ± 0.003, 1.19 at 0.5 g/cm³ and 1.15 to 1.17 above. The deviations count the current's tally only;
+    the method's own error (one-dimensional solution, quadratic leakage in one node of the pair) is not yet bounded.
     With bank D in, both as measured: +95 pcm, −11.3 %, 4.9 %. The core reacts strongly: 1 % of the fast coefficient moves
     the centre by about 1.5 %. The fitted 9 to 10 % is not measured anywhere and is not to be used; it shows how small the missing
     piece is. Why the P1 value is low is open.
