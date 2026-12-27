@@ -211,6 +211,7 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/theta` | float64 `[S+1]` | `1` | θ of the step, 1 after a jump (TM §11.4); 0 at entry 0 |
 | `history/residual` | float64 `[S+1]` | `1` | δ_2 of TM Eq. (11.9) at the end of the step; 0 at entry 0 |
 | `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step |
+| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7); 0 with `finite_difference` |
 | `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
 | `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
@@ -300,6 +301,9 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `linear_iterations` | integer | — | summed over all steps |
 | `largest_residual` | float64 | `1` | the largest δ_2 of an accepted step |
 | `smallest_step`, `largest_step` | float64 | `s` | over the accepted steps; 0 without any |
+| `nodal_updates` | integer | — | summed over the accepted steps |
+| `skipped_face_updates` | integer | — | face-group updates left out in them, an interior face once, as in `convergence/` |
+| `largest_coupling_correction_ratio` | float64 | `1` | the largest \|D̂\|/D̃ after any of them (TM §18.4); 0 without any |
 | `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
 | `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
 
@@ -396,3 +400,4 @@ removed member) needs a new format version.
 | 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |
 | 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `methods/nodes_per_assembly`, the nodal mesh of problem input contract §3; with more than one node per assembly every field stays per position of the input, and §5 says what the adjoint's normalization refers to. |
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the root group `transient/` (§5c) and `run_record/transient_convergence/`; the reason `not converged: time step <n> at <t> s`; the settings of problem input contract §8.1 under `options/transient/`. A run without a transient keeps its output bit for bit. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |

@@ -1669,7 +1669,9 @@ $$
 The three weights sum to $1-\kappa_k$, so a constant source keeps $C_k=\beta_k\psi/\lambda_k$
 exactly. On the first step there is no $\psi^{n-2}$ and the source is taken linear:
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
-which is the $\gamma\to0$ limit of (11.5). (11.5) is the same quadrature as PARCS's
+which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
+than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola through two almost equal times would multiply
+the error of $\psi^{n-1}-\psi^{n-2}$ by $\gamma$. One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -1780,6 +1782,13 @@ at every step (PARCS §10.2.1):
 3. With the flag set, do at least one nodal update in this step. Without it, do one only if
    the CMFD solution has not converged within an input number of iterations.
 4. At every nodal update store the current $\Sigma_{rg}^m$ as $\hat\Sigma_{rg}^m$.
+
+**Our form** [OURS, milestone 3 plan §3 3.2]. The flag is set by $\Delta\Sigma_\text{max}\ge\varepsilon_\text{Xsec}$, so that 0
+updates in every step, and $\hat\Sigma$ starts from the steady state, whose $\hat D$ the transient takes over. A flagged step solves
+(11.7) to its tolerance, then, an input number of times (default 1), forms (11.10) from that flux, updates $\hat D$ and solves (11.7) again. A step without
+the flag makes no update, whatever its iteration count, so that the number of updates does not depend on the linear solver. In a prototype of
+2026-12-27 (a 200 cm slab, a ramp in one half, NEM, 20 cm nodes) each update reduced the residual on the new matrix about sevenfold, and one update per step gave the power
+of the fully iterated steps within 1e-5; $\varepsilon_\text{Xsec}=10^{-3}$ made 6 updates in 80 steps and moved the power by at most 4e-4.
 
 The three-node rod problems (§8.3) are part of every nodal update, and those of moving tips
 are solved in every step regardless of the flag. The cross sections of step 1 use the

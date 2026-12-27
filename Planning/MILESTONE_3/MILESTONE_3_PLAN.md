@@ -63,7 +63,7 @@ library), O6 (uniform boron first; injection with transport is milestone 4), L8 
 | Proposal 3: the adjoint with nodal kernels | The adjoint of the transposed system is partly negative for BEAVRS on the interim library (1,344 entries, the uniform state; before 2 × 2 nodes as after). It weights every reactivity of 3.3. Find the cause first; then, if it is the coupling corrections in the transposed system, propose a remedy with its rationale | Weight with the finite-difference adjoint, positive by construction but of a slightly different operator | Start of 3.3 |
 | Proposal 4: time steps | The input gives the step sizes; every kink and jump of a schedule is a time level. Automatic halving and doubling (TM §18.5) is built in 3.6 and off by default, so that refinement studies are clean | On by default | Start of 3.6 |
 | Proposal 5: the reference transient of P8 | A BEAVRS bank D withdrawal from hot zero power with feedback, 10 s, a code-path exercise until 2.8 closes | The NEACRP case C1 | Start of 3.8 |
-| Proposal 6: the precursor source after a very short step (2026-12-27, from the 3.1 review) | When a step is far longer than the one before it, take the fission source linear instead of parabolic over it, at the step ratio beyond which the transform is off (default 2). The parabola through two almost equal times multiplies the solver's error by the step ratio: a field time 1e-7 s before a step's end puts about 0.3 % error on the fastest group's delayed source at the default tolerance, 1e-9 s about 30 % [the reviewer's estimate, not measured]. One linear step keeps second order overall [OURS] | As built: the parabola always (TM Eq. (11.5)); the user avoids such times | Start of 3.2 |
+| Proposal 6: the precursor source after a very short step (2026-12-27, from the 3.1 review) | When a step is far longer than the one before it, take the fission source linear instead of parabolic over it, at the step ratio beyond which the transform is off (default 2). The parabola through two almost equal times multiplies the solver's error by the step ratio: a field time 1e-7 s before a step's end puts about 0.3 % error on the fastest group's delayed source at the default tolerance, 1e-9 s about 30 % [the reviewer's estimate, not measured]. One linear step keeps second order overall [OURS]. **Decided 2026-12-27 by the Captain: yes** | As built: the parabola always (TM Eq. (11.5)); the user avoids such times | Start of 3.2 |
 
 ### 1.3 Prerequisites
 
@@ -150,6 +150,13 @@ boron search from input file to output file (0.12 s for 20 steps).
 
 **Builds.** The transient source terms in the transverse leakage of the two-node problems (TM §11.6), the conditional nodal update (TM §11.7),
 moving rods with the current rodded fraction (TM §8.1–§8.2).
+- *Contract* (frozen 2026-12-27): problem input contract §8.1 (`nodal_update_threshold`, `nodal_updates_per_step`, every kernel), item 17; output contract §5c, §6; TM §11.3 (Proposal 6) and §11.7, "Our form".
+- *Freeze-time prototype* (`build/interim/slab_proto.py`: the slab of §5 with NEM and TM §11.6, against the reference script). Power at 2 s: +1.4e-3 with 20 cm nodes, +2.0e-4 with 10 cm, +2.7e-5 with 5 cm
+  (160 steps); share of region 2 within 4e-5 and 5e-6. Updates inside a step converge about sevenfold each; one per step equals the converged result within 1e-5. Threshold 1e-3: 6 updates instead of 80, power within 3.7e-4;
+  5e-3: 9e-4; no update at all: 3.8e-3.
+- *LMW source* (`Resources/13751306.pdf`, Risø-R-496, 1985): complete. Geometry Figs. B.6 and B.7, data and rod speeds p. 144, reference power of QUANDRY in Table 5.17, whose deviations in Table 5.18 agree with it. One misprint: rod
+  group 2 moves for "7.5 < t < 7.5" s; its path of 120 cm at 3 cm/s (Fig. B.7) gives 7.5 to 47.5 s.
+
 **Non-goals.** The cusping correction, unless Proposal 2 is decided otherwise.
 **Acceptance.** §5 rows: null transient with every kernel, spatial kinetics against a fine mesh, conditional update, LMW.
 
@@ -216,9 +223,9 @@ from a prototype, before the engine's result is known.
 | Schedules | 3.1 | Values at, between and beside the points of a table by hand; every kink a time level | Exact | Arithmetic |
 | Thread count | 3.1, 3.6 | 1, 2, 4 and 8 threads | Bit-identical | Coding standards §6 |
 | Steady inputs unchanged | each | The engine at the milestone's start | Bit-identical but for new datasets | §2 |
-| Spatial kinetics | 3.2 | A two-region slab with a local ramp, against a fine-mesh, small-step script | (freeze) | The nodal method's own space error at the coarse mesh |
-| Conditional nodal update | 3.2 | Updates in every step | 1e-3 relative in power at the default threshold (freeze) | PARCS §10.2.1 [INFERENCE on the size] |
-| LMW | 3.2 | The reference solution of the obtained source: total power over 60 s | 2 % at every tabled time, on a mesh where halving the axial nodes moves it by less than 0.5 % (freeze) | Published nodal solutions agree within a few percent [INFERENCE; to be replaced by the source's numbers] |
+| Spatial kinetics | 3.2 | A slab of 200 cm, zero flux at its ends, the thermal absorption of one half falling in 0.5 s: `tools/references/slab_kinetics.py`, finite differences extrapolated to zero cell width, integrated by Radau at 1e-9 | NEM, ANM and hybrid, 160 steps, updates in every step, at 0.25, 0.5, 1 and 2 s: power within 3e-3 and share of region 2 within 1e-4 with 20 cm nodes; 5e-4 and 2e-5 with 10 cm; the power error at 2 s at least 4 times smaller with 10 cm | Frozen 2026-12-27: twice the prototype's error of the nodal method and more; the reference is converged to about 1e-6 |
+| Conditional nodal update | 3.2 | The same slab with updates in every step | 1e-3 relative in power at every level with the default threshold of 1e-3, and fewer than a quarter of the updates | Frozen 2026-12-27: the prototype gives 3.7e-4 and 6 of 80 |
+| LMW | 3.2 | Risø-R-496 Table 5.17, QUANDRY: average power 150, 167.1, 196.9, 250.3, 201.0, 119.0, 74.1, 56.9 W/cm³ at 0, 5, 10, 20, 30, 40, 50, 60 s; its nodal expansion solution at 20 cm: static k 0.99954 | Power 2 % at every tabled time, on a mesh where halving the axial nodes, and separately the time step, moves it by less than 0.5 %; static k within 50 pcm | Frozen 2026-12-27: the report's own two solutions differ by up to 0.9 %, and neither is converged in the mesh |
 | Point-kinetics equivalence | 3.3 | A spatially uniform core against point kinetics with (9.2) and (9.4) | 1e-8 relative in power | The shape is constant, so the two are the same equations; 100 × the tolerances, and the reference at 1e-11 |
 | Static reactivity | 3.3 | (9.2) for a small uniform change of absorption against the change of 1/k | 1e-3 relative at 10 pcm, falling in proportion to the change | First-order perturbation |
 | Split by cause | 3.3 | The sum of parts against ρ | The remainder reported; zero within 1e-12 when one cause alone changes | (9.3) |
