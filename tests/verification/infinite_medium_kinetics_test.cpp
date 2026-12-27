@@ -312,7 +312,12 @@ TEST(Transient, ThreadCountChangesNothing) {
         Problem problem = moving_core();
         problem.input.solver_options.kernel = kernel;
         problem.input.reactor.nodes_per_assembly = 4;
-        options_of(problem).field_time_s = {0.3, 2.0};
+        // Seven steps, with the rods moving, the jump at 0.7 s and the restart after it. Bit for
+        // bit at any tolerance; few steps and the default one keep the sanitizer runs short.
+        options_of(problem).step_end_time_s = {0.5, 1.0};
+        options_of(problem).step_size_s = {0.125, 0.25};
+        options_of(problem).field_time_s = {0.5, 1.0};
+        options_of(problem).nodal_update_tolerance = TransientOptions{}.nodal_update_tolerance;
         const Transient serial = run(problem);
         ASSERT_TRUE(serial.converged);
         for (const std::size_t threads : {2U, 4U, 8U}) {
