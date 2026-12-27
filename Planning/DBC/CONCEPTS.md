@@ -95,13 +95,14 @@ KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
 class FlowKnob,HeatLoadKnob planned
-class BoronKnob,KnobSchedule,RodKnob partial
+class RodKnob implemented
+class BoronKnob,KnobSchedule partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
-| `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | partial |
+| `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
 | `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
 | `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | planned |
 | `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | planned |
@@ -398,14 +399,15 @@ PrecursorIntegration["Precursor integration"] -->|delayed source| TransientFixed
 ThetaMethod -->|time-discretized terms| TransientFixedSource
 NodalUpdateTest["Nodal update test"] -.->|requests kernel updates| TransientFixedSource
 class NodalUpdateTest planned
-class TransientFixedSource,PrecursorIntegration,ExponentialTransform,ThetaMethod partial
+class PrecursorIntegration,ExponentialTransform,ThetaMethod implemented
+class TransientFixedSource partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ThetaMethod` | Time differencing of the flux equation that weights the two ends of a step by theta; one half for second order, one on steps with a discontinuity. | theta method, time step | partial |
-| `ExponentialTransform` | Factoring out an exponential with the current inverse period so that the theta method differences only the slowly varying part. | exponential transform, inverse period | partial |
-| `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | partial |
+| `ThetaMethod` | Time differencing of the flux equation that weights the two ends of a step by theta; one half for second order, one on steps with a discontinuity. | theta method, time step | implemented |
+| `ExponentialTransform` | Factoring out an exponential with the current inverse period so that the theta method differences only the slowly varying part. | exponential transform, inverse period | implemented |
+| `PrecursorIntegration` | Exact integration of the eight precursor groups over a step with the fission source quadratic in time. | delayed-neutron precursor | implemented |
 | `TransientFixedSource` | The coarse-mesh problem a time step reduces to, with the transient terms in the removal and the source. | transient fixed-source problem, CMFD | partial |
 | `NodalUpdateTest` | The test that decides when the coupling corrections must be recomputed inside a step. | coupling correction, nodal update | planned |
 

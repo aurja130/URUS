@@ -130,10 +130,10 @@ tolerance study in 3.6, and changed there if it shows otherwise.
   in 0.5 s: order 2.0 to 2.2 with θ = ½. Jumps of 0.5 $ and −3 $: order 0.96 to 1.0 with θ = 1; with θ = ½ between 1 and 1.8, since 20 to 640 steps do not
   resolve the prompt response (Λ/β = 2.4 ms). The limits of the transform (1, and a step ratio of 2) did not act on the ramps.
 
-**State.** Built 2026-12-27; every §5 row of 3.1 passes. Six steady BEAVRS problems are bit-identical with the engine before the milestone (`2b3d241`). The second core runs a transient from its critical
+**State.** Done 2026-12-27; every §5 row of 3.1 passes, both reviewers approve. Six steady BEAVRS problems are bit-identical with the engine before the milestone (`2b3d241`). The second core runs a transient from its critical
 boron search from input file to output file (0.12 s for 20 steps).
 - *Contract changes while building* (text of problem input §8.1 and §10): an interval holds at most 10⁷ steps; the boron check before the run covers each node's own composition, a rodded
-  composition with a shorter boron axis is clamped and counted in the step.
+  composition with a shorter boron axis is clamped and counted in the step; a change of 0 is not checked, since the stated boron is checked already.
 - *Finding: ringing after a jump.* With 0.1 s steps the second core's power swings by 1 to 3 % from step to step after a jump of the boron, dying out over some ten steps: θ = ½ does not damp a prompt
   response that the steps do not resolve, and one θ = 1 step leaves part of it. Two θ = 1 steps flatten it but double the error at 2 s (0.48 to 0.65 % and 0.16 to 0.83 % at 0.1 s), so TM §11.4 stays. Steps of
   0.01 s bring it below 0.2 % after three steps for a small jump. The step control of 3.6 should shorten the step after a jump; until then the input's step sizes do it.
