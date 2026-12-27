@@ -132,6 +132,8 @@ inline Problem make_problem(ReactorDescription reactor, const std::vector<Medium
     }
     TransientOptions options;
     options.step_residual_tolerance = step_tolerance;
+    options.nodal_update_tolerance = 1.0e-10; // milestone 3 plan §2.1, verification
+    options.nodal_update_limit = 500;         // each update takes off 20 to 40 % in a small core
     problem.input.transient = options;
     return problem;
 }

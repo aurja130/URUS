@@ -131,7 +131,8 @@ TEST_F(TransientTest, ReadsTheTransientWithItsDefaults) {
     EXPECT_EQ(read->step_residual_tolerance, 1.0e-6);
     EXPECT_EQ(read->step_iteration_limit, 500);
     EXPECT_EQ(read->nodal_update_threshold, 1.0e-3);
-    EXPECT_EQ(read->nodal_updates_per_step, 1);
+    EXPECT_EQ(read->nodal_update_tolerance, 1.0e-5);
+    EXPECT_EQ(read->nodal_update_limit, 50);
     EXPECT_EQ(read->delayed_fractions, DelayedFractions::effective);
 }
 
@@ -174,7 +175,8 @@ TEST_F(TransientTest, ReadsEveryOption) {
     set("step_residual_tolerance", setting(1.0e-9));
     set("step_iteration_limit", integer_scalar(1));
     set("nodal_update_threshold", setting(0.0));
-    set("nodal_updates_per_step", integer_scalar(3));
+    set("nodal_update_tolerance", setting(1.0e-7));
+    set("nodal_update_limit", integer_scalar(3));
     set("delayed_fractions", string_scalar("physical"));
 
     const Problem loaded = accepted();
@@ -190,7 +192,8 @@ TEST_F(TransientTest, ReadsEveryOption) {
     EXPECT_EQ(read.step_residual_tolerance, 1.0e-9);
     EXPECT_EQ(read.step_iteration_limit, 1);
     EXPECT_EQ(read.nodal_update_threshold, 0.0);
-    EXPECT_EQ(read.nodal_updates_per_step, 3);
+    EXPECT_EQ(read.nodal_update_tolerance, 1.0e-7);
+    EXPECT_EQ(read.nodal_update_limit, 3);
     EXPECT_EQ(read.delayed_fractions, DelayedFractions::physical);
 }
 
@@ -281,7 +284,8 @@ TEST_F(TransientTest, RejectsEachOptionOutsideItsRange) {
         {"step_residual_tolerance", setting(1.0)},
         {"step_iteration_limit", integer_scalar(0)},
         {"nodal_update_threshold", setting(-1.0e-3)},
-        {"nodal_updates_per_step", integer_scalar(0)},
+        {"nodal_update_tolerance", setting(0.0)},
+        {"nodal_update_limit", integer_scalar(0)},
         {"delayed_fractions", string_scalar("Effective")},
         {"field_time", setting({0.0, 1.0})},
         {"field_time", setting({2.0, 1.0})},

@@ -56,7 +56,7 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 | Sub-milestone | Branch | State |
 |---|---|---|
 | 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Proposal 6 decided 2026-12-27, built in 3.2 |
-| 3.2 Nodal kernels in time | `milestone-3.2` | Contract frozen 2026-12-27 (plan §3 3.2) |
+| 3.2 Nodal kernels in time | `milestone-3.2` | Built 2026-12-27 (plan §3 3.2): transients with every kernel, nodal updates only when the cross sections have moved, the slab and LMW benchmarks. Open: the Captain's decision on the LMW reference (plan §5) |
 
 ### 1.3 DM1 sub-milestones
 

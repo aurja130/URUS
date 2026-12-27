@@ -439,9 +439,10 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | `transform_exponent_limit` | the largest \|α Δt\| of TM §11.2 | float64 | finite, > 0 | 1 | [OURS] (milestone 3 plan §3 3.1) |
 | `transform_step_ratio_limit` | the largest ratio of successive steps, either way, with α ≠ 0; a step longer than its predecessor by more also takes the fission source linear (TM §11.3) | float64 | finite, ≥ 1 | 2 | [OURS]; the Captain, 2026-12-27 |
 | `step_residual_tolerance` | ε_r2 of TM Eq. (11.9) | float64 | 0 < ε < 1 | 1e-6 | milestone 3 plan §2.1 |
-| `step_iteration_limit` | linear iterations of one step | integer | ≥ 1 | 500 | [OURS] |
+| `step_iteration_limit` | linear iterations of one solve of a step's system; a step with nodal updates solves it once more after each | integer | ≥ 1 | 500 | [OURS] |
 | `nodal_update_threshold` | ε_Xsec of TM §11.7 | float64 | finite, ≥ 0 | 1e-3 | [OURS] (milestone 3 plan §3 3.2) |
-| `nodal_updates_per_step` | nodal updates of a step that needs them | integer | ≥ 1 | 1 | milestone 3 plan §3 3.2 |
+| `nodal_update_tolerance` | the largest relative change of a node's power from one nodal update of a step to the next | float64 | 0 < ε < 1 | 1e-5 | milestone 3 plan §2.1 |
+| `nodal_update_limit` | nodal updates of one step | integer | ≥ 1 | 50 | [OURS] |
 | `delayed_fractions` | — | string | `effective` or `physical` | `effective` | the Captain, 2026-12-27 (TM §9.3) |
 
 - **Time levels.** Every `step_end_time`, `field_time` and schedule time (§9) up to the end is a time level. Between two such
@@ -451,8 +452,9 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
   delayed neutrons.
 - **Nodal kernels.** Every `kernel` of §8 runs in time, with the coupling corrections of the steady state at the start. A step whose
   removal cross sections have changed since the last nodal update by `nodal_update_threshold` or more, relative, in some node
-  and group, updates the corrections `nodal_updates_per_step` times, from its own flux (TM §11.6, §11.7); the others keep them. 0 updates in every
-  step. With `finite_difference` both settings have no effect.
+  and group, updates the corrections from its own flux and is solved again, until no node's power changes by more than
+  `nodal_update_tolerance` (TM §11.6, §11.7); the others keep them. A threshold of 0 updates in every step. A step whose powers still
+  change after `nodal_update_limit` updates is not accepted. With `finite_difference` these settings have no effect.
 - **Xenon and samarium** keep the densities of the steady state (TM §10.5, frozen).
 - This version provides the transient with `feedback` 0; 1 is rejected (§10 item 17).
 
@@ -612,4 +614,6 @@ changes and of the problem input.
 | 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork; 2 × 2 nodes approved by the Captain): `/geometry/nodes_per_assembly` (§3), the nodal mesh. An input without it keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the settings group `transient` (§8.1), whose presence makes the run a transient; the control signals group `schedules` (§9); validation items 17 and 18. An input without them keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Limits and text, format version 3 kept, while 3.1 was built and at its review: the times and step sizes of `transient` carry no `units`, as every setting; at most 10⁷ steps in an interval (§8.1); the delayed-fraction ratio averages the valid states; item 18 checks the boron changes other than 0 against the axis of each node's own composition. No input of an earlier engine is affected. |
-| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): a transient runs with every kernel; `nodal_update_threshold` and `nodal_updates_per_step` (§8.1); the linear fission source after a much shorter step (milestone 3 Proposal 6). With `finite_difference` a transient's result changes within the step tolerance, by the balance handed from step to step (TM §11.4), and beyond it only after a much shorter step. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): a transient runs with every kernel; `nodal_update_threshold` and `nodal_updates_per_step` (§8.1); the linear fission source after a much shorter step (milestone 3 Proposal 6). An input with equal steps and `finite_difference` keeps its result bit for bit. |
+| 2026-12-27 | Result, format version 3 kept, while 3.2 was built: the last sentence of the row above does not hold. The balance handed from step to step is now that of the computed flux (TM §11.4), which corrects an error of the solver that a very short step multiplied; a transient of an earlier engine changes by about its step tolerance (3.6e-7 in the power of the second core's transient), and by more only after a much shorter step. |
+| 2026-12-27 | Changed before 3.2 was delivered: `nodal_updates_per_step` (default 1) is replaced by `nodal_update_tolerance` and `nodal_update_limit` (§8.1). A fixed number leaves the corrections behind the flux: with one update a boron jump in a small core left the power up to 2.2 % off. No delivered engine read the old name. `step_iteration_limit` counts for each solve of a step; without nodal updates a step has one, as before. |

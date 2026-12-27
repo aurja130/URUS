@@ -280,12 +280,14 @@ SparseMatrix step_matrix(const CmfdSystem& system, const StepProblem& step,
 }
 
 // What the step adds to the transverse leakage of the nodal problems (TM Eq. (11.10)):
-// (1/(θvΔt) + α/v) φ − S_g, and (β − ω) ψ − S̃_d in the fast group.
+// (1/(θvΔt) + α/v) φ − S_g, and (β − ω) ψ − S̃_d in the fast group. The defect s − A φ of the solve
+// goes with it, so that the nodal problems hold the balance of the flux they are given (as R^n).
 Eigen::VectorXd added_leakage(const CmfdSystem& system, const StepProblem& step,
-                              const Eigen::VectorXd& flux, const Parallelism& parallelism) {
+                              const Eigen::VectorXd& flux, const Eigen::VectorXd& defect,
+                              const Parallelism& parallelism) {
     Eigen::VectorXd production;
     parallel_multiply(system.production, flux, production, parallelism);
-    return step.theta_removal.cwiseProduct(flux) - step.right_hand_side +
+    return step.theta_removal.cwiseProduct(flux) - step.right_hand_side + defect +
            step.held_back.cwiseProduct(production);
 }
 
@@ -294,6 +296,7 @@ struct NodalUpdateSummary {
     std::int64_t updates = 0;
     std::int64_t skipped_face_updates = 0;
     double largest_ratio = 0.0; // the largest |D̂|/D̃ after any update
+    double power_change = 0.0;  // the largest change of a node power by the last update
 
     void add(const NodalUpdateRecord& record) {
         ++updates;
@@ -312,7 +315,7 @@ struct StepSolution {
     NodalUpdateSummary nodal;
 };
 
-// Solves A φ = s from solution.flux on, within what is left of the step's iterations.
+// Solves A φ = s from solution.flux on.
 void solve_linear(const SparseMatrix& matrix, const StepProblem& step, const CmfdLayout& layout,
                   const TransientOptions& options, const Parallelism& parallelism,
                   StepSolution& solution) {
@@ -325,26 +328,50 @@ void solve_linear(const SparseMatrix& matrix, const StepProblem& step, const Cmf
         std::sqrt(parallel_dot(step.right_hand_side, step.right_hand_side, parallelism));
     const double target = options.step_residual_tolerance * source_norm;
     double norm = residual_norm();
+    std::int64_t iterations = 0;
     // One solve reaches the target but for the drift between BiCGSTAB's recurrence residual and
     // the true one, so it aims at half of it and starts again from the true residual if needed.
     constexpr double aim = 0.5;
-    while (std::isfinite(norm) && norm > target &&
-           solution.iterations < options.step_iteration_limit) {
+    while (std::isfinite(norm) && norm > target && iterations < options.step_iteration_limit) {
         const InnerSolveResult inner =
             solve_inner(layout, matrix, step.right_hand_side, solution.flux, aim * target / norm,
-                        options.step_iteration_limit - solution.iterations, parallelism);
-        solution.iterations += inner.iterations;
+                        options.step_iteration_limit - iterations, parallelism);
+        iterations += inner.iterations;
         norm = residual_norm();
         if (inner.iterations == 0) {
             break; // a breakdown at the start: no iteration can help
         }
     }
+    solution.iterations += iterations;
     solution.residual = source_norm > 0.0 ? norm / source_norm : norm;
     solution.accepted = std::isfinite(norm) && norm <= target && solution.flux.allFinite();
 }
 
+// The largest relative change of the fission power of a solve node from `before` to `after`.
+double largest_power_change(std::span<const NodeCrossSections> nodes, const Eigen::VectorXd& before,
+                            const Eigen::VectorXd& after, const Parallelism& parallelism) {
+    const auto power = [&nodes](const Eigen::VectorXd& flux, std::size_t node) {
+        return (nodes[node].kappa_fission_j_per_cm[0] * flux(row_of(node, 0))) +
+               (nodes[node].kappa_fission_j_per_cm[1] * flux(row_of(node, 1)));
+    };
+    return reduce_blocks(
+        parallelism, nodes.size(), node_block_size, 0.0,
+        [&](BlockRange range) {
+            double largest = 0.0;
+            for (std::size_t node = range.begin; node < range.end; ++node) {
+                const double now = power(after, node);
+                if (now != 0.0) {
+                    largest = std::max(largest, std::abs((now - power(before, node)) / now));
+                }
+            }
+            return largest;
+        },
+        [](double a, double b) { return std::max(a, b); });
+}
+
 // The flux of the step. When the cross sections have moved enough since the last nodal update, the
-// coupling corrections are updated from it and the step is solved again (TM §11.7).
+// coupling corrections are updated from it and the step is solved again until the node powers hold
+// (TM §11.7); a step in which they do not within the limit of updates is not accepted.
 StepSolution solve_step(CoreData& core, const StepProblem& step, const TransientOptions& options,
                         double inverse_k, const Parallelism& parallelism) {
     StepSolution solution;
@@ -353,15 +380,19 @@ StepSolution solve_step(CoreData& core, const StepProblem& step, const Transient
         const SparseMatrix matrix = step_matrix(core.system(), step, parallelism);
         solve_linear(matrix, step, core.system().layout, options, parallelism, solution);
     };
-    const bool update = core.needs_nodal_update(options.nodal_update_threshold);
     solve();
-    for (std::int64_t n = 0; update && solution.accepted && n < options.nodal_updates_per_step;
-         ++n) {
+    bool settled = !core.needs_nodal_update(options.nodal_update_threshold);
+    while (!settled && solution.accepted && solution.nodal.updates < options.nodal_update_limit) {
         const Eigen::VectorXd added =
-            added_leakage(core.system(), step, solution.flux, parallelism);
+            added_leakage(core.system(), step, solution.flux, solution.defect, parallelism);
         solution.nodal.add(core.update_corrections(solution.flux, added, 1.0 / inverse_k));
+        const Eigen::VectorXd before = solution.flux;
         solve();
+        solution.nodal.power_change =
+            largest_power_change(core.nodes(), before, solution.flux, parallelism);
+        settled = solution.nodal.power_change <= options.nodal_update_tolerance;
     }
+    solution.accepted = solution.accepted && settled;
     return solution;
 }
 
@@ -506,6 +537,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
         result.skipped_face_updates += solution.nodal.skipped_face_updates;
         result.largest_coupling_correction_ratio =
             std::max(result.largest_coupling_correction_ratio, solution.nodal.largest_ratio);
+        result.largest_nodal_power_change =
+            std::max(result.largest_nodal_power_change, solution.nodal.power_change);
         commit(core, step, rule, inverse_k, std::move(solution), state, parallelism);
         record(level, std::move(entry));
     }

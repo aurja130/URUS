@@ -25,7 +25,7 @@
 namespace nts::problem_detail {
 namespace {
 
-constexpr std::array<std::string_view, 12> transient_members{"step_end_time",
+constexpr std::array<std::string_view, 13> transient_members{"step_end_time",
                                                              "step_size",
                                                              "field_time",
                                                              "theta",
@@ -35,7 +35,8 @@ constexpr std::array<std::string_view, 12> transient_members{"step_end_time",
                                                              "step_residual_tolerance",
                                                              "step_iteration_limit",
                                                              "nodal_update_threshold",
-                                                             "nodal_updates_per_step",
+                                                             "nodal_update_tolerance",
+                                                             "nodal_update_limit",
                                                              "delayed_fractions"};
 constexpr std::array<std::string_view, 2> schedules_members{"rod_banks", "boron"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
@@ -611,9 +612,10 @@ read_transient(Reporter& reporter, const Document& settings, const CouplingOptio
     ok = read_setting_float(reporter, *group, path, "nodal_update_threshold", non_negative_rule,
                             options.nodal_update_threshold) &&
          ok;
-    ok = read_count(reporter, *group, path, "nodal_updates_per_step",
-                    options.nodal_updates_per_step) &&
+    ok = read_setting_float(reporter, *group, path, "nodal_update_tolerance", open_unit_rule,
+                            options.nodal_update_tolerance) &&
          ok;
+    ok = read_count(reporter, *group, path, "nodal_update_limit", options.nodal_update_limit) && ok;
     read_named_choice(reporter, *group, path, "delayed_fractions", delayed_fraction_choices,
                       delayed_fractions_name, "'effective' or 'physical'",
                       options.delayed_fractions);

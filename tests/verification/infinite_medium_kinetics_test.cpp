@@ -301,8 +301,8 @@ TEST(Transient, NullTransientHoldsTheSteadyState) {
                     << level.time_s;
             }
             EXPECT_EQ(transient.non_positive_flux_steps, 0);
-            EXPECT_EQ(transient.history.back().nodal_updates,
-                      kernel == KernelChoice::finite_difference ? 0 : 1);
+            EXPECT_EQ(transient.history.back().nodal_updates > 0,
+                      kernel != KernelChoice::finite_difference);
         }
     }
 }
@@ -322,39 +322,80 @@ TEST(Transient, ThreadCountChangesNothing) {
     }
 }
 
+// TM §11.7: at the default tolerance the coupling corrections have settled in every step, also
+// after a jump and when later steps do not update them. One update alone leaves the power up to
+// 2.2 % off here.
+TEST(Transient, NodalUpdatesSettleAtTheDefaultTolerance) {
+    const auto history = [](double tolerance) {
+        Problem problem = moving_core();
+        problem.input.solver_options.kernel = KernelChoice::hybrid;
+        options_of(problem).nodal_update_tolerance = tolerance;
+        const Transient transient = run(problem);
+        EXPECT_TRUE(transient.converged);
+        EXPECT_LE(transient.largest_nodal_power_change, tolerance);
+        EXPECT_GT(transient.largest_nodal_power_change, 0.0);
+        return transient.history;
+    };
+    const std::vector<kinetics::TransientLevel> settled = history(1.0e-10);
+    const std::vector<kinetics::TransientLevel> usual =
+        history(TransientOptions{}.nodal_update_tolerance);
+    ASSERT_EQ(usual.size(), settled.size());
+    for (std::size_t n = 0; n < usual.size(); ++n) {
+        EXPECT_NEAR(usual[n].power_w, settled[n].power_w, 1.0e-4 * settled[n].power_w) << n;
+    }
+}
+
+TEST(Transient, AStepWhosePowersDoNotSettleEndsIt) {
+    Problem problem = moving_core();
+    problem.input.solver_options.kernel = KernelChoice::hybrid;
+    options_of(problem).nodal_update_limit = 5;
+    const Transient transient = run(problem);
+    EXPECT_FALSE(transient.converged);
+    EXPECT_EQ(static_cast<std::size_t>(transient.failed_step), transient.history.size());
+}
+
 // TM §11.4: an output time just before the end of a step cuts off a step of almost no length. At
 // the default tolerance its linear system holds as it is given, and the balance handed to the next
 // step must be that of the flux: (11.8) alone would hand on the solver's error divided by the step.
+// The limit was set after the result (2026-12-27): 1.8 % before the correction, below 0.1 % after.
+// A nodal kernel with updates in every step takes the same balance into its transverse leakage.
 TEST(Transient, AnOutputTimeNextToAStepLeavesNoTrace) {
-    std::vector<std::vector<double>> powers;
-    for (const double gap_s : {0.0, 1.0e-9, 1.0e-7}) {
+    const auto powers_from_1_s = [](KernelChoice kernel, double gap_s) {
         Problem problem = moving_core();
+        problem.input.solver_options.kernel = kernel;
         options_of(problem).step_end_time_s = {2.0};
         options_of(problem).step_size_s = {0.05};
         options_of(problem).step_residual_tolerance = TransientOptions{}.step_residual_tolerance;
+        options_of(problem).nodal_update_threshold = 0.0;
         if (gap_s > 0.0) {
             options_of(problem).field_time_s = {1.0 - gap_s};
         }
         const Transient transient = run(problem);
-        ASSERT_TRUE(transient.converged);
-        std::vector<double> after;
+        EXPECT_TRUE(transient.converged);
+        std::vector<double> powers;
         for (const kinetics::TransientLevel& level : transient.history) {
             if (level.time_s >= 1.0) {
-                after.push_back(level.power_w);
+                powers.push_back(level.power_w);
             }
         }
-        powers.push_back(std::move(after));
-    }
-    for (std::size_t run_index = 1; run_index < powers.size(); ++run_index) {
-        ASSERT_EQ(powers[run_index].size(), powers[0].size());
-        for (std::size_t n = 0; n < powers[0].size(); ++n) {
-            EXPECT_NEAR(powers[run_index][n], powers[0][n], 1.0e-3 * powers[0][n]) << n;
+        return powers;
+    };
+    for (const KernelChoice kernel : {KernelChoice::finite_difference, KernelChoice::hybrid}) {
+        const std::vector<double> expected = powers_from_1_s(kernel, 0.0);
+        for (const double gap_s : {1.0e-9, 1.0e-7}) {
+            SCOPED_TRACE(std::format("{}, {} s", kernel_choice_name(kernel), gap_s));
+            const std::vector<double> actual = powers_from_1_s(kernel, gap_s);
+            ASSERT_EQ(actual.size(), expected.size());
+            for (std::size_t n = 0; n < actual.size(); ++n) {
+                EXPECT_NEAR(actual[n], expected[n], 1.0e-3 * expected[n]) << n;
+            }
         }
     }
 }
 
 // TM §11.3: a step much longer than the one before takes the fission source linear. After a sharp
 // kink the parabola through the short step before it would miss the final power by 1.1 %.
+// The limit was set after the result (2026-12-27), 0.26 %.
 TEST(Transient, TheSourceIsLinearAfterAMuchShorterStep) {
     const auto final_power = [](double step_s, bool short_step) {
         Problem problem = small_core();

@@ -1901,6 +1901,10 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     nts::kinetics::Transient transient;
     transient.converged = true;
     transient.skipped_face_updates = 4;
+    transient.largest_nodal_power_change = 2.0e-8;
+    record.transient->nodal_update_threshold = 0.0;
+    record.transient->nodal_update_tolerance = 1.0e-7;
+    record.transient->nodal_update_limit = 3;
     transient.largest_coupling_correction_ratio = 0.25;
     transient.history.resize(3);
     transient.history[0].power_w = 1.0e6;
@@ -1959,13 +1963,16 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_EQ(int_dataset(convergence, "nodal_updates"), 3);
     EXPECT_EQ(int_dataset(convergence, "skipped_face_updates"), 4);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_coupling_correction_ratio"), 0.25);
+    EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_nodal_power_change"), 2.0e-8);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_residual"), 3.0e-7);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "smallest_step"), 0.25);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_step"), 0.5);
     EXPECT_EQ(double_array(convergence, "delayed_fraction_ratio", 2), ratios);
-    EXPECT_EQ(int_dataset(run_record.openGroup("options").openGroup("transient"),
-                          "exponential_transform"),
-              1);
+    const H5::Group settings = run_record.openGroup("options").openGroup("transient");
+    EXPECT_EQ(int_dataset(settings, "exponential_transform"), 1);
+    EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_threshold"), 0.0);
+    EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_tolerance"), 1.0e-7);
+    EXPECT_EQ(int_dataset(settings, "nodal_update_limit"), 3);
 }
 
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {

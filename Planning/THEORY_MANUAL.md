@@ -1789,10 +1789,12 @@ at every step (PARCS §10.2.1):
 
 **Our form** [OURS, milestone 3 plan §3 3.2]. The flag is set by $\Delta\Sigma_\text{max}\ge\varepsilon_\text{Xsec}$, so that 0
 updates in every step, and $\hat\Sigma$ starts from the steady state, whose $\hat D$ the transient takes over. A flagged step solves
-(11.7) to its tolerance, then, an input number of times (default 1), forms (11.10) from that flux, updates $\hat D$ and solves (11.7) again. A step without
-the flag makes no update, whatever its iteration count, so that the number of updates does not depend on the linear solver. In a prototype of
-2026-12-27 (a 200 cm slab, a ramp in one half, NEM, 20 cm nodes) each update reduced the residual on the new matrix about sevenfold, and one update per step gave the power
-of the fully iterated steps within 1e-5; $\varepsilon_\text{Xsec}=10^{-3}$ made 6 updates in 80 steps and moved the power by at most 4e-4.
+(11.7) to its tolerance, forms (11.10) from that flux, updates $\hat D$ and solves (11.7) again, until no node's power changes by more
+than an input tolerance ($10^{-5}$); a step in which it still does after a limit of updates is not accepted. A step without the flag makes no update,
+whatever its iteration count. One update is not enough in general: on a one-dimensional slab it gives the settled power within
+1e-5, but in a small three-dimensional core with a rod bank it left the power 2.2 % off after a boron jump, and 1.3 % off to
+the end, since the steps after it raise no flag (2026-12-27). Each update there takes off 20 to 40 % of the change. $\bar\ell^\text{eff}$ takes the defect of the
+linear solve as $R^n$ does (§11.4). $\varepsilon_\text{Xsec}=10^{-3}$ made updates in 6 of 80 steps of the slab and moved its power by at most 4e-4.
 
 The three-node rod problems (§8.3) are part of every nodal update, and those of moving tips
 are solved in every step regardless of the flag. The cross sections of step 1 use the

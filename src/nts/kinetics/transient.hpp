@@ -54,6 +54,8 @@ struct Transient {
     // Over the nodal updates of the accepted steps (output contract §6).
     std::int64_t skipped_face_updates = 0;
     double largest_coupling_correction_ratio = 0.0;
+    // The largest relative change of a node's power by the last nodal update of an accepted step.
+    double largest_nodal_power_change = 0.0;
 };
 
 // Advances the core from `steady` through the time levels of the problem's transient options.
@@ -61,17 +63,20 @@ struct Transient {
 // sections there with the delayed-fraction ratios (Problem::delayed_fraction_ratio) and the poison
 // densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with the current D̂, solved by
 // solve_inner from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds
-// already); with a nodal kernel and removal cross sections that have changed by
-// nodal_update_threshold since the last update, nodal_updates_per_step times new D̂ by TM §11.6 and
-// the system solved again; then R^n by (11.8) and the precursors by (11.4). A step after a jump
-// takes θ = 1; it and the first step take α = 0 and the linear source. α = 0 also after a step
-// whose size differs from the one before by more than transform_step_ratio_limit, and the linear
-// source when it is longer by more. A step whose residual stays above the tolerance after
-// step_iteration_limit iterations, or with a flux entry that is not finite, ends the transient, not
-// converged; nothing of it is kept. Bit-for-bit the same for every thread count. Preconditions:
-// problem.input.transient is set, feedback is 0; steady.convergence.converged, with
-// coupling_corrections exactly with a nodal kernel; node_states holds one state per node, those the
-// steady state was solved at; poisons is present exactly when the poison option is not none.
+// already). With a nodal kernel and removal cross sections that have changed by
+// nodal_update_threshold since the last update, new D̂ by TM §11.6 and the system solved again until
+// no node power changes by more than nodal_update_tolerance. Then R^n by (11.8) with the defect of
+// the solve and the precursors by (11.4).
+// A step after a jump takes θ = 1; it and the first step take α = 0 and the linear source. α = 0
+// also after a step whose size differs from the one before by more than transform_step_ratio_limit,
+// and the linear source when it is longer by more.
+// A step ends the transient, not converged, and nothing of it is kept: when its residual stays
+// above the tolerance after step_iteration_limit iterations of one solve, when its node powers
+// still change after nodal_update_limit updates, or when a flux entry is not finite. Bit-for-bit
+// the same for every thread count. Preconditions: problem.input.transient is set, feedback is 0;
+// steady.convergence.converged, with coupling_corrections exactly with a nodal kernel; node_states
+// holds one state per node, those the steady state was solved at; poisons is present exactly when
+// the poison option is not none.
 [[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,

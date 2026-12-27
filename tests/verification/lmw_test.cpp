@@ -6,7 +6,8 @@
 // Risø-R-496 (1985), Appendix B.7 (pp. 142-144, Figs. B.6 and B.7). Solutions: B. R. Bandini, PhD
 // thesis, Pennsylvania State University (1990): his nodal expansion solutions on layers of 20, 10
 // and 5 cm (Tables 5.9 and 5.10), the reference in them, a CUBBOX solution on a fine mesh in space
-// and time run by K. S. Smith, and Smith's static eigenvalue on 10 cm nodes (Table 4.14).
+// and time run by K. S. Smith, and Smith's static eigenvalue with four nodes per assembly (Table
+// 4.14). The reflectors of the last solutions of both have layers of 10 cm, here as the fuel.
 // Tolerances in milestone 3 plan §5.
 //
 // One quadrant of a core of 200 cm height with reflective symmetry planes through the centres of
@@ -50,11 +51,11 @@ constexpr std::array<double, side> width_cm{10.0, 20.0, 20.0, 20.0, 20.0, 20.0};
 // The fuel zone, rows in y and columns in x (Fig. B.6; the core is symmetric in x and y): 0 fuel of
 // region 1, 2 fuel of region 3, 3 reflector, -1 outside.
 constexpr std::array<std::array<std::int64_t, side>, side> loading{{{0, 0, 0, 0, 2, 3},
-                                                                   {0, 0, 0, 0, 2, 3},
-                                                                   {0, 0, 0, 0, 2, 3},
-                                                                   {0, 0, 0, 2, 2, 3},
-                                                                   {2, 2, 2, 2, 3, 3},
-                                                                   {3, 3, 3, 3, 3, -1}}};
+                                                                    {0, 0, 0, 0, 2, 3},
+                                                                    {0, 0, 0, 0, 2, 3},
+                                                                    {0, 0, 0, 2, 2, 3},
+                                                                    {2, 2, 2, 2, 3, 3},
+                                                                    {3, 3, 3, 3, 3, -1}}};
 using Assembly = std::array<std::size_t, 2>;
 constexpr std::array<Assembly, 2> group_1{{{3, 0}, {0, 3}}};
 constexpr std::array<Assembly, 2> group_2{{{0, 0}, {2, 2}}};
@@ -124,7 +125,9 @@ Problem lmw(std::size_t axial, double step_s, std::size_t nodes_per_assembly = 1
         if (layer == 0 || layer == 9) {
             composition = reflector;
         }
-        // The rods pass through the upper reflector, which the report gives as region 2 there.
+        // The rods pass through the upper reflector. Both sources give region 2 there; a later
+        // report (FEMFFUSION, 2022) gives reflector with absorber, with which k is 0.99950 and not
+        // Smith's 0.99966.
         const Assembly here{i, j};
         if (layer == 9 &&
             (std::ranges::contains(group_1, here) || std::ranges::contains(group_2, here))) {
@@ -149,12 +152,17 @@ Problem lmw(std::size_t axial, double step_s, std::size_t nodes_per_assembly = 1
     options_of(problem).step_end_time_s = {60.0};
     options_of(problem).step_size_s = {step_s};
     options_of(problem).step_residual_tolerance = 1.0e-9;
+    options_of(problem).nodal_update_tolerance = TransientOptions{}.nodal_update_tolerance;
     options_of(problem).field_time_s = {5.0, 10.0, 20.0, 30.0, 40.0, 50.0};
     return problem;
 }
 
 using Powers = std::array<double, 7>;
 constexpr Powers times_s{5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0};
+// QUANDRY in Risø-R-496, Table 5.17, W/cm³ over 150: the reference frozen first, printed only. It
+// is a solution on layers of 20 cm (milestone 3 plan §5).
+constexpr Powers quandry{167.1 / 150.0, 196.9 / 150.0, 250.3 / 150.0, 201.0 / 150.0,
+                         119.0 / 150.0, 74.1 / 150.0,  56.9 / 150.0};
 // Power over that at time 0.
 constexpr Powers cubbox_fine{1.129, 1.347, 1.737, 1.399, 0.8260, 0.5100, 0.3907};
 struct NodalSolution {
@@ -182,43 +190,58 @@ Powers powers(std::size_t axial, double step_s) {
     return result;
 }
 
-// Prints the convergence state and the difference in percent, and tests it.
-void expect_powers(const Powers& actual, const Powers& expected, double tolerance,
-                   std::string_view name) {
+void print_difference(const Powers& actual, const Powers& expected, std::string_view name) {
     std::cout << "LMW " << name << ", difference in %:";
     for (std::size_t n = 0; n < actual.size(); ++n) {
         std::cout << std::format(" {:+.2f}", 100.0 * ((actual[n] / expected[n]) - 1.0));
-        EXPECT_NEAR(actual[n], expected[n], tolerance * expected[n])
-            << name << " at " << times_s[n] << " s";
     }
     std::cout << '\n';
 }
 
+void expect_powers(const Powers& actual, const Powers& expected, double tolerance,
+                   std::string_view name) {
+    print_difference(actual, expected, name);
+    for (std::size_t n = 0; n < actual.size(); ++n) {
+        EXPECT_NEAR(actual[n], expected[n], tolerance * expected[n])
+            << name << " at " << times_s[n] << " s";
+    }
+}
+
 } // namespace
 
-TEST(LmwBenchmark, StaticEigenvalueOnTenCentimetreNodes) {
-    const Problem problem = lmw(2, 1.0, 2);
-    const CrossSectionField field =
-        evaluate_cross_sections(problem, problem.input.operating_state.node_states);
-    const SteadyState steady =
-        solve_steady_state(problem.input.reactor, field.nodes, problem.input.solver_options,
-                           thermal_power_w, Parallelism(NTS_TEST_THREADS));
-    ASSERT_TRUE(steady.convergence.converged);
-    std::cout << std::format("LMW static k = {:.6f}, residual {:.1e}\n", steady.k_eff,
-                             steady.convergence.residual);
-    EXPECT_NEAR(steady.k_eff, 0.99966, 1.0e-4);
+TEST(LmwBenchmark, StaticEigenvalue) {
+    const auto eigenvalue = [](std::size_t axial, std::size_t nodes_per_assembly) {
+        const Problem problem = lmw(axial, 1.0, nodes_per_assembly);
+        const CrossSectionField field =
+            evaluate_cross_sections(problem, problem.input.operating_state.node_states);
+        const SteadyState steady =
+            solve_steady_state(problem.input.reactor, field.nodes, problem.input.solver_options,
+                               thermal_power_w, Parallelism(NTS_TEST_THREADS));
+        EXPECT_TRUE(steady.convergence.converged);
+        std::cout << std::format("LMW static k = {:.6f}, residual {:.1e}\n", steady.k_eff,
+                                 steady.convergence.residual);
+        return steady.k_eff;
+    };
+    // Smith's solution with four nodes per assembly, and that of Risø-R-496 on 20 cm.
+    EXPECT_NEAR(eigenvalue(2, 2), 0.99966, 1.0e-4);
+    EXPECT_NEAR(eigenvalue(1, 1), 0.99954, 5.0e-4);
 }
 
 TEST(LmwBenchmark, PowerAgreesWithANodalSolutionOnTheSameLayers) {
     for (const NodalSolution& solution : bandini) {
-        expect_powers(powers(solution.axial, 0.5), solution.power, 0.01,
+        const Powers result = powers(solution.axial, 0.5);
+        expect_powers(result, solution.power, 0.01,
                       std::format("on {} layers per 20 cm", solution.axial));
+        if (solution.axial == 1) {
+            print_difference(result, quandry, "on 1 layer per 20 cm against QUANDRY");
+        }
     }
 }
 
 TEST(LmwBenchmark, PowerFollowsTheFineMeshReference) {
     const Powers result = powers(8, 0.5);
     expect_powers(result, cubbox_fine, 0.02, "against the fine mesh");
+    print_difference(result, quandry, "converged, against QUANDRY");
     expect_powers(powers(16, 0.5), result, 0.005, "layers halved");
     expect_powers(powers(8, 0.25), result, 0.005, "steps halved");
 }
