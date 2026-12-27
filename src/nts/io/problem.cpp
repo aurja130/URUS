@@ -2502,8 +2502,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
 
         // Check 17 (§8.1, §10 item 17): the transient group, reported in the settings document.
         Reporter transient_reporter(settings.file.string());
-        input.transient = read_transient(transient_reporter, settings, input.solver_options,
-                                         input.coupling_options, library, compositions);
+        input.transient = read_transient(transient_reporter, settings, input.coupling_options,
+                                         library, compositions);
         reporter.append(transient_reporter.take());
 
         // Check 18 (§9, §10 item 18): the schedules, reported in the control signals document.

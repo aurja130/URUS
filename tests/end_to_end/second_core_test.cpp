@@ -734,6 +734,15 @@ TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
     const H5::Group convergence = root.openGroup("run_record").openGroup("transient_convergence");
     EXPECT_EQ(scalar_int(convergence, "converged"), 1);
     EXPECT_EQ(scalar_int(convergence, "steps"), 20);
+    // The hybrid kernel: the bank and the boron move the cross sections by the threshold of 1e-3
+    // in some steps, and nothing moves after them.
+    const std::vector<std::int64_t> updates = integers(history, "nodal_updates");
+    EXPECT_EQ(updates.front(), 0);
+    EXPECT_EQ(updates.back(), 0);
+    EXPECT_EQ(updates[16], 1); // the jump
+    EXPECT_EQ(scalar_int(convergence, "nodal_updates"),
+              std::accumulate(updates.begin(), updates.end(), std::int64_t{0}));
+    EXPECT_GT(scalar_double(convergence, "largest_coupling_correction_ratio"), 0.0);
     EXPECT_LE(scalar_double(convergence, "largest_residual"), 1e-6);
 }
 

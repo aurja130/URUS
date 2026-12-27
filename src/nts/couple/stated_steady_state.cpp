@@ -194,6 +194,9 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
     }
     SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w, system,
                                              std::move(eigen), parallelism);
+    if (options.kernel != KernelChoice::finite_difference) {
+        steady.coupling_corrections = std::move(coupling.d_hat);
+    }
     std::optional<CriticalBoronResult> search_result;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

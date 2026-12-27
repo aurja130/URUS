@@ -18,8 +18,6 @@
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/time_integration.hpp"
 #include "nts/kinetics/transient.hpp"
-#include "nts/solve/steady_state.hpp"
-#include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
 
@@ -39,147 +37,14 @@
 #include <vector>
 
 #include "core_fixture.hpp"
+#include "transient_fixture.hpp"
 
 namespace nts::verification {
 namespace {
 
-using kinetics::Transient;
-using Groups = std::array<double, delayed_group_count>;
-
-constexpr double thermal_power_w = 1.0e6;
-constexpr double start_boron_ppm = 1000.0;
-constexpr double boron_high_ppm = 2000.0;
-constexpr double step_tolerance = 1.0e-12; // plan §2.1, verification
-
-// The constants of tools/references/infinite_medium_kinetics.py, with D (which it does not use).
-struct Medium {
-    double d1 = 1.4;
-    double d2 = 0.4;
-    double sigma_a1 = 0.0095;
-    double sigma_s12 = 0.0170;
-    double sigma_a2_at_zero = 0.0800;
-    double sigma_a2_slope = 1.0e-5;
-    double nu_sigma_f1 = 0.0070;
-    double nu_sigma_f2 = 0.1100;
-    double kappa_sigma_f1 = 9.0e-14;
-    double kappa_sigma_f2 = 1.5e-12;
-    double inverse_velocity1 = 5.5e-8;
-    double inverse_velocity2 = 2.4e-6;
-    Groups fraction{2.3e-4, 1.22e-3, 1.19e-3, 2.78e-3, 1.25e-3, 5.2e-4, 0.0, 0.0};
-    Groups decay{0.01336, 0.03259, 0.1211, 0.3062, 0.8630, 2.899, 0.0, 0.0};
-};
-
-double value_of(Quantity quantity, const Medium& m, double boron, std::size_t component) {
-    switch (quantity) {
-    case Quantity::d1:
-        return m.d1;
-    case Quantity::d2:
-        return m.d2;
-    case Quantity::sigma_a1:
-        return m.sigma_a1;
-    case Quantity::sigma_a2:
-        return m.sigma_a2_at_zero + (m.sigma_a2_slope * boron);
-    case Quantity::sigma_s12:
-        return m.sigma_s12;
-    case Quantity::nu_sigma_f1:
-        return m.nu_sigma_f1;
-    case Quantity::nu_sigma_f2:
-        return m.nu_sigma_f2;
-    case Quantity::kappa_sigma_f1:
-        return m.kappa_sigma_f1;
-    case Quantity::kappa_sigma_f2:
-        return m.kappa_sigma_f2;
-    case Quantity::inv_v1:
-        return m.inverse_velocity1;
-    case Quantity::inv_v2:
-        return m.inverse_velocity2;
-    case Quantity::beta:
-        return m.fraction[component];
-    case Quantity::lambda:
-        return m.decay[component];
-    default:
-        return 0.0;
-    }
-}
-
-// A composition set of one composition on the boron axis [0, high], in which Σ_a2 is linear, so
-// that the tables are exact.
-CompositionSet make_set(const std::string& name, const Medium& medium) {
-    const std::vector<double> points{0.0, boron_high_ppm};
-    CompositionSet set;
-    set.name = name;
-    set.axes = {AxisPoints{.axis = StateAxis::boron, .points = points}};
-    set.state_count = points.size();
-    set.composition_names = {name};
-    set.valid.assign(set.state_count, 1);
-    for (const Quantity quantity :
-         {Quantity::d1, Quantity::d2, Quantity::sigma_a1, Quantity::sigma_a2, Quantity::sigma_s12,
-          Quantity::nu_sigma_f1, Quantity::nu_sigma_f2, Quantity::kappa_sigma_f1,
-          Quantity::kappa_sigma_f2, Quantity::inv_v1, Quantity::inv_v2, Quantity::beta,
-          Quantity::lambda}) {
-        const bool delayed = quantity == Quantity::beta || quantity == Quantity::lambda;
-        QuantityTable table;
-        table.components = delayed ? delayed_group_count : 1;
-        for (const double boron : points) {
-            for (std::size_t c = 0; c < table.components; ++c) {
-                table.value.push_back(value_of(quantity, medium, boron, c));
-            }
-        }
-        table.std_dev.assign(table.value.size(), 0.0);
-        set.quantities[static_cast<std::size_t>(quantity)] = std::move(table);
-    }
-    return set;
-}
-
-Problem make_problem(ReactorDescription reactor, const std::vector<Medium>& media) {
-    Problem problem;
-    problem.input.operating_state.thermal_power_w = thermal_power_w;
-    problem.input.operating_state.node_states.assign(reactor.node_count(),
-                                                     NodeState{.doppler_temperature_k = 900.0,
-                                                               .moderator_density_kg_m3 = 700.0,
-                                                               .moderator_temperature_k = 580.0,
-                                                               .boron_ppm = start_boron_ppm});
-    problem.input.reactor = std::move(reactor);
-    problem.input.solver_options = test::verification_options();
-    for (std::size_t c = 0; c < media.size(); ++c) {
-        problem.library.composition_sets.push_back(make_set(std::to_string(c), media[c]));
-        problem.compositions.push_back(BoundComposition{.set = c, .composition = 0});
-        problem.delayed_fraction_ratio.push_back(1.0);
-    }
-    TransientOptions options;
-    options.step_residual_tolerance = step_tolerance;
-    problem.input.transient = options;
-    return problem;
-}
-
-std::array<BoundaryCondition, face_count> all_faces(BoundaryKind kind) {
-    std::array<BoundaryCondition, face_count> faces{};
-    faces.fill(test::boundary(kind));
-    return faces;
-}
-
 Problem infinite_medium(const Medium& medium = {}) {
     return make_problem(
         test::make_reactor({4.0}, {4.0}, {4.0}, all_faces(BoundaryKind::reflective)), {medium});
-}
-
-TransientOptions& options_of(Problem& problem) {
-    if (!problem.input.transient) {
-        throw std::logic_error("the problem has no transient");
-    }
-    return *problem.input.transient;
-}
-
-Transient run(const Problem& problem, const Parallelism& parallelism = Parallelism::serial()) {
-    const std::vector<NodeState>& states = problem.input.operating_state.node_states;
-    const CrossSectionField field = evaluate_cross_sections(problem, states);
-    const SteadyState steady =
-        solve_steady_state(problem.input.reactor, field.nodes, problem.input.solver_options,
-                           thermal_power_w, parallelism);
-    if (!steady.convergence.converged) {
-        throw std::runtime_error("the steady state did not converge");
-    }
-    return kinetics::solve_transient(problem, steady, states, std::nullopt, parallelism);
 }
 
 using Row = std::map<std::string, std::string>;
@@ -415,35 +280,97 @@ void expect_identical(const Transient& a, const Transient& b) {
 
 } // namespace
 
-// Plan §5, null transient, on undivided and divided nodes, with step sizes that change.
+// Plan §5, null transient, with every kernel, on undivided and divided nodes, with step sizes that
+// change and nodal updates in every step.
 TEST(Transient, NullTransientHoldsTheSteadyState) {
-    for (const std::size_t m : {1U, 2U}) {
-        SCOPED_TRACE(m);
-        Problem problem = small_core();
-        problem.input.reactor.nodes_per_assembly = m;
-        options_of(problem).step_end_time_s = {0.5, 100.0};
-        options_of(problem).step_size_s = {1.0e-3, 0.199};
-        options_of(problem).field_time_s = {100.0};
-        const Transient transient = run(problem);
-        ASSERT_TRUE(transient.converged);
-        ASSERT_GE(transient.history.size(), 1000U);
-        for (const kinetics::TransientLevel& level : transient.history) {
-            ASSERT_NEAR(level.power_w, thermal_power_w, 1.0e-8 * thermal_power_w) << level.time_s;
+    for (const KernelChoice kernel : {KernelChoice::finite_difference, KernelChoice::nem,
+                                      KernelChoice::anm, KernelChoice::hybrid}) {
+        for (const std::size_t m : {1U, 2U}) {
+            SCOPED_TRACE(std::format("{}, m = {}", kernel_choice_name(kernel), m));
+            Problem problem = small_core();
+            problem.input.solver_options.kernel = kernel;
+            problem.input.reactor.nodes_per_assembly = m;
+            options_of(problem).step_end_time_s = {0.5, 100.0};
+            options_of(problem).step_size_s = {1.0e-3, 0.199};
+            options_of(problem).nodal_update_threshold = 0.0;
+            const Transient transient = run(problem);
+            ASSERT_TRUE(transient.converged);
+            ASSERT_GE(transient.history.size(), 1000U);
+            for (const kinetics::TransientLevel& level : transient.history) {
+                ASSERT_NEAR(level.power_w, thermal_power_w, 1.0e-8 * thermal_power_w)
+                    << level.time_s;
+            }
+            EXPECT_EQ(transient.non_positive_flux_steps, 0);
+            EXPECT_EQ(transient.history.back().nodal_updates,
+                      kernel == KernelChoice::finite_difference ? 0 : 1);
         }
-        EXPECT_EQ(transient.non_positive_flux_steps, 0);
     }
 }
 
 TEST(Transient, ThreadCountChangesNothing) {
-    Problem problem = moving_core();
-    problem.input.reactor.nodes_per_assembly = 4;
-    options_of(problem).field_time_s = {0.3, 2.0};
-    const Transient serial = run(problem);
-    ASSERT_TRUE(serial.converged);
-    for (const std::size_t threads : {2U, 4U, 8U}) {
-        SCOPED_TRACE(threads);
-        expect_identical(serial, run(problem, Parallelism(threads)));
+    for (const KernelChoice kernel : {KernelChoice::finite_difference, KernelChoice::hybrid}) {
+        Problem problem = moving_core();
+        problem.input.solver_options.kernel = kernel;
+        problem.input.reactor.nodes_per_assembly = 4;
+        options_of(problem).field_time_s = {0.3, 2.0};
+        const Transient serial = run(problem);
+        ASSERT_TRUE(serial.converged);
+        for (const std::size_t threads : {2U, 4U, 8U}) {
+            SCOPED_TRACE(std::format("{}, {} threads", kernel_choice_name(kernel), threads));
+            expect_identical(serial, run(problem, Parallelism(threads)));
+        }
     }
+}
+
+// TM §11.4: an output time just before the end of a step cuts off a step of almost no length. At
+// the default tolerance its linear system holds as it is given, and the balance handed to the next
+// step must be that of the flux: (11.8) alone would hand on the solver's error divided by the step.
+TEST(Transient, AnOutputTimeNextToAStepLeavesNoTrace) {
+    std::vector<std::vector<double>> powers;
+    for (const double gap_s : {0.0, 1.0e-9, 1.0e-7}) {
+        Problem problem = moving_core();
+        options_of(problem).step_end_time_s = {2.0};
+        options_of(problem).step_size_s = {0.05};
+        options_of(problem).step_residual_tolerance = TransientOptions{}.step_residual_tolerance;
+        if (gap_s > 0.0) {
+            options_of(problem).field_time_s = {1.0 - gap_s};
+        }
+        const Transient transient = run(problem);
+        ASSERT_TRUE(transient.converged);
+        std::vector<double> after;
+        for (const kinetics::TransientLevel& level : transient.history) {
+            if (level.time_s >= 1.0) {
+                after.push_back(level.power_w);
+            }
+        }
+        powers.push_back(std::move(after));
+    }
+    for (std::size_t run_index = 1; run_index < powers.size(); ++run_index) {
+        ASSERT_EQ(powers[run_index].size(), powers[0].size());
+        for (std::size_t n = 0; n < powers[0].size(); ++n) {
+            EXPECT_NEAR(powers[run_index][n], powers[0][n], 1.0e-3 * powers[0][n]) << n;
+        }
+    }
+}
+
+// TM §11.3: a step much longer than the one before takes the fission source linear. After a sharp
+// kink the parabola through the short step before it would miss the final power by 1.1 %.
+TEST(Transient, TheSourceIsLinearAfterAMuchShorterStep) {
+    const auto final_power = [](double step_s, bool short_step) {
+        Problem problem = small_core();
+        options_of(problem).step_end_time_s = {1.0, 2.0};
+        options_of(problem).step_size_s = {step_s, step_s};
+        if (short_step) {
+            options_of(problem).field_time_s = {1.0 - 1.0e-5};
+        }
+        problem.input.control_signals.schedules.boron_change_ppm =
+            KnobTable{.time_s = {0.0, 0.9, 1.0, 1.1}, .value = {0.0, 0.0, -60.0, 0.0}};
+        const Transient transient = run(problem);
+        EXPECT_TRUE(transient.converged);
+        return transient.history.back().power_w;
+    };
+    const double reference = final_power(0.0005, false);
+    EXPECT_NEAR(final_power(0.05, true), reference, 5.0e-3 * reference);
 }
 
 // Milestone 3 plan §1.1, P7: six groups in eight places; where the empty two stand does not matter.

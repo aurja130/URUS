@@ -1670,8 +1670,8 @@ The three weights sum to $1-\kappa_k$, so a constant source keeps $C_k=\beta_k\p
 exactly. On the first step there is no $\psi^{n-2}$ and the source is taken linear:
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
 which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
-than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola through two almost equal times would multiply
-the error of $\psi^{n-1}-\psi^{n-2}$ by $\gamma$. One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
+than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola would extrapolate
+the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -1715,6 +1715,10 @@ $$
 R_g^{\,n}=\left(\frac{1}{\theta v_g\Delta t_n}+\frac{\alpha_g}{v_g}\right)\bar\phi_g^{\,n}-S_g^{\,n}.
 \tag{11.8}
 $$
+
+The engine adds the defect of the linear solve, $(\mathbf s^n-\mathbf A^n\boldsymbol\phi^n)_g$, to (11.8) [OURS, 2026-12-27]. Both forms are the same for an exact
+solution; with the defect $R_g^{\,n}$ is the balance of the computed flux itself, while (11.8) alone hands the next step a fraction
+$\varepsilon_{r2}$ of a source that grows as $1/\Delta t_n$: at $\varepsilon_{r2}=10^{-6}$ a step of $10^{-7}$ s moved the power of the next one by 1.8 %.
 
 **Initial conditions.** From the converged steady state: $R_g^{\,0}=0$,
 $C_k^{\,0}=\beta_k\psi^0/\lambda_k$, $\lambda_0=1/k_\text{eff}$.

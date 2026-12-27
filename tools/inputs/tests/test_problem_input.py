@@ -1478,6 +1478,8 @@ def _transient_options() -> pi.TransientOptions:
         transform_step_ratio_limit=3.0,
         step_residual_tolerance=1e-7,
         step_iteration_limit=250,
+        nodal_update_threshold=0.0,
+        nodal_updates_per_step=2,
         delayed_fractions=pi.DelayedFractions.PHYSICAL,
     )
 
@@ -1512,6 +1514,8 @@ TRANSIENT_OPTION_CASES: list[tuple[str, object]] = [
     ("transform_step_ratio_limit", 1.0),
     ("step_residual_tolerance", 1e-6),
     ("step_iteration_limit", 500),
+    ("nodal_update_threshold", 2e-3),
+    ("nodal_updates_per_step", 3),
     ("delayed_fractions", pi.DelayedFractions.EFFECTIVE),
     ("delayed_fractions", pi.DelayedFractions.PHYSICAL),
 ]
@@ -1605,6 +1609,8 @@ def test_optional_transient_members_are_written_only_when_given(tmp_path: Path) 
         "transform_step_ratio_limit",
         "step_residual_tolerance",
         "step_iteration_limit",
+        "nodal_update_threshold",
+        "nodal_updates_per_step",
         "delayed_fractions",
     }
     assert not optional & names

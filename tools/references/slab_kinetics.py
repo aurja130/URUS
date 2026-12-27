@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Aurora Jahan
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
-"""Reference for the space-time kinetics of the nodal kernels (milestone 3 plan §5, spatial kinetics).
+"""Reference for the kinetics of the nodal kernels in space and time (milestone 3 plan §5).
 
 A slab of 200 cm with zero flux at both ends: region 1 (0 to 100 cm) and region 2 (100 to 200 cm),
 two energy groups, six groups of delayed neutrons, made critical by λ₀ = 1/k. Both regions hold the
@@ -22,13 +22,18 @@ from __future__ import annotations
 import csv
 import sys
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
+import scipy.integrate  # pyright: ignore[reportMissingTypeStubs]
+import scipy.sparse  # pyright: ignore[reportMissingTypeStubs]
+import scipy.sparse.linalg as sparse_linalg  # pyright: ignore[reportMissingTypeStubs]
 from numpy.typing import NDArray
-from scipy.integrate import solve_ivp
-from scipy.sparse import bmat, csc_matrix, diags, identity
-from scipy.sparse.linalg import splu
+
+# scipy ships no type stubs here; results are narrowed to float where they leave this module.
+_integrate: Any = scipy.integrate
+_sparse: Any = scipy.sparse
+_linalg: Any = sparse_linalg
 
 TABLE: Final = (
     Path(__file__).resolve().parents[2] / "tests/verification/slab_kinetics_reference.csv"
@@ -54,7 +59,7 @@ RAMP_PPM: Final = -100.0
 type Vector = NDArray[np.float64]
 
 
-def _leakage(diffusion: Vector, cell_cm: float) -> csc_matrix:
+def _leakage(diffusion: Vector, cell_cm: float) -> Any:
     """The leakage matrix of one group, cm^-1, with zero flux on both ends."""
     inner = 2.0 * diffusion[:-1] * diffusion[1:] / (diffusion[:-1] + diffusion[1:]) / cell_cm**2
     diagonal = np.zeros_like(diffusion)
@@ -62,7 +67,7 @@ def _leakage(diffusion: Vector, cell_cm: float) -> csc_matrix:
     diagonal[1:] += inner
     diagonal[0] += 2.0 * diffusion[0] / cell_cm**2
     diagonal[-1] += 2.0 * diffusion[-1] / cell_cm**2
-    return csc_matrix(diags([-inner, diagonal, -inner], [-1, 0, 1]))
+    return _sparse.csc_matrix(_sparse.diags([-inner, diagonal, -inner], [-1, 0, 1]))
 
 
 def solve(cell_cm: float) -> list[tuple[float, float]]:
@@ -70,42 +75,48 @@ def solve(cell_cm: float) -> list[tuple[float, float]]:
     per_region = round(REGION_CM / cell_cm)
     cells = 2 * per_region
     region = np.repeat([0, 1], per_region)
-    loss = [
+    loss: list[Any] = [
         _leakage(D[region, g], cell_cm)
-        + diags(SIGMA_A[region, g] + (SIGMA_S12[region] if g == 0 else 0.0))
+        + _sparse.diags(SIGMA_A[region, g] + (SIGMA_S12[region] if g == 0 else 0.0))
         for g in range(2)
     ]
-    scatter = diags(SIGMA_S12[region])
-    fission = [diags(NU_SIGMA_F[region, g]) for g in range(2)]
-    migration = csc_matrix(bmat([[loss[0], None], [-scatter, loss[1]]]))
-    production = csc_matrix(bmat([[fission[0], fission[1]], [None, csc_matrix((cells, cells))]]))
-    # λ₀ by power iteration.
-    inverse = splu(migration)
-    phi = np.ones(2 * cells)
-    k = 0.0
-    for _ in range(5000):
-        new = inverse.solve(production @ phi)
-        last, k = k, float(np.linalg.norm(new) / np.linalg.norm(phi))
-        phi = new / np.linalg.norm(new)
-        if abs(k - last) < 1e-15:
+    scatter = _sparse.diags(SIGMA_S12[region])
+    fission = [_sparse.diags(NU_SIGMA_F[region, g]) for g in range(2)]
+    migration = _sparse.csc_matrix(_sparse.bmat([[loss[0], None], [-scatter, loss[1]]]))
+    production = _sparse.csc_matrix(
+        _sparse.bmat([[fission[0], fission[1]], [None, _sparse.csc_matrix((cells, cells))]])
+    )
+    # λ₀ by power iteration, until the flux has settled.
+    inverse = _linalg.splu(migration)
+    phi: Vector = np.full(2 * cells, 1.0 / np.sqrt(2 * cells))
+    for _ in range(20000):
+        new: Vector = inverse.solve(production @ phi)
+        k = float(np.linalg.norm(new))
+        change = float(np.max(np.abs(new / k - phi)))
+        phi = new / k
+        if change < 1e-15:
             break
+    else:
+        raise RuntimeError("the power iteration did not converge")
     source = production / k
     total = float(BETA.sum())
-    speed = diags(np.repeat(VELOCITY, cells))
-    keep = identity(cells, format="csc")
-    psi_row = csc_matrix(source[:cells, :])
-    empty = csc_matrix((cells, cells))
+    speed = _sparse.diags(np.repeat(VELOCITY, cells))
+    keep = _sparse.identity(cells, format="csc")
+    psi_row = _sparse.csc_matrix(source[:cells, :])
+    empty = _sparse.csc_matrix((cells, cells))
     top = speed @ ((1.0 - total) * source - migration)
-    rows = [[top, *[speed @ bmat([[lam * keep], [empty]]) for lam in DECAY]]]
+    rows: list[list[Any]] = [
+        [top, *[speed @ _sparse.bmat([[lam * keep], [empty]]) for lam in DECAY]]
+    ]
     for index, (beta, lam) in enumerate(zip(BETA, DECAY, strict=True)):
-        decay = [(-lam * keep if other == index else None) for other in range(len(BETA))]
+        decay: list[Any] = [(-lam * keep if other == index else None) for other in range(len(BETA))]
         rows.append([beta * psi_row, *decay])
-    base = csc_matrix(bmat(rows))
+    base = _sparse.csc_matrix(_sparse.bmat(rows))
     absorption = np.zeros(base.shape[0])
     absorption[cells : 2 * cells] = np.where(
         region == 1, -VELOCITY[1] * SLOPE_PER_PPM * RAMP_PPM, 0.0
     )
-    ramp = csc_matrix(diags(absorption))
+    ramp = _sparse.csc_matrix(_sparse.diags(absorption))
     fission_source = psi_row @ phi
     state = np.concatenate(
         [phi, *[beta * fission_source / lam for beta, lam in zip(BETA, DECAY, strict=True)]]
@@ -113,20 +124,26 @@ def solve(cell_cm: float) -> list[tuple[float, float]]:
     weight = np.concatenate([NU_SIGMA_F[region, 0], NU_SIGMA_F[region, 1]])
     in_two = np.tile(region == 1, 2)
 
-    def matrix(time: float) -> csc_matrix:
-        return csc_matrix(base + min(time / RAMP_S, 1.0) * ramp)
+    def matrix(time: float) -> Any:
+        return _sparse.csc_matrix(base + min(time / RAMP_S, 1.0) * ramp)
+
+    def rate(time: float, densities: Vector) -> Any:
+        return matrix(time) @ densities
+
+    def jacobian(time: float, _densities: Vector) -> Any:
+        return matrix(time)
 
     power = weight * state[: 2 * cells]
     start = float(power.sum())
     results: list[tuple[float, float]] = []
     time = 0.0
     for end in TIMES_S:  # RAMP_S is one of them, so that no interval holds the kink
-        solution = solve_ivp(
-            lambda t, y: matrix(t) @ y,
+        solution = _integrate.solve_ivp(
+            rate,
             (time, end),
             state,
             method="Radau",
-            jac=lambda t, _y: matrix(t),
+            jac=jacobian,
             rtol=1e-9,
             atol=1e-13,
         )

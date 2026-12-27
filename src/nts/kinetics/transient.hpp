@@ -4,9 +4,9 @@
 
 #pragma once
 
-// The transient with stated node states and the finite-difference kernel (TM §11.1–§11.5): rod and
-// boron schedules, theta method with exponential transform, analytic precursors, one fixed-source
-// problem per step.
+// The transient with stated node states (TM §11.1–§11.7): rod and boron schedules, theta method
+// with exponential transform, analytic precursors, one fixed-source problem per step, and the
+// coupling corrections of the nodal kernels updated when the cross sections have moved.
 
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
@@ -30,6 +30,7 @@ struct TransientLevel {
     double theta = 0.0;    // θ of the step, 1 after a jump; 0 at entry 0
     double residual = 0.0; // δ_2 of TM Eq. (11.9), from the returned flux; 0 at entry 0
     std::int64_t linear_iterations = 0;
+    std::int64_t nodal_updates = 0; // of the step (TM §11.7)
     std::int64_t clamped_nodes = 0; // node-axis clamps at the node states of this level
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
@@ -50,21 +51,26 @@ struct Transient {
     std::int64_t failed_step = 0;
     double failed_time_s = 0.0;
     std::int64_t non_positive_flux_steps = 0; // accepted steps with a flux entry <= 0
+    // Over the nodal updates of the accepted steps (output contract §6).
+    std::int64_t skipped_face_updates = 0;
+    double largest_coupling_correction_ratio = 0.0;
 };
 
 // Advances the core from `steady` through the time levels of the problem's transient options.
 // Every step: knobs at the level; the node states `node_states` with the boron change added; cross
 // sections there with the delayed-fraction ratios (Problem::delayed_fraction_ratio) and the poison
-// densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with D̂ = 0, solved by solve_inner
-// from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds already); then
-// R^n by (11.8) and the precursors by (11.4). A step after a jump takes θ = 1; it and
-// the first step take α = 0 and the linear source. α = 0 also after a step whose size
-// differs from the one before by more than transform_step_ratio_limit. A step whose residual stays
-// above the tolerance after step_iteration_limit iterations, or with a flux entry that is not
-// finite, ends the transient, not converged; nothing of it is kept.
-// Bit-for-bit the same for every thread count.
-// Preconditions: problem.input.transient is set, feedback is 0 and the kernel is
-// finite_difference; steady.convergence.converged; node_states holds one state per node, those the
+// densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with the current D̂, solved by
+// solve_inner from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds
+// already); with a nodal kernel and removal cross sections that have changed by
+// nodal_update_threshold since the last update, nodal_updates_per_step times new D̂ by TM §11.6 and
+// the system solved again; then R^n by (11.8) and the precursors by (11.4). A step after a jump
+// takes θ = 1; it and the first step take α = 0 and the linear source. α = 0 also after a step
+// whose size differs from the one before by more than transform_step_ratio_limit, and the linear
+// source when it is longer by more. A step whose residual stays above the tolerance after
+// step_iteration_limit iterations, or with a flux entry that is not finite, ends the transient, not
+// converged; nothing of it is kept. Bit-for-bit the same for every thread count. Preconditions:
+// problem.input.transient is set, feedback is 0; steady.convergence.converged, with
+// coupling_corrections exactly with a nodal kernel; node_states holds one state per node, those the
 // steady state was solved at; poisons is present exactly when the poison option is not none.
 [[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
                                         std::span<const NodeState> node_states,

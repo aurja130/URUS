@@ -130,6 +130,8 @@ TEST_F(TransientTest, ReadsTheTransientWithItsDefaults) {
     EXPECT_EQ(read->transform_step_ratio_limit, 2.0);
     EXPECT_EQ(read->step_residual_tolerance, 1.0e-6);
     EXPECT_EQ(read->step_iteration_limit, 500);
+    EXPECT_EQ(read->nodal_update_threshold, 1.0e-3);
+    EXPECT_EQ(read->nodal_updates_per_step, 1);
     EXPECT_EQ(read->delayed_fractions, DelayedFractions::effective);
 }
 
@@ -171,6 +173,8 @@ TEST_F(TransientTest, ReadsEveryOption) {
     set("transform_step_ratio_limit", setting(1.0));
     set("step_residual_tolerance", setting(1.0e-9));
     set("step_iteration_limit", integer_scalar(1));
+    set("nodal_update_threshold", setting(0.0));
+    set("nodal_updates_per_step", integer_scalar(3));
     set("delayed_fractions", string_scalar("physical"));
 
     const Problem loaded = accepted();
@@ -185,6 +189,8 @@ TEST_F(TransientTest, ReadsEveryOption) {
     EXPECT_EQ(read.transform_step_ratio_limit, 1.0);
     EXPECT_EQ(read.step_residual_tolerance, 1.0e-9);
     EXPECT_EQ(read.step_iteration_limit, 1);
+    EXPECT_EQ(read.nodal_update_threshold, 0.0);
+    EXPECT_EQ(read.nodal_updates_per_step, 3);
     EXPECT_EQ(read.delayed_fractions, DelayedFractions::physical);
 }
 
@@ -249,10 +255,13 @@ TEST_F(TransientTest, RejectsAnEndTimeThatIsNotIncreasing) {
                                      "is not greater than 1"));
 }
 
-TEST_F(TransientTest, RejectsAKernelOtherThanFiniteDifference) {
+TEST_F(TransientTest, AcceptsEveryKernel) {
     transient({10.0}, {1.0});
-    settings().datasets["kernel"] = string_scalar("nem");
-    EXPECT_TRUE(has_location(rejected(), "/settings/transient"));
+    for (const std::string kernel : {"nem", "anm", "hybrid", "finite_difference"}) {
+        SCOPED_TRACE(kernel);
+        settings().datasets["kernel"] = string_scalar(kernel);
+        EXPECT_TRUE(accepted().input.transient.has_value());
+    }
 }
 
 TEST_F(TransientTest, RejectsFeedbackInATransient) {
@@ -271,6 +280,8 @@ TEST_F(TransientTest, RejectsEachOptionOutsideItsRange) {
         {"step_residual_tolerance", setting(0.0)},
         {"step_residual_tolerance", setting(1.0)},
         {"step_iteration_limit", integer_scalar(0)},
+        {"nodal_update_threshold", setting(-1.0e-3)},
+        {"nodal_updates_per_step", integer_scalar(0)},
         {"delayed_fractions", string_scalar("Effective")},
         {"field_time", setting({0.0, 1.0})},
         {"field_time", setting({2.0, 1.0})},

@@ -1900,6 +1900,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
         .step_end_time_s = {1.0}, .step_size_s = {0.5}, .field_time_s = {0.75}};
     nts::kinetics::Transient transient;
     transient.converged = true;
+    transient.skipped_face_updates = 4;
+    transient.largest_coupling_correction_ratio = 0.25;
     transient.history.resize(3);
     transient.history[0].power_w = 1.0e6;
     transient.history[1] = {.time_s = 0.5,
@@ -1908,6 +1910,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .theta = 1.0,
                             .residual = 1.0e-7,
                             .linear_iterations = 12,
+                            .nodal_updates = 2,
                             .rod_bank_position = {}};
     transient.history[2] = {.time_s = 0.75,
                             .power_w = 1.2e6,
@@ -1915,6 +1918,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .theta = 0.5,
                             .residual = 3.0e-7,
                             .linear_iterations = 10,
+                            .nodal_updates = 1,
                             .rod_bank_position = {}};
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 0.75,
@@ -1938,6 +1942,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_EQ(double_array(history, "step_size", 3), (std::vector<double>{0.0, 0.5, 0.25}));
     EXPECT_EQ(double_array(history, "theta", 3), (std::vector<double>{0.0, 1.0, 0.5}));
     EXPECT_EQ(double_array(history, "residual", 3), (std::vector<double>{0.0, 1.0e-7, 3.0e-7}));
+    EXPECT_EQ(int_array(history, "nodal_updates", 3), (std::vector<std::int64_t>{0, 2, 1}));
     EXPECT_FALSE(history.nameExists("rod_bank_position"));
     const H5::Group fields = transient_group.openGroup("fields");
     EXPECT_EQ(double_array(fields, "time", 1), (std::vector<double>{0.75}));
@@ -1951,6 +1956,9 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_EQ(int_dataset(convergence, "converged"), 1);
     EXPECT_EQ(int_dataset(convergence, "steps"), 2);
     EXPECT_EQ(int_dataset(convergence, "linear_iterations"), 22);
+    EXPECT_EQ(int_dataset(convergence, "nodal_updates"), 3);
+    EXPECT_EQ(int_dataset(convergence, "skipped_face_updates"), 4);
+    EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_coupling_correction_ratio"), 0.25);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_residual"), 3.0e-7);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "smallest_step"), 0.25);
     EXPECT_DOUBLE_EQ(double_dataset(convergence, "largest_step"), 0.5);

@@ -127,10 +127,22 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 **Reference:** The converged steady state.
 **Tolerance:** Power, temperatures, flows and precursor densities held within the steady-state tolerances for an arbitrary number of steps.
 
-## LMW and NEACRP transient benchmarks
+## Slab with a ramp in one half
+**Concepts:** `TransientFixedSource`, `NodalUpdateTest`, `Kinetics`
+**Comments:** 2026-12-27, orchestrator: set at the 3.2 freeze from a prototype with the nodal expansion method, whose errors the engine repeats: power 1.4e-3 with 20 cm nodes and 1.7e-4 with 10 cm. In one dimension the transverse leakage holds only what the time step adds (TM Eq. (11.10)), which this case therefore tests alone.
+**Reference:** Two-group finite differences with six precursor groups, integrated by Radau at 1e-9 and extrapolated to zero cell width, by `tools/references/slab_kinetics.py`; converged to about 1e-6.
+**Tolerance:** Every nodal kernel, 160 steps: power within 3e-3 and the share of the changed half within 1e-4 with 20 cm nodes, 5e-4 and 2e-5 with 10 cm. Updates by the default threshold: power within 1e-3 of updates in every step, with fewer than a quarter of them.
+
+## LMW transient benchmark
+**Concepts:** `Kinetics`, `TransientFixedSource`, `NodalUpdateTest`, `RodKnob`
+**Comments:** 2026-12-27, orchestrator: the reference frozen first, the QUANDRY power printed in Risø-R-496, is a solution on 20 cm layers without a cusping correction: the engine gives it within 1.2 % on such layers and lies 2.4 % above it on converged ones, outside the 2 % set. B. R. Bandini's thesis (Pennsylvania State University, 1990) prints his nodal solutions on 20, 10 and 5 cm layers, which the engine matches within 0.51 %, and a fine-mesh CUBBOX solution run by K. S. Smith, from which it differs by at most 1.98 %; the static eigenvalue on 10 cm nodes is Smith's 0.99966. **Open:** the Captain's approval of these references (milestone 3 plan §5). A report of 2022 (FEMFFUSION) puts reflector with absorber where the rods pass the upper reflector; the two sources used here put region 2, and Smith's eigenvalue confirms it (0.99966 against 0.99950). Rod cusping is not corrected; layers of 2.5 cm are converged within 0.05 %.
+**Reference:** Data: Risø-R-496 (1985), Appendix B.7. Solutions: Bandini, Tables 4.14, 5.9 and 5.10.
+**Tolerance:** Proposed: power 1 % against the nodal solution on the same layers; 2 % against the fine mesh on layers where halving layers or steps moves it by less than 0.5 %; static eigenvalue 10 pcm.
+
+## NEACRP transient benchmark
 **Concepts:** `Kinetics`, `ControlRods`, `TransientStep`
 **Comments:** 2026-11-16, orchestrator: PARCS §10.2.1 uses NEACRP case C1.
-**Reference:** **Open:** the specifications and reference solutions are not in Resources and must be obtained.
+**Reference:** NEACRP-L-335 and NEA/NSC/DOC(93)25, obtained 2026-12-27. **Open:** their completeness, to be checked before the coupled transients need them.
 **Tolerance:** **Open:** set from the published spread of nodal solutions once obtained.
 
 ## Decay heat

@@ -26,6 +26,8 @@ add_executable(nts_verification_tests
     xenon_equilibrium_test.cpp
     library_albedo_test.cpp
     infinite_medium_kinetics_test.cpp
+    nodal_kinetics_test.cpp
+    lmw_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/solve")
@@ -39,6 +41,7 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"
     NTS_CRITICAL_BORON_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/critical_boron_reference.csv"
     NTS_XENON_EQUILIBRIUM_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/xenon_equilibrium_reference.csv"
+    NTS_SLAB_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/slab_kinetics_reference.csv"
     NTS_INFINITE_MEDIUM_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/infinite_medium_kinetics_reference.csv"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
@@ -54,7 +57,7 @@ target_link_libraries(nts_verification_tests
 # limits, independence of the iteration and the second-core symmetry. The rest are code tests.
 nts_discover_tests(nts_verification_tests
     PHYSICS ${NTS_TEST_THREADS}
-            "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:XenonEquilibriumVerification.*:XenonEquilibriumCore.ConsistencyWithFeedbackOff:XenonEquilibriumCore.ConsistencyWithFeedbackOn:InfiniteMediumTransient.*"
+            "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:XenonEquilibriumVerification.*:XenonEquilibriumCore.ConsistencyWithFeedbackOff:XenonEquilibriumCore.ConsistencyWithFeedbackOn:InfiniteMediumTransient.*:Transient.NullTransientHoldsTheSteadyState:NodalKinetics.*:LmwBenchmark.*"
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
             ${NTS_TEST_THREADS}
             "LibraryAlbedo.*:CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"

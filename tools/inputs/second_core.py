@@ -22,8 +22,8 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--target-eigenvalue K] [--xenon-samarium none|equilibrium]
 [--transient END_S STEP_S [--bank-schedule NAME=S:STEP,...]... [--boron-schedule S:PPM,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
-values. `--transient` makes the case a transient of milestone 3.1: `feedback` 0 at the node states
-TRANSIENT_*, the finite-difference kernel and physical delayed fractions (this library has no
+values. `--transient` makes the case a transient without feedback: `feedback` 0 at the node states
+TRANSIENT_* and physical delayed fractions (this library has no
 effective ones).
 """
 
@@ -666,9 +666,6 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
         ),
         settings=replace(
             settings,
-            solver_options=replace(
-                settings.solver_options, kernel=pi.KernelChoice.FINITE_DIFFERENCE
-            ),
             coupling_options=pi.CouplingOptions(feedback=False),
             transient=pi.TransientOptions(
                 step_end_time_s=(transient.end_s,),

@@ -55,7 +55,8 @@ the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
 | Sub-milestone | Branch | State |
 |---|---|---|
-| 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Open for the Captain: milestone 3 Proposal 6 |
+| 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Proposal 6 decided 2026-12-27, built in 3.2 |
+| 3.2 Nodal kernels in time | `milestone-3.2` | Contract frozen 2026-12-27 (plan §3 3.2) |
 
 ### 1.3 DM1 sub-milestones
 
@@ -125,7 +126,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 2 | Decide | Second-core poison data (raised at the 2.7 freeze) | Start of 2.7 | Done 2026-12-18: Option A, the library writer's subset carries the poison data, regenerated from the development library with the existing data bit-identical |
 | 2 | Decide | Pure ANM left out of the infinite-medium cases (raised 2026-12-17) | Start of 2.7 | Done 2026-12-18: accepted (plan §9) |
 | 3 | Decide | P7: six-group benchmarks as eight-group data | Start | Done 2026-12-27: yes |
-| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | Free sources found 2026-12-27 (milestone 3 plan §1.3); completeness and the Captain's approval open |
+| 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | LMW obtained and complete 2026-12-27 (milestone 3 plan §3 3.2); NEACRP found, its completeness and the Captain's approval open |
 | 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
 | 4 | Obtain | Sources for a generic four-loop PWR | Start | Open |
 | 4 | Approve data | Generic four-loop data set | Scope 1 | Open |

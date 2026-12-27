@@ -558,7 +558,7 @@ def test_transient_writes_the_schedules_and_turns_the_feedback_off(tmp_path: Pat
     )
     assert problem.settings is not None
     assert problem.settings.coupling_options.feedback is False
-    assert problem.settings.solver_options.kernel is pi.KernelChoice.FINITE_DIFFERENCE
+    assert problem.settings.solver_options.kernel is pi.KernelChoice.HYBRID
     assert problem.settings.transient == pi.TransientOptions(
         step_end_time_s=(2.0,),
         step_size_s=(0.1,),
