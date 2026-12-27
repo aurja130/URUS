@@ -364,4 +364,65 @@ TEST_F(TransientTest, RejectsABoronOutsideTheTables) {
     static_cast<void>(accepted());
 }
 
+// The stated boron is outside already: the library coverage says so, once.
+TEST_F(TransientTest, ReportsAStatedBoronOutsideTheTablesOnce) {
+    operating_state().datasets["boron"] = float64_scalar(1200.0, "ppm");
+    transient({10.0}, {1.0});
+    boron_schedule({0.0, 4.0}, {0.0, -300.0});
+    EXPECT_FALSE(has_location(rejected(), "/control_signals/schedules/boron/change"));
+}
+
+TEST_F(TransientTest, RejectsABoronBelowAnAxisThatDoesNotStartAtZero) {
+    library() = nts::test::make_valid_v2_fixture(2, {400.0, 1000.0});
+    transient({10.0}, {1.0});
+    boron_schedule({0.0, 4.0}, {0.0, -101.0});
+    EXPECT_TRUE(has_entry_diagnostic(rejected(), "/control_signals/schedules/boron/change",
+                                     "index 1", "reaches 399 ppm, below the boron axis"));
+}
+
+TEST_F(TransientTest, DoesNotFollowLinksInTheSchedules) {
+    rod_bank_at(10.0);
+    transient({10.0}, {1.0});
+    boron_schedule({0.0}, {0.0});
+    const nts::test::FixtureExternalLink link{.file = "other.h5", .object = "/"};
+    FixtureGroup& schedules = control_signals().groups["schedules"];
+    schedules.groups["rod_banks"].external_links["0"] = link;
+    schedules.groups["boron"].external_links["extra"] = link;
+    const nts::Diagnostics diagnostics = rejected();
+    EXPECT_TRUE(nts::test::has_diagnostic(diagnostics, "/control_signals/schedules/rod_banks/0",
+                                          "an external link"));
+    EXPECT_TRUE(has_location(diagnostics, "/control_signals/schedules/boron/extra"));
+}
+
+TEST_F(TransientTest, RejectsScheduleValuesThatAreNotFiniteAndEmptyOnes) {
+    transient({10.0}, {1.0});
+    const std::string boron = "/control_signals/schedules/boron/";
+    for (const double bad :
+         {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        boron_schedule({0.0, bad}, {0.0, 1.0});
+        EXPECT_TRUE(has_entry_diagnostic(rejected(), boron + "time", "index 1", "finite"));
+        boron_schedule({0.0, 1.0}, {0.0, bad});
+        EXPECT_TRUE(has_entry_diagnostic(rejected(), boron + "change", "index 1", "finite"));
+    }
+    boron_schedule({}, {});
+    EXPECT_TRUE(has_location(rejected(), boron + "time"));
+}
+
+// Bank 0's position is out of range; bank 1's schedule is still checked against its own.
+TEST_F(TransientTest, AnUnusablePositionHidesNoOtherBanksDefect) {
+    rod_bank_at(10.0);
+    FixtureGroup second = aic_bank();
+    second.datasets["name"] = string_scalar("SECOND");
+    second.datasets["assembly_positions"].numbers = {1.0, 1.0};
+    reactor().groups["rod_banks"].groups["1"] = std::move(second);
+    control_signals().datasets["rod_bank_position"] = float64_array({250.0, 100.0}, {2}, "1");
+    transient({10.0}, {1.0});
+    rod_schedule({0.0}, {250.0});
+    rod_schedule({0.0}, {50.0}, "1");
+    const nts::Diagnostics diagnostics = rejected();
+    EXPECT_TRUE(has_location(diagnostics, "/control_signals/rod_bank_position"));
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/control_signals/schedules/rod_banks/1/position",
+                                     "index 0", "is not rod_bank_position 100"));
+}
+
 } // namespace

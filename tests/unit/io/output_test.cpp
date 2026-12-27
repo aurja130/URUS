@@ -1934,6 +1934,10 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     const H5::Group history = transient_group.openGroup("history");
     EXPECT_EQ(double_array(history, "time", 3), (std::vector<double>{0.0, 0.5, 0.75}));
     EXPECT_EQ(int_array(history, "linear_iterations", 3), (std::vector<std::int64_t>{0, 12, 10}));
+    EXPECT_EQ(double_array(history, "power", 3), (std::vector<double>{1.0e6, 1.1e6, 1.2e6}));
+    EXPECT_EQ(double_array(history, "step_size", 3), (std::vector<double>{0.0, 0.5, 0.25}));
+    EXPECT_EQ(double_array(history, "theta", 3), (std::vector<double>{0.0, 1.0, 0.5}));
+    EXPECT_EQ(double_array(history, "residual", 3), (std::vector<double>{0.0, 1.0e-7, 3.0e-7}));
     EXPECT_FALSE(history.nameExists("rod_bank_position"));
     const H5::Group fields = transient_group.openGroup("fields");
     EXPECT_EQ(double_array(fields, "time", 1), (std::vector<double>{0.75}));
@@ -1980,6 +1984,21 @@ TEST(RunRecord, ClassifiesTransientClampsAsStatusFourWithTheLargestStep) {
     EXPECT_EQ(result.exit_status, nts::ExitStatus::clamped);
     EXPECT_FALSE(result.valid);
     EXPECT_EQ(result.reason, "converged with table clamps: 5 node-axis clamps in a time step");
+}
+
+TEST(RunRecord, AFailedTransientOutranksSteadyClampsAndASteadyFailureOutranksIt) {
+    nts::ClampCounts clamps{};
+    clamps[0][1] = 2;
+    nts::kinetics::Transient transient;
+    transient.failed_step = 1;
+    transient.failed_time_s = 0.5;
+    const nts::RunClassification clamped =
+        nts::classify_run(converged_state(), std::nullopt, 10000, clamps);
+    EXPECT_EQ(nts::classify_run_with_transient(clamped, transient).reason,
+              "not converged: time step 1 at 0.5 s");
+    const nts::RunClassification failed{
+        .exit_status = nts::ExitStatus::not_converged, .valid = false, .reason = "steady"};
+    EXPECT_EQ(nts::classify_run_with_transient(failed, transient).reason, "steady");
 }
 
 TEST(RunRecord, SteadyClampsKeepTheirReasonOverTransientClamps) {

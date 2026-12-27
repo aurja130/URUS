@@ -554,7 +554,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
-    `critical_boron_search` and with `allow_table_clamps` 0, each boron change that takes a node's stated boron below 0 or outside
+    `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
     this cannot foresee, the boron after a search and a rodded composition with a shorter axis, is clamped and counted in the time
     step (output contract §5c).

@@ -341,7 +341,8 @@ namespace {
 
 // Two fuels and a reflector on a non-uniform 3 x 2 x 4 mesh with an excluded corner column and one
 // rod bank, whose rodded composition is the first fuel with more absorption.
-Problem small_core() {
+Problem small_core(double fraction_scale = 1.0) {
+    const Medium first;
     Medium second;
     second.sigma_a2_at_zero = 0.075;
     second.fraction = {2.0e-4, 1.1e-3, 1.0e-3, 2.5e-3, 1.1e-3, 4.0e-4, 0.0, 0.0};
@@ -366,7 +367,13 @@ Problem small_core() {
             composition = i == 2 ? 2 : static_cast<std::int64_t>(i);
         }
     }
-    Problem problem = make_problem(std::move(reactor), {Medium{}, second, reflector, rodded});
+    std::vector<Medium> media{first, second, reflector, rodded};
+    for (Medium& medium : media) {
+        for (double& fraction : medium.fraction) {
+            fraction *= fraction_scale;
+        }
+    }
+    Problem problem = make_problem(std::move(reactor), media);
     RodBank bank;
     bank.name = "A";
     bank.assembly_positions = {{0, 0}};
@@ -382,8 +389,8 @@ Problem small_core() {
 }
 
 // A withdrawal of the bank with a boron jump during it.
-Problem moving_core() {
-    Problem problem = small_core();
+Problem moving_core(double fraction_scale = 1.0) {
+    Problem problem = small_core(fraction_scale);
     options_of(problem).step_end_time_s = {0.5, 2.0};
     options_of(problem).step_size_s = {0.05, 0.25};
     problem.input.control_signals.schedules = KnobSchedules{
@@ -476,6 +483,73 @@ TEST(Transient, TheDelayedFractionRatioScalesTheFractions) {
     }
     expect_identical(transients[0], transients[1]);
     EXPECT_GT(transients[0].history.back().power_w, 1.05 * transients[2].history.back().power_w);
+}
+
+// The same in partly rodded nodes, which mix the data of two compositions.
+TEST(Transient, TheDelayedFractionRatioScalesTheFractionsOfRoddedNodes) {
+    Problem with_ratio = moving_core();
+    with_ratio.delayed_fraction_ratio.assign(4, 0.5);
+    const Transient scaled = run(moving_core(0.5));
+    ASSERT_TRUE(scaled.converged);
+    expect_identical(run(with_ratio), scaled);
+    EXPECT_GT(std::abs((run(moving_core()).history[5].power_w / scaled.history[5].power_w) - 1.0),
+              1.0e-3);
+}
+
+// While nothing moves the state stays that of the start, so a jump, of the rods and the boron,
+// gives the same powers whenever it happens: θ, α and the source of the restart are those of the
+// start, which InfiniteMediumTransient.JumpsConverge compares with the reference.
+TEST(Transient, AJumpDuringTheTransientActsAsOneAtItsStart) {
+    std::vector<Transient> transients;
+    for (const double at_s : {0.0, 0.5}) {
+        Problem problem = small_core();
+        options_of(problem).step_end_time_s = {at_s + 0.5};
+        options_of(problem).step_size_s = {0.05};
+        problem.input.control_signals.schedules = KnobSchedules{
+            .rod_banks = {KnobTable{.time_s = {0.0, at_s, at_s}, .value = {45.0, 45.0, 52.0}}},
+            .boron_change_ppm = KnobTable{.time_s = {0.0, at_s, at_s}, .value = {0.0, 0.0, 10.0}}};
+        if (at_s == 0.0) { // the first of three equal times would be one too many
+            problem.input.control_signals.schedules.rod_banks = {
+                KnobTable{.time_s = {0.0, 0.0}, .value = {45.0, 52.0}}};
+            problem.input.control_signals.schedules.boron_change_ppm =
+                KnobTable{.time_s = {0.0, 0.0}, .value = {0.0, 10.0}};
+        }
+        transients.push_back(run(problem));
+        ASSERT_TRUE(transients.back().converged);
+    }
+    const auto& early = transients[0].history;
+    const auto& late = transients[1].history;
+    ASSERT_EQ(early.size(), 11U);
+    ASSERT_EQ(late.size(), 21U);
+    EXPECT_GT(std::abs((early[1].power_w / thermal_power_w) - 1.0), 0.05);
+    for (std::size_t n = 0; n < early.size(); ++n) {
+        EXPECT_NEAR(late[n + 10].power_w, early[n].power_w, 1.0e-8 * early[n].power_w) << n;
+    }
+}
+
+// TM §11.2, problem input contract §8.1: the transform is off on a step whose size differs from
+// the last by more than the limit, and only there.
+TEST(Transient, TheTransformIsOffWhereTheStepSizeJumps) {
+    std::vector<std::vector<kinetics::TransientLevel>> histories;
+    for (const auto& [transform, limit] : {std::pair{true, 2.0}, {true, 10.0}, {false, 2.0}}) {
+        Problem problem = infinite_medium();
+        options_of(problem).step_end_time_s = {0.5, 1.0};
+        options_of(problem).step_size_s = {0.02, 0.1}; // a ratio of 5 at step 26
+        options_of(problem).exponential_transform = transform;
+        options_of(problem).transform_step_ratio_limit = limit;
+        problem.input.control_signals.schedules.boron_change_ppm =
+            KnobTable{.time_s = {0.0, 1.0}, .value = {0.0, -20.0}};
+        const Transient transient = run(problem);
+        ASSERT_TRUE(transient.converged);
+        histories.push_back(transient.history);
+    }
+    const auto same = [&](std::size_t a, std::size_t b, std::size_t n) {
+        return histories[a][n].power_w == histories[b][n].power_w;
+    };
+    ASSERT_EQ(histories[0].size(), 31U);
+    EXPECT_TRUE(same(0, 1, 25));
+    EXPECT_FALSE(same(0, 1, 26));
+    EXPECT_FALSE(same(0, 2, 2));
 }
 
 TEST(Transient, RecordsKnobsAndTakesTheStepAfterAJumpImplicitly) {

@@ -130,7 +130,7 @@ struct StepRule {
     double step_s = 0.0;
     double theta = 1.0;
     bool transform = false;  // α of TM Eq. (11.3), else 0
-    double step_ratio = 0.0; // γ of TM Eq. (11.5), 0 for the linear source
+    double step_ratio = 0.0; // γ of TM Eq. (11.5); 0, the linear source, at the start and restarts
 };
 
 StepRule step_rule(const TransientOptions& options, double step_s, double step_before_s,
@@ -152,7 +152,7 @@ StepRule step_rule(const TransientOptions& options, double step_s, double step_b
 struct StepProblem {
     SparseMatrix matrix;               // A
     Eigen::VectorXd right_hand_side;   // S_g + S̃_d in the fast row, S_g in the thermal row
-    Eigen::VectorXd guess;             // φ^{n-1} e^{αΔt}
+    Eigen::VectorXd guess;             // φ^{n-1} e^{αΔt}, with or without the transform
     Eigen::VectorXd theta_removal;     // 1/(θvΔt) + α/v
     Eigen::VectorXd theta_source;      // S_g
     std::vector<GroupWeights> weights; // per node
@@ -174,15 +174,17 @@ StepProblem make_step(const CoreData& core, const KineticState& state, const Ste
             const NodeCrossSections& xs = nodes[node];
             for (std::size_t g = 0; g < energy_group_count; ++g) {
                 const Eigen::Index row = row_of(node, g);
-                const double alpha =
-                    rule.transform
+                // Without the transform α still gives the first guess (TM §11.2).
+                const double growth =
+                    rule.step_ratio > 0.0
                         ? inverse_period(state.flux(row), state.flux_before(row),
                                          state.step_before_s, rule.step_s, exponent_limit)
                         : 0.0;
+                const double alpha = rule.transform ? growth : 0.0;
                 const ThetaTerms terms =
                     theta_terms(rule.theta, alpha, xs.inverse_velocity_s_per_cm[g], rule.step_s,
                                 state.flux(row), state.residual(row));
-                step.guess(row) = state.flux(row) * std::exp(alpha * rule.step_s);
+                step.guess(row) = state.flux(row) * std::exp(growth * rule.step_s);
                 step.theta_removal(row) = terms.removal;
                 step.theta_source(row) = terms.source;
                 step.right_hand_side(row) = terms.source;

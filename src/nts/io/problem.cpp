@@ -1369,9 +1369,10 @@ RodBankReading read_rod_banks(Reporter& reporter, const Document& reactor,
 // Check 12 (§9): the rod_bank_position dataset of the control signals document. Without rod banks
 // it is rejected; with them it is required: a float64 dataset in units '1', of shape [B] when B is
 // known. Each value is finite; when B is known, each value is also at least 0 and at most the
-// maximum_step of its bank when that is usable (check 10). nullopt when unusable (diagnosed). The
+// maximum_step of its bank when that is usable (check 10). A value that is not is diagnosed and
+// nullopt; the vector is empty without banks and when the dataset is unusable (diagnosed). The
 // values are checked for finiteness only when B is unknown, which is diagnosed at check 10.
-std::optional<std::vector<double>>
+std::vector<std::optional<double>>
 read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Document& control,
                         bool rod_banks_present, const RodBankReading& banks) {
     if (!rod_banks_present) {
@@ -1379,28 +1380,28 @@ read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Documen
             reporter.add(child_location(control.root_path, "rod_bank_position"),
                          "dataset is rejected without rod banks");
         }
-        return std::vector<double>{};
+        return {};
     }
     if (!control.root) {
         if (!root.nameExists("control_signals")) {
             reporter.add("/control_signals/rod_bank_position",
                          "dataset is missing; required with rod banks");
         }
-        return std::nullopt;
+        return {};
     }
     const std::string location = child_location(control.root_path, "rod_bank_position");
     if (!control.root->nameExists("rod_bank_position")) {
         reporter.add(location, "dataset is missing; required with rod banks");
-        return std::nullopt;
+        return {};
     }
     const std::optional<H5::DataSet> dataset =
         open_dataset(reporter, *control.root, control.root_path, "rod_bank_position");
     if (!dataset) {
-        return std::nullopt;
+        return {};
     }
     if (!is_float64(*dataset)) {
         reporter.add(location, "not a float64 dataset");
-        return std::nullopt;
+        return {};
     }
     const bool count_known = banks.count > 0;
     const std::vector<std::size_t> shape = dimensions(*dataset);
@@ -1411,13 +1412,13 @@ read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Documen
         reporter.add(location, count_known
                                    ? std::format("shape {} is not [{}]", join(shape), banks.count)
                                    : std::format("shape {} is not [n] with n >= 1", join(shape)));
-        return std::nullopt;
+        return {};
     }
     std::vector<double> positions;
     if (!guarded_read(reporter, location, [&] { positions = read_doubles(*dataset); })) {
-        return std::nullopt;
+        return {};
     }
-    bool ok = count_known;
+    std::vector<std::optional<double>> usable(positions.begin(), positions.end());
     EntryReporter entries(reporter, location);
     for (std::size_t b = 0; b < positions.size(); ++b) {
         const double position = positions[b];
@@ -1426,21 +1427,18 @@ read_rod_bank_positions(Reporter& reporter, const H5::Group& root, const Documen
                         [position] {
                             return std::format("{} {} is not finite", position, unit_dimensionless);
                         });
-            ok = false;
+            usable[b].reset();
         } else if (count_known && banks.banks[b].maximum_known &&
                    (position < 0.0 || position > banks.banks[b].bank.maximum_step)) {
             entries.add([b] { return std::format("rod bank {}", b); },
                         [position, maximum = banks.banks[b].bank.maximum_step] {
                             return std::format("{} steps is not in [0, {}]", position, maximum);
                         });
-            ok = false;
+            usable[b].reset();
         }
     }
     entries.finish();
-    if (!ok) {
-        return std::nullopt;
-    }
-    return positions;
+    return usable;
 }
 
 // Check 5 (§5): each used input composition that resolved is valid (§4). The compositions some
@@ -2284,6 +2282,22 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
         poison_option_name, "none, equilibrium or input", poison);
 }
 
+// The positions of the `count` rod banks, or nullopt when one is unusable or the count unknown (0).
+std::optional<std::vector<double>>
+all_positions(const std::vector<std::optional<double>>& bank_positions, std::size_t count) {
+    std::vector<double> positions;
+    positions.reserve(bank_positions.size());
+    for (const std::optional<double>& position : bank_positions) {
+        if (position) {
+            positions.push_back(*position);
+        }
+    }
+    if (count == 0 || positions.size() != count) {
+        return std::nullopt;
+    }
+    return positions;
+}
+
 // The rod banks as the schedules need them (§9): none without bank groups, and an unknown count
 // when the groups are unusable.
 ScheduleBanks schedule_banks(bool rod_banks_present, const RodBankReading& reading) {
@@ -2441,9 +2455,11 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         const std::filesystem::path& control_file =
             control_signals.file.empty() ? file : control_signals.file;
         Reporter control_reporter(control_file.string());
-        const std::optional<std::vector<double>> rod_positions = read_rod_bank_positions(
+        const std::vector<std::optional<double>> bank_positions = read_rod_bank_positions(
             control_reporter, root, control_signals, rod_banks_present, rod_reading);
         reporter.append(control_reporter.take());
+        const std::optional<std::vector<double>> rod_positions =
+            all_positions(bank_positions, rod_reading.count);
         if (rod_positions) {
             input.control_signals.rod_bank_position = *rod_positions;
         }
@@ -2495,7 +2511,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         const bool transient_present = settings.root && settings.root->nameExists("transient");
         input.control_signals.schedules =
             read_schedules(schedule_reporter, control_signals, transient_present,
-                           schedule_banks(rod_banks_present, rod_reading), rod_positions);
+                           schedule_banks(rod_banks_present, rod_reading), bank_positions);
         if (geometry.widths && geometry.map) {
             check_boron_schedule(schedule_reporter, control_signals, input, library, compositions);
         }

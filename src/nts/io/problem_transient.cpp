@@ -445,15 +445,6 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
     }
 }
 
-// The rod_bank_position of `bank` when it is usable (check 12), else nullopt.
-std::optional<double> initial_position(const std::optional<std::vector<double>>& rod_positions,
-                                       std::size_t bank) {
-    if (!rod_positions || bank >= rod_positions->size()) {
-        return std::nullopt;
-    }
-    return (*rod_positions)[bank];
-}
-
 // The maximum_step of `bank` when it is usable (check 10), else nullopt.
 std::optional<double> maximum_of(const ScheduleBanks& banks, std::size_t bank) {
     if (bank >= banks.maximum_step.size()) {
@@ -464,10 +455,10 @@ std::optional<double> maximum_of(const ScheduleBanks& banks, std::size_t bank) {
 
 // One rod bank's group (§9): time and position of the bank `bank`. The first position equals the
 // bank's rod_bank_position and the positions lie within its maximum_step. nullopt when unusable.
-std::optional<KnobTable>
-read_bank_schedule(Reporter& reporter, const H5::Group& group, const std::string& path,
-                   std::size_t bank, const ScheduleBanks& banks,
-                   const std::optional<std::vector<double>>& rod_positions) {
+std::optional<KnobTable> read_bank_schedule(Reporter& reporter, const H5::Group& group,
+                                            const std::string& path, std::size_t bank,
+                                            const ScheduleBanks& banks,
+                                            std::span<const std::optional<double>> rod_positions) {
     check_members(reporter, group, path, bank_schedule_members);
     const std::optional<std::vector<double>> times =
         read_series(reporter, group, path, "time", unit_second, std::nullopt);
@@ -483,7 +474,8 @@ read_bank_schedule(Reporter& reporter, const H5::Group& group, const std::string
     const std::string position_path = child_location(path, "position");
     bool ok = check_schedule_times(reporter, child_location(path, "time"), *times);
     ok = check_positions(reporter, position_path, *positions, maximum_of(banks, bank)) && ok;
-    const std::optional<double> initial = initial_position(rod_positions, bank);
+    const std::optional<double> initial =
+        bank < rod_positions.size() ? rod_positions[bank] : std::nullopt;
     if (ok && initial && (*positions).front() != *initial) {
         reporter.add(position_path, "index 0",
                      std::format("first position {} is not rod_bank_position {}",
@@ -500,9 +492,14 @@ read_bank_schedule(Reporter& reporter, const H5::Group& group, const std::string
 void store_bank_schedule(Reporter& reporter, const H5::Group& rod_group,
                          const std::string& rod_path, const std::string& name,
                          const ScheduleBanks& banks,
-                         const std::optional<std::vector<double>>& rod_positions,
+                         std::span<const std::optional<double>> rod_positions,
                          std::vector<std::optional<KnobTable>>& tables) {
     const std::string location = child_location(rod_path, name);
+    if (detail::is_external_link(rod_group, name)) {
+        reporter.add(location, "an external link; only the four documents of the problem input may "
+                               "be linked");
+        return;
+    }
     const std::optional<std::size_t> index = bank_index_of(name);
     if (!index) {
         reporter.add(location, "group name is not a bank index (decimal, no leading zero)");
@@ -527,7 +524,7 @@ void store_bank_schedule(Reporter& reporter, const H5::Group& rod_group,
 // stay empty for banks without a schedule; the vector is empty when no bank has one.
 void read_rod_schedules(Reporter& reporter, const H5::Group& schedules, const std::string& path,
                         const ScheduleBanks& banks,
-                        const std::optional<std::vector<double>>& rod_positions,
+                        std::span<const std::optional<double>> rod_positions,
                         std::vector<std::optional<KnobTable>>& tables) {
     if (!schedules.nameExists("rod_banks")) {
         return;
@@ -631,7 +628,7 @@ read_transient(Reporter& reporter, const Document& settings, const SolverOptions
 
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
                              const ScheduleBanks& banks,
-                             const std::optional<std::vector<double>>& rod_positions) {
+                             std::span<const std::optional<double>> rod_positions) {
     KnobSchedules schedules;
     if (!control.root || !control.root->nameExists("schedules")) {
         return schedules;
@@ -666,6 +663,9 @@ void check_boron_schedule(Reporter& reporter, const Document& control, const Pro
     const std::string location = child_location(
         child_location(child_location(control.root_path, "schedules"), "boron"), "change");
     for (std::size_t point = 0; point < boron->value.size(); ++point) {
+        if (boron->value[point] == 0.0) {
+            continue; // the stated boron itself is that of the library coverage (§10 item 13)
+        }
         std::optional<BoronExcess> below_zero;
         std::optional<BoronExcess> below_axis;
         std::optional<BoronExcess> above_axis;

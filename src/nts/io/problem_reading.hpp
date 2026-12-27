@@ -398,10 +398,11 @@ read_transient(Reporter& reporter, const Document& settings, const SolverOptions
 // Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals
 // document, empty when absent or unusable (diagnosed). `transient_present` tells whether the
 // settings carry the transient group, which the schedules need. `rod_positions` are the values of
-// rod_bank_position (check 12), nullopt when unusable; they give the first position of each bank.
+// rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
+// bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
                              const ScheduleBanks& banks,
-                             const std::optional<std::vector<double>>& rod_positions);
+                             std::span<const std::optional<double>> rod_positions);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
 // the critical boron search is off and table clamps are not allowed. Each change adds to the stated
