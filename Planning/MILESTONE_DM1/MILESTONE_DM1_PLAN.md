@@ -951,6 +951,10 @@ and records it here; at its close, the nodes go to `implemented`.
    both groups, instead of an albedo matrix.
 2. **Runs.** Each of the four models at the 216 states with A16 and with C31: 1,728 runs, statistics
    unchanged. B24 at the nominal state is the test fuel.
+   **Done 2026-12-27, 22:21 CET.** 1,726 of 1,728 runs passed the per-run check. Two fail one criterion, the entropy drift (limit 5):
+   `corner_A16_refl_tm500_rho0.9_b2000` 5.13 and `top_A16_refl_tm600_rho0.9_b0` 5.02; drift over all runs rms 1.17, axial models 1.46. The limit stands; the
+   two runs stay marked failed until repeated or judged by the Captain. `reflectors.h5` was written from all 1,728, those two included: no invalid entry, largest
+   node balance defect 3.1 standard deviations. Fast factor beside A16 against C31 differs by 1.7 to 1.8 standard deviations rms in the axial models (largest 4.1), below 0.8 in the radial ones.
 3. **Equivalence.** Node cross sections: the mean of the two runs. Per run, the slab of §3.2 with the
    tallied fuel-face current and transverse leakage and the black outer edge gives $\phi$; the
    reflector-side strip gives $\phi^*$. $F_{11}$ is the least-squares fit of the two runs, $F_{21}$ and

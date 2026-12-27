@@ -1134,7 +1134,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     assemblies in different spectra have equal face factors. With the P1 values the fast homogeneous flux jumps by 1.8 % (A16) and 1.7 % (C31) of the
     node average at that face, so a factor difference of that size would do the same as the raised coefficient. The two cannot be
     told apart in the corner runs; the full-core runs, with currents at every face, can test them. **The × 1.022 is
-    therefore not proposed as a library correction yet.** The bottom runs, free of grids at their fuel face, repeat this check when done.
+    therefore not proposed as a library correction yet.**
+    **Repeated with all 864 axial runs, night of 2026-12-27**, none failed; the bottom runs have no grid at their fuel face. Over
+    in-scatter P1, fast: top 1.0018 (A16) and 1.0053 (C31), bottom 1.0056 and 1.0049, each ± 0.0007 from the tallies, 1.010 at 0.5 g/cm³
+    to 0.998 at 1.01; thermal 1.083, 1.061, 1.042, 1.025, each ± 0.005. **The × 1.022 is dropped:** it belongs to the face factors, not to the coefficient.
   - **The spectrum's answer to leakage, 2026-12-27** (hole H17; `build/interim/critspec.py`, `leakspec.py`, `lawtest.py`, `lawfuel.py`,
     unreviewed). **The edge ratios of the reflector grid are too small for the core, because the runs leak less than the
     core's edge.** From the fine-group lattice runs, without any fit to a core or reflector run: per unit of fast leakage per
