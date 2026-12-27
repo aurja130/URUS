@@ -14,6 +14,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/nodal_mesh.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <optional>
@@ -66,15 +67,17 @@ struct NodePowers {
                                      std::span<const double> flux, double thermal_power_w,
                                      const Parallelism& parallelism);
 
-// Assembles the steady state from the eigenvalue solution `eigen` (flux unscaled): the flux is
-// scaled by the factor of node_powers, and with options.adjoint and a converged solve the adjoint
-// is solved (TM Eq. (9.1)) on eigen.final_system, or on `initial_system` when there is none.
-[[nodiscard]] SteadyState finish_steady_state(const ReactorDescription& reactor,
-                                              std::span<const NodeCrossSections> cross_sections,
-                                              const SolverOptions& options, double thermal_power_w,
-                                              const CmfdSystem& initial_system,
-                                              EigenvalueSolution eigen,
-                                              const Parallelism& parallelism);
+// Assembles the steady state from the eigenvalue solution `eigen` of the solve mesh (flux
+// unscaled, unknown_index layout over the solve nodes; `solve_cross_sections` are the solve nodes'
+// cross sections): the flux is scaled by the factor of node_powers, and with options.adjoint and a
+// converged solve the adjoint is solved (TM Eq. (9.1)) on eigen.final_system, or on
+// `initial_system` when there is none. The result is per coarse node (§3): the flux and adjoint
+// flux volume-averaged, the power and volume summed over the parts.
+[[nodiscard]] SteadyState
+finish_steady_state(const NodalMesh& mesh, std::span<const NodeCrossSections> solve_cross_sections,
+                    const SolverOptions& options, double thermal_power_w,
+                    const CmfdSystem& initial_system, EigenvalueSolution eigen,
+                    const Parallelism& parallelism);
 
 // Builds the coupling (make_cmfd_coupling), the system (assemble_cmfd_system), solves the
 // eigenvalue (solve_eigenvalue with `options`) and scales the flux to `thermal_power_w`. For a
@@ -84,8 +87,15 @@ struct NodePowers {
 // returned the same way, with convergence.converged == false. With options.adjoint and a converged
 // forward solve, the adjoint is solved on the final system (solve_adjoint, TM Eq. (9.1)) after the
 // flux scaling, so the forward results are unchanged.
-// Preconditions: check_solvable(…) is empty; cross_sections.size() == reactor.node_count();
-// thermal_power_w > 0.
+// Preconditions: check_solvable(…) is empty; cross_sections.size() == mesh.coarse().node_count();
+// thermal_power_w > 0. The solve runs on mesh.solve() with the expanded cross sections (§3); the
+// result is per coarse node.
+[[nodiscard]] SteadyState solve_steady_state(const NodalMesh& mesh,
+                                             std::span<const NodeCrossSections> cross_sections,
+                                             const SolverOptions& options, double thermal_power_w,
+                                             const Parallelism& parallelism);
+
+// solve_steady_state on the mesh of `reactor` (NodalMesh(reactor)).
 [[nodiscard]] SteadyState solve_steady_state(const ReactorDescription& reactor,
                                              std::span<const NodeCrossSections> cross_sections,
                                              const SolverOptions& options, double thermal_power_w,

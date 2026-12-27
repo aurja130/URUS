@@ -202,6 +202,40 @@ TEST_F(CoupledSteadyStateTest, ThreadCountDoesNotChangeTheResult) {
     }
 }
 
+// Problem input contract §3, nodes_per_assembly: channels, rods and results stay per coarse node.
+// The coolant carries the whole power, and the states are a fixed point of the summed powers.
+TEST_F(CoupledSteadyStateTest, DividedNodesShareTheirChannelAndRod) {
+    const auto divide = [](FixtureGroup& root) {
+        tighten(root);
+        root.groups["reactor"].groups["geometry"].datasets["nodes_per_assembly"] =
+            integer_scalar(2);
+    };
+    const auto coupled = solve_core(directory_.path(), divide, Parallelism(4));
+    ASSERT_TRUE(coupled.steady.convergence.converged);
+    const Problem problem = make_coupled_problem(directory_.path(), divide);
+    const std::size_t nodes = problem.input.reactor.node_count();
+    ASSERT_EQ(problem.input.reactor.nodes_per_assembly, 2U);
+    ASSERT_EQ(coupled.steady.power_w.size(), nodes);
+    ASSERT_EQ(coupled.steady.flux.size(), nodes * energy_group_count);
+    double total_w = 0.0;
+    for (const double power : coupled.steady.power_w) {
+        total_w += power;
+    }
+    EXPECT_NEAR(total_w, thermal_power_w, 1e-12 * thermal_power_w);
+    EXPECT_NEAR(coupled.thermal_hydraulics.coolant_heat_w, thermal_power_w, 1e-9 * thermal_power_w);
+    const auto again = nts::couple::solve_thermal_hydraulics(
+        problem, nts::couple::make_core_layout(problem), coupled.steady.power_w,
+        &coupled.thermal_hydraulics, Parallelism(4));
+    const nts::couple::ThermalHydraulicState& state = checked(again);
+    for (std::size_t node = 0; node < nodes; ++node) {
+        EXPECT_NEAR(coupled.thermal_hydraulics.node_states[node].doppler_temperature_k,
+                    state.node_states[node].doppler_temperature_k, 1e-5);
+    }
+    // The finite-difference kernel is coarse, so the division must be felt.
+    const auto whole = solve_core(directory_.path(), tighten, Parallelism(4));
+    EXPECT_GT(std::abs(coupled.steady.k_eff - whole.steady.k_eff), 1e-4);
+}
+
 // Both feedbacks of the library lower k as the power rises (hotter fuel absorbs more, less
 // dense water moderates less): four times the power gives a lower k and hotter fuel.
 TEST_F(CoupledSteadyStateTest, HigherPowerLowersTheEigenvalue) {

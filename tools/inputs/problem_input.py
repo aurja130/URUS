@@ -156,6 +156,9 @@ class ReactorDescription:
     z_minus: BoundaryCondition
     z_plus: BoundaryCondition
     exterior: BoundaryCondition | None = None
+    # §3: the solve mesh divides every coarse node into nodes_per_assembly x nodes_per_assembly
+    # fine nodes; 1 is not written, the engine's default.
+    nodes_per_assembly: int = 1
 
 
 @dataclass(frozen=True)
@@ -606,6 +609,8 @@ def _write_geometry(root: _Group, reactor: ReactorDescription) -> None:
     _put(geometry, "width_y", np.asarray(reactor.width_y_cm, dtype=np.float64), units="cm")
     _put(geometry, "width_z", np.asarray(reactor.width_z_cm, dtype=np.float64), units="cm")
     _put(geometry, "composition_map", np.asarray(reactor.composition_map, dtype=np.int64))
+    if reactor.nodes_per_assembly != 1:
+        _put(geometry, "nodes_per_assembly", np.asarray(reactor.nodes_per_assembly, dtype=np.int64))
 
 
 def _write_boundary_conditions(root: _Group, reactor: ReactorDescription) -> None:
@@ -984,6 +989,9 @@ def _read_reactor(root: _Group) -> ReactorDescription:
         width_y_cm=_float_tuple(geometry, "width_y"),
         width_z_cm=_float_tuple(geometry, "width_z"),
         composition_map=np.asarray(_dataset(geometry, "composition_map")[()], dtype=np.int64),
+        nodes_per_assembly=_int_scalar(geometry, "nodes_per_assembly")
+        if "nodes_per_assembly" in geometry
+        else 1,
         x_minus=_face(faces, "x_minus"),
         x_plus=_face(faces, "x_plus"),
         y_minus=_face(faces, "y_minus"),

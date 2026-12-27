@@ -71,6 +71,9 @@ struct ReactorDescription {
     std::vector<std::int64_t> position_nodes;  // per position: its node, or -1 when excluded
     std::array<BoundaryCondition, face_count> bounding_faces{}; // in Face order
     BoundaryCondition exterior{}; // reflective when absent (allowed only without exclusions)
+    // m of §3 (/geometry/nodes_per_assembly): each node is solved as m x m fine nodes in x and y.
+    // The widths, map, nodes and everything but the neutronics stay per node.
+    std::size_t nodes_per_assembly = 1;
 
     [[nodiscard]] std::size_t nx() const { return width_x_cm.size(); }
     [[nodiscard]] std::size_t ny() const { return width_y_cm.size(); }

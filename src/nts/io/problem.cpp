@@ -181,8 +181,9 @@ using detail::read_strings;
 using detail::Reporter;
 
 constexpr std::int64_t supported_format_version = 3;
-constexpr std::int64_t excluded_position = -1; // a composition_map value: no node there
-constexpr std::size_t node_field_count = 4;    // doppler, density, temperature, boron
+constexpr std::int64_t excluded_position = -1;     // a composition_map value: no node there
+constexpr std::int64_t max_nodes_per_assembly = 8; // m of §3: an integer 1 to 8
+constexpr std::size_t node_field_count = 4;        // doppler, density, temperature, boron
 
 constexpr std::array<std::string_view, input_document_count> document_names{
     "reactor", "operating_state", "control_signals", "settings"};
@@ -190,8 +191,8 @@ constexpr std::array<bool, input_document_count> document_required{true, true, f
 constexpr std::array<std::string_view, 6> reactor_members{
     "geometry",     "boundary_conditions", "library",
     "compositions", "thermal_hydraulics",  "rod_banks"};
-constexpr std::array<std::string_view, 4> geometry_members{"width_x", "width_y", "width_z",
-                                                           "composition_map"};
+constexpr std::array<std::string_view, 5> geometry_members{"width_x", "width_y", "width_z",
+                                                           "composition_map", "nodes_per_assembly"};
 constexpr std::array<std::string_view, face_count + 1> boundary_members{
     "x_minus", "x_plus", "y_minus", "y_plus", "z_minus", "z_plus", "exterior"};
 constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
@@ -573,6 +574,27 @@ bool read_composition_map(Reporter& reporter, const H5::Group& geometry, const s
     return true;
 }
 
+// §3: /geometry/nodes_per_assembly, an integer m from 1 to 8 (1 when absent). An invalid value is
+// reported and leaves m at 1; the load then fails with that diagnostic.
+void read_nodes_per_assembly(Reporter& reporter, const H5::Group& geometry, const std::string& path,
+                             ReactorDescription& reactor) {
+    if (!geometry.nameExists("nodes_per_assembly")) {
+        return;
+    }
+    const std::optional<std::int64_t> value =
+        read_integer_scalar(reporter, geometry, path, "nodes_per_assembly");
+    if (!value) {
+        return;
+    }
+    if (*value < 1 || *value > max_nodes_per_assembly) {
+        reporter.add(
+            child_location(path, "nodes_per_assembly"),
+            std::format("value {} is not an integer from 1 to {}", *value, max_nodes_per_assembly));
+        return;
+    }
+    reactor.nodes_per_assembly = static_cast<std::size_t>(*value);
+}
+
 // Which parts of the geometry are usable: the widths make the dimensions known, the map (given the
 // widths) makes the nodes known. A check is skipped only when the part it needs is unusable.
 
@@ -591,6 +613,7 @@ GeometryUsability read_geometry(Reporter& reporter, const std::optional<H5::Grou
     const bool widths_usable = width_x_ok && width_y_ok && width_z_ok;
     const bool map_usable =
         read_composition_map(reporter, *geometry, path, composition_count, widths_usable, reactor);
+    read_nodes_per_assembly(reporter, *geometry, path, reactor);
     return {.widths = widths_usable, .map = map_usable};
 }
 

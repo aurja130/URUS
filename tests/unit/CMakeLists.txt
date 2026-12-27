@@ -37,6 +37,7 @@ add_executable(nts_unit_tests
     solve/core_fixture.cpp
     solve/eigenvalue_test.cpp
     solve/inner_solve_test.cpp
+    solve/nodal_mesh_test.cpp
     solve/steady_state_test.cpp
     solve/thread_invariance_test.cpp
     th/closures_test.cpp

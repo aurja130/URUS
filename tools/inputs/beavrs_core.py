@@ -112,6 +112,7 @@ class CoreCase:
     fixed_state: UniformState | NodeFields | None = None
     allow_table_clamps: bool = False  # else a stated state outside the tables is rejected
     kernel: pi.KernelChoice = pi.KernelChoice.HYBRID
+    nodes_per_assembly: int = 1  # §3: fine nodes per side of each assembly node
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -292,8 +293,9 @@ def _thermal_hydraulics(fuel: NDArray[np.bool_], pitch_cm: float) -> pi.ThermalH
     )
 
 
-def reactor(library: Path) -> pi.ReactorDocument:
-    """The BEAVRS core with reflectors and rod banks on the nodal library `library`."""
+def reactor(library: Path, nodes_per_assembly: int = 1) -> pi.ReactorDocument:
+    """The BEAVRS core with reflectors and rod banks on the nodal library `library`, with each
+    assembly node divided into `nodes_per_assembly` x `nodes_per_assembly` solve nodes (§3)."""
     pitch_cm = lattice.assembly_pitch_cm(library)
     heights_cm = layer_heights_cm(pitch_cm)
     fuel = fuel_map()
@@ -332,6 +334,7 @@ def reactor(library: Path) -> pi.ReactorDocument:
             z_minus=outer,
             z_plus=outer,
             exterior=outer,
+            nodes_per_assembly=nodes_per_assembly,
         ),
         library=pi.LibraryBinding(
             library_file=library.resolve(),
@@ -386,7 +389,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
     if unknown:
         raise ValueError(f"unknown rod bank {', '.join(unknown)}; the banks are {', '.join(BANKS)}")
     return pi.ProblemInput(
-        reactor=reactor(library),
+        reactor=reactor(library, case.nodes_per_assembly),
         operating_state=pi.OperatingStateDocument(operating_state=_operating_state(case)),
         control_signals=pi.ControlSignalsDocument(
             rod_bank_position=tuple(case.bank_steps.get(name, WITHDRAWN) for name in BANKS)
@@ -446,12 +449,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--boron", type=float, metavar="PPM", help="the start of the search")
     parser.add_argument("--fixed-boron", action="store_true", help="no critical boron search")
     parser.add_argument("--target-eigenvalue", type=float, help="k_target of the search")
+    parser.add_argument(
+        "--nodes-per-assembly",
+        type=int,
+        default=1,
+        help="solve nodes per side of each assembly node, 1 to 8 (§3)",
+    )
     parser.add_argument("--inlet-temperature-f", type=float, metavar="T")
     args = parser.parse_args(argv)
     case = POINTS[args.point]
     case = replace(
         case,
         kernel=args.kernel,
+        nodes_per_assembly=args.nodes_per_assembly,
         bank_steps={**case.bank_steps, **dict(args.bank)},
         boron_ppm=case.boron_ppm if args.boron is None else args.boron,
         critical_boron=case.critical_boron and not args.fixed_boron,

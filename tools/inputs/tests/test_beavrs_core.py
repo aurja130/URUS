@@ -180,6 +180,15 @@ def test_cli_overrides_the_point(library: Path, tmp_path: Path) -> None:
     assert problem.settings.critical_boron_options.critical_boron_search is False
 
 
+def test_cli_sets_the_kernel_and_the_nodal_mesh(library: Path, tmp_path: Path) -> None:
+    argv = ["--library", str(library), "--output-dir", str(tmp_path / "out"), "--point", "uniform"]
+    assert beavrs_core.main([*argv, "--kernel", "nem", "--nodes-per-assembly", "2"]) == 0
+    problem = pi.read_problem_input(tmp_path / "out" / beavrs.PROBLEM_FILE)
+    assert problem.settings is not None
+    assert problem.settings.solver_options.kernel is pi.KernelChoice.NEM
+    assert problem.reactor.reactor.nodes_per_assembly == 2
+
+
 def test_an_unknown_bank_is_rejected(library: Path) -> None:
     case = replace(beavrs_core.POINTS[beavrs_core.Point.UNIFORM], bank_steps={"E": 0.0})
     with pytest.raises(ValueError, match="unknown rod bank E"):

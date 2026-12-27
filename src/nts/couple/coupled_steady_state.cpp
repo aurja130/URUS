@@ -188,9 +188,14 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     CrossSectionField cross_sections = std::move(start.cross_sections);
     const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
     std::optional<PoisonDensities> poisons = starting_poisons(problem);
-    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
+    const NodalMesh mesh(reactor);
+    // The solve nodes: the expanded cross sections (§3), kept in `expanded` and refreshed with
+    // `cross_sections`.
+    std::vector<NodeCrossSections> expanded;
+    std::span<const NodeCrossSections> solve_nodes = mesh.expand(cross_sections.nodes, expanded);
+    CmfdCoupling coupling = make_cmfd_coupling(mesh.solve(), solve_nodes);
     const CmfdSystem initial_system =
-        assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
@@ -215,15 +220,16 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         if (options.kernel == KernelChoice::finite_difference) {
             update.coupling_corrections_updated = false;
         } else {
-            update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
-                                                        flux, k_eff, coupling, parallelism);
+            update.record = update_coupling_corrections(mesh.solve(), solve_nodes, options, flux,
+                                                        k_eff, coupling, parallelism);
         }
-        // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed.
-        const NodePowers powers =
-            node_powers(reactor, cross_sections.nodes, flux, thermal_power_w, parallelism);
+        // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed. The
+        // powers are summed over the solve nodes of each coarse node (§3).
+        NodePowers powers =
+            node_powers(mesh.solve(), solve_nodes, flux, thermal_power_w, parallelism);
+        const std::vector<double> power_w = mesh.sum_parts(std::move(powers.power_w));
         for (std::size_t node = 0; node < node_power_w.size(); ++node) {
-            node_power_w[node] =
-                (omega * powers.power_w[node]) + ((1.0 - omega) * node_power_w[node]);
+            node_power_w[node] = (omega * power_w[node]) + ((1.0 - omega) * node_power_w[node]);
         }
         // TM §18.2 step 2: the thermal-hydraulic solve from the previous state.
         std::expected<ThermalHydraulicState, ThermalHydraulicFailure> next =
@@ -252,8 +258,13 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         // the final cross sections (output contract §5).
         std::optional<PoisonUpdateRecord> poison_record;
         if (equilibrium) {
-            poison_record = scaled_poison_update(problem, cross_sections.nodes, flux, powers.scale,
-                                                 /*applied=*/!range_end_stop, *poisons);
+            // §3: the poison update works per coarse node, on the flux averaged over its solve
+            // nodes.
+            const std::vector<double> coarse_flux =
+                mesh.average_flux(std::vector<double>(flux.begin(), flux.end()));
+            poison_record =
+                scaled_poison_update(problem, cross_sections.nodes, coarse_flux, powers.scale,
+                                     /*applied=*/!range_end_stop, *poisons);
             update.poison_update = poison_record;
         }
         if (range_end_stop) {
@@ -275,10 +286,11 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         if (poisons.has_value()) {
             apply_poison_absorption(cross_sections.nodes, *poisons);
         }
-        CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
+        solve_nodes = mesh.expand(cross_sections.nodes, expanded);
+        CmfdCoupling rebuilt = make_cmfd_coupling(mesh.solve(), solve_nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);
         coupling = std::move(rebuilt);
-        update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        update.system = assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
         return update;
     };
 
@@ -289,9 +301,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     if (stop.has_value()) {
         count_search_stop(*stop, eigen.convergence);
     }
-    SteadyState steady =
-        finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, initial_system,
-                            std::move(eigen), parallelism);
+    SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w,
+                                             initial_system, std::move(eigen), parallelism);
     std::optional<CriticalBoronResult> boron_search;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

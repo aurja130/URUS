@@ -102,6 +102,30 @@ protected:
     }
 };
 
+// ----- Geometry: the nodal mesh (§3) ----------------------------------------------------------
+
+TEST_F(ProblemGeometryTest, NodesPerAssemblyIsOneWhenAbsentAndReadWhenPresent) {
+    EXPECT_EQ(accepted().input.reactor.nodes_per_assembly, 1U);
+    for (const std::int64_t value : {1, 2, 8}) {
+        geometry("nodes_per_assembly") = nts::test::integer_scalar(value);
+        EXPECT_EQ(accepted().input.reactor.nodes_per_assembly, static_cast<std::size_t>(value));
+    }
+}
+
+TEST_F(ProblemGeometryTest, RejectsNodesPerAssemblyOutsideOneToEight) {
+    for (const std::int64_t value : {-1, 0, 9}) {
+        geometry("nodes_per_assembly") = nts::test::integer_scalar(value);
+        expect_one(rejected(), "/reactor/geometry/nodes_per_assembly", "from 1 to 8");
+    }
+}
+
+TEST_F(ProblemGeometryTest, RejectsNodesPerAssemblyThatIsNotAnInteger) {
+    geometry("nodes_per_assembly") = float64_scalar(2.0, "1");
+    const Diagnostics diagnostics = rejected();
+    ASSERT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
+    EXPECT_EQ(diagnostics[0].location, "/reactor/geometry/nodes_per_assembly");
+}
+
 // ----- Geometry: the three widths (§3) -------------------------------------------------------
 
 class WidthTest : public ProblemGeometryTest, public testing::WithParamInterface<std::string> {};

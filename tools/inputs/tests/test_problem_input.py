@@ -507,6 +507,13 @@ def test_every_exterior_kind_round_trips(tmp_path: Path, kind: pi.BoundaryKind) 
     _assert_same(_round_trip(tmp_path, expected), expected)
 
 
+@pytest.mark.parametrize("nodes_per_assembly", [1, 2, 8])
+def test_nodes_per_assembly_round_trips(tmp_path: Path, nodes_per_assembly: int) -> None:
+    reactor = dataclasses.replace(_reactor(_zero_map()), nodes_per_assembly=nodes_per_assembly)
+    expected = _problem(reactor)
+    _assert_same(_round_trip(tmp_path, expected), expected)
+
+
 @pytest.mark.parametrize("field_name", NODE_FIELDS)
 @pytest.mark.parametrize("array_valued", [False, True])
 def test_node_state_round_trips_as_scalar_or_array(

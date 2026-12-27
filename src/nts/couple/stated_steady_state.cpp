@@ -12,6 +12,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 #include "nts/xs/poisons.hpp"
@@ -37,15 +38,19 @@ void set_boron(std::span<NodeState> states, double boron_ppm) {
 // thermal power with the cross sections of the update (TM Eq. (3.10)) to give the absolute flux.
 // Not `applied` (at a range-end stop), it runs on a copy and leaves `poisons` as they are; its
 // record is returned either way.
-PoisonUpdateRecord equilibrium_update(const ReactorDescription& reactor, const DecayChains& chains,
+PoisonUpdateRecord equilibrium_update(const NodalMesh& mesh, const DecayChains& chains,
+                                      std::span<const NodeCrossSections> solve_nodes,
                                       std::span<const NodeCrossSections> nodes,
-                                      std::span<const double> flux, double thermal_power_w,
+                                      std::span<const double> solve_flux, double thermal_power_w,
                                       const Parallelism& parallelism, bool applied,
                                       PoisonDensities& poisons) {
-    const double scale = node_powers(reactor, nodes, flux, thermal_power_w, parallelism).scale;
-    std::vector<double> absolute_flux(flux.size());
-    for (std::size_t i = 0; i < flux.size(); ++i) {
-        absolute_flux[i] = scale * flux[i];
+    const double scale =
+        node_powers(mesh.solve(), solve_nodes, solve_flux, thermal_power_w, parallelism).scale;
+    // §3: the poison update works per coarse node, on the flux averaged over its solve nodes.
+    std::vector<double> absolute_flux =
+        mesh.average_flux(std::vector<double>(solve_flux.begin(), solve_flux.end()));
+    for (double& value : absolute_flux) {
+        value *= scale;
     }
     if (applied) {
         return equilibrium_poison_update(nodes, absolute_flux, chains, poisons);
@@ -116,9 +121,14 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
     if (poisons.has_value()) {
         apply_poison_absorption(cross_sections.nodes, *poisons);
     }
-    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections.nodes);
+    // The solve nodes: the expanded cross sections (§3), kept in `expanded` and refreshed with
+    // `cross_sections`.
+    const NodalMesh mesh(reactor);
+    std::vector<NodeCrossSections> expanded;
+    std::span<const NodeCrossSections> solve_nodes = mesh.expand(cross_sections.nodes, expanded);
+    CmfdCoupling coupling = make_cmfd_coupling(mesh.solve(), solve_nodes);
     const CmfdSystem system =
-        assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     // The records of a range-end stop: the solve does not record the update that stopped it.
     std::optional<RangeEndStop> stop;
 
@@ -132,8 +142,8 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         if (options.kernel == KernelChoice::finite_difference) {
             update.coupling_corrections_updated = false;
         } else {
-            update.record = update_coupling_corrections(reactor, cross_sections.nodes, options,
-                                                        flux, k_eff, coupling, parallelism);
+            update.record = update_coupling_corrections(mesh.solve(), solve_nodes, options, flux,
+                                                        k_eff, coupling, parallelism);
         }
         bool boron_changed = false;
         std::optional<BoronStepOutcome> outcome;
@@ -148,7 +158,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         // densities stay those of the final cross sections (output contract §5).
         std::optional<PoisonUpdateRecord> poison_record;
         if (equilibrium) {
-            poison_record = equilibrium_update(reactor, *problem.library.decay_chains,
+            poison_record = equilibrium_update(mesh, *problem.library.decay_chains, solve_nodes,
                                                cross_sections.nodes, flux, thermal_power_w,
                                                parallelism, /*applied=*/!range_end_stop, *poisons);
             update.poison_update = poison_record;
@@ -166,11 +176,12 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         }
         if (poison_record.has_value() || boron_changed) {
             refresh_cross_sections(cross_sections, evaluated, poisons);
+            solve_nodes = mesh.expand(cross_sections.nodes, expanded);
         }
-        CmfdCoupling rebuilt = make_cmfd_coupling(reactor, cross_sections.nodes);
+        CmfdCoupling rebuilt = make_cmfd_coupling(mesh.solve(), solve_nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);
         coupling = std::move(rebuilt);
-        update.system = assemble_cmfd_system(reactor, coupling, cross_sections.nodes, parallelism);
+        update.system = assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
         return update;
     };
 
@@ -183,9 +194,8 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         ++eigen.convergence.boron_steps;
         eigen.convergence.boron_step = stop->boron_step;
     }
-    SteadyState steady =
-        finish_steady_state(reactor, cross_sections.nodes, options, thermal_power_w, system,
-                            std::move(eigen), parallelism);
+    SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w, system,
+                                             std::move(eigen), parallelism);
     std::optional<CriticalBoronResult> search_result;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;
