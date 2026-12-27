@@ -1202,9 +1202,27 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | And side factors | −62 | −3.2 % | 3.1 % |
 
       With the leakage taken from the engine's own solution instead of the run it converges in 12 rounds and gives the same within 0.4 % at the
-      centre (the face currents of the factor term still came from the run). Slopes fitted to the reflector grid, which knows nothing of this core, agree where the
-      two leakages can be told apart (b of νΣf2 −1.71 against −1.73, of Σa2 −1.40 against −1.12); for Σ12 and Σa1 they do not, since in the
-      reflector runs the two leakages rise and fall together. Models with unlike neighbours are needed for those.
+      centre (the face currents of the factor term still came from the run).
+    - **Nothing fitted to the core** (`indep.py`): slopes from the rodded study's unrodded models (three 3 × 3 groups of unlike assemblies) and the four
+      reflector models at the core's state, each compared with library data at its own fuel temperature (600 and 900 K).
+
+      | Slopes a, b (cm) | Independent | This core |
+      |---|---|---|
+      | Σa1 | −3.25, +0.13 | −2.71, −0.22 |
+      | Σa2 | −0.11, −1.14 | +0.31, −1.12 |
+      | Σ12 | −5.43, −0.87 | −5.50, −1.27 |
+      | νΣf1 | −1.18, −0.85 | −1.42, −0.92 |
+      | νΣf2 | −0.05, −1.65 | −0.06, −1.73 |
+
+      | Data, leakage from the engine | k (pcm) | Centre | Power rms |
+      |---|---|---|---|
+      | Library | +253 | −24.2 % | 11.6 % |
+      | Independent cross sections, library factors | +176 | −18.2 % | 8.1 % |
+      | Independent cross sections, everything else in place | +52 | −10.6 % | 4.8 % |
+      | Independent cross sections and factors, factors linear in the currents of the face and the opposite face | +115 | −15.4 % | 7.7 % |
+
+      The cross-section slopes carry over; the factor term does not (misses the core's factors by 1.7 % fast and 3.0 % thermal, rms). The core
+      answers so strongly that the small differences between the slope sets are worth several percent at the centre, which this run's noise cannot judge.
     - References. SIMULATE-5 does this step by other means: it recomputes the homogenized cross sections and side factors in the core from a two-dimensional
       submesh solution, because the lattice values "are based on zero net current boundary conditions" (Bahadir et al., ANFM 2009, §2.3 step 2).
       The two-term form is the published albedo-corrected parameterized equivalence constants method (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, §2.1.2, eq. 11, after Kim, Heo,
