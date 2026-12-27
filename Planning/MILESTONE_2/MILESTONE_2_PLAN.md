@@ -1089,6 +1089,27 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     transverse leakage, the engine uses it with the quadratic one [INFERENCE: this is the mechanism; the error's
     disappearance at 2 × 2 is measured]. It is worth 45 pcm and 2 % at the centre. **About −13 % at the centre and
     +185 pcm stay unexplained**, and the literature says they are ours: SIMULATE-5 has 1 % on this core.
+  - **Setup check, 2026-12-27** (`build/interim/setup.py`): at 1,160 points in each of the 193 assemblies, at 225 cm, the DM2 core
+    and the lattice model of the composition the engine uses there have the same material, nuclide densities and temperature.
+    Loading, orientation, materials, temperatures and dimensions of the fuel are right. Not covered: other heights, the reflector,
+    and the step from the runs to the library.
+  - **Diffusion coefficients measured in the fuel, 2026-12-27** (`build/interim/dmeas.py`, unreviewed). In the corner runs two
+    equal assemblies share a face; the tallied current and the two average fluxes give the coefficient for which the homogeneous
+    flux is continuous there. Over the in-scatter P1 value (contract 7.6), six cases, A16 and C31, 0.6 to 1.01 g/cm³:
+    fast 1.019 to 1.024 (1.037 at 1.01 g/cm³ and 294 K), σ about 0.005; thermal 1.13 to 1.16, σ 0.03 to 0.05. In the core, all rods
+    out, 2 × 2 nodes, measured edge and neighbour data:
+
+    | Fuel diffusion coefficients | k (pcm) | Centre | Power rms |
+    |---|---|---|---|
+    | In-scatter P1 | +187 | −13.3 % | 6.9 % |
+    | Fast × 1.022 | +129 | −9.9 % | 5.3 % |
+    | Thermal × 1.14 | +150 | −11.3 % | 5.9 % |
+    | Both, as measured | +94 | −8.0 % | 4.3 % |
+    | Fast × 1.10, a fit | −58 | +1.4 % | 1.2 % |
+
+    With bank D in, both as measured: +95 pcm, −11.3 %, 4.9 %. The core reacts strongly: 1 % of the fast coefficient moves
+    the centre by about 1.5 %. The fitted 9 to 10 % is not measured anywhere and is not to be used; it shows how small the missing
+    piece is. Why the P1 value is low is open.
   - **Against the full-core references, night of 2026-12-26 to 27.** Library `interim_reference_state.h5` (no
     interpolation: assemblies and reflectors at the state of the references). Every engine run converged.
 
