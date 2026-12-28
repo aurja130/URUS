@@ -37,6 +37,12 @@ inline constexpr double uo2_max_temperature_k = 2670.0;
 // Range of the Zircaloy correlation (MATPRO-11 Eq. (B-2.1)): 300 K ≤ T ≤ 1800 K.
 inline constexpr double zircaloy_min_temperature_k = 300.0;
 inline constexpr double zircaloy_max_temperature_k = 1800.0;
+// Range of the UO₂ heat capacity (MATPRO-11 Eq. (A-1.1)): 300 K to the melting point.
+inline constexpr double uo2_heat_capacity_min_temperature_k = 300.0;
+inline constexpr double uo2_heat_capacity_max_temperature_k = 3113.15;
+// Range of the Zircaloy heat capacity (Kolev §17.5.1.1): the alpha phase.
+inline constexpr double zircaloy_heat_capacity_min_temperature_k = 300.0;
+inline constexpr double zircaloy_heat_capacity_max_temperature_k = 1090.0;
 // Porosity P ∈ [0, uo2_max_porosity).
 inline constexpr double uo2_max_porosity = 0.4;
 
@@ -62,6 +68,20 @@ porosity_from_density(double pellet_density_kg_per_m3);
 // Zircaloy conductivity, MATPRO-11 Eq. (B-2.1). Outside [zircaloy_min, zircaloy_max] the value at
 // the nearest bound is returned and flagged. Temperature finite and > 0 (asserted).
 [[nodiscard]] ConductivityResult zircaloy_conductivity(double temperature_k);
+
+// ρ c_p and its integral H over temperature, whose zero is arbitrary (TM Eq. (14.11)). Outside the
+// range ρ c_p keeps the value at the nearest bound and H continues with it.
+struct HeatCapacityResult {
+    double heat_capacity_j_per_m3_k = 0.0;
+    double enthalpy_j_per_m3 = 0.0;
+    bool clamped = false;
+};
+
+// UO₂ (TM §14.7) at the density (1 − P) ρ_TD, for a porosity in [0, uo2_max_porosity) and a
+// temperature finite and > 0 (asserted).
+[[nodiscard]] HeatCapacityResult uo2_heat_capacity(double temperature_k, double porosity);
+// Zircaloy (TM §14.7). Temperature finite and > 0 (asserted).
+[[nodiscard]] HeatCapacityResult zircaloy_heat_capacity(double temperature_k);
 
 // The gases of the fill gas, in the order of every array indexed by species.
 enum class GasSpecies : std::uint8_t { helium, argon, nitrogen, xenon, krypton };

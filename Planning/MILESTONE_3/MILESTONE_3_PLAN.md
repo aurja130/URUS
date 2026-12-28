@@ -212,10 +212,16 @@ transient leaves no longer stops the program in the edits. Open for the close: P
 
 ### 3.4 Fuel rod in time and decay heat
 
-**Builds.** Ring heat capacities and implicit conduction in time (TM §14.5), with the heat capacities of UO₂ and Zircaloy of TM §14.7
-(Kolev; Kolev printed one Zircaloy constant wrongly, so both are checked against MATPRO, which is in `Resources/`); the decay-heat groups (TM §12, D4) from the library, the step-mean heat (18.1).
-**Contract point.** A library without decay-heat data runs with decay heat off, and says so.
-**Acceptance.** §5 rows: lumped rod, rod step refinement, rod energy, decay heat, energy after shutdown.
+**Builds.** The two models as functions of one rod and one node; the coupled step that uses them is 3.6.
+- *Rod* (`src/nts/th/`). One theta step of TM §14.5 on the steady rod's mesh and conductances, with the heat capacities of TM §14.7: UO₂ by MATPRO-11
+  Eq. (A-1.1), Zircaloy by Kolev §17.5.1.1 (Kelly). Heat is stored as the enthalpy difference of each ring over the step, so that the step conserves energy
+  with real heat capacities too [OURS]. The gas gap's conductance follows from the gap's own temperatures, since in time the heat crossing it is not the rod's power.
+- *Decay heat* (`src/nts/couple/`). Equilibrium, step (12.3), thermal power (12.1) and step-mean heat (18.1) of a node, for any number of groups.
+- *Contract* (frozen 2026-12-28): TM §14.5 and §14.7 as changed at the freeze; no input or output member before 3.6, where a library without decay-heat data runs with decay
+  heat off and says so. The group fractions of a node are those of its composition at the start and stay fixed, so that no stored energy appears or vanishes as the state moves.
+- *Sources checked.* Kolev prints the UO₂ Einstein temperature as 535.825 K; MATPRO-11 has 535.285 K in Table A-1.I and in its listing, which is used. The Zircaloy form agrees with
+  MATPRO-11's table within its standard error of 10 J/(kg K) from 300 to 1090 K at 6,550 kg/m³.
+**Acceptance.** §5 rows: lumped rod, rod step refinement, rod energy, decay heat, energy after shutdown, decay-heat curve.
 
 ### 3.5 Coolant channels in time
 
@@ -273,12 +279,14 @@ from a prototype, before the engine's result is known.
 | Point-kinetics equivalence | 3.3 | A small core with two fuels, reflector, moving rods and a boron jump, finite differences, NEM, ANM and hybrid, 1 and 2 nodes per assembly, against point kinetics with (9.2) and (9.4) of every level, solved with the same steps | 1e-8 relative in the amplitude at every level | Frozen 2026-12-28, before the engine's result: the same equations, weighted and summed (§3 3.3), so only the solves' residual of 1e-12 and round-off are left, over about 20 steps. Was: a spatially uniform core, against power |
 | Static reactivity | 3.3 | (9.2) for a small uniform change of absorption against the change of 1/k: the small core, Σ_a2 of one fuel, initial flux and adjoint, coupling corrections kept | 1e-3 relative at 10 pcm; at least 5 times smaller at 1 pcm | First-order perturbation; frozen 2026-12-28. Finite differences, where the operator is the whole model: a nodal update would change D̂ as well |
 | Split by cause | 3.3 | The sum of parts against ρ | The remainder reported; below 1e-12 when one cause alone changes, coupling corrections beside it included; below 1 % of the total with rods and boron together | (9.3); D̂ adds to the operator without a cross term. The 1 % frozen 2026-12-28; judged with a boron change of the rods' sign, since parts that cancel leave no total to compare with |
-| Lumped rod | 3.4 | A rod with a very high conductivity: the exponential of a single heat capacity | Order 1 and 2 ± 0.1 in the step for θ = 1 and ½ | Closed form |
+| Lumped rod | 3.4 | A rod with a very high conductivity: the exponential of a single heat capacity | Order 1 and 2 ± 0.1 in the step for θ = 1 and ½, 20 to 80 steps over two time constants | Closed form |
+| Rod heat capacities | 3.4 | `tools/references/fuel_rod_transient.py`: the correlations written anew, their enthalpies by quadrature; MATPRO-11's Zircaloy table | 1e-12 relative for the heat capacity, 1e-9 for enthalpy differences; within 10 J/(kg K) of the table | Added at the freeze. The table's limit is MATPRO's own standard error below 1090 K, **set after the result**: the 2 % first written had not been computed, and the difference at 300 K is 7.5 J/(kg K), 2.7 % |
+| Rod, long step | 3.4 | The steady rod at the new power, one step of 1e12 s, θ = 1, gas gap | 1e-6 K in every ring | Added at the freeze: the storage term is then below 1e-7 K |
 | Rod step refinement | 3.4 | A BEAVRS rod, power step, against 1/16 of the step | Order 1 ± 0.1 for θ = 1 | TM §14.5 |
-| Rod energy | 3.4 | Heat in − heat out − change of stored heat | 1e-10 relative with constant heat capacity | A sum that telescopes. With real heat capacities the scheme's own error is reported |
+| Rod energy | 3.4 | Heat in − heat out − change of stored heat | 1e-10 relative, with constant and with real heat capacities, θ = 1 and ½ | A sum that telescopes; with the enthalpy form also for real ones (changed at the freeze, 2026-12-28; was reported only). Run at a temperature tolerance of 1e-9 K |
 | Decay heat, one step | 3.4 | (12.3) against numerical integration with linear power | 1e-12 relative | TM §19.1 row 6: 3e-13 |
 | Energy after shutdown | 3.4 | The released decay energy against the energy stored at shutdown | 1e-10 relative | (12.1) summed over time |
-| Decay-heat curve | 3.4 | Schrock 1979, Table 2, through the engine | 0.1 % | TM §12.3: the constants reproduce it within 0.05 % |
+| Decay-heat curve | 3.4 | Schrock 1979, Table 2, through the engine: 1e13 s of operation, the table's "infinite", then shutdown | 0.1 % | TM §12.3: the constants reproduce it within 0.05 % |
 | Channel null transient | 3.5 | The steady start after 1,000 steps | 1e-9 relative in enthalpy and flow | As above |
 | Enthalpy front | 3.5 | A change of inlet enthalpy carried through an unheated channel | Transit time within one cell; order 1 ± 0.2 in cell and step (freeze) | First-order donor cell |
 | Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells | 1e-12 relative | Sums that telescope |

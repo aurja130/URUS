@@ -12,6 +12,7 @@ add_library(nts_core STATIC
     nts/common/sha256.cpp
     nts/couple/coupled_steady_state.cpp
     nts/couple/critical_boron.cpp
+    nts/couple/decay_heat.cpp
     nts/couple/field_exchange.cpp
     nts/couple/stated_steady_state.cpp
     nts/io/hdf5_reading.cpp

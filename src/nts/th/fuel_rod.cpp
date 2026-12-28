@@ -29,6 +29,10 @@ constexpr double stefan_boltzmann_w_per_m2_k4 = 5.670374419e-8;
 // The gas-gap root is accepted at a bracket width of 1e-10 K, or once its ends are adjacent
 // doubles (above 2^19 K their spacing exceeds 1e-10 K) (plan §3 2.3).
 constexpr double gap_root_width_k = 1e-10;
+// Passes of the fixed point of a gas gap in time; its error falls by about ten in each.
+constexpr std::size_t gap_fixed_point_limit = 100;
+// Below this difference the secant heat capacity is taken at the mean temperature (TM §14.5).
+constexpr double secant_min_difference_k = 0.1;
 
 bool finite_positive(double x) {
     return std::isfinite(x) && (x > 0.0);
@@ -270,6 +274,15 @@ double clad_inner_from_wall(const ChainLinks& links, std::size_t n_f, double lin
     return t + (linear_heat_w_per_m * links.inv_clad_inner_half);
 }
 
+// Every conductance but the gap's.
+void set_solid_links(const RodMesh& mesh, const FuelRodDescription& rod, double wall_htc_w_per_m2_k,
+                     std::span<const double> k, ChainLinks& links) {
+    pellet_links(mesh, k, links.link);
+    clad_links(mesh, k, links.link);
+    links.wall_conductance = wall_conductance(mesh, wall_htc_w_per_m2_k, k);
+    set_gap_resistances(mesh, rod, k, links);
+}
+
 // The gas-gap root of plan §3 2.3: T_fs by bisection of g on [T_ci, T_ci + w], w = q′/(2π R_f
 // h(T_ci, T_ci)) doubled until g ≥ 0, to a bracket width ≤ 1e-10 K; h_gap at the root.
 std::expected<GapConductance, FuelRodError> gas_gap_root(const FuelRodDescription& rod,
@@ -333,15 +346,47 @@ std::expected<GapConductance, FuelRodError> gap_conductance_for(const FuelRodDes
     return gas_gap_root(rod, mesh, boundary, links);
 }
 
+// The gap conductance at the surface temperatures that two ring temperatures and the gap's own heat
+// flow give (TM §14.5): a fixed point, since h_gap depends weakly on the surface temperatures.
+std::expected<double, FuelRodError> gap_conductance_between(const FuelRodDescription& rod,
+                                                            const ChainLinks& links,
+                                                            double t_pellet_last,
+                                                            double t_clad_first) {
+    if (rod.gap_model == GapModel::constant) {
+        return rod.gap_conductance_w_per_m2_k;
+    }
+    double t_fs = t_pellet_last;
+    double t_ci = t_clad_first;
+    for (std::size_t pass = 0; pass < gap_fixed_point_limit; ++pass) {
+        const auto h = gas_gap_conductance_w_per_m2_k(rod.gas, t_fs, t_ci);
+        if (!h) {
+            return std::unexpected(h.error());
+        }
+        const double film = 1.0 / (2.0 * std::numbers::pi * rod.pellet_radius_m * *h);
+        const double heat = (t_pellet_last - t_clad_first) /
+                            (links.inv_fuel_surface_half + film + links.inv_clad_inner_half);
+        const double next_fs = t_pellet_last - (heat * links.inv_fuel_surface_half);
+        const double next_ci = t_clad_first + (heat * links.inv_clad_inner_half);
+        const double change = std::max(std::abs(next_fs - t_fs), std::abs(next_ci - t_ci));
+        t_fs = next_fs;
+        t_ci = next_ci;
+        if (change <= gap_root_width_k) {
+            return gas_gap_conductance_w_per_m2_k(rod.gas, t_fs, t_ci);
+        }
+    }
+    return std::unexpected(FuelRodError{
+        .kind = FuelRodErrorKind::not_converged,
+        .message = std::format("gap surface temperatures did not converge in {} passes",
+                               gap_fixed_point_limit),
+    });
+}
+
 // All conductances of one iterate, from the conductivities at the previous temperatures.
 std::expected<void, FuelRodError> set_chain_links(const RodMesh& mesh,
                                                   const FuelRodDescription& rod,
                                                   const FuelRodBoundary& boundary,
                                                   std::span<const double> k, ChainLinks& links) {
-    pellet_links(mesh, k, links.link);
-    clad_links(mesh, k, links.link);
-    links.wall_conductance = wall_conductance(mesh, boundary.wall_htc_w_per_m2_k, k);
-    set_gap_resistances(mesh, rod, k, links);
+    set_solid_links(mesh, rod, boundary.wall_htc_w_per_m2_k, k, links);
     const auto gap = gap_conductance_for(rod, mesh, boundary, links);
     if (!gap) {
         return std::unexpected(gap.error());
@@ -351,17 +396,26 @@ std::expected<void, FuelRodError> set_chain_links(const RodMesh& mesh,
     return {};
 }
 
-// Thomas solve of the steady balance of the chain (TM §14.4): Σ K (T_nb − T) + source = 0, with
-// the last node coupled to the bulk through the wall conductance. cprime is scratch of length n.
-void solve_chain(std::span<const double> link, double wall_conductance_w_per_m,
-                 double bulk_temperature_k, std::span<const double> source,
-                 std::span<double> cprime, std::span<double> x) {
+// The storage term of a time step (TM Eq. (14.11)): C/Δt per ring, and the weight θ of the
+// conductances. A steady solve has no storage and the weight 1.
+struct StorageTerm {
+    std::span<const double> capacity_w_per_m_k;
+    double weight = 1.0;
+};
+
+// Thomas solve of the balance of the chain (TM §14.4): C T = θ Σ K (T_nb − T) + source, with the
+// last node coupled to the bulk through the wall conductance. cprime is scratch of length n.
+void solve_chain(const ChainLinks& links, double bulk_temperature_k, std::span<const double> source,
+                 const StorageTerm& storage, std::span<double> cprime, std::span<double> x) {
+    const double wall_conductance_w_per_m = storage.weight * links.wall_conductance;
     const std::size_t n = x.size();
     for (std::size_t p = 0; p < n; ++p) {
         const bool last = (p + 1 == n);
-        const double lower_k = (p > 0) ? link[p - 1] : 0.0;
-        const double upper_k = last ? 0.0 : link[p];
-        const double diagonal = lower_k + upper_k + (last ? wall_conductance_w_per_m : 0.0);
+        const double lower_k = (p > 0) ? storage.weight * links.link[p - 1] : 0.0;
+        const double upper_k = last ? 0.0 : storage.weight * links.link[p];
+        const double diagonal =
+            lower_k + upper_k + (last ? wall_conductance_w_per_m : 0.0) +
+            (storage.capacity_w_per_m_k.empty() ? 0.0 : storage.capacity_w_per_m_k[p]);
         const double rhs =
             source[p] + (last ? (wall_conductance_w_per_m * bulk_temperature_k) : 0.0);
         if (p == 0) {
@@ -444,6 +498,133 @@ FuelRodSolution make_solution(const RodMesh& mesh, const FuelRodBoundary& bounda
     solution.uo2_clamped_rings = counts.uo2_clamped;
     solution.zircaloy_clamped_rings = counts.zircaloy_clamped;
     return solution;
+}
+
+// ρ c_p and H of every ring.
+struct RingHeat {
+    std::vector<double> heat_capacity_j_per_m3_k;
+    std::vector<double> enthalpy_j_per_m3;
+    std::size_t clamped = 0;
+};
+
+void evaluate_heat(const FuelRodDescription& rod, const RodHeatCapacity& model,
+                   std::span<const double> temperature_k, RingHeat& heat) {
+    heat.heat_capacity_j_per_m3_k.resize(temperature_k.size());
+    heat.enthalpy_j_per_m3.resize(temperature_k.size());
+    heat.clamped = 0;
+    const auto constant = [](double heat_capacity, double t) {
+        return HeatCapacityResult{.heat_capacity_j_per_m3_k = heat_capacity,
+                                  .enthalpy_j_per_m3 = heat_capacity * t,
+                                  .clamped = false};
+    };
+    for (std::size_t p = 0; p < temperature_k.size(); ++p) {
+        const double t = temperature_k[p];
+        HeatCapacityResult ring;
+        if (p < rod.pellet_rings) {
+            ring = (model.fuel_model == FuelHeatCapacityModel::matpro)
+                       ? uo2_heat_capacity(t, rod.porosity)
+                       : constant(model.fuel_j_per_m3_k, t);
+        } else {
+            ring = (model.clad_model == CladHeatCapacityModel::kelly)
+                       ? zircaloy_heat_capacity(t)
+                       : constant(model.clad_j_per_m3_k, t);
+        }
+        heat.heat_capacity_j_per_m3_k[p] = ring.heat_capacity_j_per_m3_k;
+        heat.enthalpy_j_per_m3[p] = ring.enthalpy_j_per_m3;
+        heat.clamped += ring.clamped ? 1U : 0U;
+    }
+}
+
+// Ring areas, m² (TM §14.3): all pellet rings are equal, and all cladding rings.
+std::vector<double> ring_areas(const FuelRodDescription& rod) {
+    const double r_ci2 = rod.clad_inner_radius_m * rod.clad_inner_radius_m;
+    const double r_co2 = rod.clad_outer_radius_m * rod.clad_outer_radius_m;
+    std::vector<double> area(rod.pellet_rings + rod.clad_rings,
+                             (std::numbers::pi * (r_co2 - r_ci2)) /
+                                 static_cast<double>(rod.clad_rings));
+    std::fill_n(area.begin(), rod.pellet_rings,
+                (std::numbers::pi * rod.pellet_radius_m * rod.pellet_radius_m) /
+                    static_cast<double>(rod.pellet_rings));
+    return area;
+}
+
+// The secant capacity between two temperatures (TM §14.5): [H(T) − H(T₀)]/(T − T₀), or ρ c_p at the
+// mean temperature when they are too close for the difference.
+double secant_heat_capacity(double t, double enthalpy, double t_start, double enthalpy_start,
+                            double heat_capacity_at_mean) {
+    return (std::abs(t - t_start) < secant_min_difference_k)
+               ? heat_capacity_at_mean
+               : (enthalpy - enthalpy_start) / (t - t_start);
+}
+
+std::optional<FuelRodError> check_step_inputs(const FuelRodDescription& rod,
+                                              const RodHeatCapacity& heat_capacity,
+                                              const FuelRodStep& step,
+                                              const FuelRodSolveOptions& options) {
+    if (!finite_positive(step.step_s)) {
+        return invalid_value("time step (s)", step.step_s, "finite and > 0");
+    }
+    if (!(step.theta >= 0.5) || !(step.theta <= 1.0)) {
+        return invalid_value("theta of the rod (-)", step.theta, "in [0.5, 1]");
+    }
+    if (step.theta < 1.0) {
+        if (!finite_positive(step.start_bulk_temperature_k)) {
+            return invalid_value("bulk temperature at the start (K)", step.start_bulk_temperature_k,
+                                 "finite and > 0");
+        }
+        if (!finite_positive(step.start_wall_htc_w_per_m2_k)) {
+            return invalid_value("wall heat transfer coefficient at the start (W m^-2 K^-1)",
+                                 step.start_wall_htc_w_per_m2_k, "finite and > 0");
+        }
+    }
+    if ((heat_capacity.fuel_model == FuelHeatCapacityModel::constant) &&
+        !finite_positive(heat_capacity.fuel_j_per_m3_k)) {
+        return invalid_value("fuel heat capacity (J m^-3 K^-1)", heat_capacity.fuel_j_per_m3_k,
+                             "finite and > 0");
+    }
+    if ((heat_capacity.clad_model == CladHeatCapacityModel::constant) &&
+        !finite_positive(heat_capacity.clad_j_per_m3_k)) {
+        return invalid_value("cladding heat capacity (J m^-3 K^-1)", heat_capacity.clad_j_per_m3_k,
+                             "finite and > 0");
+    }
+    if ((heat_capacity.fuel_model == FuelHeatCapacityModel::matpro) &&
+        (!(rod.porosity >= 0.0) || !(rod.porosity < uo2_max_porosity))) {
+        return invalid_value("UO2 porosity (-)", rod.porosity, "in [0, 0.4)");
+    }
+    if (options.start_temperatures_k.empty()) {
+        return invalid("a time step needs the ring temperatures at its start");
+    }
+    return std::nullopt;
+}
+
+// Every conductance at given ring temperatures, the gap's from its own heat flow.
+std::expected<PropertyCounts, FuelRodError>
+links_at(const RodMesh& mesh, const FuelRodDescription& rod, double wall_htc_w_per_m2_k,
+         std::span<const double> temperature_k, std::span<double> k, ChainLinks& links) {
+    const auto counts = evaluate_conductivities(rod, temperature_k, k);
+    if (!counts) {
+        return std::unexpected(counts.error());
+    }
+    set_solid_links(mesh, rod, wall_htc_w_per_m2_k, k, links);
+    const std::size_t n_f = rod.pellet_rings;
+    const auto h = gap_conductance_between(rod, links, temperature_k[n_f - 1], temperature_k[n_f]);
+    if (!h) {
+        return std::unexpected(h.error());
+    }
+    set_gap_link(mesh, rod, *h, links);
+    return *counts;
+}
+
+// The heat conducted into every ring, W m⁻¹: the right-hand side of TM Eq. (14.4) without its
+// source.
+void add_conduction(const ChainLinks& links, double bulk_temperature_k,
+                    std::span<const double> temperature_k, double weight, std::span<double> into) {
+    for (std::size_t p = 0; p + 1 < temperature_k.size(); ++p) {
+        const double heat = weight * links.link[p] * (temperature_k[p] - temperature_k[p + 1]);
+        into[p] -= heat;
+        into[p + 1] += heat;
+    }
+    into.back() -= weight * links.wall_conductance * (temperature_k.back() - bulk_temperature_k);
 }
 
 } // namespace
@@ -608,8 +789,7 @@ std::expected<FuelRodSolution, FuelRodError> solve_fuel_rod(const FuelRodDescrip
         if (!chain) {
             return std::unexpected(chain.error());
         }
-        solve_chain(links.link, links.wall_conductance, boundary.bulk_temperature_k, source, cprime,
-                    next);
+        solve_chain(links, boundary.bulk_temperature_k, source, StorageTerm{}, cprime, next);
 
         change = max_change(prev, next);
         if (change <= options.temperature_tolerance_k) {
@@ -624,6 +804,107 @@ std::expected<FuelRodSolution, FuelRodError> solve_fuel_rod(const FuelRodDescrip
         .kind = FuelRodErrorKind::not_converged,
         .message = std::format("fuel rod did not converge in {} iterations; last change {:.9g} K",
                                options.max_iterations, change),
+    });
+}
+
+std::expected<FuelRodStepSolution, FuelRodError>
+advance_fuel_rod(const FuelRodDescription& rod, const RodHeatCapacity& heat_capacity,
+                 const FuelRodStep& step, const FuelRodBoundary& boundary,
+                 const FuelRodSolveOptions& options) {
+    const auto mesh_or = rod_mesh(rod);
+    if (!mesh_or) {
+        return std::unexpected(mesh_or.error());
+    }
+    if (const auto error = check_solve_inputs(rod, boundary, options)) {
+        return std::unexpected(*error);
+    }
+    if (const auto error = check_step_inputs(rod, heat_capacity, step, options)) {
+        return std::unexpected(*error);
+    }
+    const RodMesh& mesh = *mesh_or;
+    const std::size_t n_f = rod.pellet_rings;
+    const std::size_t n = n_f + rod.clad_rings;
+    const auto start_or = start_profile(options, n_f, n, boundary.bulk_temperature_k);
+    if (!start_or) {
+        return std::unexpected(start_or.error());
+    }
+    const std::vector<double>& start = *start_or;
+
+    std::vector<double> k(n);
+    ChainLinks links;
+    links.link.assign(n - 1, 0.0);
+
+    // What does not depend on the new temperatures: the source and the start's share of conduction.
+    std::vector<double> known = ring_sources(mesh, boundary.linear_power_w_per_m);
+    double start_wall_heat = 0.0;
+    if (step.theta < 1.0) {
+        const auto counts = links_at(mesh, rod, step.start_wall_htc_w_per_m2_k, start, k, links);
+        if (!counts) {
+            return std::unexpected(counts.error());
+        }
+        add_conduction(links, step.start_bulk_temperature_k, start, 1.0 - step.theta, known);
+        start_wall_heat = links.wall_conductance * (start.back() - step.start_bulk_temperature_k);
+    }
+
+    const std::vector<double> area = ring_areas(rod);
+    RingHeat start_heat;
+    evaluate_heat(rod, heat_capacity, start, start_heat);
+    RingHeat heat;
+    RingHeat mean_heat;
+    std::vector<double> prev = start;
+    std::vector<double> next(n);
+    std::vector<double> mean(n);
+    std::vector<double> capacity(n);
+    std::vector<double> source(n);
+    std::vector<double> cprime(n);
+    double change = 0.0;
+
+    for (std::size_t iteration = 1; iteration <= options.max_iterations; ++iteration) {
+        const auto counts = links_at(mesh, rod, boundary.wall_htc_w_per_m2_k, prev, k, links);
+        if (!counts) {
+            return std::unexpected(counts.error());
+        }
+        for (std::size_t p = 0; p < n; ++p) {
+            mean[p] = 0.5 * (prev[p] + start[p]);
+        }
+        evaluate_heat(rod, heat_capacity, prev, heat);
+        evaluate_heat(rod, heat_capacity, mean, mean_heat);
+        for (std::size_t p = 0; p < n; ++p) {
+            const double secant = secant_heat_capacity(prev[p], heat.enthalpy_j_per_m3[p], start[p],
+                                                       start_heat.enthalpy_j_per_m3[p],
+                                                       mean_heat.heat_capacity_j_per_m3_k[p]);
+            capacity[p] = (secant * area[p]) / step.step_s;
+            source[p] = known[p] + (capacity[p] * start[p]);
+        }
+        solve_chain(links, boundary.bulk_temperature_k, source,
+                    StorageTerm{.capacity_w_per_m_k = capacity, .weight = step.theta}, cprime,
+                    next);
+
+        change = max_change(prev, next);
+        if (change <= options.temperature_tolerance_k) {
+            const GapState gap = gap_state(links, next[n_f - 1], next[n_f]);
+            evaluate_heat(rod, heat_capacity, next, heat);
+            FuelRodStepSolution solution;
+            solution.end = make_solution(mesh, boundary, options, next, k, links, gap, *counts,
+                                         iteration, change);
+            solution.wall_linear_heat_w_per_m =
+                (step.theta * solution.end.wall_linear_heat_w_per_m) +
+                ((1.0 - step.theta) * start_wall_heat);
+            for (std::size_t p = 0; p < n; ++p) {
+                solution.stored_heat_change_j_per_m +=
+                    area[p] * (heat.enthalpy_j_per_m3[p] - start_heat.enthalpy_j_per_m3[p]);
+            }
+            solution.heat_capacity_clamped_rings = heat.clamped;
+            return solution;
+        }
+        std::swap(prev, next);
+    }
+
+    return std::unexpected(FuelRodError{
+        .kind = FuelRodErrorKind::not_converged,
+        .message =
+            std::format("fuel rod step did not converge in {} iterations; last change {:.9g} K",
+                        options.max_iterations, change),
     });
 }
 
