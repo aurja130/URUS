@@ -2375,37 +2375,37 @@ pressure profile stops changing.
 
 Finite volumes with donor-cell (upwind) advection, implicit in time (Dem §5.4,
 Eqs. (5.217)–(5.233): the upwind implicit scheme is unconditionally stable). Cell k carries
-one state, which is also the state leaving through its downstream edge. For upward flow:
+its mean state $\bar \bar h_k$, $\bar\rho_k$; what leaves it follows from (15.11a). For upward flow:
 
 $$
-A\,\Delta z_k\,\frac{\rho_{m,k}^{\,n}-\rho_{m,k}^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}-W_{k-1/2}^{\,n}=0,
+A\,\Delta z_k\,\frac{\bar\rho_k^{\,n}-\bar\rho_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}-W_{k-1/2}^{\,n}=0,
 \tag{15.10}
 $$
 
 $$
-A\,\Delta z_k\,\frac{(\rho_mh_m)_k^{\,n}-(\rho_mh_m)_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}h_k^{+,n}-W_{k-1/2}^{\,n}h_{k-1}^{+,n}=Q_k^{\,n}+A\,\Delta z_k\frac{p^{\,n}-p^{\,n-1}}{\Delta t},
+A\,\Delta z_k\,\frac{(\bar\rho\bar h)_k^{\,n}-(\bar\rho\bar h)_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}h_{k+1/2}^{+,n}-W_{k-1/2}^{\,n}h_{k-1/2}^{+,n}=Q_k^{\,n}+A\,\Delta z_k\frac{p^{\,n}-p^{\,n-1}}{\Delta t},
 \tag{15.11}
 $$
 
-with $h_k$ the mean enthalpy of the cell and $h^+$ the one that leaves it.
+with $h^+_{k+1/2}$ the enthalpy that crosses the upper edge.
 
-**What leaves a cell [OURS, 2026-12-28].** With $h^+_{k+1/2}=h_k$, the plain donor cell, the steady state of (15.11) differs from (15.8) with (15.13) by half a cell's
+**What leaves a cell [OURS, 2026-12-28].** With $h^+_{k+1/2}=\bar h_k$, the plain donor cell, the steady state of (15.11) differs from (15.8) with (15.13) by half a cell's
 heat rise, and a transient would drift from its start. The heat of a cell raises the enthalpy linearly along it, so half of the rise lies downstream of its mean:
 
 $$
-W_{k+1/2}h^{+}_{k+1/2}=W_{k+1/2}h_k+\tfrac12Q_k,\qquad h^{+}_{1/2}=h_\text{in}.
+W_{k+1/2}h^{+}_{k+1/2}=W_{k+1/2}\bar h_k+\tfrac12Q_k,\qquad h^{+}_{1/2}=h_\text{in}.
 \tag{15.11a}
 $$
 
 The steady state of (15.10), (15.11) and (15.11a) is then exactly (15.8) with the mean (15.13). Without heat this is the donor cell. The sum over the cells still
-telescopes. Subtracting $h_k^n$ times (15.10) from (15.11) leaves one linear equation, solved from the inlet upward:
+telescopes. Subtracting $\bar h_k^n$ times (15.10) from (15.11) leaves one linear equation, solved from the inlet upward:
 
 $$
-h_k^{\,n}=\frac{\dfrac{A\Delta z_k\rho_k^{\,n-1}}{\Delta t}h_k^{\,n-1}+W_{k-1/2}^{\,n}h^{+,n}_{k-1/2}+\tfrac12Q_k^{\,n}+A\Delta z_k\dfrac{p^{\,n}-p^{\,n-1}}{\Delta t}}{\dfrac{A\Delta z_k\rho_k^{\,n-1}}{\Delta t}+W_{k-1/2}^{\,n}},
+\bar h_k^{\,n}=\frac{\dfrac{A\Delta z_k\bar\rho_k^{\,n-1}}{\Delta t}\bar h_k^{\,n-1}+W_{k-1/2}^{\,n}h^{+,n}_{k-1/2}+\tfrac12Q_k^{\,n}+A\Delta z_k\dfrac{p^{\,n}-p^{\,n-1}}{\Delta t}}{\dfrac{A\Delta z_k\bar\rho_k^{\,n-1}}{\Delta t}+W_{k-1/2}^{\,n}},
 \tag{15.11b}
 $$
 
-after which $\rho_k^n=\rho(p_k^n,h_k^n)$ and (15.10) gives $W_{k+1/2}^n$. The weights are positive and add up to one: no step size oscillates or grows. Upward flow only;
+after which $\bar\rho_k^n=\rho(p_k^n,\bar h_k^n)$ and (15.10) gives $W_{k+1/2}^n$. The weights are positive and add up to one: no step size oscillates or grows. Upward flow only;
 a flow that is not positive stops the solve (§15.10).
 
 **Pressure.** Density and enthalpy are evaluated at a pressure that varies in space only
@@ -2441,7 +2441,7 @@ in single-phase flow, and correspondingly with (15.1) and the void fraction at $
 two-phase flow. If the flow in a cell is downward, $h_{k-1}$ is replaced by the state of
 the cell above, the donor. $T_b$ in (14.8) and the properties in the correlations of §16
 use the same state. At steady state this is the box (edge-centred) scheme and is second
-order in the axial mesh. In a transient $\bar h_k$ is the $h_k$ of (15.11b), of which (15.13) is the steady value.
+order in the axial mesh. In a transient $\bar h_k$ is that of (15.11b), of which (15.13) is the steady value.
 
 ### 15.7 Boron transport [OURS]
 

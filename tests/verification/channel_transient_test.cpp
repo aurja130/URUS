@@ -177,8 +177,10 @@ Front front(std::size_t cells) {
         }
         state = step->end;
         const double outlet = step->solution.edge_enthalpy_j_per_kg.back() - inlet_enthalpy;
-        EXPECT_GE(outlet, -1.0e-6);
-        EXPECT_LE(outlet, 1000.0 + 1.0e-6);
+        for (const double enthalpy : state.cell_enthalpy_j_per_kg) {
+            EXPECT_GE(enthalpy, inlet_enthalpy - 1.0e-6);
+            EXPECT_LE(enthalpy, inlet_enthalpy + 1000.0 + 1.0e-6);
+        }
         result.error = std::max(result.error, std::abs(outlet - inlet_rise(t - transit_s)));
         missing_s += step_s * (inlet_rise(t) - outlet) / 1000.0;
     }
@@ -336,6 +338,10 @@ TEST(ChannelTransient, StopsAndAccepts) {
     EXPECT_EQ(kind(start, {}, inlet(), 0.0), th::ChannelErrorKind::invalid_input);
     EXPECT_EQ(kind({}, {}, inlet(), 0.1), th::ChannelErrorKind::invalid_input);
 
+    const th::CoreChannels core = small_core();
+    const auto no_step = th::advance_flow(core, {}, 0.0);
+    ASSERT_FALSE(no_step.has_value());
+    EXPECT_TRUE(no_step.error().message.starts_with("time step"));
     th::ChannelHeat cooling;
     cooling.wall_heat_w.assign(cells, -1.0e4);
     const auto step = th::advance_channel(description, start, cooling, inlet(), 0.1);

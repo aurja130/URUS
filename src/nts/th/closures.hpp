@@ -57,7 +57,8 @@ inline constexpr double thom_max_pressure_pa = 2000.0 * pascal_per_psi;
 // outside [thom_min_pressure_pa, thom_max_pressure_pa].
 [[nodiscard]] ClosureResult thom_heat_flux(double pressure_pa, double wall_superheat_k);
 
-// Inputs of the wall temperature: heat flux q'' ≥ 0, bulk and saturation temperature, pressure,
+// Inputs of the wall temperature: heat flux q'' (negative: a wall colder
+// than the coolant), bulk and saturation temperature, pressure,
 // and the Dittus–Boelter inputs of the bulk state.
 struct WallConditions {
     double heat_flux_w_per_m2 = 0.0;

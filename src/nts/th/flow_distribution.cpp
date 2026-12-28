@@ -362,6 +362,10 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
     if (auto error = validate(core, options)) {
         return std::unexpected(std::move(*error));
     }
+    if (!is_finite_positive(step_s)) {
+        return std::unexpected(
+            invalid_input(std::format("time step {} s must be finite and positive", step_s)));
+    }
     const bool has_bypass = core.bypass && core.bypass_fraction > 0.0;
     if ((start.channels.size() != core.channels.size()) ||
         (has_bypass != start.bypass.has_value())) {
@@ -382,6 +386,19 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
 
     CoreFlowStep step;
     step.end.channels.resize(core.channels.size());
+    // The bypass first, as in distribute_flow: of two errors both report the same one.
+    double bypass_flow_kg_per_s = 0.0;
+    std::optional<ChannelSolution> bypass;
+    if (has_bypass) {
+        bypass_flow_kg_per_s = core.bypass_fraction * core.core_mass_flow_kg_per_s;
+        auto advanced = advance_channel(*core.bypass, *start.bypass, core.bypass_heat,
+                                        boundary(bypass_flow_kg_per_s), step_s);
+        if (!advanced) {
+            return std::unexpected(with_label(advanced.error(), "bypass"));
+        }
+        bypass = std::move(advanced->solution);
+        step.end.bypass = std::move(advanced->end);
+    }
     // Every channel is solved last at the final flows, so its end state is the one kept.
     const ChannelSolver solve =
         [&](std::size_t index,
@@ -416,16 +433,8 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
         return std::unexpected(std::move(split.error()));
     }
     step.flow = std::move(*split);
-    if (has_bypass) {
-        step.flow.bypass_mass_flow_kg_per_s = core.bypass_fraction * core.core_mass_flow_kg_per_s;
-        auto advanced = advance_channel(*core.bypass, *start.bypass, core.bypass_heat,
-                                        boundary(step.flow.bypass_mass_flow_kg_per_s), step_s);
-        if (!advanced) {
-            return std::unexpected(with_label(advanced.error(), "bypass"));
-        }
-        step.flow.bypass = std::move(advanced->solution);
-        step.end.bypass = std::move(advanced->end);
-    }
+    step.flow.bypass_mass_flow_kg_per_s = bypass_flow_kg_per_s;
+    step.flow.bypass = std::move(bypass);
     return step;
 }
 

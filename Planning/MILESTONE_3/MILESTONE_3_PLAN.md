@@ -236,7 +236,7 @@ the two steady states to report. Without heat it is the donor-cell scheme as app
 profile. Each cell is one linear equation, without the Newton iteration that TM §15.5 named. No input or output member before 3.6.
 *Limits:* upward flow only, as in the steady channel (`flow_reversal` otherwise); a wall colder than the coolant gives heat back by the convective law alone.
 **Acceptance.** §5 rows: channel null transient, enthalpy front, channel mass and energy, inertia, identical channels.
-**State, 2026-12-28.** Built on `milestone-3.5`; every §5 row met on its first run. For 3.6: one channel cell takes about 40 µs, nearly all in the water properties, and a step solves every channel about seven times
+**State, 2026-12-28.** Built on `milestone-3.5`; every §5 row met on its first run, two of them as changed or added after the freeze (see the rows). For 3.6: one channel cell takes about 40 µs, nearly all in the water properties, and a step solves every channel about seven times
 (two evaluations per iteration of the flow split); a BEAVRS step would take some 2 s of one core's time, to be measured and reduced there.
 
 ### 3.6 Coupled transients
@@ -297,8 +297,8 @@ from a prototype, before the engine's result is known.
 | Channel null transient | 3.5 | The steady start after 1,000 steps of 0.01 s, unequal heated channels with grids, equal pressure drop | 1e-9 relative in enthalpy, density, flow and pressure drop | As above; against the ordinary steady state itself (freeze, 2026-12-28) |
 | Enthalpy front | 3.5 | A smooth rise of the inlet enthalpy by 1 kJ/kg in 1 s through an unheated channel, against the same rise delayed by the transit time of the coolant | Mean delay at the outlet within the transit time of one cell of 40; order 1 ± 0.2 from 40 to 160 cells with the step in proportion; no value outside the inlet's range | First-order donor cell; frozen 2026-12-28. The density changes by 2e-3, far below the scheme's error at these cells |
 | Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells, with changing heat, flow, inlet enthalpy and pressure | 1e-12 relative to the flow through the channel | Sums that telescope |
-| Inertia | 3.5 | A cold unheated channel whose flow changes in one step: the first term of (15.12) by hand | 1e-9 relative in the difference to the drop at steady flow | Added at the freeze: at uniform density every other term is that of the same flow reached in 1e12 s |
-| Identical channels | 3.5 | Three equal channels while the core flow falls | Equal flows within 1e-10 relative | Symmetry, at the flow split's tolerance |
+| Inertia | 3.5 | A cold unheated channel whose flow changes in one step: the first term of (15.12) by hand | 1e-9 relative in the difference to the drop at steady flow | Added at the freeze: at uniform density every other term is that of the same flow reached in 1e12 s. Changed after the freeze, before the first run, 2026-12-28. Was: "that of the steady channel"; the steady solve at the new flow has another pressure profile, some 1 kPa, which alone moves the other terms by about 0.1 Pa against a limit of 2e-6 Pa |
+| Identical channels | 3.5 | Three equal channels while the core flow falls | Equal flows within 1e-10 relative | Symmetry, at the flow split's tolerance. The acceptance named the case at the freeze without a row; row and tolerance added after it, before the first run, 2026-12-28 |
 | Coupled null transient | 3.6 | The converged steady state after 1,000 steps, verification core and second core | 1e-7 relative in power, T_D and ρ_m (freeze) | TM §18.6: within the steady state's own tolerances |
 | Coupled step refinement | 3.6 | Second core, rod withdrawal at power, steps halved four times | Order 1 ± 0.2 (freeze) | The channels and rods are first order in time |
 | Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative (freeze) | (18.1) |
