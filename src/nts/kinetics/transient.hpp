@@ -74,9 +74,9 @@ struct Transient {
 // above the tolerance after step_iteration_limit iterations of one solve, when its node powers
 // still change after nodal_update_limit updates, or when a flux entry is not finite. Bit-for-bit
 // the same for every thread count. Preconditions: problem.input.transient is set, feedback is 0;
-// steady.convergence.converged, with coupling_corrections exactly with a nodal kernel; node_states
-// holds one state per node, those the steady state was solved at; poisons is present exactly when
-// the poison option is not none.
+// steady.convergence.converged, with coupling_corrections and kernel_history exactly with a nodal
+// kernel; node_states holds one state per node, those the steady state was solved at; poisons is
+// present exactly when the poison option is not none.
 [[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,

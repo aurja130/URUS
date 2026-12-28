@@ -916,12 +916,17 @@ iteration, so a node may change kernel between nodal updates.
 **Settling the choice [OURS, 2026-12-28].** The two kernels give slightly different
 $k_\text{eff}$, up to about 1 pcm in the BEAVRS core. In a node within that distance of the limit
 each update can therefore move $k_\text{eff}$ across it and reverse the choice, without end: two
-BEAVRS problems with nodes $4\times10^{-7}$ and less from the limit stalled at a
-$\hat D$ change of $4\times10^{-4}$. A node that (5.27) puts on NEM for the third time in one
-eigenvalue solve therefore keeps NEM until the solve ends. The first two entries are free, so that the
-poor $k_\text{eff}$ of the first iterations fixes nothing; a solve in which no node enters NEM
+BEAVRS problems with nodes $4\times10^{-7}$ and less from the limit stalled at
+$\hat D$ changes of $4\times10^{-4}$ and $1\times10^{-4}$. A node that (5.27) puts on NEM for the third
+time in one eigenvalue solve therefore keeps NEM until the solve ends. Entries are counted whatever
+causes them: the iteration of $k_\text{eff}$, feedback, poisons or a boron step. Two are free, so that a
+passing value of the first iterations fixes nothing; a solve in which no node enters NEM
 three times follows PARCS exactly. NEM and not ANM, because it is well conditioned on both sides.
-In a time step $k_\text{eff}$ and the cross sections stand still, and with them the choice.
+
+In a time step $k_\text{eff}$ and the cross sections stand still, and with them the choice. A transient
+starts from the kernels of its steady state: a node kept on NEM there keeps it, or the first nodal
+update would change its kernel and move the power although nothing had changed (§18.6); every other
+node follows (5.27).
 (This text said until 2026-12-28 that the change of kernel is harmless.)
 
 ### 5.9 What the discontinuity factors are [PARCS, S5]

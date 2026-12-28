@@ -7,9 +7,13 @@
 // this file repeats. The thermal absorption of one half falls, which the boron does here through a
 // composition of its own.
 
+#include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/nodal/node_response.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
 
@@ -177,6 +181,37 @@ TEST(NodalKinetics, ConditionalUpdatesKeepThePower) {
         }
     }
     EXPECT_LE(largest, 1.0e-3);
+}
+
+// TM §5.8, §18.6: the fuel lies on opposite sides of the kernel switch threshold for the two
+// kernels, and the steady state keeps it on NEM. Updates in every step of a null transient must
+// keep it there too: the change to ANM would move the power.
+TEST(NodalKinetics, NullTransientKeepsTheKernelsOfTheSteadyState) {
+    Problem problem = slab(KernelChoice::hybrid, 5, 0.0);
+    problem.input.control_signals.schedules.boron_change_ppm.reset();
+    options_of(problem).step_size_s = {end_s / 10};
+    options_of(problem).field_time_s.clear();
+    const CrossSectionField field =
+        evaluate_cross_sections(problem, problem.input.operating_state.node_states);
+    const auto distance = [&](KernelChoice kernel) {
+        SolverOptions options = problem.input.solver_options;
+        options.kernel = kernel;
+        const SteadyState steady = solve_steady_state(problem.input.reactor, field.nodes, options,
+                                                      thermal_power_w, Parallelism::serial());
+        return std::abs(1.0 - (k_infinity(field.nodes[0]) / steady.k_eff));
+    };
+    const double on_anm = distance(KernelChoice::anm);
+    const double on_nem = distance(KernelChoice::nem);
+    ASSERT_LT(on_anm, on_nem);
+    problem.input.solver_options.kernel_switch_threshold = 0.5 * (on_anm + on_nem);
+
+    const Transient transient = run(problem);
+    ASSERT_TRUE(transient.converged);
+    ASSERT_EQ(transient.history.size(), 11U);
+    for (std::size_t n = 1; n < transient.history.size(); ++n) {
+        EXPECT_GT(transient.history[n].nodal_updates, 0) << n;
+        EXPECT_NEAR(transient.history[n].power_w / thermal_power_w, 1.0, 1.0e-9) << n;
+    }
 }
 
 } // namespace nts::verification

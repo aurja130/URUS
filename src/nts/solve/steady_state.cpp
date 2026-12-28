@@ -192,6 +192,7 @@ SteadyState solve_steady_state(const NodalMesh& mesh,
                                              std::move(eigen), parallelism);
     if (options.kernel != KernelChoice::finite_difference) {
         steady.coupling_corrections = std::move(coupling.d_hat);
+        steady.kernel_history = std::move(kernel_history);
     }
     return steady;
 }

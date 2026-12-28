@@ -12,6 +12,7 @@
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/nodal_mesh.hpp"
@@ -39,6 +40,9 @@ struct SteadyState {
     // The coupling corrections D̂ of the final system on the nodal mesh (CmfdCoupling::d_hat), from
     // which a transient starts; empty with finite differences, where they are 0.
     std::vector<double> coupling_corrections;
+    // What the hybrid choice remembers of each solve node at the end of the solve (TM §5.8), so
+    // that a transient keeps the kernels of the steady state; empty with finite differences.
+    std::vector<NodeKernelHistory> kernel_history;
 };
 
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the

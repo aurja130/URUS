@@ -73,8 +73,8 @@ missing_neighbour_leakage(const Eigen::Vector2d& self_average,
 // every direction (TM Eq. (11.10)), per node and group in the unknown_index layout, cm^-3 s^-1.
 // `kernel_history` holds what the hybrid choice remembers over the updates of one eigenvalue solve,
 // one entry per node, fresh at the start of the solve; the update reads and advances it
-// (settle_kernel, TM §5.8). Empty: every update chooses anew, as a time step does, where k_eff and
-// the cross sections stand still and the choice with them.
+// (settle_kernel, TM §5.8). A time step passes that of its steady state. Empty: the choice is made
+// by TM Eq. (5.27) alone.
 // Preconditions: options.kernel != finite_difference; every discontinuity factor finite and
 // > 0; k_eff > 0; sizes consistent with `reactor`; added_leakage empty or of the flux's size;
 // kernel_history empty or one entry per node.

@@ -199,6 +199,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
                                              std::move(eigen), parallelism);
     if (options.kernel != KernelChoice::finite_difference) {
         steady.coupling_corrections = std::move(coupling.d_hat);
+        steady.kernel_history = std::move(kernel_history);
     }
     std::optional<CriticalBoronResult> search_result;
     if (search.has_value()) {

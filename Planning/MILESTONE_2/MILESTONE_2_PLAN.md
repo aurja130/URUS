@@ -1260,7 +1260,8 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       by at most 1.1 pcm between the two kernels. No wrong result was reported: the engine said "not converged". **Fixed, approved by the Captain 2026-12-28:** a node that enters NEM for the third time in one
       eigenvalue solve keeps it until the solve ends (TM §5.8, departure from PARCS). Proposed was "from the first time"; that would let the poor k of the first iterations fix
       nodes and make the result depend on the path. Both problems converge at every update period, in 78 and 61 iterations at the default one, with k equal within 0.0001 pcm between the periods. Six
-      BEAVRS problems are bit-identical with the engine before. A time step needs nothing: k and the cross sections stand still in it.
+      BEAVRS problems are bit-identical with the engine before. A transient takes over the kernels its steady state kept; the review found that without it a null
+      transient moved the power (2e-8 in the test slab).
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |

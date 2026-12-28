@@ -12,6 +12,7 @@
 #include "nts/kinetics/knob_schedule.hpp"
 #include "nts/kinetics/time_integration.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -61,13 +62,14 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
 // only when a knob has moved; D̂ is kept until the next nodal update.
 class CoreData {
 public:
-    // `coupling_corrections` are those of the steady state, empty with finite differences.
+    // The coupling corrections and the kernel history are those of `steady`, both empty with finite
+    // differences.
     CoreData(const Problem& problem, const NodalMesh& mesh, std::span<const NodeState> node_states,
-             const std::optional<PoisonDensities>& poisons,
-             std::vector<double> coupling_corrections, const Parallelism& parallelism)
+             const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
+             const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
-          parallelism_(&parallelism) {
-        coupling_.d_hat = std::move(coupling_corrections);
+          parallelism_(&parallelism), steady_kernel_history_(steady.kernel_history) {
+        coupling_.d_hat = steady.coupling_corrections;
     }
 
     void set_knobs(const Knobs& knobs) {
@@ -114,15 +116,19 @@ public:
         return largest >= threshold;
     }
 
-    // New D̂ from the flux of the step (TM §11.6) and the system with it.
+    // New D̂ from the flux of the step (TM §11.6) and the system with it. Each update starts from
+    // the kernel history of the steady state: a node it kept on NEM stays there, the others follow
+    // TM Eq. (5.27).
     NodalUpdateRecord update_corrections(const Eigen::VectorXd& flux,
                                          const Eigen::VectorXd& added_leakage, double k_eff) {
         const auto values = [](const Eigen::VectorXd& vector) {
             return std::span<const double>(vector.data(), static_cast<std::size_t>(vector.size()));
         };
+        std::vector<NodeKernelHistory> kernel_history(steady_kernel_history_.begin(),
+                                                      steady_kernel_history_.end());
         const NodalUpdateRecord record = update_coupling_corrections(
             mesh_->solve(), nodes_, problem_->input.solver_options, values(flux), k_eff, coupling_,
-            *parallelism_, values(added_leakage));
+            *parallelism_, values(added_leakage), kernel_history);
         system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
         store_removal();
         return record;
@@ -151,6 +157,7 @@ private:
     std::span<const NodeState> node_states_;
     const std::optional<PoisonDensities>* poisons_;
     const Parallelism* parallelism_;
+    std::span<const NodeKernelHistory> steady_kernel_history_;
     std::optional<Knobs> knobs_;
     CrossSectionField coarse_;
     std::vector<NodeCrossSections> expanded_;
@@ -472,9 +479,12 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           const Parallelism& parallelism) {
     NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
     NTS_ASSERT(!problem.input.coupling_options.feedback, "this transient has stated node states");
-    NTS_ASSERT((problem.input.solver_options.kernel == KernelChoice::finite_difference) ==
-                   steady.coupling_corrections.empty(),
-               "a nodal kernel starts from the coupling corrections of the steady state");
+    const bool finite_differences =
+        problem.input.solver_options.kernel == KernelChoice::finite_difference;
+    NTS_ASSERT(
+        finite_differences == steady.coupling_corrections.empty() &&
+            finite_differences == steady.kernel_history.empty(),
+        "a nodal kernel starts from the coupling corrections and kernels of the steady state");
     NTS_ASSERT(steady.convergence.converged, "a transient starts from a converged steady state");
     NTS_ASSERT(node_states.size() == problem.input.reactor.node_count(),
                "one node state per node is needed");
@@ -485,7 +495,7 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
     const NodalMesh mesh(problem.input.reactor);
     const double inverse_k = 1.0 / steady.k_eff; // λ_0
 
-    CoreData core(problem, mesh, node_states, poisons, steady.coupling_corrections, parallelism);
+    CoreData core(problem, mesh, node_states, poisons, steady, parallelism);
     Knobs knobs = knobs_at(problem, grid.schedules, 0.0);
     core.set_knobs(knobs);
     KineticState state = start_state(core, steady, inverse_k);
