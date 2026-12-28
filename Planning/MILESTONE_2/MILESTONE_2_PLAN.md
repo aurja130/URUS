@@ -1294,6 +1294,9 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       *Acceptance of the build:* bit-identical results without the data; a uniform infinite core (no leakage, even flux) unchanged by the data within the solve's tolerance; with invented coefficients on
       a small core, the brackets recomputed from the output's own fluxes and k by an independent script within ten times the tolerance; k and powers independent of the update period and of the start within
       1 pcm and 1e-4; the prototype's core (radial slice, 2 × 2) reproduced within 5 pcm and 0.1 % in every assembly.
+      *Built 2026-12-28* (`e2f785a`), in review. Nine BEAVRS problems bit-identical without the data; the four tests of the acceptance pass; the engine gives the prototype's core to every printed digit
+      (`build/interim/protoengine.py`: +79 pcm, centre −7.14 %, rms 3.29 % with the library's factors at the reflector; −13 pcm, −2.24 %, 0.99 % with 1.035 and 1.074) in one solve instead of 15.
+      The coefficients come from a tested module now, equal to the scripts'. The reflector library is rewritten with the two repeated runs: 1,728 of 1,728 pass.
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |
