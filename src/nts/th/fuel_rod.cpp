@@ -29,9 +29,9 @@ constexpr double stefan_boltzmann_w_per_m2_k4 = 5.670374419e-8;
 // The gas-gap root is accepted at a bracket width of 1e-10 K, or once its ends are adjacent
 // doubles (above 2^19 K their spacing exceeds 1e-10 K) (plan §3 2.3).
 constexpr double gap_root_width_k = 1e-10;
-// Passes of the fixed point of a gas gap in time; its error falls by about ten in each.
+// Passes of the fixed point of a gas gap in time: its error falls by two to ten in each.
 constexpr std::size_t gap_fixed_point_limit = 100;
-// Below this difference the secant heat capacity is taken at the mean temperature (TM §14.5).
+// Below this difference the secant heat capacity comes from Simpson's rule (TM §14.5).
 constexpr double secant_min_difference_k = 0.1;
 
 bool finite_positive(double x) {
@@ -548,13 +548,24 @@ std::vector<double> ring_areas(const FuelRodDescription& rod) {
     return area;
 }
 
-// The secant capacity between two temperatures (TM §14.5): [H(T) − H(T₀)]/(T − T₀), or ρ c_p at the
-// mean temperature when they are too close for the difference.
-double secant_heat_capacity(double t, double enthalpy, double t_start, double enthalpy_start,
-                            double heat_capacity_at_mean) {
-    return (std::abs(t - t_start) < secant_min_difference_k)
-               ? heat_capacity_at_mean
-               : (enthalpy - enthalpy_start) / (t - t_start);
+// One ring at the start of a step, at the latest iterate and at their mean temperature.
+struct RingStep {
+    double temperature_change_k = 0.0;
+    double enthalpy_change_j_per_m3 = 0.0;
+    double start_heat_capacity = 0.0; // J m⁻³ K⁻¹, as the two below
+    double mean_heat_capacity = 0.0;
+    double latest_heat_capacity = 0.0;
+};
+
+// The secant capacity (TM §14.5): the enthalpy change over the temperature change, or its integral
+// by Simpson's rule when the temperatures are too close for the difference.
+double secant_heat_capacity(const RingStep& ring) {
+    if (std::abs(ring.temperature_change_k) >= secant_min_difference_k) {
+        return ring.enthalpy_change_j_per_m3 / ring.temperature_change_k;
+    }
+    return (ring.start_heat_capacity + (4.0 * ring.mean_heat_capacity) +
+            ring.latest_heat_capacity) /
+           6.0;
 }
 
 std::optional<FuelRodError> check_step_inputs(const FuelRodDescription& rod,
@@ -564,7 +575,7 @@ std::optional<FuelRodError> check_step_inputs(const FuelRodDescription& rod,
     if (!finite_positive(step.step_s)) {
         return invalid_value("time step (s)", step.step_s, "finite and > 0");
     }
-    if (!(step.theta >= 0.5) || !(step.theta <= 1.0)) {
+    if (!std::isfinite(step.theta) || (step.theta < 0.5) || (step.theta > 1.0)) {
         return invalid_value("theta of the rod (-)", step.theta, "in [0.5, 1]");
     }
     if (step.theta < 1.0) {
@@ -588,7 +599,8 @@ std::optional<FuelRodError> check_step_inputs(const FuelRodDescription& rod,
                              "finite and > 0");
     }
     if ((heat_capacity.fuel_model == FuelHeatCapacityModel::matpro) &&
-        (!(rod.porosity >= 0.0) || !(rod.porosity < uo2_max_porosity))) {
+        (!std::isfinite(rod.porosity) || (rod.porosity < 0.0) ||
+         (rod.porosity >= uo2_max_porosity))) {
         return invalid_value("UO2 porosity (-)", rod.porosity, "in [0, 0.4)");
     }
     if (options.start_temperatures_k.empty()) {
@@ -870,9 +882,14 @@ advance_fuel_rod(const FuelRodDescription& rod, const RodHeatCapacity& heat_capa
         evaluate_heat(rod, heat_capacity, prev, heat);
         evaluate_heat(rod, heat_capacity, mean, mean_heat);
         for (std::size_t p = 0; p < n; ++p) {
-            const double secant = secant_heat_capacity(prev[p], heat.enthalpy_j_per_m3[p], start[p],
-                                                       start_heat.enthalpy_j_per_m3[p],
-                                                       mean_heat.heat_capacity_j_per_m3_k[p]);
+            const double secant = secant_heat_capacity(RingStep{
+                .temperature_change_k = prev[p] - start[p],
+                .enthalpy_change_j_per_m3 =
+                    heat.enthalpy_j_per_m3[p] - start_heat.enthalpy_j_per_m3[p],
+                .start_heat_capacity = start_heat.heat_capacity_j_per_m3_k[p],
+                .mean_heat_capacity = mean_heat.heat_capacity_j_per_m3_k[p],
+                .latest_heat_capacity = heat.heat_capacity_j_per_m3_k[p],
+            });
             capacity[p] = (secant * area[p]) / step.step_s;
             source[p] = known[p] + (capacity[p] * start[p]);
         }

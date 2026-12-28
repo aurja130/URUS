@@ -2175,7 +2175,7 @@ $$
 
 with $R_i$ the right-hand side of (14.4). Summed over rings and steps the left side is the change of stored heat itself, so energy balances
 with temperature-dependent heat capacities; $(\rho c_p)^n(T^n-T^{n-1})$ would not. Solved with the secant capacity
-$[H(T^p)-H(T^{n-1})]/(T^p-T^{n-1})$ of the last iterate, or $\rho c_p$ at the mean temperature when the two are closer than 0.1 K (relative error of order $10^{-11}$).
+$[H(T^p)-H(T^{n-1})]/(T^p-T^{n-1})$ of the last iterate, or, when the two are closer than 0.1 K, with the mean of $\rho c_p$ between them by Simpson's rule (relative error below $10^{-13}$).
 The mass of a ring is constant: $\rho$ is the cold density, the pellet's $(1-P)\rho_\text{TD}$.
 The conductance of a gas gap is taken at the surface temperatures that the ring temperatures and the gap's own heat flow give; the steady root of §14.8 uses the rod's power, which in time is not the heat that crosses the gap.
 

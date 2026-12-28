@@ -12,8 +12,10 @@
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -184,13 +186,20 @@ TEST(FuelRodTransient, EnergyBalances) {
     low.linear_power_w_per_m *= 0.1;
     const std::vector<double> start = steady_temperatures(rod, low);
     for (const th::RodHeatCapacity& heat : {constant_heat, real_heat}) {
-        for (const double theta : {1.0, 0.5}) {
-            const StepRun result = run(rod, heat, nominal, start, 4.0, 40, theta);
+        // The one short step warms every pellet ring by less than the 0.1 K below which the secant
+        // heat capacity is no difference of enthalpies.
+        for (const auto& [end_s, steps, theta] :
+             {std::tuple{4.0, 40U, 1.0}, std::tuple{4.0, 40U, 0.5}, std::tuple{8.0e-4, 1U, 1.0},
+              std::tuple{8.0e-4, 1U, 0.5}}) {
+            const StepRun result = run(rod, heat, nominal, start, end_s, steps, theta);
+            if (steps == 1) {
+                EXPECT_LT(largest_difference(result.temperature_k, start), 0.1);
+            }
             EXPECT_GT(result.stored_j_per_m, 0.1 * result.heat_in_j_per_m);
             EXPECT_LE(
                 std::abs(result.heat_in_j_per_m - result.heat_out_j_per_m - result.stored_j_per_m),
                 1.0e-10 * result.heat_in_j_per_m)
-                << theta;
+                << theta << ", " << end_s << " s";
         }
     }
 }
@@ -245,6 +254,8 @@ TEST(FuelRodTransient, RejectsAStepOutsideTheContract) {
     EXPECT_TRUE(contains(message(real_heat, {.step_s = 0.1, .theta = 0.4}, tight(start)), "theta"));
     EXPECT_TRUE(contains(message(real_heat, {.step_s = 0.1, .theta = 0.5}, tight(start)),
                          "bulk temperature at the start"));
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(contains(message(real_heat, {.step_s = 0.1, .theta = nan}, tight(start)), "theta"));
     EXPECT_TRUE(contains(message({}, step, tight(start)), "fuel heat capacity"));
     EXPECT_TRUE(contains(message({.fuel_j_per_m3_k = 3.0e6}, step, tight(start)), "cladding"));
     EXPECT_TRUE(contains(message(real_heat, step, tight()), "at its start"));
