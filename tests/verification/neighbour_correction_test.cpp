@@ -133,8 +133,10 @@ double fitted_rise(const std::vector<double>& centre, const std::vector<double>&
 // (7.6) worked out from the returned solve flux alone: the leakage from the currents of the final
 // coarse-mesh system rather than from the balance, the rise from a fitted line, the coefficients
 // and rodded shares from the tables above.
-void expect_equation_holds(std::size_t parts) {
-    const Problem problem = corrected_core(parts);
+void expect_equation_holds(std::size_t parts, KernelChoice kernel) {
+    SCOPED_TRACE(kernel_choice_name(kernel));
+    Problem problem = corrected_core(parts);
+    problem.input.solver_options.kernel = kernel;
     const couple::StatedSteadyState result = solve(problem);
     Problem plain = problem;
     plain.input.solver_options.neighbour_correction = false;
@@ -151,7 +153,9 @@ void expect_equation_holds(std::size_t parts) {
     std::vector<NodeCrossSections> storage;
     const auto solve_nodes = mesh.expand(result.cross_sections.nodes, storage);
     CmfdCoupling coupling = make_cmfd_coupling(fine, solve_nodes);
-    coupling.d_hat = result.steady.coupling_corrections;
+    if (kernel != KernelChoice::finite_difference) { // else D̂ is 0 and not returned
+        coupling.d_hat = result.steady.coupling_corrections;
+    }
     const CmfdSystem system =
         assemble_cmfd_system(fine, coupling, solve_nodes, Parallelism::serial());
     const std::vector<double>& flux = result.steady.nodal_flux;
@@ -230,8 +234,10 @@ void expect_equation_holds(std::size_t parts) {
 }
 
 TEST(NeighbourCorrection, TheReturnedStateSatisfiesItsEquation) {
-    expect_equation_holds(2);
-    expect_equation_holds(3);
+    for (const KernelChoice kernel : {KernelChoice::finite_difference, KernelChoice::hybrid}) {
+        expect_equation_holds(2, kernel);
+        expect_equation_holds(3, kernel);
+    }
 }
 
 // The search finds one boron and one core from any start, also from the end of its range, where the
