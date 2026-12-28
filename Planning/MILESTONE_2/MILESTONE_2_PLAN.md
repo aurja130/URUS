@@ -1262,6 +1262,31 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       nodes and make the result depend on the path. Both problems converge at every update period, in 78 and 61 iterations at the default one, with k equal within 0.0001 pcm between the periods. Six
       BEAVRS problems are bit-identical with the engine before. A transient takes over the kernels its steady state kept; the review found that without it a null
       transient moved the power (2e-8 in the test slab).
+    - **Leakage and absorber terms settled on the short runs, 2026-12-28** (`build/interim/settle.py`, `rodfit.py`, unreviewed; R2, R3, R4: 17 of 17 runs pass every check).
+      No core run enters. Fitted: one pair of slopes per cross section for unrodded nodes, from the three 3 × 3 groups of the rodded study at the reference state (27 nodes), and one pair for
+      rodded nodes, from the nine rodded middle assemblies (Ag-In-Cd and B4C at the reference state, Ag-In-Cd hot).
+
+      | a, b (cm) | Unrodded | Rodded |
+      |---|---|---|
+      | Σa1 | −3.52, −0.17 | −3.49, −1.25 |
+      | Σa2 | +0.08, −0.98 | +0.60, +0.87 |
+      | Σ12 | −5.53, −1.16 | −7.61, −4.84 |
+      | νΣf1 | −1.05, −0.85 | −0.10, −3.97 |
+      | νΣf2 | +0.03, −1.61 | +0.02, −1.44 |
+
+      | Largest rms misfit of a cross section | Library | Corrected with these slopes | With slopes of that state's own |
+      |---|---|---|---|
+      | Unrodded groups, reference state (fitted) | 0.77 % | 0.10 % | — |
+      | The same at 0 ppm, 2,000 ppm, cold, hot (not fitted) | 0.78 to 0.90 % | 0.14, 0.14, 0.16, 0.13 % | 0.10, 0.13, 0.09, 0.10 % |
+      | Unrodded nodes beside rodded ones (not fitted) | 0.4 to 1.3 % | 0.13 to 0.27 % | — |
+      | Rodded nodes (fitted) | up to 9.5 % | 0.42 % | 0.33 % Ag-In-Cd, 0.30 % B4C |
+      | A rodded node left out of the fit | up to 9.5 % | up to 1.05 % | — |
+
+      - *One set of slopes serves all states:* those of a state's own gain at most 0.08 %. Rodded nodes need their own pair; with the unrodded one Σ12 stays 1.4 to 3.6 % off.
+      - *Absorber term, nothing fitted, outside the core:* Σa2 needs +1.16 % (C31-06) and +2.11 % (C31-15) in groups made to be steep; leakage and absorber term together
+        predict +1.26 and +2.31 %. Σa1 +0.60 and +1.34 % against +0.68 and +1.49 %; Σ12 −0.51 and −0.05 % against −0.42 and −0.36 %, its largest miss 0.31 %.
+      - Not covered: burnt fuel, and leakage along the core's axis, which these radial models do not have.
+      - Open: the reflector-face factor, from the quarter cores (R1).
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |

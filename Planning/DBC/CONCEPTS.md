@@ -189,7 +189,7 @@ CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class PinPower planned
-class DecayHeat partial
+class DecayHeat implemented
 class Kinetics,EigenvalueSolve,AdjointEdits partial
 class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
 ```
@@ -205,7 +205,7 @@ class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,Contr
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | partial |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | partial |
-| `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | partial |
+| `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | implemented |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
 
 #### L3 · Coarse-mesh solve (`CmfdSolve`)
@@ -449,12 +449,13 @@ Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow,BoronTransport planned
 class WaterProperties,Closures implemented
-class FuelRod,CoolantChannel,FlowDistribution partial
+class CoolantChannel,FlowDistribution partial
+class FuelRod implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | partial |
+| `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | implemented |
 | `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | partial |
 | `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | partial |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
@@ -477,7 +478,7 @@ SteadyConduction -->|"cladding inner temperature, gap heat"| GapConductance
 SteadyConduction -->|"ring temperatures, conductances"| RodTemperatures["Rod temperatures"]
 RodTransient["Rod transient"] -.->|replaces the steady solve| SteadyConduction
 class RodMesh,PelletHeatSource,FuelMaterialProperties,GapConductance,SteadyConduction,RodTemperatures implemented
-class RodTransient partial
+class RodTransient implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -488,7 +489,7 @@ class RodTransient partial
 | `GapConductance` | The heat transfer coefficient across the pellet–cladding gap: a constant, or the gas-gap model from the gas mixture, the gap width and the two surface temperatures, found in every iterate as the gas-gap root. (2026-12-06; before: without the last clause, the gas-gap model at the surface temperatures of the previous iterate.) | gap conductance, gas-gap model, gas-gap root | implemented |
 | `SteadyConduction` | The steady heat balance of every ring, solved with the conductivities of the previous temperatures and the gap conductance of the current iterate, and repeated until the ring temperatures stop changing. (2026-12-06; before: "solved with the conductivities and the gap conductance of the previous temperatures".) | property iteration, fuel rod | implemented |
 | `RodTemperatures` | The temperatures the rest of the engine reads: centreline, pellet surface, pellet average, cladding surfaces and the Doppler temperature, with the heat crossing the gap and the wall, from the last solve. | Doppler temperature, Doppler weight | implemented |
-| `RodTransient` | The time-dependent rod: ring heat capacities and the conduction solved implicitly in every time step. | fuel rod, time step | partial |
+| `RodTransient` | The time-dependent rod: ring heat capacities and the conduction solved implicitly in every time step. | fuel rod, time step | implemented |
 
 #### L3 · Coolant channel (`CoolantChannel`)
 ```mermaid
