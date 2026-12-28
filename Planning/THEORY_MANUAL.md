@@ -1158,8 +1158,9 @@ In this order (PARCS §9.2, Eqs. (9.2)–(9.4); §9.6, Eq. (9.31); §10.1.2):
 
 1. Interpolate the unrodded composition at the node's $(T_D,\rho_m,T_m,C_B)$ with (7.2).
 2. If $\zeta>0$, interpolate the rodded composition the same way and mix with (8.2).
-3. Add xenon and samarium absorption with (10.9).
-4. Form $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$, $\Sigma_{r2}=\Sigma_{a2}$, $D_g$, and recompute
+3. Correct for the neighbours with (7.6), when the library holds the data (§7.6).
+4. Add xenon and samarium absorption with (10.9).
+5. Form $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$, $\Sigma_{r2}=\Sigma_{a2}$, $D_g$, and recompute
    $\tilde D$ of every face of the node from (4.2), (4.4).
 
 ### 7.5 Kinetics data [PARCS]
@@ -1188,6 +1189,35 @@ six decay constants span 0.01335–0.01341, 0.03225–0.03265, 0.1210–0.1218, 
 The library's $\beta_k$ are physical fractions: delayed production over total production,
 weighted with the forward flux. Lattice libraries also store $\beta_{\text{eff},k}$ from
 iterated fission probability. §9.3 explains why that matters.
+
+### 7.6 Neighbour correction [OURS, DEPARTURE D7]
+
+The data of a lattice calculation hold for an assembly among its like: nothing leaks and the flux is even. In a core neither is so. The neutrons that leak from an
+assembly are mostly fast ones that have not slowed down, so that its two-group cross sections change with the leakage; and an assembly whose absorbers stand on one side
+absorbs more when the flux rises towards that side. SIMULATE-5 recomputes the cross sections in the core on a submesh; PARCS has no such step in its manual.
+Here the change is linear in the node's own state (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, Eq. (11), for the leakage; the second term is [OURS]). For
+$x\in\{\Sigma_{a1},\Sigma_{a2},\Sigma_{12},\nu\Sigma_{f1},\nu\Sigma_{f2}\}$ of a composition:
+
+$$
+x=x^\text{lat}\left[1+\sum_{g=1}^{2}a_{x,g}\,\ell_g+\sum_{u\in\{x,y\}}c_{x,u}\,s_{u,g(x)}\right],\qquad
+\ell_g=\frac{L_g}{\phi_g},\qquad s_{u,g}=\frac{\phi_g(u^+)-\phi_g(u^-)}{\bar\phi_g} .
+\tag{7.6}
+$$
+
+$L_g$ is the net leakage of the assembly's node per volume, all six faces; $s_{u,g}$ the relative rise of the homogeneous flux across it; g(x) the group of the cross section (fast for
+$\Sigma_{12}$). $a$ (cm) and $c$ are library data (`leakage_coefficient`, `flux_slope_coefficient`), so that a rodded composition has its own. $\kappa\Sigma_{fg}$ and $\Sigma_{fg}$ change in
+the proportion of $\nu\Sigma_{fg}$; diffusion coefficients, discontinuity factors, $1/v$, $\beta_k$ and poison data do not.
+
+- **Leakage** from the node's own balance, with its present cross sections, poison absorption included, and eigenvalue:
+  $\ell_1=(\nu\Sigma_{f1}\phi_1+\nu\Sigma_{f2}\phi_2)/(k\phi_1)-\Sigma_{r1}$, $\ell_2=\Sigma_{12}\phi_1/\phi_2-\Sigma_{r2}$. At convergence this is the leakage of the coupled faces.
+- **Flux rise** from the solve nodes of the assembly, m ≥ 2 on a side: the slope of the straight line with the same first moment,
+  $s_u=\dfrac{12}{1-m^{-2}}\,\overline{\,\xi_u\,\phi\,}/\bar\phi$, $\xi_u\in(-\tfrac12,\tfrac12)$ the solve node's centre across the assembly. A partial first moment needs two nodes on a side, and so do
+  the corrected data themselves: with one, the centre of BEAVRS moves by 2 % (milestone 2 plan §3 2.8).
+- **A rodded node** mixes the corrected data: each composition with its own coefficients and the node's $\ell$, $s$, weighted as in (8.2).
+- **Iteration.** $\ell$ and $s$ start at 0 and are renewed at every nodal-update point, before the poisons, $\ell\leftarrow\ell+\omega(\ell_\text{new}-\ell)$ with ω = 0.6 [OURS]. A node whose flux is
+  not positive and finite keeps its values. The solve converges only when the largest change of a bracket of (7.6) is within the setting's tolerance.
+- **In time** (§11) $\ell$ and $s$ keep the values of the steady state [OURS, until 3.6]: the null transient stays exact, the correction follows the state through $x^\text{lat}$ but not a leakage that
+  changes.
 
 ## 8. Control rods
 
@@ -3220,6 +3250,7 @@ the Captain asks.
 | D4 | Decay-heat groups integrated with the power linear over the step (12.3) | PARCS Eq. (9.16), power frozen at the start of the step | Second order, consistent with the precursor treatment (11.4); same cost. | (12.2). | Approved |
 | D5 | Rod three-node problem solved with the kernels of §5 on material segments (§8.3) | PARCS §9.3, fine-mesh finite differences | The finite-difference current is 6 % off at PARCS's 10 meshes per node and steps as a tip crosses a node boundary; the kernel form is exact in 1D and continuous with the two-node result. | (8.4) with a demonstrated $N_\text{fine}$. | Approved on condition: (8.4) first, D5 adopted only after passing the two tests of §8.3 |
 | D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration of a solve unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per solve. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.9. Amendment approved 2026-12-01 (1.9 review N2), extended by the Captain at the 1.10 freeze: the bracket evaluated on the new matrix right after each nodal update, proven with a bound vector and an estimate otherwise, shifts the first iteration after it; being built in sub-milestone 1.10 |
+| D7 | The node's two-group cross sections corrected for its leakage and for a flux that rises towards one-sided absorbers, with coefficients from groups of unlike assemblies (§7.6) | PARCS: none described, data from single assemblies (its §5.1.2.3); SIMULATE-5: recomputed in the core on a submesh | The lattice data alone miss the centre of BEAVRS by 19 %; approved by the Captain 2026-12-28 (milestone 2 plan, Proposal 7, option A) |
 
 ### 20.3 Choices where both references are silent
 

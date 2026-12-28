@@ -122,11 +122,14 @@ The engine does not interpret `method`.
 | `decay_heat_fraction` | $\alpha_i$, energy fractions of the decay-heat groups (TM §12.1; data item L8); version 2 | `1` | `[G]` decay-heat group (§3.5) | no | each ≥ 0; their sum < 1 |
 | `albedo` | $\alpha_g$, the outward net current over the homogeneous surface flux at a reflector composition's outer faces, $J_g=\alpha_g\phi_g$ (TM Eq. (4.4); data item L11); version 2 | `1` | `[2]` energy group | no | ≥ 0 |
 
+| `leakage_coefficient` | $a_{x,g}$ of TM Eq. (7.6), the relative change of a cross section per leakage over flux; version 2 | `cm` | `[5, 2]` cross section ($\Sigma_{a1}$, $\Sigma_{a2}$, $\Sigma_{12}$, $\nu\Sigma_{f1}$, $\nu\Sigma_{f2}$), energy group of the leakage | no | any |
+| `flux_slope_coefficient` | $c_{x,u}$ of TM Eq. (7.6), the relative change per relative rise of the flux of the cross section's group across the assembly; version 2; only with `leakage_coefficient` | `1` | `[5, 2]` cross section as above, direction (x, y) | no | any |
+
 Every value in an entry rule is also finite. A zero delayed abundance is allowed (P7). A
 present optional quantity follows every rule of a required one; an absent one means the
 engine's default (no $\Sigma_f$ data; discontinuity factors equal to one; no effective
-fractions, corner factors, form functions, detector, xenon, samarium, decay-heat or albedo
-data).
+fractions, corner factors, form functions, detector, xenon, samarium, decay-heat, albedo or
+neighbour-correction data).
 The quantities marked version 2 are read only from a version-2 file; in a version-1 file
 they are unknown members (§8).
 
@@ -252,7 +255,9 @@ environment's package list) and `nuclear_data_sha256` (SHA-256 of the nuclear da
 `slice_height_cm`, `reflector_node_height_cm`, `strip_width_cm`, `water_extension_cm`,
 `fuel_temperature_K`; for each state axis the set lacks (§7.6) `fixed_<axis>`, the runs' value;
 string attributes `fuels` (the two fuels of the matrix), `diffusion_coefficient` (how `D1` and `D2`
-were formed, §7.6), `model_commit` (as for
+were formed, §7.6), `longer_warm_up` (only when some runs, repeats of others, had more inactive
+batches than §6's `inactive_batches`: their directories with the number; their active batches are
+the same), `model_commit` (as for
 the lattice: `unrecorded` for runs that did not record it). Runs that recorded the
 reproducibility pin add `openmc_package`, `environment_sha256` and `nuclear_data_sha256` as for
 `/provenance/lattice`; every run of the set recorded the same values, else the writer stops
@@ -570,3 +575,4 @@ format version.
 | 2026-12-23 | Additive, frozen at the start of DM1.6 (no format change): the optional quantity `albedo` (§3.3); the provenance group `/provenance/reflectors` (§6); the reflector library and its set `beavrs_reflectors` (§7.6); the writer writes a lattice and a reflector set into one file. |
 | 2026-12-26 | Additive, approved by the Captain (no format change): the optional quantity `discontinuity_matrix` (§3.3). The reflector set carries it, from runs beside A16 and C31, in place of `discontinuity_factor` and `albedo` (§7.6), and leaves out an axis with one value; its `run_index` names both runs of an entry; the composition `REFLECTOR-CORNER-ONLY` has no fuel face; provenance `fuels` and `fixed_<axis>` replace `radial_fuel` and `axial_fuel`; the lattice provenance states `fast_diffusion_factor`. `albedo` stays an optional quantity. |
 | 2026-12-26 | Reflector sets: `D1` and `D2` from fine-group tallies with in-scatter where the runs hold them (§7.6), item 8 of the approved matrix contract; provenance `diffusion_coefficient`. No format change. |
+| 2026-12-28 | Additive, frozen for milestone 2 sub-milestone 2.8 (no format change): the optional quantities `leakage_coefficient` and `flux_slope_coefficient` (§3.3, TM §7.6); provenance `longer_warm_up` of the reflector set (§6). |

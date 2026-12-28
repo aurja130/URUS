@@ -1287,6 +1287,13 @@ result of DM1.6 or DM2; every run is a code-path exercise.
         predict +1.26 and +2.31 %. Σa1 +0.60 and +1.34 % against +0.68 and +1.49 %; Σ12 −0.51 and −0.05 % against −0.42 and −0.36 %, its largest miss 0.31 %.
       - Not covered: burnt fuel, and leakage along the core's axis, which these radial models do not have.
       - Open: the reflector-face factor, from the quarter cores (R1).
+    - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
+      data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
+      along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].
+      Fixed fuel temperature, density and boron do not enter the coefficients. The reflector-face factor is the second part, frozen after R1 and before the exam is opened.
+      *Acceptance of the build:* bit-identical results without the data; a uniform infinite core (no leakage, even flux) unchanged by the data within the solve's tolerance; with invented coefficients on
+      a small core, the brackets recomputed from the output's own fluxes and k by an independent script within ten times the tolerance; k and powers independent of the update period and of the start within
+      1 pcm and 1e-4; the prototype's core (radial slice, 2 × 2) reproduced within 5 pcm and 0.1 % in every assembly.
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |
