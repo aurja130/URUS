@@ -207,7 +207,7 @@ The edits move smoothly with the mesh, 0.1 % in ρ and 0.3 % in Λ from 2 to 3 n
 negative adjoint is still the exact adjoint of its operator. The first form of the proposal, a bound of −1e-3 with an inference behind it, was refuted in review.
 **State, 2026-12-28.** Built on `milestone-3.3`. Point kinetics gives the amplitude within 3e-13 (limit 1e-8) with every kernel on 1 × 1 and 2 × 2 nodes; static reactivity 5.0e-4 at 7 pcm and 5.0e-5 at 0.7 pcm
 (limit 1e-3, falling in proportion); one cause alone leaves nothing, rods and boron together 0.12 % of the total (limit 1 %). One reviewer approved the build with four notes, all corrected; a flux that an unstable
-transient leaves no longer stops the program in the edits. Proposal 3 accepted and built 2026-12-28 (TM §4.7).
+transient leaves no longer stops the program in the edits. Proposal 3 accepted and built 2026-12-28 (TM §4.7). The BEAVRS uniform state now ends valid: 1,344 negative entries, none in a node with fission, smallest −6.6e-3 of the largest. **Closed 2026-12-28**, gate on `cab135e`.
 **Acceptance.** §5 rows: point-kinetics equivalence, static reactivity, the split's remainder; the BEAVRS adjoint positive, or a decision of the Captain.
 
 ### 3.4 Fuel rod in time and decay heat
