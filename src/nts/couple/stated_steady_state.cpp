@@ -11,6 +11,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -127,6 +128,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
     CmfdCoupling coupling = make_cmfd_coupling(mesh.solve(), solve_nodes);
     const CmfdSystem system =
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
+    std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
     // The records of a range-end stop: the solve does not record the update that stopped it.
     std::optional<RangeEndStop> stop;
 
@@ -140,8 +142,9 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         if (options.kernel == KernelChoice::finite_difference) {
             update.coupling_corrections_updated = false;
         } else {
-            update.record = update_coupling_corrections(mesh.solve(), solve_nodes, options, flux,
-                                                        k_eff, coupling, parallelism);
+            update.record =
+                update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
+                                            coupling, parallelism, {}, kernel_history);
         }
         bool boron_changed = false;
         std::optional<BoronStepOutcome> outcome;

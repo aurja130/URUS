@@ -1257,9 +1257,11 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       (TM Eq. (5.27)), and chooses again at each nodal update. In both problems eight or more nodes lie within 4e-7 of that limit (0.01), so the
       small change of k from one update moves them to the other kernel, which moves k back: the coupling corrections keep changing by 3.6e-4 and 1.1e-4 at every
       update period tried (1 to 20). With NEM alone, ANM alone, or the limit at 0.001, 0.005, 0.009, 0.011 or 0.02 both converge, in 77 and 60 iterations; k differs
-      by at most 1.1 pcm between the two kernels. No wrong result was reported: the engine said "not converged". **Fix proposed, the Captain's to approve:** a node that has
-      once used NEM keeps it until the solve ends; PARCS's rule is otherwise unchanged. The time-dependent solves choose the kernel in the same way and need the same.
-    - **New OpenMC runs proposed, 2026-12-28; none starts without the Captain's approval.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
+      by at most 1.1 pcm between the two kernels. No wrong result was reported: the engine said "not converged". **Fixed, approved by the Captain 2026-12-28:** a node that enters NEM for the third time in one
+      eigenvalue solve keeps it until the solve ends (TM §5.8, departure from PARCS). Proposed was "from the first time"; that would let the poor k of the first iterations fix
+      nodes and make the result depend on the path. Both problems converge at every update period, in 78 and 61 iterations at the default one, with k equal within 0.0001 pcm between the periods. Six
+      BEAVRS problems are bit-identical with the engine before. A time step needs nothing: k and the cross sections stand still in it.
+    - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |
       |---|---|---|---|

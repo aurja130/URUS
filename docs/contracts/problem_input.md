@@ -341,7 +341,7 @@ default. Every member is a scalar dataset.
 
 | Dataset | Symbol | Type | Rule | Default | Source of the default |
 |---|---|---|---|---|---|
-| `kernel` | — | string | `finite_difference` (D̂ = 0), `nem`, `anm` or `hybrid` | `hybrid` | TM §5.8 |
+| `kernel` | — | string | `finite_difference` (D̂ = 0), `nem`, `anm` or `hybrid` | `hybrid` | TM §5.8, also for when a node of `hybrid` keeps `nem` |
 | `kernel_switch_threshold` | ε_k of TM Eq. (5.27) | float64 | finite, ≥ 0 | 0.01 | O8 |
 | `transverse_leakage` | — | string | `quadratic` (TM Eqs. (5.4)–(5.6)) or `flat` (ρ1 = ρ2 = 0) | `quadratic` | TM §5.2 |
 | `wielandt_shift_rule` | — | string | `safeguarded` (k_s = max(k_hi, k) + δk, TM Eq. (4.12), where k_hi is the upper end of the bracket held: unshifted (+inf) until a bracket exists, and after each nodal update the bracket of the rebuilt matrix) or `parcs` (k_s = k + δk every iteration) | `safeguarded` | TM §4.7 |

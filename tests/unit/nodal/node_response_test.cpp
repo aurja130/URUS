@@ -389,6 +389,20 @@ TEST(NodeResponseTest, SelectKernelThresholdBehaviour) {
     EXPECT_EQ(select_kernel(KernelChoice::hybrid, unit, 2.0 * (1.0 + 1e-9), 0.5), NodeKernel::anm);
 }
 
+// TM §5.8: the choice is followed until a node enters NEM for the third time, then NEM is kept.
+// Staying in a kernel is not an entry.
+TEST(NodeResponseTest, SettleKernelKeepsNemFromItsThirdEntry) {
+    constexpr NodeKernel nem = NodeKernel::nem;
+    constexpr NodeKernel anm = NodeKernel::anm;
+    NodeKernelHistory history;
+    for (const NodeKernel selected : {nem, nem, nem, nem, anm, anm, nem, nem, anm}) {
+        EXPECT_EQ(settle_kernel(selected, history), selected); // two entries
+    }
+    EXPECT_EQ(settle_kernel(nem, history), nem); // the third
+    EXPECT_EQ(settle_kernel(anm, history), nem);
+    EXPECT_EQ(settle_kernel(anm, history), nem);
+}
+
 // TM Eqs. (5.17)–(5.20) with Σ12 = 0: the decoupled eigenvalue branch. ANM must be exact and NEM
 // must stay finite.
 TEST(NodeResponseTest, DecoupledNodeAnmExactAndNemFinite) {

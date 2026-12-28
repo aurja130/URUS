@@ -166,14 +166,23 @@ struct Candidates {
     return shapes;
 }
 
-// Step 4.2: the nodal response of node `node` along every direction, with the transverse leakage
-// `transverse` (ℓ̄) and the ρ1, ρ2 of `shapes`.
-[[nodiscard]] AxisResponses
-responses_of_node(const ReactorDescription& reactor, std::size_t node, const NodeCrossSections& xs,
-                  const SolverOptions& options, double k_eff, const Eigen::Vector2d& average_flux,
-                  const AxisTransverse& transverse, const AxisShapes& shapes) {
-    const NodeKernel kernel =
+// The kernel of node `node` for this update: TM Eq. (5.27), with the node's history of the solve
+// when `history` is not empty.
+[[nodiscard]] NodeKernel kernel_of_node(const SolverOptions& options, const NodeCrossSections& xs,
+                                        double k_eff, std::span<NodeKernelHistory> history,
+                                        std::size_t node) {
+    const NodeKernel selected =
         select_kernel(options.kernel, xs, k_eff, options.kernel_switch_threshold);
+    return history.empty() ? selected : settle_kernel(selected, history[node]);
+}
+
+// Step 4.2: the nodal response of node `node` along every direction by `kernel`, with the
+// transverse leakage `transverse` (ℓ̄) and the ρ1, ρ2 of `shapes`.
+[[nodiscard]] AxisResponses responses_of_node(const ReactorDescription& reactor, std::size_t node,
+                                              const NodeCrossSections& xs, NodeKernel kernel,
+                                              double k_eff, const Eigen::Vector2d& average_flux,
+                                              const AxisTransverse& transverse,
+                                              const AxisShapes& shapes) {
     AxisResponses responses;
     for (std::size_t axis = 0; axis < axis_count; ++axis) {
         NodeProblem problem;
@@ -429,7 +438,8 @@ TransverseShape transverse_shape(const Eigen::Vector2d& self_average, const Neig
 NodalUpdateRecord update_coupling_corrections(
     const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
     const SolverOptions& options, std::span<const double> flux, double k_eff,
-    CmfdCoupling& coupling, const Parallelism& parallelism, std::span<const double> added_leakage) {
+    CmfdCoupling& coupling, const Parallelism& parallelism, std::span<const double> added_leakage,
+    std::span<NodeKernelHistory> kernel_history) {
     const std::size_t node_count = reactor.node_count();
     NTS_ASSERT(options.kernel != KernelChoice::finite_difference,
                "the nodal update requires a nodal kernel");
@@ -440,6 +450,8 @@ NodalUpdateRecord update_coupling_corrections(
     NTS_ASSERT(flux.size() == node_count * energy_group_count, "flux size mismatch");
     NTS_ASSERT(added_leakage.empty() || added_leakage.size() == flux.size(),
                "added leakage size mismatch");
+    NTS_ASSERT(kernel_history.empty() || kernel_history.size() == node_count,
+               "one kernel history per node");
     for (const NodeCrossSections& xs : cross_sections) {
         for (const double factor : xs.discontinuity_factor) {
             NTS_ASSERT(std::isfinite(factor) && factor > 0.0,
@@ -463,8 +475,10 @@ NodalUpdateRecord update_coupling_corrections(
     std::vector<AxisResponses> responses(node_count);
     for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
+            const NodeKernel kernel =
+                kernel_of_node(options, cross_sections[node], k_eff, kernel_history, node);
             responses[node] = responses_of_node(
-                reactor, node, cross_sections[node], options, k_eff, average_flux_of(flux, node),
+                reactor, node, cross_sections[node], kernel, k_eff, average_flux_of(flux, node),
                 transverse[node], shapes_of(reactor, coupling, options, transverse, node));
         }
     });

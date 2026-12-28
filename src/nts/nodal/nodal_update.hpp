@@ -11,6 +11,7 @@
 #include "nts/cmfd/cmfd_system.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <Eigen/Core>
@@ -70,13 +71,17 @@ missing_neighbour_leakage(const Eigen::Vector2d& self_average,
 // reductions; `coupling` and the record are bit-for-bit the same for every thread count.
 // `added_leakage`, empty in a steady state, is what a time step adds to the transverse leakage of
 // every direction (TM Eq. (11.10)), per node and group in the unknown_index layout, cm^-3 s^-1.
+// `kernel_history` holds what the hybrid choice remembers over the updates of one eigenvalue solve,
+// one entry per node, fresh at the start of the solve; the update reads and advances it
+// (settle_kernel, TM §5.8). Empty: every update chooses anew, as a time step does, where k_eff and
+// the cross sections stand still and the choice with them.
 // Preconditions: options.kernel != finite_difference; every discontinuity factor finite and
-// > 0; k_eff > 0; sizes consistent with `reactor`; added_leakage empty or of the flux's size.
-[[nodiscard]] NodalUpdateRecord
-update_coupling_corrections(const ReactorDescription& reactor,
-                            std::span<const NodeCrossSections> cross_sections,
-                            const SolverOptions& options, std::span<const double> flux,
-                            double k_eff, CmfdCoupling& coupling, const Parallelism& parallelism,
-                            std::span<const double> added_leakage = {});
+// > 0; k_eff > 0; sizes consistent with `reactor`; added_leakage empty or of the flux's size;
+// kernel_history empty or one entry per node.
+[[nodiscard]] NodalUpdateRecord update_coupling_corrections(
+    const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
+    const SolverOptions& options, std::span<const double> flux, double k_eff,
+    CmfdCoupling& coupling, const Parallelism& parallelism,
+    std::span<const double> added_leakage = {}, std::span<NodeKernelHistory> kernel_history = {});
 
 } // namespace nts

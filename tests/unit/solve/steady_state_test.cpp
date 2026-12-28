@@ -6,12 +6,14 @@
 #include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <vector>
@@ -153,6 +155,34 @@ TEST(EigenvalueSolve, NodalSolveConvergesAndScalesToThePower) {
         total_w += power;
     }
     EXPECT_NEAR(total_w, thermal_power_w, 1.0e-12 * thermal_power_w);
+}
+
+// TM §5.8: fuel nodes whose |1 − k∞/k_eff| lies on opposite sides of the switch threshold for the
+// two kernels. Each update reverses the choice, so the solve ends only because NEM is kept.
+TEST(EigenvalueSolve, NodesOnTheKernelSwitchLimitSettleOnNem) {
+    const Slab slab = make_slab();
+    SolverOptions options = verification_options();
+    options.outer_iteration_limit = 1000;
+    const auto solve = [&](KernelChoice kernel, double threshold) {
+        options.kernel = kernel;
+        options.kernel_switch_threshold = threshold;
+        return solve_steady_state(slab.reactor, slab.xs, options, 1.0e6, Parallelism::serial());
+    };
+    const auto distance = [&](const SteadyState& state) {
+        return std::abs(1.0 - (k_infinity(slab.xs[0]) / state.k_eff));
+    };
+    const SteadyState with_anm = solve(KernelChoice::anm, 0.01);
+    // The reflector (k∞ = 0) is at distance 1 and keeps ANM; the fuel lies well below 0.9.
+    const SteadyState fuel_on_nem = solve(KernelChoice::hybrid, 0.9);
+    ASSERT_TRUE(with_anm.convergence.converged);
+    ASSERT_TRUE(fuel_on_nem.convergence.converged);
+    // On ANM the fuel is below the threshold set here and moves to NEM, on NEM above it.
+    ASSERT_LT(distance(with_anm), distance(fuel_on_nem));
+
+    const SteadyState state =
+        solve(KernelChoice::hybrid, 0.5 * (distance(with_anm) + distance(fuel_on_nem)));
+    EXPECT_TRUE(state.convergence.converged);
+    EXPECT_NEAR(state.k_eff, fuel_on_nem.k_eff, 1.0e-10);
 }
 
 namespace {

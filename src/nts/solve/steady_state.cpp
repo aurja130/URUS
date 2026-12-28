@@ -10,6 +10,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/nodal_mesh.hpp"
@@ -174,13 +175,14 @@ SteadyState solve_steady_state(const NodalMesh& mesh,
     CmfdCoupling coupling = make_cmfd_coupling(reactor, solve_xs);
     const CmfdSystem system = assemble_cmfd_system(reactor, coupling, solve_xs, parallelism);
     // Nodal kernels: each outer iteration updates D̂ (TM §6.1) and rebuilds the system.
+    std::vector<NodeKernelHistory> kernel_history(solve_xs.size());
     NodalUpdateHook hook;
     if (options.kernel != KernelChoice::finite_difference) {
-        hook = [&reactor, &solve_xs, &options, &coupling,
+        hook = [&reactor, &solve_xs, &options, &coupling, &kernel_history,
                 &parallelism](std::span<const double> flux, double k_eff, bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(reactor, solve_xs, options, flux, k_eff,
-                                                        coupling, parallelism);
+                                                        coupling, parallelism, {}, kernel_history);
             update.system = assemble_cmfd_system(reactor, coupling, solve_xs, parallelism);
             return update;
         };

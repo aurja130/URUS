@@ -12,6 +12,7 @@
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -197,6 +198,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     CmfdCoupling coupling = make_cmfd_coupling(mesh.solve(), solve_nodes);
     const CmfdSystem initial_system =
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
+    std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
@@ -221,8 +223,9 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         if (options.kernel == KernelChoice::finite_difference) {
             update.coupling_corrections_updated = false;
         } else {
-            update.record = update_coupling_corrections(mesh.solve(), solve_nodes, options, flux,
-                                                        k_eff, coupling, parallelism);
+            update.record =
+                update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
+                                            coupling, parallelism, {}, kernel_history);
         }
         // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed. The
         // powers are summed over the solve nodes of each coarse node (§3).
