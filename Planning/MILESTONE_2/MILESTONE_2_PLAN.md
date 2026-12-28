@@ -1222,10 +1222,15 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       lattice values "are based on zero net current boundary conditions" (Bahadir et al., ANFM 2009, §2.3 step 2). The leakage form is the published
       albedo-corrected parameterized equivalence constants method (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, §2.1.2, eq. 11, after Kim, Heo, Kim 2017). PARCS has
       no such step in its theory manual [search by keyword].
-    - **Proposal 7 (open, the Captain's; would replace the approved Proposal 6, option A, not yet built).** Edge compositions would mend part of causes 1 and 2 and leave the inner assemblies and cause 3.
+    - **Proposal 7 (decided by the Captain, 2026-12-28: A; it replaces the approved Proposal 6, option A, never built).** Edge compositions would mend part of causes 1 and 2 and leave the inner assemblies and cause 3.
       A: keep two groups and add the leakage terms, a gradient term for one-sided absorbers and factors for the fuel's faces to the reflector; needs OpenMC runs of
       unlike neighbours over the states. B: the SIMULATE-5 route, a submesh solution in the core. The leakage effect on Σ12 is one of spectrum, so it needs more than two
       groups [INFERENCE], and our lattice runs hold no absorption or scattering by pin: new lattice runs and a new library. Recommended: A.
+      A departs from both reference codes: SIMULATE-5 does B, and the PARCS theory manual describes no such correction, its data coming from single-assembly
+      calculations (§5.1.2.3). First step: the gradient term and the reflector-face factors, both unproven, are tested on the runs
+      at hand, before any engine code or new OpenMC run.
+    - Limit of the self-test: the factors tallied in place also absorb the error of diffusion theory. It shows that two-group nodal diffusion with the right data
+      returns the run, not that diffusion alone would; cause 2 may hold part of that error.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
