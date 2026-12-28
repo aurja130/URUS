@@ -99,12 +99,18 @@ constexpr std::array<QuantitySpec, quantity_count> specs{
     make_spec(Quantity::discontinuity_matrix, "discontinuity_matrix", "1",
               face_count * energy_group_count * energy_group_count, false, EntryRule::factor_matrix,
               2),
+    make_spec(Quantity::leakage_coefficient, "leakage_coefficient", "cm",
+              corrected_count* energy_group_count, false, EntryRule::finite, 2),
+    make_spec(Quantity::flux_slope_coefficient, "flux_slope_coefficient", "1", corrected_count * 2,
+              false, EntryRule::finite, 2),
 };
 
 constexpr std::array<StateAxis, state_axis_count> axis_vocabulary{
     StateAxis::fuel_temperature, StateAxis::moderator_density, StateAxis::moderator_temperature,
     StateAxis::boron};
 
+constexpr std::array<std::string_view, corrected_count> corrected_names{
+    "Sigma_a1", "Sigma_a2", "Sigma_s12", "nu_Sigma_f1", "nu_Sigma_f2"};
 constexpr std::array<std::string_view, face_count> face_names{"x-", "x+", "y-", "y+", "z-", "z+"};
 
 // Versions 1 and 2 are read (contract §2); version 2 adds quantities and two groups.
@@ -337,6 +343,10 @@ std::vector<std::size_t> extra_extents(Quantity quantity) {
         return {face_count, energy_group_count};
     case Quantity::discontinuity_matrix:
         return {face_count, energy_group_count, energy_group_count};
+    case Quantity::leakage_coefficient:
+        return {corrected_count, energy_group_count};
+    case Quantity::flux_slope_coefficient:
+        return {corrected_count, 2};
     case Quantity::corner_discontinuity_factor:
         return {corner_count, energy_group_count};
     case Quantity::detector_cross_section:
@@ -574,6 +584,9 @@ std::optional<std::string> component_rule_message(const QuantitySpec& spec,
     if (!std::isfinite(x)) {
         return std::format("value {} is not finite", x);
     }
+    if (spec.rule == EntryRule::finite) {
+        return std::nullopt;
+    }
     if (spec.rule == EntryRule::positive) {
         return x > 0.0 ? std::nullopt
                        : std::optional(std::format("value {} breaks the rule > 0", x));
@@ -735,6 +748,11 @@ std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets
         set.find(Quantity::discontinuity_matrix) != nullptr) {
         reporter.add(set_path + "/discontinuity_matrix",
                      "the set holds discontinuity_factor too; it may hold one of them");
+    }
+    if (set.find(Quantity::flux_slope_coefficient) != nullptr &&
+        set.find(Quantity::leakage_coefficient) == nullptr) {
+        reporter.add(set_path + "/flux_slope_coefficient",
+                     "the set lacks leakage_coefficient, which must accompany it");
     }
     const bool flags_read = read_valid(reporter, set_group, set_path, leading, set);
     // Item 5 runs whenever the flags were read, flags other than 0 and 1 included, so a
@@ -1100,6 +1118,13 @@ std::string describe_component(Quantity quantity, std::size_t component,
         return std::format("face {}, group {} from group {}", face_names.at(face), row + 1,
                            (component % energy_group_count) + 1);
     }
+    case Quantity::leakage_coefficient:
+        return std::format("{}, leakage of group {}",
+                           corrected_names.at(component / energy_group_count),
+                           (component % energy_group_count) + 1);
+    case Quantity::flux_slope_coefficient:
+        return std::format("{}, direction {}", corrected_names.at(component / 2),
+                           component % 2 == 0 ? 'x' : 'y');
     case Quantity::corner_discontinuity_factor:
         return std::format("corner {}, group {}", corner_names.at(component / energy_group_count),
                            (component % energy_group_count) + 1);

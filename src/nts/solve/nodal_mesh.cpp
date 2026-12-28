@@ -165,4 +165,37 @@ std::vector<double> NodalMesh::average_flux(std::span<const double> solve_flux) 
     return flux;
 }
 
+std::vector<NodalMesh::FluxRise> NodalMesh::flux_rise(std::span<const double> solve_flux,
+                                                      std::span<const double> average) const {
+    NTS_ASSERT(refined(), "the flux rise needs two solve nodes on a side");
+    NTS_ASSERT(solve_flux.size() == energy_group_count * parent_.size() &&
+                   average.size() == energy_group_count * coarse_->node_count(),
+               "one flux per solve node and one average per coarse node are needed");
+    const auto m = static_cast<double>(m_);
+    // The m² parts of a node are equal, so its mean of ξ φ is their sum over m².
+    const double factor = 12.0 / ((1.0 - (1.0 / (m * m))) * m * m);
+    std::vector<FluxRise> rise(coarse_->node_count(), FluxRise{});
+    for (std::size_t node = 0; node < parent_.size(); ++node) {
+        const std::size_t position = refined_.node_positions[node];
+        const std::array<std::size_t, 2> part{(position % refined_.nx()) % m_,
+                                              ((position / refined_.nx()) % refined_.ny()) % m_};
+        FluxRise& own = rise[parent_[node]];
+        for (std::size_t u = 0; u < 2; ++u) {
+            const double centre = ((static_cast<double>(part[u]) + 0.5) / m) - 0.5;
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                own[u][g] += factor * centre * solve_flux[(node * energy_group_count) + g];
+            }
+        }
+    }
+    for (std::size_t node = 0; node < rise.size(); ++node) {
+        for (std::array<double, energy_group_count>& direction : rise[node]) {
+            for (std::size_t g = 0; g < energy_group_count; ++g) {
+                const double mean = average[(node * energy_group_count) + g];
+                direction[g] = mean > 0.0 ? direction[g] / mean : 0.0;
+            }
+        }
+    }
+    return rise;
+}
+
 } // namespace nts

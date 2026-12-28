@@ -562,6 +562,8 @@ not listed. The rules checked, in this order, all of them on every run:
     `feedback` 1; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
+19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
+    two nodes per assembly side. Skipped when the library or an input composition does not resolve.
 18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside

@@ -472,7 +472,8 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
 // whether the next outer iteration may converge: its coupled pass, if any, had its fields
 // converged, its boron step, if any, passed the boron test, and its poison update, if any, skipped
 // no node.
-[[nodiscard]] bool record_nodal_update(const NodalUpdate& update, ConvergenceState& conv) {
+[[nodiscard]] bool record_nodal_update(const NodalUpdate& update, double neighbour_tolerance,
+                                       ConvergenceState& conv) {
     if (update.coupling_corrections_updated) {
         ++conv.nodal_updates;
         conv.skipped_face_updates += update.record.skipped_face_updates;
@@ -497,6 +498,12 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
         ++conv.poison_updates;
         conv.poison_update = *update.poison_update;
         may_converge = may_converge && update.poison_update->skipped_nodes == 0;
+    }
+    if (update.neighbour_update) {
+        ++conv.neighbour_updates;
+        conv.neighbour_update = *update.neighbour_update;
+        may_converge = may_converge && update.neighbour_update->skipped_nodes == 0 &&
+                       update.neighbour_update->largest_change <= neighbour_tolerance;
     }
     return may_converge;
 }
@@ -648,12 +655,15 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
             if (update.stop) {
                 break;
             }
-            may_converge_after_update = record_nodal_update(update, conv);
+            may_converge_after_update =
+                record_nodal_update(update, options.neighbour_correction_tolerance, conv);
             rebuilt = std::move(update.system);
             active = &*rebuilt;
             since_update = 0;
             updated = true;
-            refresh_fission_source(update.coupled_pass.has_value() || update.boron_step.has_value(),
+            refresh_fission_source(update.coupled_pass.has_value() ||
+                                       update.boron_step.has_value() ||
+                                       update.neighbour_update.has_value(),
                                    *active, fissile, fission_rows, phi, psi_new, parallelism);
             std::tie(bracket_lo, bracket_hi) =
                 bracket_after_update(*active, phi, psi_new, fission_rows, options, parallelism,

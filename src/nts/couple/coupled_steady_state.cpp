@@ -199,6 +199,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     const CmfdSystem initial_system =
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
+    // TM §7.6: every node starts as one among its like; empty without the correction.
+    std::vector<NeighbourState> neighbours(options.neighbour_correction ? reactor.node_count() : 0);
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
@@ -275,6 +277,10 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
             update.stop = true;
             return update;
         }
+        if (options.neighbour_correction) {
+            update.neighbour_update =
+                update_neighbour_states(mesh, cross_sections.nodes, flux, k_eff, neighbours);
+        }
         // The boron of every node state is the search's, before the cross sections. The field
         // changes above do not see the boron.
         if (search.has_value()) {
@@ -286,6 +292,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
         cross_sections = evaluate_cross_sections(problem, thermal.node_states);
+        apply_neighbour_correction(cross_sections.nodes, neighbours);
         if (poisons.has_value()) {
             apply_poison_absorption(cross_sections.nodes, *poisons);
         }
@@ -306,6 +313,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     }
     SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w,
                                              initial_system, std::move(eigen), parallelism);
+    steady.neighbour_states = std::move(neighbours);
     std::optional<CriticalBoronResult> boron_search;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

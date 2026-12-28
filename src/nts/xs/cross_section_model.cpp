@@ -249,6 +249,30 @@ PoisonData poison_at(const CompositionSet& set, std::size_t composition, const C
     return poison;
 }
 
+// The correction data of a composition at the corners (TM Eq. (7.6)), from its cross sections
+// there.
+NeighbourData neighbour_at(const CompositionSet& set, std::size_t composition,
+                           const Corners& corners, const NodeCrossSections& node) {
+    NeighbourData data;
+    data.lattice_per_cm = {node.absorption_per_cm[0], node.absorption_per_cm[1],
+                           node.down_scatter_per_cm, node.nu_fission_per_cm[0],
+                           node.nu_fission_per_cm[1]};
+    const bool slopes = set.find(Quantity::flux_slope_coefficient) != nullptr;
+    for (std::size_t x = 0; x < corrected_count; ++x) {
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            data.per_leakage[x][g] =
+                data.lattice_per_cm[x] * combine(set, Quantity::leakage_coefficient, composition,
+                                                 (x * energy_group_count) + g, corners);
+        }
+        for (std::size_t u = 0; slopes && u < 2; ++u) {
+            data.per_flux_slope[x][u] =
+                data.lattice_per_cm[x] *
+                combine(set, Quantity::flux_slope_coefficient, composition, (x * 2) + u, corners);
+        }
+    }
+    return data;
+}
+
 // The corners of `state` in `set` and the axes it clamps (TM §7.2).
 struct StateCorners {
     Corners corners;
@@ -321,9 +345,14 @@ const BoundComposition& bound_composition(const Problem& problem, std::size_t in
 InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
                                           const NodeState& state) {
     const BoundComposition& bound = bound_composition(problem, input);
+    const CompositionSet& set = problem.library.composition_sets[bound.set];
     InterpolatedComposition data =
-        interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
-                                state, problem.input.xenon_samarium);
+        interpolate_composition(set, bound.composition, state, problem.input.xenon_samarium);
+    if (problem.input.solver_options.neighbour_correction &&
+        set.find(Quantity::leakage_coefficient) != nullptr) {
+        data.cross_sections.neighbour = neighbour_at(
+            set, bound.composition, state_corners(set, state).corners, data.cross_sections);
+    }
     if (!problem.delayed_fraction_ratio.empty()) {
         for (double& fraction : data.cross_sections.delayed_fraction) {
             fraction *= problem.delayed_fraction_ratio[input];
@@ -488,6 +517,31 @@ InterpolatedComposition mix_participants(const std::vector<Participant>& partici
             poison.fission_yield = yield;
         }
         node.poison = poison;
+    }
+    // The correction data, each participant's own; one without coefficients is not corrected.
+    const bool any_neighbour = std::ranges::any_of(participants, [](const Participant& p) {
+        return p.data.cross_sections.neighbour.has_value();
+    });
+    if (any_neighbour) {
+        NeighbourData data;
+        data.lattice_per_cm = {node.absorption_per_cm[0], node.absorption_per_cm[1],
+                               node.down_scatter_per_cm, node.nu_fission_per_cm[0],
+                               node.nu_fission_per_cm[1]};
+        for (std::size_t x = 0; x < corrected_count; ++x) {
+            for (std::size_t c = 0; c < 2; ++c) {
+                data.per_leakage[x][c] =
+                    mix(participants, corrected_group[x], [x, c](const Participant& p) {
+                        const auto& own = p.data.cross_sections.neighbour;
+                        return own ? own->per_leakage[x][c] : 0.0;
+                    });
+                data.per_flux_slope[x][c] =
+                    mix(participants, corrected_group[x], [x, c](const Participant& p) {
+                        const auto& own = p.data.cross_sections.neighbour;
+                        return own ? own->per_flux_slope[x][c] : 0.0;
+                    });
+            }
+        }
+        node.neighbour = data;
     }
     // A clamped axis of the node is clamped for the first participant that clamps it.
     for (const Participant& participant : participants) {
