@@ -2166,6 +2166,19 @@ with the same θ convention as (11.1), default fully implicit, which is uncondit
 stable (Dem §5.5, Eqs. (5.276)–(5.293)). Properties are evaluated at the latest temperatures
 and the solve is repeated until the largest temperature change is below a tolerance.
 
+**Heat storage [OURS, 2026-12-28].** With $H(T)=\int\rho c_p\,dT$ the step of ring i reads
+
+$$
+A_i\,\frac{H(T_i^n)-H(T_i^{n-1})}{\Delta t_n}=\theta R_i^{\,n}+(1-\theta)R_i^{\,n-1},
+\tag{14.11}
+$$
+
+with $R_i$ the right-hand side of (14.4). Summed over rings and steps the left side is the change of stored heat itself, so energy balances
+with temperature-dependent heat capacities; $(\rho c_p)^n(T^n-T^{n-1})$ would not. Solved with the secant capacity
+$[H(T^p)-H(T^{n-1})]/(T^p-T^{n-1})$ of the last iterate, or, when the two are closer than 0.1 K, with the mean of $\rho c_p$ between them by Simpson's rule (relative error below $10^{-13}$ where $\rho c_p$ is smooth, up to $2\times10^{-5}$ of the step's stored heat in a ring that crosses a bound of its correlation in such a step).
+The mass of a ring is constant: $\rho$ is the cold density, the pellet's $(1-P)\rho_\text{TD}$.
+The conductance of a gas gap is taken at the surface temperatures that the ring temperatures and the gap's own heat flow give; the steady root of §14.8 uses the rod's power, which in time is not the heat that crosses the gap.
+
 At steady state the heat reaching the coolant equals the heat generated regardless of the
 conduction solution: $q'_w=q'$. The channel solution therefore does not depend on the fuel
 model at steady state, and the fuel model only sets the temperatures.
@@ -2195,7 +2208,7 @@ Properties are selectable correlations of temperature. Defaults, all from `Resou
 | Property | Correlation | Source |
 |---|---|---|
 | UO₂ conductivity | $k=\left(6.8337\times10^{-2}+1.6693\times10^{-4}T+3.1886\times10^{-8}T^2\right)^{-1}+1.2783\times10^{-1}\,T\,\exp\!\left[-1.1608/(8.6144\times10^{-5}T)\right]$ W m⁻¹ K⁻¹, T < 2670 K, times the porosity factor $1-2.5\,P$ | Kolev Eqs. (17.2.34), (17.2.36); Fink et al. (1981) |
-| UO₂ specific heat | Reymann model with the UO₂ constants of the table | Kolev Eq. (17.2.6), Table 17.2.1 |
+| UO₂ specific heat | $c_p=\dfrac{K_1\theta^2e^{\theta/T}}{T^2(e^{\theta/T}-1)^2}+K_2T+\dfrac{Y}{2}\dfrac{K_3E_D}{RT^2}e^{-E_D/RT}$, $K_1$ = 296.7 J kg⁻¹ K⁻¹, $K_2$ = 2.43×10⁻² J kg⁻¹ K⁻², $K_3$ = 8.745×10⁷ J kg⁻¹, θ = 535.285 K, $E_D$ = 1.577×10⁵ J mol⁻¹, R = 8.3143 J mol⁻¹ K⁻¹, Y = 2, from 300 K to melting | MATPRO-11 (NUREG/CR-0497) Eq. (A-1.1), Table A-1.I; Kolev Eq. (17.2.6), Table 17.2.1 (misprinted θ) |
 | Zircaloy volumetric heat capacity | $\rho c_p=1.673\times10^{6}+721.6\,T$ J m⁻³ K⁻¹, 300 < T < 1090 K | Kolev §17.5.1.1; Kelly et al. (1981) |
 | Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | MATPRO-11 (NUREG/CR-0497, 1979) §B-2.1.1 Eq. (B-2.1); Kolev §17.5.1.6 (misprinted $c_1$); Kelly et al. (1981) |
 
@@ -3314,6 +3327,7 @@ carried to the term that reaches round-off, and `expm1` for $E_0$ above it.
 | 2 | PARCS Eq. (4.70) | $+(\beta-\omega)\lambda\sum\nu\Sigma_f\phi$ in the group-1 effective source; $L_1$ in the group-2 line | (11.10): the term enters the effective leakage with a plus sign, that is the effective source with a minus sign; $L_2$ in group 2 | Subtracting PARCS Eq. (4.69) from Eq. (4.66) with $\beta_p=1-\beta+\omega$ |
 | 3 | PARCS Eq. (4.2) | Group-2 source written with $\Sigma_{fg'}\phi_{g'}$ | $\Sigma_{12}\phi_1$ | PARCS Eq. (4.7) |
 | 4 | Kolev §17.5.1.6 | Zircaloy conductivity coefficient $c_1=9.09\times10^{-2}$ | Not used; see §14.7 and O11 | Gives 58 W m⁻¹ K⁻¹ at 600 K against about 19 from Kolev Eq. (17.5.23) |
+| 6 | Kolev Table 17.2.1 | Einstein temperature of UO₂ 535.825 K | 535.285 K (§14.7) | MATPRO-11 Table A-1.I and the listing of its subcode FCP; the digits are transposed |
 | 5 | PARCS Eqs. (9.4), (9.5) | (9.5) defines $\alpha_g$ as the rodded share of the node's flux integral; (9.4) multiplies $\alpha$ by the rodded fraction again | (8.2)–(8.3): the share $w$ multiplies $\Delta\Sigma$ once; $\alpha=w/\zeta$ | A flat flux at half insertion must give half of $\Delta\Sigma_c$; (9.4) with (9.5) gives a quarter |
 
 ## Appendix D. Material from outside `Resources/`

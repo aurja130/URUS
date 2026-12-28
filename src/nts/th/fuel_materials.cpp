@@ -44,6 +44,18 @@ constexpr double zircaloy_c1 = 2.09e-2;
 constexpr double zircaloy_c2 = 1.45e-5;
 constexpr double zircaloy_c3 = 7.67e-9;
 
+// MATPRO-11 Eq. (A-1.1), Table A-1.I, for UO₂: c_p in J kg⁻¹ K⁻¹. Kolev's Table 17.2.1 misprints
+// the Einstein temperature.
+constexpr double uo2_k1 = 296.7;                  // J kg⁻¹ K⁻¹
+constexpr double uo2_k2 = 2.43e-2;                // J kg⁻¹ K⁻²
+constexpr double uo2_k3 = 8.745e7;                // J kg⁻¹
+constexpr double uo2_einstein_k = 535.285;        // K
+constexpr double uo2_defect_k = 1.577e5 / 8.3143; // E_D / R, K
+
+// Kolev §17.5.1.1: ρ c_p = 1.673e6 + 721.6 T, J m⁻³ K⁻¹.
+constexpr double zircaloy_heat_0 = 1.673e6;
+constexpr double zircaloy_heat_1 = 721.6;
+
 // Kolev Table 2.5 (Allison et al. 1993): molar mass (g mol⁻¹, only ratios enter), λ₀ (W m⁻¹ K⁻¹)
 // and the exponent m of λ = λ₀ T^m. Order as GasSpecies.
 struct GasProperties {
@@ -135,6 +147,41 @@ ConductivityResult zircaloy_conductivity(double temperature_k) {
     const double k =
         zircaloy_c0 + (zircaloy_c1 * t) - (zircaloy_c2 * t * t) + (zircaloy_c3 * t * t * t);
     return ConductivityResult{.conductivity_w_per_m_k = k, .clamped = clamped};
+}
+
+HeatCapacityResult uo2_heat_capacity(double temperature_k, double porosity) {
+    NTS_ASSERT(finite_positive(temperature_k), "UO2 temperature must be finite and positive");
+    NTS_ASSERT((porosity >= 0.0) && (porosity < uo2_max_porosity),
+               "UO2 porosity must be in its range");
+    const double t = std::clamp(temperature_k, uo2_heat_capacity_min_temperature_k,
+                                uo2_heat_capacity_max_temperature_k);
+    const double density = (1.0 - porosity) * uo2_theoretical_density_kg_per_m3();
+    // 1/(e^{θ/T} − 1) and e^{−E_D/RT}: every term of c_p is the derivative of its term of H.
+    const double occupation = 1.0 / std::expm1(uo2_einstein_k / t);
+    const double defects = std::exp(-uo2_defect_k / t);
+    const double ratio = uo2_einstein_k / t;
+    const double specific_heat = (uo2_k1 * ratio * ratio * occupation * (occupation + 1.0)) +
+                                 (uo2_k2 * t) + (uo2_k3 * uo2_defect_k * defects / (t * t));
+    const double enthalpy =
+        (uo2_k1 * uo2_einstein_k * occupation) + (0.5 * uo2_k2 * t * t) + (uo2_k3 * defects);
+    return HeatCapacityResult{
+        .heat_capacity_j_per_m3_k = density * specific_heat,
+        .enthalpy_j_per_m3 = density * (enthalpy + (specific_heat * (temperature_k - t))),
+        .clamped = t != temperature_k,
+    };
+}
+
+HeatCapacityResult zircaloy_heat_capacity(double temperature_k) {
+    NTS_ASSERT(finite_positive(temperature_k), "Zircaloy temperature must be finite and positive");
+    const double t = std::clamp(temperature_k, zircaloy_heat_capacity_min_temperature_k,
+                                zircaloy_heat_capacity_max_temperature_k);
+    const double heat_capacity = zircaloy_heat_0 + (zircaloy_heat_1 * t);
+    return HeatCapacityResult{
+        .heat_capacity_j_per_m3_k = heat_capacity,
+        .enthalpy_j_per_m3 = (zircaloy_heat_0 * t) + (0.5 * zircaloy_heat_1 * t * t) +
+                             (heat_capacity * (temperature_k - t)),
+        .clamped = t != temperature_k,
+    };
 }
 
 double gas_conductivity_w_per_m_k(GasSpecies species, double temperature_k) {

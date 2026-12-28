@@ -11,7 +11,8 @@
 #include <expected>
 #include <vector>
 
-// Steady radial heat conduction in one fuel rod (TM §14.1–§14.8; milestone 2 plan §3 2.3): the
+// Radial heat conduction in one fuel rod, steady and in time (TM §14.1–§14.9; milestone 2 plan §3
+// 2.3, milestone 3 plan §3 3.4): the
 // equal-area mesh in s = r², the pellet, gap and cladding conductances per unit length, the wall
 // to the coolant, the gas gap, the node-power split, and the solution's derived temperatures
 // (TM §14.9, Eq. (14.10)). Units: m, W, K, W m⁻¹ K⁻¹, W m⁻² K⁻¹.
@@ -47,7 +48,7 @@ struct FuelRodDescription {
     std::size_t clad_rings = 0;
     FuelConductivityModel fuel_model = FuelConductivityModel::constant;
     double fuel_conductivity_w_per_m_k = 0.0; // constant model
-    double porosity = 0.0;                    // Fink model
+    double porosity = 0.0;                    // Fink model, UO₂ heat capacity
     CladConductivityModel clad_model = CladConductivityModel::constant;
     double clad_conductivity_w_per_m_k = 0.0; // constant model
     GapModel gap_model = GapModel::constant;
@@ -136,5 +137,42 @@ gas_gap_conductance_w_per_m2_k(const GasGap& gas, double fuel_surface_temperatur
 [[nodiscard]] std::expected<FuelRodSolution, FuelRodError>
 solve_fuel_rod(const FuelRodDescription& rod, const FuelRodBoundary& boundary,
                const FuelRodSolveOptions& options = {});
+
+enum class FuelHeatCapacityModel : std::uint8_t { constant, matpro };
+enum class CladHeatCapacityModel : std::uint8_t { constant, kelly };
+
+// Heat capacities ρ c_p of the rod's rings; the gap stores no heat (TM §14.3).
+struct RodHeatCapacity {
+    FuelHeatCapacityModel fuel_model = FuelHeatCapacityModel::constant;
+    double fuel_j_per_m3_k = 0.0; // constant model
+    CladHeatCapacityModel clad_model = CladHeatCapacityModel::constant;
+    double clad_j_per_m3_k = 0.0; // constant model
+};
+
+// One time step (TM §14.5). theta in [0.5, 1]; 1 is fully implicit and does not read the coolant
+// at the start.
+struct FuelRodStep {
+    double step_s = 0.0;
+    double theta = 1.0;
+    double start_bulk_temperature_k = 0.0;
+    double start_wall_htc_w_per_m2_k = 0.0;
+};
+
+struct FuelRodStepSolution {
+    FuelRodSolution end;
+    // θ q′_w^n + (1 − θ) q′_w^{n−1}: the heat the coolant receives over the step (TM §18.3).
+    double wall_linear_heat_w_per_m = 0.0;
+    double stored_heat_change_j_per_m = 0.0;
+    // Rings whose heat capacity was evaluated at a bound at the end of the step.
+    std::size_t heat_capacity_clamped_rings = 0;
+};
+
+// The rod after one step (TM Eq. (14.11)) from the temperatures options.start_temperatures_k, which
+// must be given. `boundary` holds the linear power as the mean over the step (TM Eq. (18.1)) and
+// the coolant at its end. Fails as solve_fuel_rod does.
+[[nodiscard]] std::expected<FuelRodStepSolution, FuelRodError>
+advance_fuel_rod(const FuelRodDescription& rod, const RodHeatCapacity& heat_capacity,
+                 const FuelRodStep& step, const FuelRodBoundary& boundary,
+                 const FuelRodSolveOptions& options);
 
 } // namespace nts::th

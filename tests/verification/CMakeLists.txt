@@ -17,6 +17,8 @@ add_executable(nts_verification_tests
     cmfd_properties_test.cpp
     coolant_channel_test.cpp
     fuel_rod_test.cpp
+    fuel_rod_transient_test.cpp
+    decay_heat_test.cpp
     nodal_slab_test.cpp
     iaea_test.cpp
     adjoint_test.cpp
@@ -37,6 +39,8 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_NODAL_SLAB_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/nodal_slab_reference.csv"
     NTS_COOLANT_CHANNEL_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/coolant_channel_reference.csv"
     NTS_FUEL_ROD_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fuel_rod_reference.csv"
+    NTS_FUEL_ROD_TRANSIENT_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fuel_rod_transient_reference.csv"
+    NTS_DECAY_HEAT_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/decay_heat_reference.csv"
     NTS_IAEA_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/iaea_reference.csv"
     NTS_IAEA_REGION_MAP="${PROJECT_SOURCE_DIR}/tests/verification/iaea_region_map.csv"
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"
