@@ -84,7 +84,8 @@ struct WallTemperature {
 };
 
 // TM §16.3: T_c = T_b + q''/h_DB; T_w = T_c when q'' = 0 or T_c ≤ T_sat, else
-// T_w = min(T_c, T_sat + √(q''/C(p))). q'' ≥ 0 and finite inputs asserted.
+// T_w = min(T_c, T_sat + √(q''/C(p))). q'' < 0, a wall colder than the coolant: T_w = T_c. Finite
+// inputs asserted.
 [[nodiscard]] WallTemperature wall_temperature(const WallConditions& conditions);
 
 // Heat flux at the onset of nucleate boiling for subcooling ΔT_sub = T_sat − T_b ≥ 0 and

@@ -71,4 +71,28 @@ struct FlowDistributionSolution {
 distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options = {},
                 const Parallelism& parallelism = Parallelism::serial());
 
+// The channels of the core at one time, and the bypass if it carries flow.
+struct CoreFlowState {
+    std::vector<ChannelTimeState> channels;
+    std::optional<ChannelTimeState> bypass;
+};
+
+// The start of a transient from the steady split of the same core.
+[[nodiscard]] CoreFlowState core_flow_state(const CoreChannels& core,
+                                            const FlowDistributionSolution& steady);
+
+struct CoreFlowStep {
+    FlowDistributionSolution flow; // at the end of the step; its flows are those at the inlet
+    CoreFlowState end;
+};
+
+// One time step of all channels (TM §15.5, §15.8): the split of distribute_flow with the pressure
+// drops of (15.12), started from the flow shares of `start`. `core` holds the heat of the step and
+// the flow, inlet enthalpy and outlet pressure of its end. Errors as in distribute_flow; a channel
+// whose flow turns is flow_reversal.
+[[nodiscard]] std::expected<CoreFlowStep, ChannelError>
+advance_flow(const CoreChannels& core, const CoreFlowState& start, double step_s,
+             const FlowDistributionOptions& options = {},
+             const Parallelism& parallelism = Parallelism::serial());
+
 } // namespace nts::th

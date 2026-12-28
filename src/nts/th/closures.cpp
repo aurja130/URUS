@@ -100,8 +100,7 @@ ClosureResult thom_heat_flux(double pressure_pa, double wall_superheat_k) {
 }
 
 WallTemperature wall_temperature(const WallConditions& conditions) {
-    NTS_ASSERT(std::isfinite(conditions.heat_flux_w_per_m2) && conditions.heat_flux_w_per_m2 >= 0.0,
-               "wall heat flux must be non-negative and finite");
+    NTS_ASSERT(std::isfinite(conditions.heat_flux_w_per_m2), "wall heat flux must be finite");
     NTS_ASSERT(std::isfinite(conditions.bulk_temperature_k) &&
                    std::isfinite(conditions.saturation_temperature_k) &&
                    std::isfinite(conditions.pressure_pa),
@@ -128,7 +127,7 @@ WallTemperature wall_temperature(const WallConditions& conditions) {
     // itself: forming q''/(T_c − T_b) would divide by zero once q''/h_DB is below half an ulp of
     // T_b, a valid input.
     const double convective_wall_k = bulk_k + (heat_flux / convective.value);
-    if (convective_wall_k <= saturation_k) {
+    if ((convective_wall_k <= saturation_k) || (heat_flux < 0.0)) {
         result.wall_temperature_k = convective_wall_k;
         return result;
     }

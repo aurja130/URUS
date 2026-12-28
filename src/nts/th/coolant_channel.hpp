@@ -156,6 +156,37 @@ struct ChannelSolution {
 solve_channel(const ChannelDescription& description, const ChannelHeat& heat,
               const ChannelBoundary& boundary, const ChannelOptions& options = {});
 
+// One channel at one time (TM §15.5): what the next step starts from.
+struct ChannelTimeState {
+    std::vector<double> cell_enthalpy_j_per_kg;  // K, the mean of each cell
+    std::vector<double> cell_density_kg_per_m3;  // K
+    std::vector<double> edge_mass_flow_kg_per_s; // K + 1
+    // K + 1: the profile of the steady state, moved with the outlet pressure alone (TM §15.5).
+    std::vector<double> edge_pressure_pa;
+    double outlet_pressure_pa = 0.0;
+};
+
+// The steady state as the start of a transient, whose equations keep it (TM Eq. (15.11a)).
+[[nodiscard]] ChannelTimeState channel_time_state(const ChannelSolution& steady,
+                                                  const ChannelBoundary& boundary);
+
+struct ChannelStepSolution {
+    // At the end of the step: `edge_enthalpy_j_per_kg` holds h_in and what leaves each cell,
+    // `edge_pressure_pa` the pressures of the properties, `mass_flux_kg_per_m2_s` that of the
+    // inlet, and `pressure_drop_pa` TM Eq. (15.12) with both plenum losses and the inertia. No
+    // sweep is made; `inlet_pressure_pa` is the outlet's plus that drop.
+    ChannelSolution solution;
+    ChannelTimeState end;
+    double inertia_pa = 0.0; // Σ Δz_k (G_k^n − G_k^{n−1})/Δt, part of the drop
+};
+
+// One time step of the channel (TM Eqs. (15.10)–(15.12)): every cell's enthalpy by (15.11b), from
+// the inlet upward. `heat` is the heat of the step, W, and may be negative at the wall; `boundary`
+// is that of the end of the step. A flow that is not positive at some edge is flow_reversal.
+[[nodiscard]] std::expected<ChannelStepSolution, ChannelError>
+advance_channel(const ChannelDescription& description, const ChannelTimeState& start,
+                const ChannelHeat& heat, const ChannelBoundary& boundary, double step_s);
+
 // The coolant state at (p, h) as the channel cells take it (TM §15.3, (15.13)): liquid by
 // IAPWS-IF97, or the homogeneous two-phase mixture 1/ρ = x/ρ_g + (1 − x)/ρ_f at T_sat; a
 // state at or above h_g (dryout) or refused by the water properties is an error.
