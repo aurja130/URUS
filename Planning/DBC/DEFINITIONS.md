@@ -16,7 +16,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | energy group, group structure | The engine has exactly two energy groups (fast and thermal, every fission neutron born fast) and eight delayed-neutron groups. Any other structure is rejected. | O2, 2026-11-16; Vision §2.1, §5; TM §0.1 |
 | two-group nodal diffusion | Neutron diffusion in two energy groups, solved per node with node-average fluxes and face currents. | TM §3 |
 | delayed-neutron precursor | A fission product that emits a neutron after a delay; eight groups with fixed half-lives from 55.6 s to 0.195 s, abundances from the library. | TM §3.1, §7.5 |
-| effective delayed-neutron fraction | The delayed fraction weighted by neutron importance; about 3 % smaller than the physical fraction for a PWR. The single-assembly library tallies it (decided 2026-11-19); the present library holds the physical fraction. (2026-11-19; before: "The model gives the physical fraction, about 3 % larger for a PWR. **Open:** whether to tally the effective fractions into the library is deferred to the data generation plan.") | O5; TM §9.3 |
+| effective delayed-neutron fraction | The delayed fraction weighted by neutron importance; about 3 % smaller than the physical fraction for a PWR. As an edit of a transient (2026-12-28), the same for the whole core, weighted with the steady state's adjoint flux: the share of the fission source each delayed group carries (TM (9.4)). The single-assembly library tallies it (decided 2026-11-19); the present library holds the physical fraction. (2026-11-19; before: "The model gives the physical fraction, about 3 % larger for a PWR. **Open:** whether to tally the effective fractions into the library is deferred to the data generation plan.") | O5; TM §9.3 |
 | eigenvalue | The multiplication factor k_eff of the steady state and its fundamental-mode flux. | TM §4.4 |
 | Wielandt shift | A shift of the eigenvalue problem that speeds up the power iteration. | TM §4.4 |
 | CMFD | Coarse-mesh finite difference: the global problem in node-average fluxes, with face currents from finite differences plus a correction. | TM §4 |
@@ -73,6 +73,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | eigenvalue difference | The adjoint eigenvalue minus the forward one; zero in exact arithmetic, since the two are eigenvalues of transposed matrices; reported in every run with an adjoint, checked only by the benchmarks. | TM §9.1; Milestone 1 plan §3 1.7, 2026-11-30 |
 | reactivity | The departure from criticality, (k − 1)/k statically; dynamically the adjoint-weighted net production, split by cause. | TM §9.2 |
 | point kinetics | The single-node model of reactor kinetics with adjoint-weighted parameters; used here for edits and checks. | TM §9.3 |
+| amplitude | The core's fission source weighted with the adjoint flux of the steady state, relative to its value at the start: the one number point kinetics follows. Not the power, which weights every fission alike. | TM §9.3, (9.4)–(9.5) |
+| generation time | The mean time between a neutron's birth and the birth of the neutrons that follow from it, adjoint-weighted; written Λ. | TM §9.3, (9.4) |
 | xenon | Xenon-135 and its parent iodine-135, tracked per node. | TM §10; D3 |
 | samarium | Samarium-149 and its parent promethium-149, tracked per node. | TM §10; D3 |
 | equilibrium xenon and samarium | The xenon and samarium densities at which production equals loss at the present flux, re-evaluated during the steady-state iteration. | TM §10.2 |

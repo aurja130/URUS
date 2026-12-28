@@ -1405,7 +1405,7 @@ $$
 The causes are control rods, boron, Doppler temperature, moderator density (with the
 moderator temperature, §7.3), xenon and samarium, and the change of $\hat D$ (PARCS's "nodal
 leakage" component). $\rho_\text{NULL}$ is zero when $\boldsymbol\phi_0^*$ is the exact adjoint
-and is kept as a diagnostic. The sum in (9.3) equals $\rho$ exactly when the operator change
+and is kept as a diagnostic. $\hat D$ enters $\mathbf M$ by terms of its own (4.1), so its component has no cross term with the others. The sum in (9.3) equals $\rho$ exactly when the operator change
 is the sum of the single-cause changes, as PARCS Eq. (9.8) assumes. The cross terms of the
 table (7.2) make it a first-order statement here; the remainder is reported.
 
@@ -1434,6 +1434,19 @@ whose flux shape does not change must give the same power history from the spati
 and from point kinetics with (9.2) and (9.4) (PARCS §9.8.1, last paragraph before §9.8.2).
 Kobayashi derives nodal kinetics equations and their point-reactor limit from the transport
 equation; it is background for these definitions and is not used by the method.
+
+**The equivalence is exact for any shape [OURS, 2026-12-28].** Weighting the kinetics equations with
+$V\boldsymbol\phi_0^*$ and summing over nodes and groups gives, with the time-dependent (9.2) and (9.4) of the flux itself,
+
+$$
+\frac{d}{dt}\left(\Lambda F\right)=\left(\rho-\sum_k\beta_k^\text{eff}\right)F+\sum_k\lambda_k\tilde C_k,\qquad
+\frac{d\tilde C_k}{dt}=\beta_k^\text{eff}F-\lambda_k\tilde C_k,\qquad \tilde C_k=\sum_m V^m\phi_{0,1}^{*m}C_k^m ,
+\tag{9.5}
+$$
+
+where only $\lambda_k$ is taken the same in all nodes. A constant shape is not needed. The theta method without the exponential
+transform and the precursor formula (11.4) are linear in the flux and the sources, so the same holds step by step when no node's
+$\beta_k$ changes: a check of the time integration, the reactivity and the parameters at once. The *amplitude* reported is $F(t)/F(0)$.
 
 **A limit of the model.** With a single emission group, a delayed neutron and a prompt
 neutron born at the same place have the same importance. (9.4) then gives
