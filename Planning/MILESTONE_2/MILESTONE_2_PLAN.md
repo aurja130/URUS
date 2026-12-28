@@ -1266,14 +1266,18 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
       | Set | Runs | Settles | Cost |
       |---|---|---|---|
-      | R1 Quarter core filled with one assembly type: A16 and C31 at the reference state, C31 also cold and at hot full power | 4 | The reflector-face factor on the stepped edge, without this core's loading | 4 × 3 h on 32 threads [INFERENCE: a quarter of a full-core run] |
-      | R2 The three unrodded 3 × 3 groups of the rodded study at 0 ppm, 2,000 ppm, cold and hot full power | 12 | Whether the leakage slopes change with the state | 12 × 1 h on 16 threads |
-      | R3 The three groups with Ag-In-Cd rods at hot full power; at the reference state they exist | 3 | The same for rodded assemblies | 3 × 1 h on 16 threads |
-      | R4 3 × 3 groups with C31-06 and with C31-15 in the middle, unlike sides | 2 | The absorber term, outside the core | 2 × 1 h on 16 threads |
+      | R1 Quarter core filled with one assembly type: A16 and C31 at the reference state, C31 also cold and hot | 4 | The reflector-face factor on the stepped edge, without this core's loading | 4 × 7 h on 32 threads [INFERENCE from the full-core rate] |
+      | R2 The three unrodded 3 × 3 groups of the rodded study at 0 ppm, 2,000 ppm, cold and hot | 12 | Whether the leakage slopes change with the state | 12 × 1 h on 16 threads |
+      | R3 The three groups with Ag-In-Cd rods, hot; at the reference state they exist | 3 | The same for rodded assemblies | 3 × 1 h on 16 threads |
+      | R4 3 × 3 groups with C31-06 and with C31-15 in the middle, rodded assemblies opposite the absorbers | 2 | The absorber term, outside the core | 2 × 1 h on 16 threads |
       | R5 Two test cores never used for fitting: another loading of the same assemblies, and BEAVRS with bank D in; two seeds each | 4 | Whether the finished correction holds | 4 × 12 h on 32 threads |
       | R6 The two reflector-grid runs over the entropy limit, with a longer warm-up | 2 | Closes DM1.6's two failures | below 1 h |
 
-      R1, R4 and R5 need new model code, reviewed first. No burnup runs: the library holds fresh fuel only. R5 is judged once, with everything fixed before it is opened; its tolerance is to be frozen with the contract.
+      Cold: 294 K, 1.01 g/cm³, 975 ppm. Hot: fuel 1,200 K, water 600 K at 0.71187 g/cm³, 975 ppm; a point of the production grid, not a physical full-power state.
+      **Started 2026-12-28, 08:48 EST** on banyan (`/home/aurja/dm1-neighbours`, submodule `f57ae8f`; campaigns `quarter`, `neighbours`, `reflector-repeat`, `exam`):
+      R1 to R4 first with the ten long burnup runs paused, then those resumed beside R1 and R6, R5 after R1. Models reviewed; blocker: R1 had 6e7 active histories, too
+      few for a face factor to 0.3 %, now 3e8. **Only the other loading judges the reflector-face factor unseen**: BEAVRS with bank D in has the edge of the core the factor was
+      chosen on. No burnup runs in this list: the library holds fresh fuel only. R5 is judged once, with everything fixed before it is opened; its tolerance is to be frozen with the contract.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
