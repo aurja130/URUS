@@ -396,6 +396,12 @@ int run_urus(int argc, char** argv) {
                      adjoint.convergence.converged, adjoint.convergence.outer_iterations,
                      adjoint.convergence.eigenvalue_change);
         print_bracket("adjoint ", adjoint.convergence);
+        if (adjoint.convergence.non_positive_flux_entries > 0) {
+            std::println("adjoint non-positive entries in nodes with fission = {}, smallest over "
+                         "largest adjoint flux = {:.3e}",
+                         adjoint.convergence.non_positive_fission_entries,
+                         adjoint.convergence.smallest_flux_ratio);
+        }
     }
     return static_cast<int>(record.classification.exit_status);
 }

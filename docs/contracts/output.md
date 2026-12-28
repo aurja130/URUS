@@ -273,7 +273,9 @@ nodal mesh (problem input contract §3):
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
 `residual` is ‖Mᵀw − λFᵀw‖₂ / ‖λFᵀw‖₂), δ_L∞ taken over both group rows of Fᵀw at nodes with
 fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss_faces` and
-`coupling_correction_change` 0 (D̂ is frozen); the three poison datasets are not repeated there.
+`coupling_correction_change` 0 (D̂ is frozen); the three poison datasets are not repeated there. It holds besides `non_positive_fission_entries` (integer), those of
+`non_positive_flux_entries` that lie in nodes with fission: only these make the adjoint invalid, and `<n>` of the reason counts them (TM §4.7); and `smallest_flux_ratio` (float64, `1`),
+the smallest entry of the adjoint flux over the largest, negative when any is.
 
 **`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
 coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the
@@ -417,3 +419,4 @@ removed member) needs a new format version.
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |
 | 2026-12-27 | Additive, format version 3 kept, before 3.2 was delivered: `largest_nodal_power_change` in `run_record/transient_convergence/`, and the acceptance of a step with nodal updates (§6). |
 | 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |
+| 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |

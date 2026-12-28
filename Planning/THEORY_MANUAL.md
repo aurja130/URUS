@@ -577,6 +577,10 @@ adjoint itself can be negative where coupling corrections break the sign pattern
 matrix, which conventional CMFD cannot prevent (T. Oh and Y. Kim, *Front. Energy Res.* 10,
 873731, 2022), so that failure carries its own reason.
 
+**Adjoint in nodes without fission** (the Captain, 2026-12-28). A converged adjoint is valid when it is positive in every node with fission. Coupling corrections at the faces of
+reflector nodes much wider than the diffusion length can make its thermal group negative there; it is still the exact adjoint of its operator, and what it weights with it is right,
+but the single value in such a node has no meaning. These entries are counted and reported with the smallest value over the largest. The forward flux must be positive everywhere.
+
 ## 5. Two-node kernels
 
 The two-node problem takes the node-average fluxes, the eigenvalue and the leakages of the

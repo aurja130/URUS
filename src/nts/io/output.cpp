@@ -928,6 +928,11 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     if (record.adjoint_convergence) {
         // The adjoint solve does no nodal update: its coupling corrections are frozen (§6).
         write_convergence(group, "adjoint_convergence", *record.adjoint_convergence, 0.0);
+        const H5::Group adjoint = group.openGroup("adjoint_convergence");
+        write_scalar_int(adjoint, "non_positive_fission_entries",
+                         record.adjoint_convergence->non_positive_fission_entries);
+        write_scalar_double(adjoint, "smallest_flux_ratio",
+                            record.adjoint_convergence->smallest_flux_ratio, dimensionless_units);
     }
     if (thermal_hydraulics) {
         write_coupled_convergence(group, record.convergence, thermal_hydraulics->state);
@@ -1025,16 +1030,16 @@ RunClassification classify_run(const ConvergenceState& convergence,
                                           "outer iteration {}",
                                           adjoint.outer_iterations)};
         }
-        if (adjoint.non_positive_flux_entries > 0) {
+        if (adjoint.non_positive_fission_entries > 0) {
             return {.exit_status = ExitStatus::not_converged,
                     .valid = false,
                     .reason = adjoint.m_matrix
                                   ? std::format("not the fundamental mode: {} non-positive "
                                                 "adjoint flux entries",
-                                                adjoint.non_positive_flux_entries)
+                                                adjoint.non_positive_fission_entries)
                                   : std::format("non-positive nodal adjoint: {} non-positive "
                                                 "adjoint flux entries",
-                                                adjoint.non_positive_flux_entries)};
+                                                adjoint.non_positive_fission_entries)};
         }
     }
     std::size_t clamps = 0;

@@ -73,6 +73,10 @@ struct ConvergenceState {
     // TM §4.7, fundamental-mode check: entries of the returned flux (both groups, every node)
     // that are not positive (≤ 0 or not finite).
     std::int64_t non_positive_flux_entries = 0;
+    // Of an adjoint solve only (solve_adjoint, TM §9.1): those of them in nodes with fission, and
+    // the smallest entry over the largest.
+    std::int64_t non_positive_fission_entries = 0;
+    double smallest_flux_ratio = 0.0;
     // TM §6.3: boron steps run by the hook and the last one (zero when none).
     std::int64_t boron_steps = 0;
     BoronStepRecord boron_step;

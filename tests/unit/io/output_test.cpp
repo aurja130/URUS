@@ -557,6 +557,10 @@ Members contract_members(bool with_adjoint, bool feedback,
     }
     if (with_adjoint) {
         add_convergence_members(table, "/run_record/adjoint_convergence");
+        add_member(table, "/run_record/adjoint_convergence/non_positive_fission_entries", "dataset",
+                   "int64");
+        add_member(table, "/run_record/adjoint_convergence/smallest_flux_ratio", "dataset",
+                   "float64", {}, "1");
     }
 
     add_member(table, "/run_record/table_clamps", "group", "");
@@ -1122,9 +1126,12 @@ TEST(RunRecord, AdjointPositivityStopIsNamedWithItsIteration) {
 TEST(RunRecord, NonPositiveAdjointFluxReasonFollowsTheMMatrixTest) {
     std::optional<nts::ConvergenceState> adjoint = converged_state();
     adjoint->m_matrix = true;
-    adjoint->non_positive_flux_entries = 3;
+    adjoint->non_positive_flux_entries = 1344;
     nts::RunClassification result =
         nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
+    EXPECT_EQ(result.exit_status, nts::ExitStatus::valid); // none in a node with fission
+    adjoint->non_positive_fission_entries = 3;
+    result = nts::classify_run(converged_state(), adjoint, 500, nts::ClampCounts{});
     EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
     EXPECT_EQ(result.reason, "not the fundamental mode: 3 non-positive adjoint flux entries");
 
