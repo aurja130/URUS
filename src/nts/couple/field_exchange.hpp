@@ -121,6 +121,37 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
                          std::span<const double> node_power_w,
                          const ThermalHydraulicState* previous, const Parallelism& parallelism);
 
+// What the thermal hydraulics of a time step start from (TM §14.5, §15.5).
+struct ThermalTimeState {
+    th::CoreFlowState flow;
+    std::vector<std::vector<double>> ring_temperatures_k; // per node, empty at reflector nodes
+};
+[[nodiscard]] ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& layout,
+                                                  const ThermalHydraulicState& steady);
+
+struct ThermalStep {
+    ThermalHydraulicState state; // at the end of the step; its powers are the step means
+    ThermalTimeState end;
+    double heat_to_coolant_w = 0.0;    // mean over the step: wall heat released and direct heat
+    double fuel_energy_change_j = 0.0; // of all rods
+    double outflow_w = 0.0; // of enthalpy from the channels and the bypass, less the inflow
+};
+
+// Σ ρ̄ h̄ V of the coolant in the channels and the bypass, J.
+[[nodiscard]] double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state);
+
+// One pass of TM §18.3 step 5.1 from `start`: every rod over the step, fully implicit, with its
+// share of `mean_power_w` (TM Eq. (18.1), W per node) and the coolant of `previous`, the end of the
+// step in the last pass; then, with `advance_coolant`, every channel with the wall heat its rods
+// release and the direct heat; without it the coolant stays that of `previous` and `start`. Core
+// flow, inlet temperature and pressure are those of the problem. Preconditions and thread count as
+// solve_thermal_hydraulics.
+[[nodiscard]] std::expected<ThermalStep, ThermalHydraulicFailure>
+advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
+                           const ThermalTimeState& start, const ThermalHydraulicState& previous,
+                           std::span<const double> mean_power_w, double step_s,
+                           bool advance_coolant, const Parallelism& parallelism);
+
 // The initial node powers of TM §18.2 step 1, W per node, summing to the thermal power, 0 at
 // reflector nodes. flat: P ∝ V^m over the heated nodes. cosine: P ∝ V^m (1/h_k) ∫ cos(π (z −
 // z_mid)/H) dz over the node's height, H the heated length and z_mid its centre.

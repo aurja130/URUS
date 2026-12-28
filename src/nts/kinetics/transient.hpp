@@ -17,11 +17,54 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace nts::kinetics {
+
+// The thermal side of a level of a transient with feedback (output contract §5c).
+struct ThermalLevel {
+    double thermal_power_w = 0.0;   // q_T of TM Eq. (12.1)
+    double coolant_heat_w = 0.0;    // into the coolant, mean over the step
+    double coolant_outflow_w = 0.0; // out of the core with the coolant, mean over the step
+    // Stored energies against the steady state.
+    double fuel_energy_j = 0.0;
+    double coolant_energy_j = 0.0;
+    double decay_energy_j = 0.0;
+    double energy_defect = 0.0;         // of the step, over its fission energy at the steady power
+    double doppler_temperature_k = 0.0; // the largest
+    double fuel_centre_temperature_k = 0.0; // the largest
+};
+
+// The node states a step reaches, as a function of the node powers at its end (TM §18.3 step 5.1).
+// Every proposal starts again from the committed state. `power_w` is the fission power of each node
+// of the input at the end of the step; an error is the message of the sub-solve that failed.
+class StepFeedback {
+public:
+    StepFeedback() = default;
+    StepFeedback(const StepFeedback&) = delete;
+    StepFeedback& operator=(const StepFeedback&) = delete;
+    StepFeedback(StepFeedback&&) = delete;
+    StepFeedback& operator=(StepFeedback&&) = delete;
+    virtual ~StepFeedback() = default;
+
+    // One pass. The span holds until the next call.
+    [[nodiscard]] virtual std::expected<std::span<const NodeState>, std::string>
+    propose(std::span<const double> power_w, double step_s) = 0;
+    // Advances the step with its final powers, so that its energy balances, and commits it. After
+    // an error nothing is committed.
+    [[nodiscard]] virtual std::expected<void, std::string> finish(std::span<const double> power_w,
+                                                                  double step_s) = 0;
+    // Drops the proposals of a step that is not accepted.
+    virtual void reject() = 0;
+
+    // Of the committed state.
+    [[nodiscard]] virtual std::span<const NodeState> node_states() const = 0;
+    [[nodiscard]] virtual ThermalLevel level() const = 0;
+};
 
 // The adjoint-weighted edits of one level (output contract §5c).
 struct AdjointEdits {
@@ -43,6 +86,10 @@ struct TransientLevel {
     std::int64_t clamped_nodes = 0; // node-axis clamps at the node states of this level
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
+    std::int64_t coupled_passes = 0;       // of the step; 0 without feedback
+    double pass_power_change = 0.0;        // the largest relative one of a node, last pass
+    double pass_state_change = 0.0;        // of T_D and rho_m
+    std::optional<ThermalLevel> thermal;   // with feedback
     // Present in every entry or in none: with a converged adjoint of the steady state.
     std::optional<AdjointEdits> edits;
 };
@@ -50,8 +97,9 @@ struct TransientLevel {
 // The fields at a requested time, per node of the input (problem input contract §3).
 struct TransientFields {
     double time_s = 0.0;
-    std::vector<double> power_w; // per node
-    std::vector<double> flux;    // unknown_index layout, cm^-2 s^-1
+    std::vector<double> power_w;        // per node
+    std::vector<double> flux;           // unknown_index layout, cm^-2 s^-1
+    std::vector<NodeState> node_states; // with feedback, else empty
 };
 
 struct Transient {
@@ -61,6 +109,8 @@ struct Transient {
     // The step that was not accepted and the time it would have ended at; 0 when converged.
     std::int64_t failed_step = 0;
     double failed_time_s = 0.0;
+    std::string failure;             // the message of the sub-solve that failed, else empty
+    std::int64_t rejected_steps = 0; // taken again in halves (TM §18.5)
     std::int64_t non_positive_flux_steps = 0; // accepted steps with a flux entry <= 0
     // Over the nodal updates of the accepted steps (output contract §6).
     std::int64_t skipped_face_updates = 0;
@@ -84,13 +134,22 @@ struct Transient {
 // A step ends the transient, not converged, and nothing of it is kept: when its residual stays
 // above the tolerance after step_iteration_limit iterations of one solve, when its node powers
 // still change after nodal_update_limit updates, or when a flux entry is not finite. Bit-for-bit
-// the same for every thread count. Preconditions: problem.input.transient is set, feedback is 0;
+// the same for every thread count.
+// With `feedback` every step is iterated (TM §18.3 step 5): node states from the powers of the last
+// pass, cross sections and the step from its start, until powers, T_D and ρ_m change by at most
+// coupled_tolerance; then feedback->finish. A failed sub-solve or coupled_pass_limit passes: not
+// accepted. With step_control a step that is not accepted, changes the core power by more than
+// step_power_change_limit or meets the exponent limit is taken again in halves, from the same
+// state, bit for bit as if the schedule had asked for the smaller step; after step_halving_limit
+// halvings a step that converged is accepted whatever its size. Preconditions:
+// problem.input.transient is set, feedback is given exactly with the setting;
 // steady.convergence.converged, with coupling_corrections and kernel_history exactly with a nodal
 // kernel; node_states holds one state per node, those the steady state was solved at; poisons is
 // present exactly when the poison option is not none.
 [[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,
-                                        const Parallelism& parallelism);
+                                        const Parallelism& parallelism,
+                                        StepFeedback* feedback = nullptr);
 
 } // namespace nts::kinetics

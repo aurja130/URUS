@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/couple/coupled_step.hpp"
+
+#include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/couple/decay_heat.hpp"
+#include "nts/couple/field_exchange.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
+#include "nts/xs/cross_section_model.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nts::couple {
+namespace {
+
+double sum_of(std::span<const double> values) {
+    double sum = 0.0;
+    for (const double value : values) {
+        sum += value;
+    }
+    return sum;
+}
+
+// Sets the largest temperatures of the core.
+void set_largest(const ThermalHydraulicState& state, kinetics::ThermalLevel& level) {
+    level.doppler_temperature_k = 0.0;
+    level.fuel_centre_temperature_k = 0.0;
+    for (std::size_t node = 0; node < state.node_states.size(); ++node) {
+        if (std::isfinite(state.centreline_temperature_k[node])) {
+            level.doppler_temperature_k = std::max(level.doppler_temperature_k,
+                                                   state.node_states[node].doppler_temperature_k);
+            level.fuel_centre_temperature_k =
+                std::max(level.fuel_centre_temperature_k, state.centreline_temperature_k[node]);
+        }
+    }
+}
+
+const TransientOptions& options_of(const Problem& problem) {
+    NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
+    return *problem.input.transient;
+}
+
+} // namespace
+
+ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layout,
+                                 const ThermalHydraulicState& steady, std::vector<double> power_w,
+                                 const Parallelism& parallelism)
+    : problem_(&problem), layout_(&layout), parallelism_(&parallelism),
+      boron_ppm_(steady.node_states.front().boron_ppm),
+      start_(thermal_time_state(problem, layout, steady)), committed_(steady),
+      power_w_(std::move(power_w)), steady_power_w_(sum_of(power_w_)),
+      coolant_start_j_(coolant_energy_j(layout, start_)), last_(steady) {
+    if (options_of(problem).decay_heat) {
+        NTS_ASSERT(problem.library.decay_heat.has_value(), "the library has decay-heat groups");
+        decay_constant_ = problem.library.decay_heat->decay_constant;
+    }
+    const std::size_t groups = decay_constant_.size();
+    decay_fraction_.assign(power_w_.size() * groups, 0.0);
+    decay_j_.assign(power_w_.size() * groups, 0.0);
+    if (groups > 0) {
+        const ReactorDescription& reactor = problem.input.reactor;
+        for (std::size_t node = 0; node < power_w_.size(); ++node) {
+            if (layout.nodes[node].role != NodeRole::heated) {
+                continue;
+            }
+            const BoundComposition& bound = problem.compositions[static_cast<std::size_t>(
+                reactor.composition_map[reactor.node_positions[node]])];
+            const std::vector<double> fraction = interpolate_quantity(
+                problem.library.composition_sets[bound.set], Quantity::decay_heat_fraction,
+                bound.composition, steady.node_states[node]);
+            NTS_ASSERT(fraction.size() == groups, "a heated node has decay-heat fractions");
+            std::ranges::copy(fraction,
+                              decay_fraction_.begin() + static_cast<std::ptrdiff_t>(node * groups));
+            set_equilibrium_decay_energy(fraction, decay_constant_, power_w_[node],
+                                         std::span(decay_j_).subspan(node * groups, groups));
+        }
+    }
+    level_.thermal_power_w = steady_power_w_;
+    level_.coolant_heat_w = steady.node_power_w;
+    level_.coolant_outflow_w = steady.coolant_heat_w;
+    set_largest(steady, level_);
+}
+
+std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const double> power_w,
+                                                                 double step_s,
+                                                                 bool advance_coolant,
+                                                                 Decay& decay) const {
+    const std::size_t groups = decay_constant_.size();
+    std::vector<double> mean_w(power_w.size());
+    decay = {.energy_j = decay_j_, .change_j = 0.0};
+    const DecayHeatStep decay_step(decay_constant_, step_s);
+    for (std::size_t node = 0; node < mean_w.size(); ++node) {
+        // TM Eq. (18.1); without groups the mean of the two fission powers.
+        mean_w[node] = decay_step.advance(std::span(decay_fraction_).subspan(node * groups, groups),
+                                          power_w_[node], power_w[node],
+                                          std::span(decay.energy_j).subspan(node * groups, groups));
+        decay.change_j += ((0.5 * (power_w_[node] + power_w[node])) - mean_w[node]) * step_s;
+    }
+    std::expected<ThermalStep, ThermalHydraulicFailure> step = advance_thermal_hydraulics(
+        *problem_, *layout_, start_, last_, mean_w, step_s, advance_coolant, *parallelism_);
+    if (!step) {
+        return std::unexpected(std::move(step.error().message));
+    }
+    for (NodeState& state : step->state.node_states) {
+        state.boron_ppm = boron_ppm_; // that of the steady state, a boron search included
+    }
+    return std::move(*step);
+}
+
+std::expected<std::span<const NodeState>, std::string>
+ThermalFeedback::propose(std::span<const double> power_w, double step_s) {
+    Decay decay;
+    std::expected<ThermalStep, std::string> step =
+        advance(power_w, step_s,
+                options_of(*problem_).coupling_sequence == CouplingSequence::converged, decay);
+    if (!step) {
+        return std::unexpected(std::move(step.error()));
+    }
+    last_ = std::move(step->state);
+    return std::span<const NodeState>(last_.node_states);
+}
+
+std::expected<void, std::string> ThermalFeedback::finish(std::span<const double> power_w,
+                                                         double step_s) {
+    Decay decay;
+    std::expected<ThermalStep, std::string> step = advance(power_w, step_s, true, decay);
+    if (!step) {
+        return std::unexpected(std::move(step.error()));
+    }
+    const double coolant_before_j = level_.coolant_energy_j;
+    const double fission_j = 0.5 * (sum_of(power_w_) + sum_of(power_w)) * step_s;
+    level_.coolant_heat_w = step->heat_to_coolant_w;
+    level_.coolant_outflow_w = step->outflow_w;
+    level_.fuel_energy_j += step->fuel_energy_change_j;
+    level_.coolant_energy_j = coolant_energy_j(*layout_, step->end) - coolant_start_j_;
+    level_.decay_energy_j += decay.change_j;
+    level_.energy_defect = (fission_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
+                            (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
+                           (steady_power_w_ * step_s);
+    level_.thermal_power_w = 0.0;
+    const std::size_t groups = decay_constant_.size();
+    for (std::size_t node = 0; node < power_w.size(); ++node) {
+        level_.thermal_power_w += thermal_power_w(
+            std::span(decay_fraction_).subspan(node * groups, groups), decay_constant_,
+            std::span(decay.energy_j).subspan(node * groups, groups), power_w[node]);
+    }
+    set_largest(step->state, level_);
+    start_ = std::move(step->end);
+    committed_ = std::move(step->state);
+    last_ = committed_;
+    power_w_.assign(power_w.begin(), power_w.end());
+    decay_j_ = std::move(decay.energy_j);
+    return {};
+}
+
+void ThermalFeedback::reject() {
+    last_ = committed_;
+}
+
+} // namespace nts::couple

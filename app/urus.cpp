@@ -10,6 +10,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
 #include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/coupled_step.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/stated_steady_state.hpp"
@@ -285,8 +286,14 @@ int run_urus(int argc, char** argv) {
     const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
     std::optional<nts::kinetics::Transient> transient;
     if (problem.input.transient && forward->state.convergence.converged) {
-        transient = nts::kinetics::solve_transient(problem, forward->state, node_states,
-                                                   forward->poisons, parallelism);
+        std::optional<nts::couple::ThermalFeedback> feedback;
+        if (forward->thermal_hydraulics) {
+            feedback.emplace(problem, forward->layout, *forward->thermal_hydraulics,
+                             forward->state.power_w, parallelism);
+        }
+        transient =
+            nts::kinetics::solve_transient(problem, forward->state, node_states, forward->poisons,
+                                           parallelism, feedback ? &*feedback : nullptr);
     }
     const double solve_wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
@@ -376,6 +383,9 @@ int run_urus(int argc, char** argv) {
                      "largest residual = {:.3e}",
                      transient->converged, transient->history.size() - 1, last.time_s, last.power_w,
                      largest_residual);
+        if (last.thermal && !problem.input.transient->decay_heat) {
+            std::println("decay heat off: the thermal power is the fission power");
+        }
     }
     if (forward->thermal_hydraulics.has_value()) { // present exactly with feedback 1
         const nts::ConvergenceState& convergence = state.convergence;

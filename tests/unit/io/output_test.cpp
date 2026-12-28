@@ -1918,6 +1918,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .linear_iterations = 12,
                             .nodal_updates = 2,
                             .rod_bank_position = {},
+                            .thermal = std::nullopt,
                             .edits = std::nullopt};
     transient.history[2] = {.time_s = 0.75,
                             .power_w = 1.2e6,
@@ -1927,11 +1928,13 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .linear_iterations = 10,
                             .nodal_updates = 1,
                             .rod_bank_position = {},
+                            .thermal = std::nullopt,
                             .edits = std::nullopt};
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 0.75,
                                        .power_w = std::vector<double>(reactor.node_count(), 2.0e6),
-                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.5)});
+                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.5),
+                                       .node_states = {}});
     const std::vector<double> ratios{1.0, 1.0};
     const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
     record.classification = nts::classify_run_with_transient(record.classification, transient);

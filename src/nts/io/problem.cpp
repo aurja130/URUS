@@ -110,6 +110,16 @@ std::string_view kernel_choice_name(KernelChoice kernel) {
     std::unreachable();
 }
 
+std::string_view coupling_sequence_name(CouplingSequence sequence) {
+    switch (sequence) {
+    case CouplingSequence::converged:
+        return "converged";
+    case CouplingSequence::parcs:
+        return "parcs";
+    }
+    std::unreachable();
+}
+
 std::string_view delayed_fractions_name(DelayedFractions fractions) {
     switch (fractions) {
     case DelayedFractions::effective:

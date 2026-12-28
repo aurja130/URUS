@@ -318,6 +318,20 @@ void count_clamps(const StateClamps& clamps, ClampCounts& totals) {
 
 } // namespace
 
+std::vector<double> interpolate_quantity(const CompositionSet& set, Quantity quantity,
+                                         std::size_t composition, const NodeState& state) {
+    const QuantityTable* table = set.find(quantity);
+    if (table == nullptr) {
+        return {};
+    }
+    const auto [corners, clamps] = state_corners(set, state);
+    std::vector<double> values(table->components);
+    for (std::size_t component = 0; component < values.size(); ++component) {
+        values[component] = combine(set, quantity, composition, component, corners);
+    }
+    return values;
+}
+
 InterpolatedComposition interpolate_composition(const CompositionSet& set, std::size_t composition,
                                                 const NodeState& state) {
     return interpolate_composition(set, composition, state, PoisonOption::none);

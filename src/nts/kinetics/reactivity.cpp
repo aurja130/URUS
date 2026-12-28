@@ -119,6 +119,8 @@ Reactivity reactivity(const Eigen::VectorXd& weight, const ReactivityOperators& 
         return Reactivity{.total = undefined,
                           .rods = undefined,
                           .boron = undefined,
+                          .doppler = undefined,
+                          .moderator = undefined,
                           .coupling_corrections = undefined,
                           .initial_operator = undefined,
                           .remainder = undefined};
@@ -135,9 +137,11 @@ Reactivity reactivity(const Eigen::VectorXd& weight, const ReactivityOperators& 
     };
     result.rods = cause(operators.rods);
     result.boron = cause(operators.boron);
+    result.doppler = cause(operators.doppler);
+    result.moderator = cause(operators.moderator);
     result.coupling_corrections = cause(operators.coupling_corrections);
     result.remainder = result.total - result.rods - result.boron - result.coupling_corrections -
-                       result.initial_operator;
+                       result.initial_operator - (result.doppler + result.moderator);
     return result;
 }
 

@@ -254,6 +254,10 @@ the energy account of every step; a library without decay-heat data runs with de
 - *Step control.* A step between two time levels is cut in halves, never moved off the levels; a rejected step leaves no trace in the committed state.
 - *Failure.* A step whose sub-solve fails ends the transient as one that does not converge: the steps before it are written, with the message.
 
+**Changed after the freeze** (2026-12-28, while it was built): (a) an accepted step is advanced once more, rods and coolant, with its final powers before it is committed; else the energy account is off by the pass
+tolerance. (b) The Doppler and moderator parts of the reactivity, promised in 3.3 for this sub-milestone and forgotten in the freeze. (c) With the step control, a step that converged is accepted after the last halving
+even if it changes the power by more than the limit: a jump of a rod does so at any step size.
+
 **Prototype, 2026-12-28** (`build/interim/coupled36.py`, `coupled36ramp.py`, `null1000.py`; unreviewed; no decay heat): BEAVRS at full power on the interim library, xenon held, one node per assembly, so no result about BEAVRS.
 Null transient, 1,000 steps of 0.05 s: core power within 9e-13. Boron +20 ppm in 1 s, power at 4 s 0.795 of the start; pass tolerance 1e-6; against steps of 0.0125 s:
 

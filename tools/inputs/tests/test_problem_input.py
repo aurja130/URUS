@@ -1482,6 +1482,14 @@ def _transient_options() -> pi.TransientOptions:
         nodal_update_tolerance=1e-6,
         nodal_update_limit=20,
         delayed_fractions=pi.DelayedFractions.PHYSICAL,
+        coupled_tolerance=1e-5,
+        coupled_pass_limit=20,
+        coupling_sequence=pi.CouplingSequence.PARCS,
+        decay_heat=False,
+        step_control=True,
+        step_power_change_limit=0.05,
+        step_halving_limit=0,
+        step_easy_count=2,
     )
 
 
@@ -1520,6 +1528,16 @@ TRANSIENT_OPTION_CASES: list[tuple[str, object]] = [
     ("nodal_update_limit", 3),
     ("delayed_fractions", pi.DelayedFractions.EFFECTIVE),
     ("delayed_fractions", pi.DelayedFractions.PHYSICAL),
+    ("coupled_tolerance", 1e-6),
+    ("coupled_pass_limit", 5),
+    ("coupling_sequence", pi.CouplingSequence.CONVERGED),
+    ("coupling_sequence", pi.CouplingSequence.PARCS),
+    ("decay_heat", True),
+    ("decay_heat", False),
+    ("step_control", True),
+    ("step_power_change_limit", 0.2),
+    ("step_halving_limit", 30),
+    ("step_easy_count", 1),
 ]
 
 SCHEDULE_CASES: list[pi.Schedules] = [

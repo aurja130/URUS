@@ -3027,7 +3027,7 @@ the PARCS sequence kept as an option (end of this section).
    5. compare with the previous iterate: largest relative change of node power, of $T_D$
       (PARCS Eq. (10.10)) and of $\rho_m$, and the residual (11.9) evaluated with the
       current matrix. Leave the loop when all are below their tolerances.
-6. Accept the step: commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
+6. Accept the step: advance fuel rods and coolant once more from $t_{n-1}$ with the final powers [OURS], so that the energy handed over is that of the step; commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
    the stored fission sources, and the xenon and samarium densities.
 
 Every pass of step 5.1 starts again from the state at $t_{n-1}$; the thermal-hydraulic

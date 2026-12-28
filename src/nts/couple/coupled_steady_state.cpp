@@ -320,6 +320,10 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w,
                                              initial_system, std::move(eigen), parallelism);
     steady.neighbour_states = neighbours.states();
+    if (options.kernel != KernelChoice::finite_difference) { // what a transient starts from
+        steady.coupling_corrections = std::move(coupling.d_hat);
+        steady.kernel_history = std::move(kernel_history);
+    }
     std::optional<CriticalBoronResult> boron_search;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

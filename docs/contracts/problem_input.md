@@ -469,7 +469,7 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | `decay_heat` | — | integer | 0 or 1; 1 needs the library's `/decay_heat` and `decay_heat_fraction` in every set of a heated node | 1 when the library has them, else 0 | [OURS] |
 | `step_control` | — | integer | 0, or 1: steps are halved and doubled by TM §18.5; also with `feedback` 0 | 0 | milestone 3 plan, Proposal 4 |
 | `step_power_change_limit` | the largest relative change of the core power over a step, with `step_control` | float64 | finite, > 0 | 0.1 | [OURS] |
-| `step_halving_limit` | halvings of a step of the schedule, with `step_control` | integer | 0 to 30 | 10 | [OURS] |
+| `step_halving_limit` | halvings of a step of the schedule, with `step_control`; a step cut that often is accepted when it converges | integer | 0 to 30 | 10 | [OURS] |
 | `step_easy_count` | successive steps of at most half the power change limit after which the step is doubled, up to that of the schedule | integer | ≥ 1 | 3 | [OURS] |
 
 

@@ -104,6 +104,12 @@ interpolate_composition(const CompositionSet& set, std::size_t composition, cons
                                                               const NodeState& state,
                                                               PoisonOption poisons);
 
+// TM Eq. (7.2) for a quantity with any number of components, one value per component; none when the
+// set lacks it.
+[[nodiscard]] std::vector<double> interpolate_quantity(const CompositionSet& set, Quantity quantity,
+                                                       std::size_t composition,
+                                                       const NodeState& state);
+
 // Clamp totals: [StateAxis][0] below, [StateAxis][1] above, counted over nodes.
 using ClampCounts = std::array<std::array<std::size_t, 2>, state_axis_count>;
 

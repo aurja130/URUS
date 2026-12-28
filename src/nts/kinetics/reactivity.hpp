@@ -52,6 +52,8 @@ struct ReactivityOperators {
     const CmfdSystem* initial = nullptr; // never null
     const CmfdSystem* rods = nullptr;
     const CmfdSystem* boron = nullptr;
+    const CmfdSystem* doppler = nullptr;   // T_D
+    const CmfdSystem* moderator = nullptr; // T_m and rho_m
     const CmfdSystem* coupling_corrections = nullptr;
 };
 
@@ -59,9 +61,11 @@ struct Reactivity {
     double total = 0.0;                // ρ, TM Eq. (9.2)
     double rods = 0.0;                 // ρ_X of TM Eq. (9.3) ...
     double boron = 0.0;                //
+    double doppler = 0.0;              //
+    double moderator = 0.0;            //
     double coupling_corrections = 0.0; // ... of D̂
     double initial_operator = 0.0;     // ρ_NULL
-    double remainder = 0.0;            // total − the four above
+    double remainder = 0.0;            // total − the six above
 };
 
 // `weighted_fission_source` is F of the same flux with the current cross sections; every part is

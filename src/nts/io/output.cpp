@@ -46,6 +46,7 @@ namespace {
 // Output contract §1, §5, §6: the units, exactly as tabled.
 constexpr std::string_view flux_units = "cm^-2 s^-1";
 constexpr std::string_view power_units = "W";
+constexpr std::string_view energy_units = "J";
 constexpr std::string_view power_density_units = "W cm^-3";
 constexpr std::string_view dimensionless_units = "1";
 constexpr std::string_view time_units = "s";
@@ -718,6 +719,8 @@ void write_adjoint_edits(const H5::Group& history_group,
     std::vector<double> corrections;
     std::vector<double> initial;
     std::vector<double> remainder;
+    std::vector<double> doppler;
+    std::vector<double> moderator;
     std::vector<double> delayed;
     std::vector<double> generation;
     std::vector<double> amplitude;
@@ -730,6 +733,8 @@ void write_adjoint_edits(const H5::Group& history_group,
         corrections.push_back(rho.coupling_corrections);
         initial.push_back(rho.initial_operator);
         remainder.push_back(rho.remainder);
+        doppler.push_back(rho.doppler);
+        moderator.push_back(rho.moderator);
         const kinetics::PointKineticsParameters& parameters = level.edits->point_kinetics;
         delayed.insert(delayed.end(), parameters.delayed_fraction.begin(),
                        parameters.delayed_fraction.end());
@@ -745,11 +750,52 @@ void write_adjoint_edits(const H5::Group& history_group,
     write_double_array(reactivity, "coupling_corrections", corrections, dims, dimensionless_units);
     write_double_array(reactivity, "initial_operator", initial, dims, dimensionless_units);
     write_double_array(reactivity, "remainder", remainder, dims, dimensionless_units);
+    if (history.front().thermal) {
+        write_double_array(reactivity, "doppler", doppler, dims, dimensionless_units);
+        write_double_array(reactivity, "moderator", moderator, dims, dimensionless_units);
+    }
     const H5::Group point_kinetics = history_group.createGroup("point_kinetics");
     write_double_array(point_kinetics, "effective_delayed_fraction", delayed,
                        {levels, static_cast<hsize_t>(delayed_group_count)}, dimensionless_units);
     write_double_array(point_kinetics, "generation_time", generation, dims, time_units);
     write_double_array(point_kinetics, "amplitude", amplitude, dims, dimensionless_units);
+}
+
+// Output contract §5c: the passes and the thermal side of every level, with feedback.
+void write_thermal_history(const H5::Group& group,
+                           std::span<const kinetics::TransientLevel> history) {
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
+    std::vector<std::int64_t> passes;
+    std::vector<double> power_change;
+    std::vector<double> state_change;
+    for (const kinetics::TransientLevel& level : history) {
+        NTS_ASSERT(level.thermal.has_value(), "write_thermal_history: a level has no thermal side");
+        passes.push_back(level.coupled_passes);
+        power_change.push_back(level.pass_power_change);
+        state_change.push_back(level.pass_state_change);
+    }
+    write_int_array(group, "coupled_passes", passes, dims);
+    write_double_array(group, "pass_power_change", power_change, dims, dimensionless_units);
+    write_double_array(group, "pass_state_change", state_change, dims, dimensionless_units);
+    const auto write = [&](const std::string& name, double kinetics::ThermalLevel::* member,
+                           std::string_view units) {
+        std::vector<double> values;
+        values.reserve(history.size());
+        for (const kinetics::TransientLevel& level : history) {
+            values.push_back((*level.thermal).*member);
+        }
+        write_double_array(group, name, values, dims, units);
+    };
+    using Level = kinetics::ThermalLevel;
+    write("thermal_power", &Level::thermal_power_w, power_units);
+    write("coolant_heat", &Level::coolant_heat_w, power_units);
+    write("coolant_outflow", &Level::coolant_outflow_w, power_units);
+    write("fuel_energy", &Level::fuel_energy_j, energy_units);
+    write("coolant_energy", &Level::coolant_energy_j, energy_units);
+    write("decay_energy", &Level::decay_energy_j, energy_units);
+    write("energy_defect", &Level::energy_defect, dimensionless_units);
+    write("doppler_temperature", &Level::doppler_temperature_k, temperature_units);
+    write("fuel_centre_temperature", &Level::fuel_centre_temperature_k, temperature_units);
 }
 
 // Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
@@ -800,6 +846,9 @@ void write_transient_history(const H5::Group& group,
                            {static_cast<hsize_t>(levels), static_cast<hsize_t>(banks)},
                            dimensionless_units);
     }
+    if (history.front().thermal) {
+        write_thermal_history(group, history);
+    }
     if (history.front().edits) {
         write_adjoint_edits(group, history);
     }
@@ -829,6 +878,25 @@ void write_transient_fields(const H5::Group& group, const ReactorDescription& re
     write_double_array(group, "time", times, {frames}, time_units);
     write_double_array(group, "power", power, power_dims, power_units);
     write_double_array(group, "flux", flux, flux_dims, flux_units);
+    if (fields.empty() || fields.front().node_states.empty()) {
+        return;
+    }
+    const auto write_state = [&](const std::string& name, double NodeState::* member,
+                                 std::string_view units) {
+        std::vector<double> values;
+        for (const kinetics::TransientFields& frame : fields) {
+            std::vector<double> of_node;
+            for (const NodeState& state : frame.node_states) {
+                of_node.push_back(state.*member);
+            }
+            const std::vector<double> scattered = scatter_node_values(reactor, of_node);
+            values.insert(values.end(), scattered.begin(), scattered.end());
+        }
+        write_double_array(group, name, values, power_dims, units);
+    };
+    write_state("doppler_temperature", &NodeState::doppler_temperature_k, temperature_units);
+    write_state("moderator_temperature", &NodeState::moderator_temperature_k, temperature_units);
+    write_state("moderator_density", &NodeState::moderator_density_kg_m3, density_units);
 }
 
 // Output contract §5c: `/transient/`, the history and, when the input asks for field times, the
@@ -844,7 +912,8 @@ void write_transient(const H5::H5File& file, const ReactorDescription& reactor,
 
 // Output contract §6, transient_convergence/: the summary over the accepted steps, entry 0
 // excluded; the step sizes are 0 without any accepted step.
-void write_transient_convergence(const H5::Group& run_record, const TransientOutput& output) {
+void write_transient_convergence(const H5::Group& run_record, const TransientOutput& output,
+                                 bool decay_heat) {
     const kinetics::Transient& transient = output.transient;
     NTS_ASSERT(!transient.history.empty(),
                "write_transient_convergence: the history has no steady state");
@@ -880,6 +949,13 @@ void write_transient_convergence(const H5::Group& run_record, const TransientOut
     write_scalar_double(group, "largest_nodal_power_change", transient.largest_nodal_power_change,
                         dimensionless_units);
     write_scalar_int(group, "non_positive_flux_steps", transient.non_positive_flux_steps);
+    write_scalar_int(group, "rejected_steps", transient.rejected_steps);
+    if (transient.history.front().thermal) {
+        write_scalar_int(group, "decay_heat", decay_heat ? 1 : 0);
+    }
+    if (!transient.failure.empty()) {
+        write_scalar_string(group, "failure", transient.failure);
+    }
     write_double_array(group, "delayed_fraction_ratio", output.delayed_fraction_ratio,
                        {static_cast<hsize_t>(output.delayed_fraction_ratio.size())},
                        dimensionless_units);
@@ -903,6 +979,15 @@ void write_transient_options(const H5::Group& options, const TransientOptions& t
     write_scalar_int(group, "nodal_update_limit", transient.nodal_update_limit);
     write_scalar_string(group, "delayed_fractions",
                         delayed_fractions_name(transient.delayed_fractions));
+    write_scalar_double(group, "coupled_tolerance", transient.coupled_tolerance);
+    write_scalar_int(group, "coupled_pass_limit", transient.coupled_pass_limit);
+    write_scalar_string(group, "coupling_sequence",
+                        coupling_sequence_name(transient.coupling_sequence));
+    write_scalar_int(group, "decay_heat", transient.decay_heat ? 1 : 0);
+    write_scalar_int(group, "step_control", transient.step_control ? 1 : 0);
+    write_scalar_double(group, "step_power_change_limit", transient.step_power_change_limit);
+    write_scalar_int(group, "step_halving_limit", transient.step_halving_limit);
+    write_scalar_int(group, "step_easy_count", transient.step_easy_count);
 }
 
 // Output contract §6.
@@ -942,7 +1027,8 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
         write_scalar_string(group.openGroup("methods"), "rod_mixing", rod_mixing_method);
     }
     if (transient) {
-        write_transient_convergence(group, *transient);
+        write_transient_convergence(group, *transient,
+                                    record.transient && record.transient->decay_heat);
     }
     write_provenance(group, record);
 }
@@ -1061,8 +1147,9 @@ RunClassification classify_run_with_transient(const RunClassification& steady,
     if (!transient->converged) {
         return {.exit_status = ExitStatus::not_converged,
                 .valid = false,
-                .reason = std::format("not converged: time step {} at {} s", transient->failed_step,
-                                      transient->failed_time_s)};
+                .reason = std::format("not converged: time step {} at {} s{}{}",
+                                      transient->failed_step, transient->failed_time_s,
+                                      transient->failure.empty() ? "" : ": ", transient->failure)};
     }
     if (steady.exit_status == ExitStatus::clamped) {
         return steady;
