@@ -193,7 +193,8 @@ CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class PinPower planned
 class DecayHeat implemented
 class Kinetics,EigenvalueSolve,AdjointEdits,NeighbourCorrection partial
-class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
+class NodalKernels,CmfdSolve,CriticalBoron,CrossSectionModel,ControlRods implemented
+class XenonSamarium partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -206,7 +207,7 @@ class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,Contr
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | partial |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | partial |
-| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
+| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | partial |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | partial |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | implemented |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
@@ -328,7 +329,7 @@ XsKeep --> XsData
 XsEquilibrium --> XsData
 XsAbsorption -->|"in a transient"| XsStep["Exact change of the densities over a time step"]
 class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux,XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium implemented
-class XsStep planned
+class XsStep partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -344,7 +345,7 @@ class XsStep planned
 | `XsDefined` | Asks whether both group fluxes are positive and finite and samarium absorbs at the node, so that the equilibrium is defined. | skipped poison node | implemented |
 | `XsKeep` | Where the equilibrium is undefined the node keeps its densities and is counted; the eigenvalue solve ends converged only just after an update with no such node. | skipped poison node | implemented |
 | `XsEquilibrium` | The densities at which production equals loss at that flux; the largest relative change of the xenon density is recorded, not tested. | equilibrium xenon and samarium, xenon density change | implemented |
-| `XsStep` | The exact change of the four densities over a time step with the fission rate and absorption held at their step-centred values. | xenon, samarium, time step | planned |
+| `XsStep` | The exact change of the four densities over a time step with the fission rate and absorption held at the values the step's weighting gives its two ends (2026-12-29; was: always the middle). | xenon, samarium, time step | partial |
 
 #### L3 · Control rods (`ControlRods`)
 ```mermaid

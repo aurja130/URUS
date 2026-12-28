@@ -221,14 +221,15 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
 | `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
 | `history/reactivity/doppler`, `history/reactivity/moderator` | float64 `[S+1]` | `1` | the same for T_D alone, and for T_m and ρ_m together; with `feedback` 1 |
+| `history/reactivity/xenon_samarium` | float64 `[S+1]` | `1` | the same for the xenon and samarium densities; with moving xenon (problem input contract §8.1) |
 | `history/reactivity/initial_operator` | float64 `[S+1]` | `1` | ρ_NULL of TM Eq. (9.3) |
 | `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the others: the causes' cross terms |
 | `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
 | `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
 | `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
-| `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1; 0 at entry 0 |
+| `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1, `coupled_passes` and the two changes also with moving xenon; 0 at entry 0 |
 | `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass; 0 at entry 0 |
-| `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m |
+| `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m, and of N_Xe with moving xenon |
 | `history/thermal_power` | float64 `[S+1]` | `W` | q_T of TM Eq. (12.1) at t_n; the fission power with decay heat off |
 | `history/coolant_heat` | float64 `[S+1]` | `W` | the heat the coolant received, mean over the step: from the rods and direct; at entry 0 that of the steady state |
 | `history/coolant_outflow` | float64 `[S+1]` | `W` | the heat the coolant carried out of the core, mean over the step: outlet less inlet enthalpy flow |
@@ -238,7 +239,9 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
 | `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
 | `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `history/iodine_density`, `history/xenon_density`, `history/promethium_density`, `history/samarium_density` | float64 `[S+1]` | `cm^-3` | volume mean of the density over the nodes with fission; with moving xenon |
 | `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
+| `fields/iodine_density`, `fields/xenon_density`, `fields/promethium_density`, `fields/samarium_density` | float64 `[M][nz][ny][nx]` | `cm^-3` | the densities, with moving xenon |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
@@ -336,6 +339,7 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `largest_nodal_power_change` | float64 | `1` | the largest relative change of a node's power by the last nodal update of an accepted step, at most `nodal_update_tolerance`; 0 without any |
 | `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
 | `rejected_steps` | integer | — | steps taken again in halves (TM §18.5); 0 without `step_control` |
+| `source_level_steps` | integer | — | steps whose core power fell below 1e-12 of the steady state's and was held there (TM §18.3) |
 | `decay_heat` | integer | — | 1 when the transient followed the decay heat, 0 when the thermal power is the fission power; with `feedback` 1 only |
 | `failure` | string | — | the message of the sub-solve that ended the transient; present only then |
 | `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
@@ -438,3 +442,4 @@ removed member) needs a new format version.
 | 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): the histories and fields of a transient with `feedback` 1 (§5c); in `run_record/transient_convergence/` `decay_heat` (0 or 1, whether it was on), `rejected_steps`, `smallest_step`, and `failure`, the message of the sub-solve that ended the transient, present only then. |
 | 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |

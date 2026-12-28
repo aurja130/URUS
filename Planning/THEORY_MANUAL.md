@@ -1613,8 +1613,9 @@ That is accurate for the millisecond-to-second steps of a reactivity transient. 
 order, and it is unstable for $\Delta t>2/(\lambda_\text{Xe}+a_\text{Xe})$, a few hours at
 full power. A xenon transient lasts days and is the natural use of long steps in a teaching
 tool. D3 therefore proposes the exact solution of (10.1)–(10.2) for $\mathcal F$, $a_\text{Xe}$,
-$a_\text{Sm}$ constant over the step at their time-centred values (mean of the values at
-both ends once the coupled iteration of §18.3 has them). With
+$a_\text{Sm}$ constant over the step at the values $(1-\theta)r^{n-1}+\theta r^{n}$ of the step's θ
+(2026-12-29; was: always the mean of both ends, which rings in long steps as the power does), the end
+values from the coupled iteration of §18.3. With
 $\lambda^*=\lambda_\text{Xe}+a_\text{Xe}$:
 
 $$
@@ -1642,7 +1643,7 @@ N_\text{Sm}(t+\Delta t)=N_\text{Sm}\,e^{-a_\text{Sm}\Delta t}
 $$
 
 $N_I$, $N_\text{Pm}$ on the right are the values at t. The quotients are evaluated with
-`expm1`-type functions so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
+`expm1`-type functions (with $E(a)=(1-e^{-a\Delta t})/a$ and the symmetric $\Phi(a,b)=(e^{-a\Delta t}-e^{-b\Delta t})/(b-a)$) so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
 from promethium decay), $a_\text{Sm}\to\lambda_\text{Pm}$ and $\lambda^*\to\lambda_I$ are
 finite. (10.5)–(10.8) reproduce (10.3) as $\Delta t\to\infty$ and (10.4) as
 $\Delta t\to0$. **D3 approved 2026-11-16:** the code implements (10.5)–(10.8); (10.4) is
@@ -3054,6 +3055,16 @@ $\theta q'^{\,n}_w+(1-\theta)q'^{\,n-1}_w$. The power reported at $t_n$ remains 
 After a scram with (12.2) and end-of-step values instead, the fraction
 $x e^{-x}/(1-e^{-x})$ of a group's stored energy would be delivered, 95 % at
 $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3).
+
+**Long steps [OURS] (3.7, 2026-12-29).** (18.1) holds for θ = 1/2. In general the fission power goes linearly from
+$2(1-\theta)q_f^{\,n-1}+(2\theta-1)q_f^{\,n}$ to $q_f^{\,n}$, so that its mean is $(1-\theta)q_f^{\,n-1}+\theta q_f^{\,n}$, the weights the
+neutronics gives the two ends; the first bracket of (18.1) becomes this mean. With θ = 1/2 a step much longer than the precursors' lives reaches a power whose *mean* with the start is the steady one, and the
+power rings; long steps take θ = 1. In them the pass's core power $B$ for a given power $A$ is that of a source over a small reactivity, $1/B\approx a+bA$, so the plain iteration diverges. The next pass takes
+the power where the line through the last two passes meets $1/B=1/A$, within a factor 1.5 of the last, and a shape relaxed by Aitken's rule, $\omega_{p+1}=-\omega_p\,r_{p-1}\cdot(r_p-r_{p-1})/|r_p-r_{p-1}|^2$ within 0.1 and 1, with $r$ the difference of the
+shape found and given. The solution satisfies the same test as before.
+
+**Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources and residual are
+multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.
 
 The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is
 in equilibrium at every node, whatever a rod does later. In pass p the rods come first, with the coolant of pass p − 1 and fully implicit, then the channels with the wall heat these rods release.

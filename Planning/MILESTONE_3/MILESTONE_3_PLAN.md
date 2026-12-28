@@ -300,6 +300,26 @@ and a boron ramp; a scram from power with decay heat to 1,000 s; a library witho
 **Long steps.** Steps of minutes to hours, with the neutronics nearly steady in each. Shown at the freeze by a prototype: that θ = 1 and the transform off are right there.
 **Acceptance.** §5 rows: one-step closed form, shutdown peak, equilibrium from zero, very long steps.
 
+**Contract, frozen 2026-12-29** (TM §10.3, §18.3; input contract §7, §8.1; output contract §5c, §6; a prototype first, `build/interim/long37.py`).
+- *Option.* `transient/xenon_samarium`: `frozen` (default, every earlier run unchanged) or `transient`. `transient` starts from the equilibrium of the steady state, or with `input` from four stated densities; the iodine and promethium densities are new inputs.
+- *In a pass.* The four densities follow (10.5)–(10.8) from the committed ones with the rates (1 − θ) r_start + θ r_end, r_end from the flux and cross sections of the pass before; the change of N_Xe joins the pass test. Accepted: once more with the final rates, then
+  committed. Without thermal feedback a step is then iterated the same way.
+- *Passes in long steps.* Handing the new powers straight on diverges from steps of about 10 s: the core is nearly critical, and its power has a pole in the power it was given. The core power comes from the line of 1/B over the last two passes, the shape is relaxed by
+  Aitken's rule. A pass whose core power is not positive is refused as a solution (before, one was accepted).
+- *θ.* The heat of a step follows its θ like the neutronics: mean (1 − θ) P_start + θ P_end; for θ = 1/2 this is (18.1) as before, so only steps after a jump change. `theta` may be given per interval of `step_end_time`: 1/2 for seconds, 1 for minutes and longer.
+- *Low power.* A core shut down for days would pass the smallest number a computer holds. A real one stays at the level its neutron source keeps. When the core power falls below 1e-12 of the steady state's, the whole neutronic state is scaled up to that level, and the steps where it happens are counted.
+- *Output.* Mean densities over the nodes with fission in every entry of the history, the four fields at the field times, the part of the reactivity from xenon and samarium.
+- *Tests.* The §5 rows; the null transient with moving poisons; a scram with rods in the core at the start (left from 3.6); a step of 3,600 s with feedback.
+
+**Prototype, 2026-12-29** (BEAVRS at full power, xenon frozen, +1 ppm boron over the first step, unreviewed): core power over the start after 1, 2, … steps:
+
+| Step (s) | θ = 1 | Most passes | θ = 1/2 |
+|---|---|---|---|
+| 60 | 0.99110, 0.99094, 0.99104, 0.99103 | 14 | 0.98336, 0.99597, 0.98802, 0.99287 |
+| 3,600 | 0.99103, 0.99102, 0.99102, 0.99102 | 24 | 0.98205, 0.99990, 0.98216, 0.99973 |
+
+θ = 1/2 rings by 2 % without end in long steps, and converges doing so. The transform makes no difference there and stays on by default. Pass tolerance 1e-5, no decay heat.
+
 ### 3.8 Benchmarks and milestone gate
 
 **Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.

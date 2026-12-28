@@ -288,6 +288,8 @@ depends on the setting `feedback` (§8):
 | `core_flow` | W_core, core mass flow including the bypass | scalar | `kg s^-1` | finite, > 0 | rejected | required |
 | `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | required when `xenon_samarium` is `input`, else rejected | as with `feedback` 0 |
 | `samarium_density` | N_Sm, Sm-149 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | as `xenon_density` | as with `feedback` 0 |
+| `iodine_density` | N_I, I-135 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | required when `xenon_samarium` is `input` and the transient moves the poisons (§8.1), else rejected | as with `feedback` 0 |
+| `promethium_density` | N_Pm, Pm-149 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | as `iodine_density` | as with `feedback` 0 |
 
 A member the table marks rejected is an error naming the setting that rejects it (`feedback`,
 or `xenon_samarium` for the two densities), so that a value that would be unused is never given
@@ -436,7 +438,7 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | `step_end_time` | — | float64 `[n]`, n ≥ 1 | finite, > 0, strictly increasing; the last is the end of the transient | required | — |
 | `step_size` | Δt | float64 `[n]` | finite, > 0; the largest step until `step_end_time[i]`; at most 10⁷ steps in an interval | required | — |
 | `field_time` | — | float64 `[m]`, m ≥ 1 | finite, > 0, strictly increasing, not after the end; the times whose fields the output holds | none | — |
-| `theta` | θ of TM Eq. (11.1) | float64 | 0.5 ≤ θ ≤ 1 | 0.5 | TM §11.8 |
+| `theta` | θ of TM Eq. (11.1); an array gives it per interval of `step_end_time`. Steps much longer than a second need 1: with less the power rings (TM §18.3) | float64, scalar or `[n]` | 0.5 ≤ θ ≤ 1 | 0.5 | TM §11.8 |
 | `exponential_transform` | — | integer | 0 (off) or 1 (on, TM §11.2) | 1 | TM §11.8 |
 | `transform_exponent_limit` | the largest \|α Δt\| of TM §11.2 | float64 | finite, > 0 | 1 | [OURS] (milestone 3 plan §3 3.1) |
 | `transform_step_ratio_limit` | the largest ratio of successive steps, either way, with α ≠ 0; a step longer than its predecessor by more also takes the fission source linear (TM §11.3) | float64 | finite, ≥ 1 | 2 | [OURS]; the Captain, 2026-12-27 |
@@ -457,13 +459,14 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
   and group, updates the corrections from its own flux and is solved again, until no node's power changes by more than
   `nodal_update_tolerance` (TM §11.6, §11.7); the others keep them. A threshold of 0 updates in every step. A step whose powers still
   change after `nodal_update_limit` updates is not accepted. With `finite_difference` these settings have no effect.
-- **Xenon and samarium** keep the densities of the steady state (TM §10.5, frozen).
+- **Xenon and samarium** follow the setting `xenon_samarium` of this group (string): `frozen` (default) keeps the densities of the steady state, `transient` moves them in time (TM §10.3) and
+  needs `xenon_samarium` `equilibrium` or `input` in §8. Every step is then iterated as with feedback, also with `feedback` 0, and the change of N_Xe takes part in `coupled_tolerance`.
 - **Feedback.** With `feedback` 1 every step is iterated between neutronics and thermal hydraulics (TM §18.3), from the coupled steady state. Core flow, inlet
-  temperature and system pressure stay those of §7. These settings act with `feedback` 1 only and are checked whatever its value:
+  temperature and system pressure stay those of §7. These settings act with `feedback` 1 only, the first two also with moving xenon, and are checked whatever its value:
 
 | Dataset | Symbol | Type | Rule | Default | Source of the default |
 |---|---|---|---|---|---|
-| `coupled_tolerance` | the largest relative change of a node's power, of T_D and of ρ_m from one pass of a step to the next | float64 | 0 < ε < 1 | 1e-4 | milestone 3 plan §3 3.6: 9e-6 in power on BEAVRS |
+| `coupled_tolerance` | the largest relative change of a node's power, of T_D, of ρ_m and with moving xenon of N_Xe from one pass of a step to the next | float64 | 0 < ε < 1 | 1e-4 | milestone 3 plan §3 3.6: 9e-6 in power on BEAVRS |
 | `coupled_pass_limit` | passes of one step; a step that needs more is not accepted. The first pass has none to compare with, so a step takes two at least | integer | ≥ 2 | 50 | [OURS] |
 | `coupling_sequence` | — | string | `converged`, or `parcs`: the coolant advances once, after the passes (TM §18.3) | `converged` | VISION §2.3 |
 | `decay_heat` | — | integer | 0 or 1; 1 needs the library's `/decay_heat` and `decay_heat_fraction` in every set of a composition the map holds at a heated node (one that only a rod brings in needs none) | 1 with `feedback` 1 when the library has them, else 0 | [OURS] |
@@ -636,3 +639,4 @@ changes and of the problem input.
 | 2026-12-27 | Result, format version 3 kept, while 3.2 was built: the last sentence of the row above does not hold. The balance handed from step to step is now that of the computed flux (TM §11.4), which corrects an error of the solver that a very short step multiplied; a transient of an earlier engine changes by about its step tolerance (3.6e-7 in the power of the second core's transient), and by more only after a much shorter step. |
 | 2026-12-27 | Changed before 3.2 was delivered: `nodal_updates_per_step` (default 1) is replaced by `nodal_update_tolerance` and `nodal_update_limit` (§8.1). A fixed number leaves the corrections behind the flux: with one update a boron jump in a small core left the power up to 2.2 % off. No delivered engine read the old name. `step_iteration_limit` counts for each solve of a step; without nodal updates a step has one, as before. |
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): a transient with `feedback` 1, no longer rejected; `coupled_tolerance`, `coupled_pass_limit`, `coupling_sequence`, `decay_heat`, `step_control`, `step_power_change_limit`, `step_halving_limit`, `step_easy_count` (§8.1). |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): `transient/xenon_samarium`, `iodine_density` and `promethium_density`; `theta` per interval. Changed for steps after a jump with `feedback` 1: the heat follows the θ of the step. |
