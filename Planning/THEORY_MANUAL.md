@@ -1234,7 +1234,8 @@ with $e$ from the library (`reflector_face_factor`), taken from quarter cores of
 node, is not fuel here. The class follows from the outline of the fuel in the node's layer. Stand on the face and look at its two ends, along the face: at each, the *side* node beside the fuel
 node and the *far* node beside the reflector node. An end turns *inward* when the far node is fuel, goes *straight on* when only the side node is, and turns *outward* when neither is. The face is
 at an **outward corner** when one end turns outward and the other goes straight on, else it is of the class **other**.
-The factors act on the outline faces of an assembly, not between its solve nodes. They do not change with the state or in time. Axial faces keep the lattice's factor.
+The factors act on the outline faces of an assembly, not between its solve nodes. They do not change with the state or in time. Axial faces keep the lattice's factor,
+and so does a face on the outside of the map; at a reflective bounding face the outline goes on as its mirror image.
 
 ## 8. Control rods
 

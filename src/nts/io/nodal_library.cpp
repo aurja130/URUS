@@ -545,6 +545,39 @@ bool read_valid(Reporter& reporter, const H5::Group& set_group, const std::strin
     return true;
 }
 
+// The factors at the reflector (contract §3.3), optional.
+void read_reflector_face_factor(Reporter& reporter, const H5::Group& set_group,
+                                const std::string& set_path, CompositionSet& set) {
+    const std::string name = "reflector_face_factor";
+    if (!set_group.nameExists(name)) {
+        return;
+    }
+    const std::string location = set_path + "/" + name;
+    if (!is_child(set_group, name, H5O_TYPE_DATASET)) {
+        reporter.add(location, "is not a dataset");
+        return;
+    }
+    const H5::DataSet dataset = set_group.openDataSet(name);
+    if (!is_float64(dataset) || dimensions(dataset) != std::vector<std::size_t>{2, 2}) {
+        reporter.add(location, "is not a float64 dataset of shape [2, 2]");
+        return;
+    }
+    std::vector<double> values;
+    if (!check_units(reporter, dataset, location, "1") ||
+        !guarded_read(reporter, location, [&] { values = read_doubles(dataset); })) {
+        return;
+    }
+    if (!std::ranges::all_of(values, [](double x) { return std::isfinite(x) && x > 0.0; })) {
+        reporter.add(location, "holds a value that is not finite and > 0");
+        return;
+    }
+    if (set.find(Quantity::leakage_coefficient) == nullptr) {
+        reporter.add(location, "the set lacks leakage_coefficient, which must accompany it");
+        return;
+    }
+    set.reflector_face_factor = {{{values[0], values[1]}, {values[2], values[3]}}};
+}
+
 // ----- Entry rules --------------------------------------------------------------------------
 
 std::span<const double> entry_span(const std::vector<double>& data, std::size_t components,
@@ -753,6 +786,9 @@ std::optional<CompositionSet> read_set(Reporter& reporter, const H5::Group& sets
         set.find(Quantity::leakage_coefficient) == nullptr) {
         reporter.add(set_path + "/flux_slope_coefficient",
                      "the set lacks leakage_coefficient, which must accompany it");
+    }
+    if (library.format_version >= 2) {
+        read_reflector_face_factor(reporter, set_group, set_path, set);
     }
     const bool flags_read = read_valid(reporter, set_group, set_path, leading, set);
     // Item 5 runs whenever the flags were read, flags other than 0 and 1 included, so a

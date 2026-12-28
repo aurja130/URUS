@@ -1316,6 +1316,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's
       setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
       within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.
+      *Built 2026-12-28.* The engine's own classes and factors give the slice above with no difference in k or in any assembly's power (`build/interim/edgeengine.py`, one-off); BEAVRS problems bit-identical without the dataset.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].

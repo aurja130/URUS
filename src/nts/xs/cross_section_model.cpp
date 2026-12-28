@@ -8,6 +8,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/xs/control_rods.hpp"
+#include "nts/xs/reflector_faces.hpp"
 
 #include <algorithm>
 #include <array>
@@ -593,6 +594,8 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
     const bool library_faces =
         is_library(reactor.exterior) || std::ranges::any_of(reactor.bounding_faces, is_library);
 
+    const FuelOutline outline(problem);
+
     CrossSectionField field;
     field.nodes.reserve(reactor.node_count());
     field.clamps.reserve(reactor.node_count());
@@ -610,6 +613,9 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
         }
         if (library_faces && has_library_face(reactor, node)) {
             add_library_albedo(problem, input, node_states[node], interpolated);
+        }
+        if (outline.any()) {
+            outline.apply(position, interpolated.cross_sections);
         }
         field.nodes.push_back(interpolated.cross_sections);
         field.clamps.push_back(interpolated.clamps);

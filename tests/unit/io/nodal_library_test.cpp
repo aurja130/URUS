@@ -1733,6 +1733,40 @@ TEST_F(NodalLibraryTest, ReadsTheNeighbourCorrection) {
     expect_one(rejected(fixture), set_path() + "/leakage_coefficient/value", "is not finite");
 }
 
+// The factors at the reflector (contract §3.3): read beside the leakage coefficients only.
+TEST_F(NodalLibraryTest, ReadsTheFactorsAtTheReflector) {
+    const auto with = [](std::vector<double> values) {
+        return [values = std::move(values)](const H5::H5File& file) {
+            const std::array<hsize_t, 2> dims{2, 2};
+            const H5::DataSet dataset = test_set_group(file).createDataSet(
+                "reflector_face_factor", H5::PredType::IEEE_F64LE, H5::DataSpace(2, dims.data()));
+            dataset.write(values.data(), H5::PredType::NATIVE_DOUBLE);
+            write_units(dataset, "1");
+        };
+    };
+    const std::string location = set_path() + "/reflector_face_factor";
+    expect_one(rejected_edited(make_valid_v2_fixture(), with({1.06, 1.13, 1.02, 1.05})), location,
+               "lacks leakage_coefficient");
+    expect_one(rejected_edited(make_valid_v2_fixture(), with({1.06, -1.13, 1.02, 1.05})), location,
+               "not finite and > 0");
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    auto& set = only_set(fixture);
+    nts::test::FixtureQuantity leakage = set.quantities.at("discontinuity_factor");
+    leakage.value.assign((leakage.value.size() / leakage.components) * 10, 0.0);
+    leakage.std_dev = leakage.value;
+    leakage.components = 10;
+    leakage.shape[leakage.shape.size() - 2] = 5;
+    leakage.units = "cm";
+    set.quantities.emplace("leakage_coefficient", leakage);
+    ASSERT_TRUE(read(fixture).has_value());
+    with({1.06, 1.13, 1.02, 1.05})(H5::H5File(path().string(), H5F_ACC_RDWR));
+    const auto library = nts::read_nodal_library(path());
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    const auto& found = library->composition_sets.front().reflector_face_factor;
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found.value(), (std::array<std::array<double, 2>, 2>{{{1.06, 1.13}, {1.02, 1.05}}}));
+}
+
 TEST_F(NodalLibraryTest, RejectsASetWithFactorsAndAFactorMatrix) {
     FixtureLibrary fixture = make_matrix_fixture();
     FixtureLibrary plain = make_valid_v2_fixture();
