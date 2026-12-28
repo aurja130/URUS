@@ -1296,6 +1296,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       library's: mean over the 16 fuel faces at the edge 1.036 fast, 1.081 thermal, against 1.035 and 1.074 chosen before after seeing BEAVRS. It depends on the place: 1.002 to 1.031 and 1.041 to 1.057 on straight
       faces and in inward corners, 1.070 and 1.135, 1.114 and 1.218 on the two faces that end at an outward corner. Faces between fuel assemblies: 1.000 ± 0.004 and ± 0.005. The rule (one mean, or one by place) is chosen
       from all four cores before any BEAVRS run is made with it.
+      Second, C31 hot (k 1.19151 ± 0.00006): mean 1.030 and 1.058; straight faces 1.016 to 1.022 and 1.041 to 1.044; outward corners 1.046 and 1.092, 1.072 and 1.124. The straight faces hardly change with the state, the outward corners do.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].

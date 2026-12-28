@@ -1,7 +1,5 @@
 # Current Project State
 
-**Session handoff, 2026-12-27: read [HANDOFF.md](HANDOFF.md) first.**
-
 Where the project stands: milestones and sub-milestones, every prerequisite of
 [the project plan](PROJECT_PLAN.md) §5 with its state, and the last gate results. Updated in
 the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
@@ -137,6 +135,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Neighbour correction (2.8, on `milestone-3`), 2026-12-28, on snapshot `296e76a`: two reviewers did not approve `e708367` (acceptance not covered by tests; a boron search that could stop at a range end before the correction had acted; a rodded coefficient that failed on a fuel it had not seen) and approved the engine at `0b640a5` and the coefficients at submodule `4777b32`; after that merges, one include order and the equation test, which read past an empty array with finite differences and now runs both kernels. Nine BEAVRS problems bit-identical without the correction's data. Physics tests, the whole label since the steady solves changed: `ctest --preset physics` 48 of 48, 84.0 s. `python3 -m tools.ci.local_ci --changed-since ebb6d24` (REV: the 3.5 gate) passed all 14 steps in 1459.5 s (`dev-gcc` 123.1 s, `dev-clang` 114.6 s, `asan-ubsan-clang` 466.4 s, `tsan-clang` 489.6 s, `release-gcc` 12.6 s, `clang-tidy` 236.2 s). The reflector-face factor, the exam and the library are still open (milestone 2 plan §3 2.8).
 
 Sub-milestone 3.5 (coolant channels in time), 2026-12-28, on snapshot `ebb6d24`: one reviewer found no fault in the code of `3adc28b` and one blocker in the plan (two acceptance rows changed or added after the freeze without saying so), and approved the corrected tree, committed as `5e0f3d2`; `8330caa` corrects the notation of the theory manual, `ebb6d24` merges 3.4. Physics tests: the steady channel and flow split were restructured, so every case with feedback, `ctest --preset physics -R 'CoupledSteadyState|XenonEquilibrium|BeavrsEndToEnd|SecondCoreEndToEnd'`, 20 of 20; left out: cases without channels. `python3 -m tools.ci.local_ci --changed-since ea341c8` (REV: the 3.4 gate) passed all 14 steps in 1694.1 s; other work ran beside it.
 
