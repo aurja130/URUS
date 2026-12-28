@@ -176,7 +176,8 @@ protected:
     // Writes the library, lets `edit` change the file through the HDF5 API (for defects the
     // fixture cannot describe), then reads it.
     template <typename Edit>
-    std::expected<NodalLibrary, Diagnostics> read_edited(const FixtureLibrary& library, Edit edit) {
+    std::expected<NodalLibrary, Diagnostics> read_edited(const FixtureLibrary& library,
+                                                         const Edit& edit) {
         write(library);
         {
             const H5::H5File file(path_.string(), H5F_ACC_RDWR);
@@ -188,7 +189,8 @@ protected:
     // Reads a defective fixture; the read must fail.
     Diagnostics rejected(const FixtureLibrary& library) { return failure(read(library)); }
 
-    template <typename Edit> Diagnostics rejected_edited(const FixtureLibrary& library, Edit edit) {
+    template <typename Edit>
+    Diagnostics rejected_edited(const FixtureLibrary& library, const Edit& edit) {
         return failure(read_edited(library, edit));
     }
 
@@ -1763,8 +1765,7 @@ TEST_F(NodalLibraryTest, ReadsTheFactorsAtTheReflector) {
     const auto library = nts::read_nodal_library(path());
     ASSERT_TRUE(library.has_value()) << all_text(library.error());
     const auto& found = library->composition_sets.front().reflector_face_factor;
-    ASSERT_TRUE(found.has_value());
-    EXPECT_EQ(found.value(), (std::array<std::array<double, 2>, 2>{{{1.06, 1.13}, {1.02, 1.05}}}));
+    EXPECT_EQ(found, (std::array<std::array<double, 2>, 2>{{{1.06, 1.13}, {1.02, 1.05}}}));
 }
 
 TEST_F(NodalLibraryTest, RejectsASetWithFactorsAndAFactorMatrix) {

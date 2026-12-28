@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,20 @@
 
 namespace nts::test {
 namespace {
+
+std::int64_t composition_of(char mark) {
+    if (mark == 'F') {
+        return 0;
+    }
+    return mark == 'r' ? 1 : -1;
+}
+
+char mark_of(const std::optional<ReflectorFaceClass>& found) {
+    if (!found) {
+        return '-';
+    }
+    return *found == ReflectorFaceClass::outward_corner ? 'O' : 'o';
+}
 
 // A one-layer map drawn from the top row down: F fuel, r reflector, a dot no node.
 struct Drawn {
@@ -41,7 +56,7 @@ struct Drawn {
             for (std::size_t i = 0; i < nx; ++i) {
                 const char mark = rows[ny - 1 - j][i];
                 const std::size_t position = (j * nx) + i;
-                reactor.composition_map.push_back(mark == 'F' ? 0 : (mark == 'r' ? 1 : -1));
+                reactor.composition_map.push_back(composition_of(mark));
                 reactor.position_nodes.push_back(
                     mark == '.' ? -1 : static_cast<std::int64_t>(reactor.node_positions.size()));
                 if (mark != '.') {
@@ -61,7 +76,7 @@ struct Drawn {
         std::string text;
         for (const Face face : {Face::x_minus, Face::x_plus, Face::y_minus, Face::y_plus}) {
             const auto found = outline.face_class((j * nx) + i, face);
-            text += !found ? '-' : (*found == ReflectorFaceClass::outward_corner ? 'O' : 'o');
+            text += mark_of(found);
         }
         return text;
     }
@@ -90,13 +105,14 @@ TEST(ReflectorFaces, EveryKindOfEnd) {
 
 TEST(ReflectorFaces, TheOutlineOfBeavrs) {
     std::vector<std::string> rows(17, std::string(17, 'r'));
-    const std::array<int, 8> reach{7, 7, 7, 7, 6, 6, 5, 3};
-    for (int j = -7; j <= 7; ++j) {
-        for (int i = -7; i <= 7; ++i) {
-            if (std::abs(i) <= reach.at(static_cast<std::size_t>(std::abs(j)))) {
-                rows.at(static_cast<std::size_t>(j + 8)).at(static_cast<std::size_t>(i + 8)) = 'F';
-            }
-        }
+    // The fuel positions from the middle row outwards: half widths.
+    const std::array<std::size_t, 8> reach{7, 7, 7, 7, 6, 6, 5, 3};
+    for (std::size_t j = 0; j < reach.size(); ++j) {
+        const std::string row = std::string(8 - reach.at(j), 'r') +
+                                std::string((2 * reach.at(j)) + 1, 'F') +
+                                std::string(8 - reach.at(j), 'r');
+        rows.at(8 + j) = row;
+        rows.at(8 - j) = row;
     }
     const Drawn map(rows);
     std::array<std::ptrdiff_t, 2> count{};

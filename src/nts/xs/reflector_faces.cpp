@@ -10,8 +10,8 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace nts {
 namespace {
@@ -45,7 +45,7 @@ std::optional<std::size_t> mirrored(const ReactorDescription& reactor, std::ptrd
         return reactor.bounding_faces.at(static_cast<std::size_t>(face)).kind ==
                BoundaryKind::reflective;
     };
-    if (index >= 0 && static_cast<std::size_t>(index) < count) {
+    if (index >= 0 && std::cmp_less(index, count)) {
         return static_cast<std::size_t>(index);
     }
     if (index < 0) {
@@ -92,8 +92,8 @@ std::optional<ReflectorFaceClass> FuelOutline::face_class(std::size_t position, 
     const std::size_t k = position / (nx * reactor_->ny());
     const std::ptrdiff_t beyond_i = i + across->i;
     const std::ptrdiff_t beyond_j = j + across->j;
-    if (beyond_i < 0 || beyond_j < 0 || static_cast<std::size_t>(beyond_i) >= nx ||
-        static_cast<std::size_t>(beyond_j) >= reactor_->ny()) {
+    if (beyond_i < 0 || beyond_j < 0 || std::cmp_greater_equal(beyond_i, nx) ||
+        std::cmp_greater_equal(beyond_j, reactor_->ny())) {
         return std::nullopt; // a bounding face
     }
     const std::size_t beyond = (((k * reactor_->ny()) + static_cast<std::size_t>(beyond_j)) * nx) +
