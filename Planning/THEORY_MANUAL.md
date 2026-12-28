@@ -3051,6 +3051,9 @@ After a scram with (12.2) and end-of-step values instead, the fraction
 $x e^{-x}/(1-e^{-x})$ of a group's stored energy would be delivered, 95 % at
 $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3).
 
+The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is
+in equilibrium at every node, whatever a rod does later. In pass p the rods come first, with the coolant of pass p − 1 and fully implicit, then the channels with the wall heat these rods release.
+
 The PARCS sequence remains available as an option for code-to-code comparison: step 5.1
 advances only the fuel rods, and loop and channels are advanced once after step 5.
 
@@ -3076,6 +3079,9 @@ exceeds its limit (§11.2), or when the relative power change over the step exce
 limit; it is doubled, up to the scheduled size, after an input number of easy steps. Because
 (11.5) and (11.3) carry the ratio of successive steps explicitly, changing the step needs
 no restart.
+
+The halves stay on the grid of the schedule's step: a step of size $\Delta t/2^k$ begins at a multiple of its size, so that a doubling never crosses a time level.
+The core power is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
 
 ### 18.6 Null transient
 

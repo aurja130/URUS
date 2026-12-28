@@ -225,6 +225,19 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
 | `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
 | `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
+| `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1; 0 at entry 0 |
+| `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass; 0 at entry 0 |
+| `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m |
+| `history/thermal_power` | float64 `[S+1]` | `W` | q_T of TM Eq. (12.1) at t_n; the fission power with decay heat off |
+| `history/coolant_heat` | float64 `[S+1]` | `W` | the heat the coolant received, mean over the step: from the rods and direct; at entry 0 that of the steady state |
+| `history/coolant_outflow` | float64 `[S+1]` | `W` | the heat the coolant carried out of the core, mean over the step: outlet less inlet enthalpy flow |
+| `history/fuel_energy` | float64 `[S+1]` | `J` | heat stored in the rods, against the steady state |
+| `history/coolant_energy` | float64 `[S+1]` | `J` | the same of the coolant in the channels and the bypass |
+| `history/decay_energy` | float64 `[S+1]` | `J` | Σ D_i of the core, against the steady state; 0 with decay heat off |
+| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
+| `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
+| `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
@@ -417,3 +430,4 @@ removed member) needs a new format version.
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |
 | 2026-12-27 | Additive, format version 3 kept, before 3.2 was delivered: `largest_nodal_power_change` in `run_record/transient_convergence/`, and the acceptance of a step with nodal updates (§6). |
 | 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |
+| 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): the histories and fields of a transient with `feedback` 1 (§5c); in `run_record/transient_convergence/` `decay_heat` (0 or 1, whether it was on), `rejected_steps`, `smallest_step`, and `failure`, the message of the sub-solve that ended the transient, present only then. |
