@@ -224,6 +224,7 @@ transient leaves no longer stops the program in the edits. Open for the close: P
 **Acceptance.** §5 rows: lumped rod, rod step refinement, rod energy, decay heat, energy after shutdown, decay-heat curve.
 **State, 2026-12-28.** Built on `milestone-3.4`; freeze and build share the commit `0414c27`, so the history does not show the freeze by itself. Review found the energy balance broken for steps that change a ring by less
 than 0.1 K; corrected with Simpson's rule and tested. For 3.6: one rod step allocates its work arrays, and with θ < 1 repeats the start's conductances in every pass.
+Moved from 3.4 to 3.6 at the freeze, for the Captain's word: "a library without decay-heat data runs with decay heat off, and says so"; nothing in 3.4 reads the library's decay data.
 
 ### 3.5 Coolant channels in time
 
@@ -237,7 +238,7 @@ of the transient's equations as its start, with the difference to the ordinary s
 ### 3.6 Coupled transients
 
 **Builds.** The step of TM §18.3 with every pass restarted from the step's start; the PARCS sequence as an option; the step control of TM §18.5 (Proposal 4);
-the energy account of every step.
+the energy account of every step; a library without decay-heat data runs with decay heat off, and says so (from 3.4).
 **Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; the second core with a rod withdrawal
 and a boron ramp. A scram from power with decay heat runs to 1,000 s.
 
