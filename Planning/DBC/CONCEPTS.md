@@ -188,8 +188,8 @@ CmfdSolve -->|node fluxes| XenonSamarium
 CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class DecayHeat,PinPower planned
-class Kinetics,EigenvalueSolve partial
-class NodalKernels,CmfdSolve,AdjointEdits,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
+class Kinetics,EigenvalueSolve,AdjointEdits partial
+class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -200,7 +200,7 @@ class NodalKernels,CmfdSolve,AdjointEdits,CriticalBoron,XenonSamarium,CrossSecti
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | partial |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
-| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | implemented |
+| `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | partial |
 | `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | partial |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | planned |
@@ -421,14 +421,14 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 AdjointFlux["Adjoint flux"] -->|importance weights| DynamicReactivity["Dynamic reactivity"]
 AdjointFlux -->|importance weights| PointKineticsParameters["Point-kinetics parameters"]
 class AdjointFlux implemented
-class DynamicReactivity,PointKineticsParameters planned
+class DynamicReactivity,PointKineticsParameters partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `AdjointFlux` | The solution of the transposed coarse-mesh eigenvalue problem of the final forward iteration, coupling corrections frozen and node volumes weighted once, by the same shifted inverse iteration; normalized so that its fast-group mean weighted by the forward fission source is one; its eigenvalue differs from the forward one only by iteration error. | adjoint flux, CMFD, coupling correction, adjoint normalization, eigenvalue difference | implemented |
-| `DynamicReactivity` | The adjoint-weighted reactivity of a changed state, split by cause, with the unexplained remainder that checks the split. | reactivity, adjoint flux | planned |
-| `PointKineticsParameters` | The adjoint-weighted delayed-neutron fractions and generation time of the whole core, used as edits and to check the kinetics against point kinetics. | point kinetics, delayed-neutron precursor, adjoint flux | planned |
+| `DynamicReactivity` | The adjoint-weighted reactivity of a changed state, split by cause, with the unexplained remainder that checks the split. | reactivity, adjoint flux | partial |
+| `PointKineticsParameters` | The adjoint-weighted delayed-neutron fractions and generation time of the whole core, used as edits and to check the kinetics against point kinetics. | point kinetics, delayed-neutron precursor, adjoint flux | partial |
 
 ### L2 · Core thermal-hydraulics (`CoreThermalHydraulics`)
 ```mermaid

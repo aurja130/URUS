@@ -6,10 +6,12 @@
 
 // The transient with stated node states (TM §11.1–§11.7): rod and boron schedules, theta method
 // with exponential transform, analytic precursors, one fixed-source problem per step, and the
-// coupling corrections of the nodal kernels updated when the cross sections have moved.
+// coupling corrections of the nodal kernels updated when the cross sections have moved; with an
+// adjoint flux, the reactivity and the point-kinetics parameters of every level (TM §9.2, §9.3).
 
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/reactivity.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/poisons.hpp"
 
@@ -20,6 +22,13 @@
 #include <vector>
 
 namespace nts::kinetics {
+
+// The adjoint-weighted edits of one level (output contract §5c).
+struct AdjointEdits {
+    Reactivity reactivity;
+    PointKineticsParameters point_kinetics;
+    double amplitude = 0.0; // F(t_n) / F(0)
+};
 
 // Entry n of the history (output contract §5c): entry 0 is the steady state, entry n the end of
 // step n. Knob values are those before a jump at that time.
@@ -34,6 +43,8 @@ struct TransientLevel {
     std::int64_t clamped_nodes = 0; // node-axis clamps at the node states of this level
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
+    // Present in every entry or in none: with a converged adjoint of the steady state.
+    std::optional<AdjointEdits> edits;
 };
 
 // The fields at a requested time, per node of the input (problem input contract §3).

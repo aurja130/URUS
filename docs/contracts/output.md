@@ -201,7 +201,8 @@ eigenvalue deviation on standard output after the eigenvalue.
 
 `/transient/`, present exactly when the settings hold the group `transient` (problem input contract §8.1) and the steady state
 converged. Everything else in this file describes that steady state, time 0. S is the number of accepted time steps; entry 0 of a history is
-the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump.
+the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump. The groups `reactivity` and
+`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged.
 
 | Dataset | Type and shape | Units | Value |
 |---|---|---|---|
@@ -215,6 +216,15 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
 | `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
+| `history/reactivity/total` | float64 `[S+1]` | `1` | ρ of TM Eq. (9.2), weighted with the steady state's adjoint flux |
+| `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
+| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
+| `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
+| `history/reactivity/initial_operator` | float64 `[S+1]` | `1` | ρ_NULL of TM Eq. (9.3) |
+| `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the other four: the causes' cross terms |
+| `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
+| `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
+| `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |

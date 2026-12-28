@@ -215,6 +215,7 @@ class Overrides:
     """The command-line options: None keeps the case's own value."""
 
     kernel: pi.KernelChoice | None = None
+    adjoint: bool = False
     nodal_update_period: int | None = None
     power_relaxation: float | None = None
     initial_power_shape: pi.InitialPowerShape | None = None
@@ -444,6 +445,7 @@ def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument
     return pi.SettingsDocument(
         solver_options=pi.SolverOptions(
             kernel=_pick(options.kernel, pi.KernelChoice.HYBRID),
+            adjoint=True if options.adjoint else None,
             nodal_update_period=options.nodal_update_period,
             eigenvalue_tolerance=tolerances.eigenvalue,
             fission_source_l2_tolerance=tolerances.fission_source_l2,
@@ -763,6 +765,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=pi.KernelChoice,
         choices=(pi.KernelChoice.HYBRID, pi.KernelChoice.FINITE_DIFFERENCE),
     )
+    parser.add_argument(
+        "--adjoint",
+        action="store_true",
+        help="solve the adjoint flux, and with a transient write its reactivity edits",
+    )
     parser.add_argument("--nodal-update-period", type=int)
     parser.add_argument("--power-relaxation", type=float)
     parser.add_argument(
@@ -830,6 +837,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     options = Overrides(
         kernel=args.kernel,
+        adjoint=args.adjoint,
         nodal_update_period=args.nodal_update_period,
         power_relaxation=args.power_relaxation,
         initial_power_shape=args.initial_power_shape,

@@ -21,6 +21,7 @@ add_library(nts_core STATIC
     nts/io/problem_thermal_hydraulics.cpp
     nts/io/problem_transient.cpp
     nts/kinetics/knob_schedule.cpp
+    nts/kinetics/reactivity.cpp
     nts/kinetics/time_integration.cpp
     nts/kinetics/transient.cpp
     nts/nodal/interface_solve.cpp

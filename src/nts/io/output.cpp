@@ -10,6 +10,7 @@
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/reactivity.hpp"
 #include "nts/kinetics/transient.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -695,6 +696,50 @@ void write_critical_boron(const H5::H5File& file, const couple::CriticalBoronRes
     write_int_array(history_group, "range_clamp", range_clamp, dims);
 }
 
+// Output contract §5c, history/reactivity/ and history/point_kinetics/: the adjoint-weighted edits,
+// one entry per level.
+void write_adjoint_edits(const H5::Group& history_group,
+                         std::span<const kinetics::TransientLevel> history) {
+    std::vector<double> total;
+    std::vector<double> rods;
+    std::vector<double> boron;
+    std::vector<double> corrections;
+    std::vector<double> initial;
+    std::vector<double> remainder;
+    std::vector<double> delayed;
+    std::vector<double> generation;
+    std::vector<double> amplitude;
+    for (const kinetics::TransientLevel& level : history) {
+        NTS_ASSERT(level.edits.has_value(), "write_adjoint_edits: a level has no edits");
+        const kinetics::Reactivity& rho = level.edits->reactivity;
+        total.push_back(rho.total);
+        rods.push_back(rho.rods);
+        boron.push_back(rho.boron);
+        corrections.push_back(rho.coupling_corrections);
+        initial.push_back(rho.initial_operator);
+        remainder.push_back(rho.remainder);
+        const kinetics::PointKineticsParameters& parameters = level.edits->point_kinetics;
+        delayed.insert(delayed.end(), parameters.delayed_fraction.begin(),
+                       parameters.delayed_fraction.end());
+        generation.push_back(parameters.generation_time_s);
+        amplitude.push_back(level.edits->amplitude);
+    }
+    const auto levels = static_cast<hsize_t>(history.size());
+    const std::vector<hsize_t> dims{levels};
+    const H5::Group reactivity = history_group.createGroup("reactivity");
+    write_double_array(reactivity, "total", total, dims, dimensionless_units);
+    write_double_array(reactivity, "rods", rods, dims, dimensionless_units);
+    write_double_array(reactivity, "boron", boron, dims, dimensionless_units);
+    write_double_array(reactivity, "coupling_corrections", corrections, dims, dimensionless_units);
+    write_double_array(reactivity, "initial_operator", initial, dims, dimensionless_units);
+    write_double_array(reactivity, "remainder", remainder, dims, dimensionless_units);
+    const H5::Group point_kinetics = history_group.createGroup("point_kinetics");
+    write_double_array(point_kinetics, "effective_delayed_fraction", delayed,
+                       {levels, static_cast<hsize_t>(delayed_group_count)}, dimensionless_units);
+    write_double_array(point_kinetics, "generation_time", generation, dims, time_units);
+    write_double_array(point_kinetics, "amplitude", amplitude, dims, dimensionless_units);
+}
+
 // Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
 // bank positions only with rod banks.
 void write_transient_history(const H5::Group& group,
@@ -742,6 +787,9 @@ void write_transient_history(const H5::Group& group,
         write_double_array(group, "rod_bank_position", bank_positions,
                            {static_cast<hsize_t>(levels), static_cast<hsize_t>(banks)},
                            dimensionless_units);
+    }
+    if (history.front().edits) {
+        write_adjoint_edits(group, history);
     }
 }
 
