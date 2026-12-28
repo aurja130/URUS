@@ -128,6 +128,13 @@ class PoisonOption(StrEnum):
     INPUT = "input"
 
 
+class CouplingSequence(StrEnum):
+    """How a time step couples neutronics and coolant (contract §8.1)."""
+
+    CONVERGED = "converged"
+    PARCS = "parcs"
+
+
 class DelayedFractions(StrEnum):
     """The delayed fractions of the transient (contract §8.1, TM §9.3)."""
 
@@ -350,6 +357,14 @@ class TransientOptions:
     nodal_update_tolerance: float | None = None
     nodal_update_limit: int | None = None
     delayed_fractions: DelayedFractions | None = None
+    coupled_tolerance: float | None = None
+    coupled_pass_limit: int | None = None
+    coupling_sequence: CouplingSequence | None = None
+    decay_heat: bool | None = None  # default: on when the library has the data
+    step_control: bool | None = None
+    step_power_change_limit: float | None = None
+    step_halving_limit: int | None = None
+    step_easy_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -941,6 +956,25 @@ def _write_transient(root: _Group, options: TransientOptions) -> None:
             options.delayed_fractions.value,
             dtype=h5py.string_dtype(),
         )
+    _put_float_if(group, "coupled_tolerance", options.coupled_tolerance)
+    _put_float_if(group, "step_power_change_limit", options.step_power_change_limit)
+    if options.coupling_sequence is not None:
+        _put(
+            group,
+            "coupling_sequence",
+            options.coupling_sequence.value,
+            dtype=h5py.string_dtype(),
+        )
+    integers = {
+        "coupled_pass_limit": options.coupled_pass_limit,
+        "decay_heat": options.decay_heat,
+        "step_control": options.step_control,
+        "step_halving_limit": options.step_halving_limit,
+        "step_easy_count": options.step_easy_count,
+    }
+    for name, value in integers.items():
+        if value is not None:
+            _put(group, name, np.asarray(value, dtype=np.int64))
 
 
 def _write_schedules(root: _Group, schedules: Schedules) -> None:
@@ -1255,6 +1289,14 @@ def _read_transient(group: _Group) -> TransientOptions:
         nodal_update_tolerance=_optional_float(group, "nodal_update_tolerance"),
         nodal_update_limit=_optional_int(group, "nodal_update_limit"),
         delayed_fractions=_optional_enum(group, "delayed_fractions", DelayedFractions),
+        coupled_tolerance=_optional_float(group, "coupled_tolerance"),
+        coupled_pass_limit=_optional_int(group, "coupled_pass_limit"),
+        coupling_sequence=_optional_enum(group, "coupling_sequence", CouplingSequence),
+        decay_heat=_optional_flag(group, "decay_heat"),
+        step_control=_optional_flag(group, "step_control"),
+        step_power_change_limit=_optional_float(group, "step_power_change_limit"),
+        step_halving_limit=_optional_int(group, "step_halving_limit"),
+        step_easy_count=_optional_int(group, "step_easy_count"),
     )
 
 

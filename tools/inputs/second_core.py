@@ -20,11 +20,11 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
 [--target-eigenvalue K] [--xenon-samarium none|equilibrium]
-[--transient END_S STEP_S [--bank-schedule NAME=S:STEP,...]... [--boron-schedule S:PPM,...]]`
+[--transient END_S STEP_S [--transient-feedback] [--bank-schedule NAME=S:STEP,...]...
+[--boron-schedule S:PPM,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
-values. `--transient` makes the case a transient without feedback: `feedback` 0 at the node states
-TRANSIENT_* and physical delayed fractions (this library has no
-effective ones).
+values. `--transient` makes the case a transient with physical delayed fractions (this library has
+no effective ones), without `--transient-feedback` at `feedback` 0 and the node states TRANSIENT_*.
 """
 
 from __future__ import annotations
@@ -242,6 +242,7 @@ class TransientCase:
     step_s: float
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     boron_schedule: pi.KnobTable | None = None
+    feedback: bool = False
 
 
 @dataclass(frozen=True)
@@ -645,7 +646,7 @@ CASES: Final[dict[str, CaseBuilder]] = {
 
 
 def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDocuments:
-    """The documents without feedback, at the TRANSIENT_* node states, with the transient.
+    """The documents with the transient; without feedback, at the TRANSIENT_* node states.
 
     Fields are output at the end. Raises ValueError for a schedule of an unknown rod bank.
     """
@@ -655,20 +656,23 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
             raise ValueError(f"no rod bank {name!r}; known banks: {', '.join(index) or 'none'}")
     signals = documents.control_signals or pi.ControlSignalsDocument()
     settings = documents.settings
-    return replace(
-        documents,
-        state=replace(
-            documents.state,
+    state = documents.state
+    if not transient.feedback:
+        state = replace(
+            state,
             doppler_temperature_k=TRANSIENT_DOPPLER_K,
             moderator_density_kg_m3=TRANSIENT_DENSITY_KG_M3,
             moderator_temperature_k=TRANSIENT_MODERATOR_K,
             system_pressure_pa=None,
             inlet_temperature_k=None,
             core_flow_kg_s=None,
-        ),
+        )
+        settings = replace(settings, coupling_options=pi.CouplingOptions(feedback=False))
+    return replace(
+        documents,
+        state=state,
         settings=replace(
             settings,
-            coupling_options=pi.CouplingOptions(feedback=False),
             transient=pi.TransientOptions(
                 step_end_time_s=(transient.end_s,),
                 step_size_s=(transient.step_s,),
@@ -806,7 +810,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         nargs=2,
         type=float,
         metavar=("END_S", "STEP_S"),
-        help="a transient without feedback to END_S in steps of at most STEP_S",
+        help="a transient to END_S in steps of at most STEP_S",
+    )
+    parser.add_argument(
+        "--transient-feedback",
+        action="store_true",
+        help="keep the feedback of the case in the transient",
     )
     parser.add_argument(
         "--bank-schedule",
@@ -825,8 +834,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
-    if args.transient is None and (args.bank_schedule or args.boron_schedule is not None):
-        parser.error("--bank-schedule and --boron-schedule require --transient")
+    if args.transient is None and (
+        args.bank_schedule or args.boron_schedule is not None or args.transient_feedback
+    ):
+        parser.error(
+            "--bank-schedule, --boron-schedule and --transient-feedback require --transient"
+        )
     transient = None
     if args.transient is not None:
         transient = TransientCase(
@@ -834,6 +847,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             step_s=args.transient[1],
             bank_schedules=dict(args.bank_schedule),
             boron_schedule=args.boron_schedule,
+            feedback=args.transient_feedback,
         )
     options = Overrides(
         kernel=args.kernel,

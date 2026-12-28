@@ -110,6 +110,16 @@ std::string_view kernel_choice_name(KernelChoice kernel) {
     std::unreachable();
 }
 
+std::string_view coupling_sequence_name(CouplingSequence sequence) {
+    switch (sequence) {
+    case CouplingSequence::converged:
+        return "converged";
+    case CouplingSequence::parcs:
+        return "parcs";
+    }
+    std::unreachable();
+}
+
 std::string_view delayed_fractions_name(DelayedFractions fractions) {
     switch (fractions) {
     case DelayedFractions::effective:
@@ -2544,8 +2554,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
 
         // Check 17 (§8.1, §10 item 17): the transient group, reported in the settings document.
         Reporter transient_reporter(settings.file.string());
-        input.transient = read_transient(transient_reporter, settings, input.coupling_options,
-                                         library, compositions);
+        input.transient =
+            read_transient(transient_reporter, settings, input, library, compositions);
         reporter.append(transient_reporter.take());
 
         // Check 18 (§9, §10 item 18): the schedules, reported in the control signals document.

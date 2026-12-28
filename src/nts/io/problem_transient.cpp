@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,7 +26,7 @@
 namespace nts::problem_detail {
 namespace {
 
-constexpr std::array<std::string_view, 13> transient_members{"step_end_time",
+constexpr std::array<std::string_view, 21> transient_members{"step_end_time",
                                                              "step_size",
                                                              "field_time",
                                                              "theta",
@@ -37,12 +38,23 @@ constexpr std::array<std::string_view, 13> transient_members{"step_end_time",
                                                              "nodal_update_threshold",
                                                              "nodal_update_tolerance",
                                                              "nodal_update_limit",
-                                                             "delayed_fractions"};
+                                                             "delayed_fractions",
+                                                             "coupled_tolerance",
+                                                             "coupled_pass_limit",
+                                                             "coupling_sequence",
+                                                             "decay_heat",
+                                                             "step_control",
+                                                             "step_power_change_limit",
+                                                             "step_halving_limit",
+                                                             "step_easy_count"};
 constexpr std::array<std::string_view, 2> schedules_members{"rod_banks", "boron"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
                                                                    DelayedFractions::physical};
+constexpr std::array<CouplingSequence, 2> coupling_sequence_choices{CouplingSequence::converged,
+                                                                    CouplingSequence::parcs};
+constexpr std::int64_t largest_halving_limit = 30; // §8.1
 constexpr std::string_view unit_second = "s";
 constexpr double maximum_interval_steps = 1.0e7; // §8.1
 
@@ -235,7 +247,7 @@ bool read_setting_float(Reporter& reporter, const H5::Group& group, const std::s
 // Sets `target` from the integer `name` of the transient group (§8.1) when present; at least 1.
 // False when unusable (diagnosed).
 bool read_count(Reporter& reporter, const H5::Group& group, const std::string& path,
-                const std::string& name, std::int64_t& target) {
+                const std::string& name, std::int64_t& target, std::int64_t least = 1) {
     if (!group.nameExists(name)) {
         return true;
     }
@@ -243,8 +255,9 @@ bool read_count(Reporter& reporter, const H5::Group& group, const std::string& p
     if (!value) {
         return false;
     }
-    if (*value < 1) {
-        reporter.add(child_location(path, name), std::format("value {} is not at least 1", *value));
+    if (*value < least) {
+        reporter.add(child_location(path, name),
+                     std::format("value {} is not at least {}", *value, least));
         return false;
     }
     target = *value;
@@ -416,6 +429,103 @@ double composition_ratio(const CompositionSet& set, std::size_t composition) {
     return count == 0 ? 1.0 : sum / static_cast<double>(count);
 }
 
+// The coupled passes of a step (§8.1).
+bool read_feedback_settings(Reporter& reporter, const H5::Group& group, const std::string& path,
+                            TransientOptions& options) {
+    bool ok = read_setting_float(reporter, group, path, "coupled_tolerance", open_unit_rule,
+                                 options.coupled_tolerance);
+    ok = read_count(reporter, group, path, "coupled_pass_limit", options.coupled_pass_limit, 2) &&
+         ok;
+    read_named_choice(reporter, group, path, "coupling_sequence", coupling_sequence_choices,
+                      coupling_sequence_name, "'converged' or 'parcs'", options.coupling_sequence);
+    return ok;
+}
+
+// The input compositions of the map at the heated nodes: those whose decay heat a transient follows
+// (TM §18.3), a rodded one only where the map holds it.
+std::set<std::size_t> heated_compositions(const ProblemInput& input) {
+    std::set<std::size_t> heated;
+    if (!input.thermal_hydraulics) {
+        return heated;
+    }
+    const ThermalHydraulicDescription& hydraulics = *input.thermal_hydraulics;
+    const ReactorDescription& reactor = input.reactor;
+    const std::size_t plane = reactor.nx() * reactor.ny();
+    for (const std::size_t position : reactor.node_positions) {
+        const std::size_t layer = position / plane;
+        if (hydraulics.channel_map[position % plane] >= 0 &&
+            layer >= hydraulics.first_heated_layer && layer <= hydraulics.last_heated_layer) {
+            heated.insert(static_cast<std::size_t>(reactor.composition_map[position]));
+        }
+    }
+    return heated;
+}
+
+// The first set of a heated node without decay-heat fractions; nullptr when there is none.
+const CompositionSet* set_without_decay_heat(const ProblemInput& input, const NodalLibrary& library,
+                                             const std::vector<BoundComposition>& compositions) {
+    for (const std::size_t composition : heated_compositions(input)) {
+        const CompositionSet& set = library.composition_sets[compositions[composition].set];
+        if (set.find(Quantity::decay_heat_fraction) == nullptr) {
+            return &set;
+        }
+    }
+    return nullptr;
+}
+
+// decay_heat (§8.1): 1 needs the library's data; absent, it is 1 when the library has them and the
+// run has feedback.
+bool read_decay_heat(Reporter& reporter, const H5::Group& group, const std::string& path,
+                     const ProblemInput& input, const std::optional<NodalLibrary>& library,
+                     const std::optional<std::vector<BoundComposition>>& compositions,
+                     TransientOptions& options) {
+    const std::string name = "decay_heat";
+    const bool given = group.nameExists(name);
+    read_flag(reporter, group, path, name, options.decay_heat);
+    if (!library || !compositions) {
+        return true;
+    }
+    if (!given) {
+        options.decay_heat = input.coupling_options.feedback && library->decay_heat &&
+                             set_without_decay_heat(input, *library, *compositions) == nullptr;
+        return true;
+    }
+    if (!options.decay_heat) {
+        return true;
+    }
+    if (!library->decay_heat) {
+        reporter.add(child_location(path, name), "the library lacks /decay_heat");
+        return false;
+    }
+    if (const CompositionSet* lacking = set_without_decay_heat(input, *library, *compositions)) {
+        reporter.add(child_location(path, name),
+                     std::format("composition set '{}' lacks decay_heat_fraction", lacking->name));
+        return false;
+    }
+    return true;
+}
+
+// The step control (§8.1, TM §18.5).
+bool read_step_control(Reporter& reporter, const H5::Group& group, const std::string& path,
+                       TransientOptions& options) {
+    read_flag(reporter, group, path, "step_control", options.step_control);
+    bool ok = read_setting_float(reporter, group, path, "step_power_change_limit", positive_rule,
+                                 options.step_power_change_limit);
+    ok = read_count(reporter, group, path, "step_easy_count", options.step_easy_count) && ok;
+    const std::string name = "step_halving_limit";
+    if (group.nameExists(name)) {
+        const std::optional<std::int64_t> value = read_integer_scalar(reporter, group, path, name);
+        if (value && (*value < 0 || *value > largest_halving_limit)) {
+            reporter.add(child_location(path, name),
+                         std::format("value {} is not in 0 to {}", *value, largest_halving_limit));
+            return false;
+        }
+        options.step_halving_limit = value.value_or(options.step_halving_limit);
+        ok = ok && value.has_value();
+    }
+    return ok;
+}
+
 // The boron schedule of `schedules` (§9): time and change, the first change 0 ppm.
 void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
                          std::optional<KnobTable>& boron) {
@@ -573,7 +683,7 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
 } // namespace
 
 std::optional<TransientOptions>
-read_transient(Reporter& reporter, const Document& settings, const CouplingOptions& coupling,
+read_transient(Reporter& reporter, const Document& settings, const ProblemInput& input,
                const std::optional<NodalLibrary>& library,
                const std::optional<std::vector<BoundComposition>>& compositions) {
     if (!settings.root || !settings.root->nameExists("transient")) {
@@ -586,12 +696,7 @@ read_transient(Reporter& reporter, const Document& settings, const CouplingOptio
         return std::nullopt;
     }
     check_members(reporter, *group, path, transient_members);
-    // §10 item 17: a transient runs at feedback 0.
     bool ok = true;
-    if (coupling.feedback) {
-        reporter.add(path, "a transient needs feedback 0");
-        ok = false;
-    }
     TransientOptions options;
     ok = read_end_times(reporter, *group, path, options) && ok;
     ok = read_step_sizes(reporter, *group, path, options) && ok;
@@ -624,6 +729,9 @@ read_transient(Reporter& reporter, const Document& settings, const CouplingOptio
                                        *library, *compositions) &&
              ok;
     }
+    ok = read_feedback_settings(reporter, *group, path, options) && ok;
+    ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
+    ok = read_step_control(reporter, *group, path, options) && ok;
     if (!ok) {
         return std::nullopt;
     }

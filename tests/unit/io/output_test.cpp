@@ -1930,6 +1930,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .linear_iterations = 12,
                             .nodal_updates = 2,
                             .rod_bank_position = {},
+                            .thermal = std::nullopt,
                             .edits = std::nullopt};
     transient.history[2] = {.time_s = 0.75,
                             .power_w = 1.2e6,
@@ -1939,11 +1940,13 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .linear_iterations = 10,
                             .nodal_updates = 1,
                             .rod_bank_position = {},
+                            .thermal = std::nullopt,
                             .edits = std::nullopt};
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 0.75,
                                        .power_w = std::vector<double>(reactor.node_count(), 2.0e6),
-                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.5)});
+                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.5),
+                                       .node_states = {}});
     const std::vector<double> ratios{1.0, 1.0};
     const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
     record.classification = nts::classify_run_with_transient(record.classification, transient);
@@ -2044,6 +2047,101 @@ TEST(TransientOutput, WritesTheAdjointWeightedEditsOfEveryLevel) {
     EXPECT_EQ(double_array(point_kinetics, "effective_delayed_fraction", 16).at(10), 3.0);
 }
 
+// Output contract §5c with feedback: each thermal quantity in its own dataset, the node states at
+// the field times, and the parts of the reactivity from the fuel and the moderator.
+TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient = nts::TransientOptions{
+        .step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {1.0}};
+    record.transient->coupling_sequence = nts::CouplingSequence::parcs;
+    record.transient->decay_heat = true;
+    nts::kinetics::Transient transient;
+    transient.failed_step = 2;
+    transient.failed_time_s = 2.0;
+    transient.failure = "a rod gave up";
+    transient.rejected_steps = 3;
+    transient.history.resize(2);
+    for (nts::kinetics::TransientLevel& level : transient.history) {
+        level.thermal.emplace();
+        level.edits.emplace();
+    }
+    nts::kinetics::TransientLevel& last_level = transient.history[1];
+    last_level.coupled_passes = 4;
+    last_level.pass_power_change = 1.0e-5;
+    last_level.pass_state_change = 2.0e-5;
+    last_level.thermal = nts::kinetics::ThermalLevel{.thermal_power_w = 1.0,
+                                                     .coolant_heat_w = 2.0,
+                                                     .coolant_outflow_w = 3.0,
+                                                     .fuel_energy_j = 4.0,
+                                                     .coolant_energy_j = 5.0,
+                                                     .decay_energy_j = 6.0,
+                                                     .energy_defect = 7.0,
+                                                     .doppler_temperature_k = 8.0,
+                                                     .fuel_centre_temperature_k = 9.0};
+    nts::kinetics::Reactivity& reactivity = last_level.edits.emplace().reactivity;
+    reactivity.doppler = -1.0e-3;
+    reactivity.moderator = -2.0e-3;
+    transient.fields.push_back(
+        nts::kinetics::TransientFields{.time_s = 1.0,
+                                       .power_w = std::vector<double>(reactor.node_count(), 1.0),
+                                       .flux = std::vector<double>(2 * reactor.node_count(), 1.0),
+                                       .node_states = nodes});
+    const std::vector<double> ratios{1.0, 1.0};
+    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                  std::nullopt, std::nullopt, output)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group group = h5.openGroup("transient");
+    const H5::Group history = group.openGroup("history");
+    const std::vector<std::pair<const char*, double>> expected{
+        {"pass_power_change", 1.0e-5},
+        {"pass_state_change", 2.0e-5},
+        {"thermal_power", 1.0},
+        {"coolant_heat", 2.0},
+        {"coolant_outflow", 3.0},
+        {"fuel_energy", 4.0},
+        {"coolant_energy", 5.0},
+        {"decay_energy", 6.0},
+        {"energy_defect", 7.0},
+        {"doppler_temperature", 8.0},
+        {"fuel_centre_temperature", 9.0},
+        {"reactivity/doppler", -1.0e-3},
+        {"reactivity/moderator", -2.0e-3},
+    };
+    for (const auto& [name, value] : expected) {
+        EXPECT_EQ(double_array(history, name, 2), (std::vector<double>{0.0, value})) << name;
+    }
+    EXPECT_EQ(int_array(history, "coupled_passes", 2), (std::vector<std::int64_t>{0, 4}));
+    const H5::Group fields = group.openGroup("fields");
+    const std::vector<double> density =
+        double_array(fields, "moderator_density", reactor.position_count());
+    const std::vector<double> doppler =
+        double_array(fields, "doppler_temperature", reactor.position_count());
+    const std::vector<double> moderator =
+        double_array(fields, "moderator_temperature", reactor.position_count());
+    for (std::size_t node = 0; node < nodes.size(); ++node) {
+        const std::size_t position = reactor.node_positions[node];
+        EXPECT_EQ(density.at(position), nodes[node].moderator_density_kg_m3);
+        EXPECT_EQ(doppler.at(position), nodes[node].doppler_temperature_k);
+        EXPECT_EQ(moderator.at(position), nodes[node].moderator_temperature_k);
+    }
+    const H5::Group run_record = h5.openGroup("run_record");
+    const H5::Group convergence = run_record.openGroup("transient_convergence");
+    EXPECT_EQ(int_dataset(convergence, "rejected_steps"), 3);
+    EXPECT_EQ(int_dataset(convergence, "decay_heat"), 1);
+    EXPECT_EQ(string_dataset(convergence, "failure"), "a rod gave up");
+    const H5::Group settings = run_record.openGroup("options").openGroup("transient");
+    EXPECT_EQ(string_dataset(settings, "coupling_sequence"), "parcs");
+    EXPECT_EQ(int_dataset(settings, "decay_heat"), 1);
+}
+
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
     nts::kinetics::Transient transient;
     transient.failed_step = 4;
@@ -2054,6 +2152,9 @@ TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
     EXPECT_EQ(result.exit_status, nts::ExitStatus::not_converged);
     EXPECT_FALSE(result.valid);
     EXPECT_EQ(result.reason, "not converged: time step 4 at 2.5 s");
+    transient.failure = "flow reversal";
+    EXPECT_EQ(nts::classify_run_with_transient(steady, transient).reason,
+              "not converged: time step 4 at 2.5 s: flow reversal");
 }
 
 TEST(RunRecord, ClassifiesTransientClampsAsStatusFourWithTheLargestStep) {

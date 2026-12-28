@@ -298,33 +298,22 @@ double coolant_heat_of(const th::FlowDistributionSolution& flow, double h_in) {
     return total;
 }
 
-} // namespace
+// The heat of the channel cells and of the rods of the heated nodes, from the node powers.
+struct CellHeat {
+    std::vector<th::ChannelHeat> channels;
+    std::vector<std::size_t> heated;    // heated nodes, in node order
+    std::vector<th::PowerSplit> splits; // per heated node
+};
 
-std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
-solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                         std::span<const double> node_power_w,
-                         const ThermalHydraulicState* previous, const Parallelism& parallelism) {
+std::expected<CellHeat, ThermalHydraulicFailure>
+split_node_powers(const Problem& problem, const CoreLayout& layout,
+                  std::span<const double> node_power_w) {
     const ReactorDescription& reactor = problem.input.reactor;
     const ThermalHydraulicDescription& hydraulics = hydraulics_of(problem);
-    const CoreConditions& cc = core_conditions_of(problem);
     const CouplingOptions& coupling = problem.input.coupling_options;
     const std::size_t nx = reactor.nx();
     const std::size_t plane = nx * reactor.ny();
     const std::size_t node_count = reactor.node_count();
-    NTS_ASSERT(node_power_w.size() == node_count, "the node powers are not one per node");
-    NTS_ASSERT(layout.nodes.size() == node_count, "the layout is not of this problem");
-    NTS_ASSERT(previous == nullptr || previous->ring_temperatures_k.size() == node_count,
-               "the previous state is not of this problem");
-    for (std::size_t n = 0; n < node_count; ++n) {
-        NTS_ASSERT(layout.nodes[n].role == NodeRole::heated || node_power_w[n] == 0.0,
-                   "a reflector node carries power");
-    }
-
-    // The inlet enthalpy h(p, T_in), IAPWS-IF97 region 1 (TM §16.1).
-    const auto inlet = th::water_state_pt(cc.system_pressure_pa, cc.inlet_temperature_k);
-    NTS_ASSERT(inlet.has_value(), "the reader validated the inlet state");
-    const double h_in = inlet->properties.enthalpy_j_per_kg;
-
     // Heat per cell: the node power split into wall and direct heat (TM §14.2, (14.2)).
     const std::size_t channel_count = layout.channels.size();
     std::vector<th::ChannelHeat> heat(channel_count);
@@ -357,59 +346,55 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         heated.push_back(n);
         splits.push_back(*split);
     }
+    return CellHeat{
+        .channels = std::move(heat), .heated = std::move(heated), .splits = std::move(splits)};
+}
 
-    // The flow distribution of the channels and the bypass (TM §15.8, Eq. (15.15)).
-    const th::CoreChannels core{
+// The channels and the bypass with their heat, at the core conditions.
+th::CoreChannels core_channels(const Problem& problem, const CoreLayout& layout,
+                               std::vector<th::ChannelHeat> heat, double inlet_enthalpy) {
+    const CoreConditions& cc = core_conditions_of(problem);
+    return th::CoreChannels{
         .channels = layout.channels,
         .heat = std::move(heat),
         .bypass = layout.bypass,
         .bypass_heat = {},
-        .bypass_fraction = hydraulics.bypass_fraction,
+        .bypass_fraction = hydraulics_of(problem).bypass_fraction,
         .core_mass_flow_kg_per_s = cc.core_flow_kg_per_s,
-        .inlet_enthalpy_j_per_kg = h_in,
+        .inlet_enthalpy_j_per_kg = inlet_enthalpy,
         .outlet_pressure_pa = cc.system_pressure_pa,
     };
-    auto flow = th::distribute_flow(core, flow_options(coupling), parallelism);
-    if (!flow.has_value()) {
-        return std::unexpected(ThermalHydraulicFailure{
-            .message = flow_failure_message(flow.error().message, layout, nx)});
-    }
+}
 
-    // The rods of the heated nodes (TM §14.4–§14.9), in blocks; each result is stored at its
-    // heated node's index, so the first failure in node order is found after the loop.
-    std::vector<std::expected<th::FuelRodSolution, th::FuelRodError>> rods(heated.size());
-    for_each_range(parallelism, heated.size(), node_block_size, [&](BlockRange range) {
-        for (std::size_t h = range.begin; h < range.end; ++h) {
-            const std::size_t n = heated[h];
-            const NodePlace& place = layout.nodes[n];
-            const th::ChannelCell& cell = flow->channels[place.channel].cells[place.cell];
-            const th::FuelRodBoundary boundary{
-                .linear_power_w_per_m = splits[h].linear_power_w_per_m,
-                .bulk_temperature_k = cell.temperature_k,
-                .wall_htc_w_per_m2_k = cell.wall.effective_coefficient_w_per_m2_k,
-            };
-            const th::FuelRodSolveOptions options{
-                .temperature_tolerance_k = coupling.fuel_rod_tolerance_k,
-                .max_iterations = rod_iteration_cap,
-                .doppler_weight = coupling.doppler_weight,
-                .start_temperatures_k =
-                    previous != nullptr ? previous->ring_temperatures_k[n] : std::vector<double>{},
-            };
-            rods[h] = th::solve_fuel_rod(layout.fuel_rods[layout.channel_types[place.channel]],
-                                         boundary, options);
-        }
-    });
-    for (std::size_t h = 0; h < heated.size(); ++h) {
-        if (!rods[h].has_value()) {
-            const Coordinates at = coordinates_of(reactor.node_positions[heated[h]], nx, plane);
-            return std::unexpected(ThermalHydraulicFailure{
-                .message = std::format("thermal hydraulics: fuel rod at position {}: {}",
-                                       position_text(at), rods[h].error().message)});
-        }
-    }
+// The inlet enthalpy h(p, T_in), IAPWS-IF97 region 1 (TM §16.1).
+double inlet_enthalpy_of(const Problem& problem) {
+    const CoreConditions& cc = core_conditions_of(problem);
+    const auto inlet = th::water_state_pt(cc.system_pressure_pa, cc.inlet_temperature_k);
+    NTS_ASSERT(inlet.has_value(), "the reader validated the inlet state");
+    return inlet->properties.enthalpy_j_per_kg;
+}
 
+ThermalHydraulicFailure rod_failure(const Problem& problem, std::size_t node,
+                                    const std::string& message) {
+    const std::size_t nx = problem.input.reactor.nx();
+    const Coordinates at = coordinates_of(problem.input.reactor.node_positions[node], nx,
+                                          nx * problem.input.reactor.ny());
+    return {.message = std::format("thermal hydraulics: fuel rod at position {}: {}",
+                                   position_text(at), message)};
+}
+
+// The state of the core from its flow and the rods of the heated nodes, in node order.
+std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
+thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistributionSolution flow,
+              std::span<const th::FuelRodSolution> rods, std::span<const double> node_power_w,
+              double h_in) {
+    const ReactorDescription& reactor = problem.input.reactor;
+    const CoreConditions& cc = core_conditions_of(problem);
+    const std::size_t nx = reactor.nx();
+    const std::size_t plane = nx * reactor.ny();
+    const std::size_t node_count = reactor.node_count();
     ThermalHydraulicState state;
-    state.flow = std::move(*flow);
+    state.flow = std::move(flow);
     state.inlet_enthalpy_j_per_kg = h_in;
     constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
     state.node_states.assign(node_count, NodeState{});
@@ -425,7 +410,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         NodeState& node = state.node_states[n];
         node.boron_ppm = cc.boron_ppm;
         if (place.role == NodeRole::heated) {
-            const th::FuelRodSolution& rod = *rods[next_heated++];
+            const th::FuelRodSolution& rod = rods[next_heated++];
             const th::ChannelCell& cell = state.flow.channels[place.channel].cells[place.cell];
             node.moderator_temperature_k = cell.temperature_k;
             node.moderator_density_kg_m3 = cell.density_kg_per_m3;
@@ -458,6 +443,213 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
     state.node_power_w = heated_node_power(layout, node_power_w);
     state.coolant_heat_w = coolant_heat_of(state.flow, h_in);
     return state;
+}
+
+} // namespace
+
+std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
+solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
+                         std::span<const double> node_power_w,
+                         const ThermalHydraulicState* previous, const Parallelism& parallelism) {
+    const ReactorDescription& reactor = problem.input.reactor;
+    const CouplingOptions& coupling = problem.input.coupling_options;
+    const std::size_t nx = reactor.nx();
+    const std::size_t node_count = reactor.node_count();
+    NTS_ASSERT(node_power_w.size() == node_count, "the node powers are not one per node");
+    NTS_ASSERT(layout.nodes.size() == node_count, "the layout is not of this problem");
+    NTS_ASSERT(previous == nullptr || previous->ring_temperatures_k.size() == node_count,
+               "the previous state is not of this problem");
+    for (std::size_t n = 0; n < node_count; ++n) {
+        NTS_ASSERT(layout.nodes[n].role == NodeRole::heated || node_power_w[n] == 0.0,
+                   "a reflector node carries power");
+    }
+
+    const double h_in = inlet_enthalpy_of(problem);
+    std::expected<CellHeat, ThermalHydraulicFailure> cell_heat =
+        split_node_powers(problem, layout, node_power_w);
+    if (!cell_heat.has_value()) {
+        return std::unexpected(std::move(cell_heat.error()));
+    }
+    const std::vector<std::size_t>& heated = cell_heat->heated;
+    const std::vector<th::PowerSplit>& splits = cell_heat->splits;
+
+    // The flow distribution of the channels and the bypass (TM §15.8, Eq. (15.15)).
+    const th::CoreChannels core =
+        core_channels(problem, layout, std::move(cell_heat->channels), h_in);
+    auto flow = th::distribute_flow(core, flow_options(coupling), parallelism);
+    if (!flow.has_value()) {
+        return std::unexpected(ThermalHydraulicFailure{
+            .message = flow_failure_message(flow.error().message, layout, nx)});
+    }
+
+    // The rods of the heated nodes (TM §14.4–§14.9), in blocks; each result is stored at its
+    // heated node's index, so the first failure in node order is found after the loop.
+    std::vector<std::expected<th::FuelRodSolution, th::FuelRodError>> rods(heated.size());
+    for_each_range(parallelism, heated.size(), node_block_size, [&](BlockRange range) {
+        for (std::size_t h = range.begin; h < range.end; ++h) {
+            const std::size_t n = heated[h];
+            const NodePlace& place = layout.nodes[n];
+            const th::ChannelCell& cell = flow->channels[place.channel].cells[place.cell];
+            const th::FuelRodBoundary boundary{
+                .linear_power_w_per_m = splits[h].linear_power_w_per_m,
+                .bulk_temperature_k = cell.temperature_k,
+                .wall_htc_w_per_m2_k = cell.wall.effective_coefficient_w_per_m2_k,
+            };
+            const th::FuelRodSolveOptions options{
+                .temperature_tolerance_k = coupling.fuel_rod_tolerance_k,
+                .max_iterations = rod_iteration_cap,
+                .doppler_weight = coupling.doppler_weight,
+                .start_temperatures_k =
+                    previous != nullptr ? previous->ring_temperatures_k[n] : std::vector<double>{},
+            };
+            rods[h] = th::solve_fuel_rod(layout.fuel_rods[layout.channel_types[place.channel]],
+                                         boundary, options);
+        }
+    });
+    std::vector<th::FuelRodSolution> solved;
+    solved.reserve(rods.size());
+    for (std::size_t h = 0; h < heated.size(); ++h) {
+        if (!rods[h].has_value()) {
+            return std::unexpected(rod_failure(problem, heated[h], rods[h].error().message));
+        }
+        solved.push_back(std::move(*rods[h]));
+    }
+    return thermal_state(problem, layout, std::move(*flow), solved, node_power_w, h_in);
+}
+
+namespace {
+
+double cells_energy_j(const th::ChannelDescription& channel, const th::ChannelTimeState& state) {
+    double energy = 0.0;
+    for (std::size_t cell = 0; cell < state.cell_enthalpy_j_per_kg.size(); ++cell) {
+        energy += channel.geometry.flow_area_m2 * channel.cell_heights_m[cell] *
+                  state.cell_density_kg_per_m3[cell] * state.cell_enthalpy_j_per_kg[cell];
+    }
+    return energy;
+}
+
+// What crosses the outlet less what crosses the inlet (the sum of TM Eq. (15.11) over the cells).
+double enthalpy_outflow_w(const th::CoreFlowStep& step, double inlet_enthalpy) {
+    const auto of = [inlet_enthalpy](const th::ChannelSolution& channel,
+                                     const th::ChannelTimeState& state) {
+        return (state.edge_mass_flow_kg_per_s.back() * channel.edge_enthalpy_j_per_kg.back()) -
+               (state.edge_mass_flow_kg_per_s.front() * inlet_enthalpy);
+    };
+    double outflow = 0.0;
+    for (std::size_t c = 0; c < step.flow.channels.size(); ++c) {
+        outflow += of(step.flow.channels[c], step.end.channels[c]);
+    }
+    if (step.flow.bypass && step.end.bypass) {
+        outflow += of(*step.flow.bypass, *step.end.bypass);
+    }
+    return outflow;
+}
+
+} // namespace
+
+double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state) {
+    double energy = 0.0;
+    for (std::size_t c = 0; c < layout.channels.size(); ++c) {
+        energy += cells_energy_j(layout.channels[c], state.flow.channels[c]);
+    }
+    if (layout.bypass && state.flow.bypass) {
+        energy += cells_energy_j(*layout.bypass, *state.flow.bypass);
+    }
+    return energy;
+}
+
+ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& layout,
+                                    const ThermalHydraulicState& steady) {
+    const th::CoreChannels core =
+        core_channels(problem, layout, std::vector<th::ChannelHeat>(layout.channels.size()),
+                      steady.inlet_enthalpy_j_per_kg);
+    return ThermalTimeState{.flow = th::core_flow_state(core, steady.flow),
+                            .ring_temperatures_k = steady.ring_temperatures_k};
+}
+
+std::expected<ThermalStep, ThermalHydraulicFailure>
+advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
+                           const ThermalTimeState& start, const ThermalHydraulicState& previous,
+                           std::span<const double> mean_power_w, double step_s,
+                           bool advance_coolant, const Parallelism& parallelism) {
+    const ThermalHydraulicDescription& hydraulics = hydraulics_of(problem);
+    const CouplingOptions& coupling = problem.input.coupling_options;
+    const double h_in = previous.inlet_enthalpy_j_per_kg;
+    std::expected<CellHeat, ThermalHydraulicFailure> cell_heat =
+        split_node_powers(problem, layout, mean_power_w);
+    if (!cell_heat.has_value()) {
+        return std::unexpected(std::move(cell_heat.error()));
+    }
+    const std::vector<std::size_t>& heated = cell_heat->heated;
+
+    std::vector<std::expected<th::FuelRodStepSolution, th::FuelRodError>> rods(heated.size());
+    for_each_range(parallelism, heated.size(), node_block_size, [&](BlockRange range) {
+        for (std::size_t h = range.begin; h < range.end; ++h) {
+            const std::size_t n = heated[h];
+            const NodePlace& place = layout.nodes[n];
+            const th::ChannelCell& cell = previous.flow.channels[place.channel].cells[place.cell];
+            rods[h] = th::advance_fuel_rod(
+                layout.fuel_rods[layout.channel_types[place.channel]],
+                th::RodHeatCapacity{.fuel_model = th::FuelHeatCapacityModel::matpro,
+                                    .clad_model = th::CladHeatCapacityModel::kelly},
+                th::FuelRodStep{.step_s = step_s},
+                th::FuelRodBoundary{
+                    .linear_power_w_per_m = cell_heat->splits[h].linear_power_w_per_m,
+                    .bulk_temperature_k = cell.temperature_k,
+                    .wall_htc_w_per_m2_k = cell.wall.effective_coefficient_w_per_m2_k},
+                th::FuelRodSolveOptions{.temperature_tolerance_k = coupling.fuel_rod_tolerance_k,
+                                        .max_iterations = rod_iteration_cap,
+                                        .doppler_weight = coupling.doppler_weight,
+                                        .start_temperatures_k = start.ring_temperatures_k[n]});
+        }
+    });
+    ThermalStep step;
+    std::vector<th::FuelRodSolution> solved;
+    solved.reserve(rods.size());
+    for (std::size_t h = 0; h < heated.size(); ++h) {
+        if (!rods[h].has_value()) {
+            return std::unexpected(rod_failure(problem, heated[h], rods[h].error().message));
+        }
+        const NodePlace& place = layout.nodes[heated[h]];
+        const double rod_length_m =
+            static_cast<double>(
+                hydraulics.assembly_types[layout.channel_types[place.channel]].fuel_rod_count) *
+            layout.channels[place.channel].cell_heights_m[place.cell];
+        cell_heat->channels[place.channel].wall_heat_w[place.cell] =
+            rods[h]->wall_linear_heat_w_per_m * rod_length_m;
+        step.fuel_energy_change_j += rods[h]->stored_heat_change_j_per_m * rod_length_m;
+        solved.push_back(std::move(rods[h]->end));
+    }
+
+    const th::CoreChannels core =
+        core_channels(problem, layout, std::move(cell_heat->channels), h_in);
+    for (const th::ChannelHeat& heat : core.heat) {
+        for (std::size_t cell = 0; cell < heat.wall_heat_w.size(); ++cell) {
+            step.heat_to_coolant_w += heat.wall_heat_w[cell] + heat.direct_heat_w[cell];
+        }
+    }
+    th::CoreFlowStep flow;
+    if (advance_coolant) {
+        auto advanced =
+            th::advance_flow(core, start.flow, step_s, flow_options(coupling), parallelism);
+        if (!advanced.has_value()) {
+            return std::unexpected(ThermalHydraulicFailure{
+                .message = flow_failure_message(advanced.error().message, layout,
+                                                problem.input.reactor.nx())});
+        }
+        flow = std::move(*advanced);
+    } else {
+        flow = {.flow = previous.flow, .end = start.flow};
+    }
+    step.outflow_w = enthalpy_outflow_w(flow, h_in);
+    auto state = thermal_state(problem, layout, std::move(flow.flow), solved, mean_power_w, h_in);
+    if (!state.has_value()) {
+        return std::unexpected(std::move(state.error()));
+    }
+    step.state = std::move(*state);
+    step.end = ThermalTimeState{.flow = std::move(flow.end),
+                                .ring_temperatures_k = step.state.ring_temperatures_k};
+    return step;
 }
 
 std::vector<double> initial_node_power(const Problem& problem, const CoreLayout& layout,

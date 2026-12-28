@@ -10,6 +10,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
 #include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/coupled_step.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/stated_steady_state.hpp"
@@ -249,6 +250,36 @@ std::span<const nts::NodeState> recorded_node_states(const nts::Problem& problem
     return problem.input.operating_state.node_states;
 }
 
+// The transient of the input from the converged steady state, with feedback when that has it.
+std::optional<nts::kinetics::Transient>
+solve_transient_of(const nts::Problem& problem, const Forward& forward,
+                   std::span<const nts::NodeState> node_states,
+                   const nts::Parallelism& parallelism) {
+    if (!problem.input.transient || !forward.state.convergence.converged) {
+        return std::nullopt;
+    }
+    std::optional<nts::couple::ThermalFeedback> feedback;
+    if (forward.thermal_hydraulics) {
+        feedback.emplace(problem, forward.layout, *forward.thermal_hydraulics,
+                         forward.state.power_w, parallelism);
+    }
+    return nts::kinetics::solve_transient(problem, forward.state, node_states, forward.poisons,
+                                          parallelism, feedback ? &*feedback : nullptr);
+}
+
+void print_transient(const nts::kinetics::Transient& transient, bool decay_heat) {
+    const nts::kinetics::TransientLevel& last = transient.history.back();
+    const double largest_residual =
+        std::ranges::max(transient.history, {}, &nts::kinetics::TransientLevel::residual).residual;
+    std::println("transient converged = {}, steps = {}, end time = {:.6e} s, power = {:.6e} W, "
+                 "largest residual = {:.3e}",
+                 transient.converged, transient.history.size() - 1, last.time_s, last.power_w,
+                 largest_residual);
+    if (last.thermal && !decay_heat) {
+        std::println("decay heat off: the thermal power is the fission power");
+    }
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -283,11 +314,8 @@ int run_urus(int argc, char** argv) {
     // The transient (output contract §5c) starts from the steady state at the node states the
     // output records; it is solved only when the steady state converged.
     const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
-    std::optional<nts::kinetics::Transient> transient;
-    if (problem.input.transient && forward->state.convergence.converged) {
-        transient = nts::kinetics::solve_transient(problem, forward->state, node_states,
-                                                   forward->poisons, parallelism);
-    }
+    const std::optional<nts::kinetics::Transient> transient =
+        solve_transient_of(problem, *forward, node_states, parallelism);
     const double solve_wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
@@ -368,14 +396,7 @@ int run_urus(int argc, char** argv) {
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
     if (transient) {
-        const nts::kinetics::TransientLevel& last = transient->history.back();
-        const double largest_residual =
-            std::ranges::max(transient->history, {}, &nts::kinetics::TransientLevel::residual)
-                .residual;
-        std::println("transient converged = {}, steps = {}, end time = {:.6e} s, power = {:.6e} W, "
-                     "largest residual = {:.3e}",
-                     transient->converged, transient->history.size() - 1, last.time_s, last.power_w,
-                     largest_residual);
+        print_transient(*transient, record.transient && record.transient->decay_heat);
     }
     if (forward->thermal_hydraulics.has_value()) { // present exactly with feedback 1
         const nts::ConvergenceState& convergence = state.convergence;

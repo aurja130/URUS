@@ -253,6 +253,10 @@ struct CriticalBoronOptions {
 // The delayed-neutron fractions of a transient (§8.1, TM §9.3).
 enum class DelayedFractions : std::uint8_t { effective, physical };
 
+// How a time step couples neutronics and coolant (§8.1, TM §18.3): the passes include the coolant,
+// or it advances once after them.
+enum class CouplingSequence : std::uint8_t { converged, parcs };
+
 // The transient options (§8.1); times in s. Defaults are those of the contract.
 struct TransientOptions {
     std::vector<double> step_end_time_s; // strictly increasing; the last ends the transient
@@ -268,6 +272,16 @@ struct TransientOptions {
     double nodal_update_tolerance = 1.0e-5;  // of the node powers from one update to the next
     std::int64_t nodal_update_limit = 50;    // nodal updates of one step
     DelayedFractions delayed_fractions = DelayedFractions::effective;
+    // With feedback 1 (TM §18.3).
+    double coupled_tolerance = 1.0e-4;    // between two passes of a step
+    std::int64_t coupled_pass_limit = 50; // passes of one step
+    CouplingSequence coupling_sequence = CouplingSequence::converged;
+    bool decay_heat = false; // the reader's default is on when the library has the data
+    // Step control (TM §18.5).
+    bool step_control = false;
+    double step_power_change_limit = 0.1; // of the core power over a step
+    std::int64_t step_halving_limit = 10; // 0 to 30
+    std::int64_t step_easy_count = 3;     // steps before a doubling
 };
 
 // The poison option (§8, TM §10.5): no xenon and samarium, equilibrium (TM Eq. (10.3)) at every
@@ -339,5 +353,7 @@ wielandt_shift_rule_name(WielandtShiftRule rule); // "safeguarded", ...
 [[nodiscard]] std::string_view poison_option_name(PoisonOption option);         // "none", ...
 [[nodiscard]] std::string_view
 delayed_fractions_name(DelayedFractions fractions); // "effective", ...
+[[nodiscard]] std::string_view
+coupling_sequence_name(CouplingSequence sequence); // "converged", ...
 
 } // namespace nts

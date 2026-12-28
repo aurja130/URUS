@@ -607,7 +607,8 @@ SteadyCoupledSolve -->|initial state| TransientStep
 TimeStepControl["Time-step control"] -->|step size| TransientStep
 ConvergenceTest["Convergence test"] -.->|ends the passes| SteadyCoupledSolve
 ConvergenceTest -.->|ends the passes| TransientStep
-class TransientStep,TimeStepControl planned
+class TransientStep partial
+class TimeStepControl implemented
 class FieldExchange implemented
 class SteadyCoupledSolve,ConvergenceTest partial
 ```
@@ -616,8 +617,8 @@ class SteadyCoupledSolve,ConvergenceTest partial
 | --- | --- | --- | --- |
 | `FieldExchange` | What the solvers hand each other: node power and the step-mean heat to the fuel and channels; Doppler temperature, moderator density and boron to the cross sections, at reflector nodes from the coolant next to them. Changed 2026-12-06; was "… boron to the cross sections." | field exchange, node power, step-mean heat, heated node, reflector node | implemented |
 | `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | partial |
-| `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | planned |
-| `TimeStepControl` | The size of each step: the schedule's discontinuities, limits from the input, and optional halving when a step's error estimate is too large. | time-step control, time step | planned |
+| `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | partial |
+| `TimeStepControl` | The size of each step: the schedule's discontinuities, and optional halving when a step does not converge or changes the core power too much, with doubling after easy steps. Changed 2026-12-28; was "… optional halving when a step's error estimate is too large". | time-step control, time step | implemented |
 | `ConvergenceTest` | The criteria that end a coupled iteration: changes of node power, Doppler temperature and moderator density, and the neutronic residual, each below its tolerance; at steady state the field test after a coupled pass, then the eigenvalue tests, and with the critical boron search the boron test. Changed 2026-12-17; was without the boron test. Changed 2026-12-06; was "… each below its tolerance." | convergence state, tolerance, field test, boron test | partial |
 
 #### L3 rule · Steady coupled solve (`SteadyCoupledSolve`)
@@ -681,20 +682,21 @@ TsSolveNeutronics --> TsUpdate["Update decay heat, step-mean heat, xenon and sam
 TsUpdate --> TsConverged{"All changes below tolerance?"}
 TsConverged -->|no| TsAdvanceThermal
 TsConverged -->|yes| TsCommit["Commit the step"]
-class TsSetKnobs,TsPredict,TsTimeData,TsAdvanceThermal,TsCrossSections,TsSolveNeutronics,TsUpdate,TsConverged,TsCommit planned
+class TsPredict,TsTimeData,TsCrossSections,TsSolveNeutronics,TsConverged implemented
+class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `TsSetKnobs` | Rod positions, boron, pump speed or flow, heat load and pressure are set to their values at the end of the step. | knob, time step | planned |
-| `TsPredict` | Node powers at the step end are first estimated by extrapolating the last two steps. | node power | planned |
-| `TsTimeData` | Inverse periods, precursor weights and transient source terms are prepared for the step. | exponential transform, delayed-neutron precursor | planned |
-| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | planned |
-| `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | planned |
-| `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | planned |
-| `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | planned |
-| `TsConverged` | Asks whether node power, Doppler temperature, moderator density and the residual all changed less than their tolerances. | convergence state, tolerance | planned |
-| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end. | delayed-neutron precursor, decay-heat group | planned |
+| `TsSetKnobs` | Rod positions, boron, pump speed or flow, heat load and pressure are set to their values at the end of the step. | knob, time step | partial |
+| `TsPredict` | Node powers at the step end are first estimated by extrapolating the last two steps. | node power | implemented |
+| `TsTimeData` | Inverse periods, precursor weights and transient source terms are prepared for the step. | exponential transform, delayed-neutron precursor | implemented |
+| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | partial |
+| `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | implemented |
+| `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | implemented |
+| `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | partial |
+| `TsConverged` | Asks whether node power, Doppler temperature, moderator density and the residual all changed less than their tolerances. | convergence state, tolerance | implemented |
+| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end. | delayed-neutron precursor, decay-heat group | partial |
 
 ### L2 · Results (`Results`)
 ```mermaid

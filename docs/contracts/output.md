@@ -47,7 +47,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
-| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node | no |
+| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
 
 When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The output is written
 to a temporary file in the output's directory and renamed onto `<output>` when complete, so
@@ -211,8 +211,8 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/step_size` | float64 `[S+1]` | `s` | Δt_n; 0 at entry 0 |
 | `history/theta` | float64 `[S+1]` | `1` | θ of the step, 1 after a jump (TM §11.4); 0 at entry 0 |
 | `history/residual` | float64 `[S+1]` | `1` | δ_2 of TM Eq. (11.9) at the end of the step; 0 at entry 0 |
-| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step |
-| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7); 0 with `finite_difference` |
+| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step, over all its passes |
+| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7), over all its passes; 0 with `finite_difference` |
 | `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
 | `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
@@ -220,11 +220,25 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
 | `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
 | `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
+| `history/reactivity/doppler`, `history/reactivity/moderator` | float64 `[S+1]` | `1` | the same for T_D alone, and for T_m and ρ_m together; with `feedback` 1 |
 | `history/reactivity/initial_operator` | float64 `[S+1]` | `1` | ρ_NULL of TM Eq. (9.3) |
-| `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the other four: the causes' cross terms |
+| `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the others: the causes' cross terms |
 | `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
 | `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
 | `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
+| `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1; 0 at entry 0 |
+| `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass; 0 at entry 0 |
+| `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m |
+| `history/thermal_power` | float64 `[S+1]` | `W` | q_T of TM Eq. (12.1) at t_n; the fission power with decay heat off |
+| `history/coolant_heat` | float64 `[S+1]` | `W` | the heat the coolant received, mean over the step: from the rods and direct; at entry 0 that of the steady state |
+| `history/coolant_outflow` | float64 `[S+1]` | `W` | the heat the coolant carried out of the core, mean over the step: outlet less inlet enthalpy flow |
+| `history/fuel_energy` | float64 `[S+1]` | `J` | heat stored in the rods, against the steady state |
+| `history/coolant_energy` | float64 `[S+1]` | `J` | the same of the coolant in the channels and the bypass |
+| `history/decay_energy` | float64 `[S+1]` | `J` | Σ D_i of the core, against the steady state; 0 with decay heat off |
+| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
+| `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
+| `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
@@ -321,11 +335,14 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `largest_coupling_correction_ratio` | float64 | `1` | the largest \|D̂\|/D̃ after any of them (TM §18.4); 0 without any |
 | `largest_nodal_power_change` | float64 | `1` | the largest relative change of a node's power by the last nodal update of an accepted step, at most `nodal_update_tolerance`; 0 without any |
 | `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
+| `rejected_steps` | integer | — | steps taken again in halves (TM §18.5); 0 without `step_control` |
+| `decay_heat` | integer | — | 1 when the transient followed the decay heat, 0 when the thermal power is the fission power; with `feedback` 1 only |
+| `failure` | string | — | the message of the sub-solve that ended the transient; present only then |
 | `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
 
 A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance`, every flux
 entry is finite and, in a step with nodal updates, the last of them changed no node's power by more than `nodal_update_tolerance`. The first step that is not ends the run: exit status 3 with the reason `not converged: time step <n> at <t> s`,
-`<t>` the time the step would have ended at. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
+`<t>` the time the step would have ended at; when a sub-solve of the thermal hydraulics failed in it, `: ` and its message follow. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
 node-axis clamps in a time step`, `<n>` the largest `clamped_nodes`, unless the steady state clamps already.
 
 **`table_clamps/`**:
@@ -419,4 +436,5 @@ removed member) needs a new format version.
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |
 | 2026-12-27 | Additive, format version 3 kept, before 3.2 was delivered: `largest_nodal_power_change` in `run_record/transient_convergence/`, and the acceptance of a step with nodal updates (§6). |
 | 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |
+| 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): the histories and fields of a transient with `feedback` 1 (§5c); in `run_record/transient_convergence/` `decay_heat` (0 or 1, whether it was on), `rejected_steps`, `smallest_step`, and `failure`, the message of the sub-solve that ended the transient, present only then. |
 | 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |

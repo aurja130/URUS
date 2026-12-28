@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -88,30 +89,33 @@ public:
     CoreData(const Problem& problem, const NodalMesh& mesh, std::span<const NodeState> node_states,
              const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
              const Parallelism& parallelism)
-        : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
-          steady_(&steady), parallelism_(&parallelism),
+        : problem_(&problem), mesh_(&mesh), node_states_(node_states.begin(), node_states.end()),
+          poisons_(&poisons), steady_(&steady), parallelism_(&parallelism),
           steady_kernel_history_(steady.kernel_history) {
         coupling_.d_hat = steady.coupling_corrections;
     }
 
     void set_knobs(const Knobs& knobs) {
-        if (knobs_ && *knobs_ == knobs) {
+        if (!stale_ && knobs_ && *knobs_ == knobs) {
             return;
         }
-        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
-        nodes_ = mesh_->expand(coarse_.nodes, expanded_);
-        CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
-        if (!coupling_.d_hat.empty()) {
-            NTS_ASSERT(coupling_.d_hat.size() == rebuilt.d_hat.size(),
-                       "the coupling corrections are those of the nodal mesh");
-            rebuilt.d_hat = std::move(coupling_.d_hat);
-        }
-        coupling_ = std::move(rebuilt);
-        system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
-        if (!knobs_) {
-            store_removal();
-        }
-        knobs_ = knobs;
+        evaluate(knobs);
+    }
+
+    void set_state(const Knobs& knobs, std::span<const NodeState> node_states) {
+        node_states_.assign(node_states.begin(), node_states.end());
+        evaluate(knobs);
+    }
+
+    // What the nodal updates of a step change, kept so that a rejected step leaves no trace.
+    void save() {
+        saved_corrections_ = coupling_.d_hat;
+        saved_removal_ = removal_;
+    }
+    void restore() {
+        coupling_.d_hat = saved_corrections_;
+        removal_ = saved_removal_;
+        stale_ = true;
     }
 
     // Whether the step makes nodal updates (TM §11.7): a removal cross section has changed by the
@@ -150,6 +154,7 @@ public:
     }
 
     [[nodiscard]] std::span<const NodeCrossSections> nodes() const { return nodes_; }
+    [[nodiscard]] std::span<const NodeState> node_states() const { return node_states_; }
     [[nodiscard]] const CmfdSystem& system() const { return system_; }
     [[nodiscard]] const std::vector<double>& coupling_corrections() const {
         return coupling_.d_hat;
@@ -163,6 +168,24 @@ public:
     }
 
 private:
+    void evaluate(const Knobs& knobs) {
+        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
+        nodes_ = mesh_->expand(coarse_.nodes, expanded_);
+        CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
+        if (!coupling_.d_hat.empty()) {
+            NTS_ASSERT(coupling_.d_hat.size() == rebuilt.d_hat.size(),
+                       "the coupling corrections are those of the nodal mesh");
+            rebuilt.d_hat = std::move(coupling_.d_hat);
+        }
+        coupling_ = std::move(rebuilt);
+        system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
+        if (!knobs_) {
+            store_removal();
+        }
+        knobs_ = knobs;
+        stale_ = false;
+    }
+
     void store_removal() {
         removal_.resize(nodes_.size());
         for (std::size_t node = 0; node < nodes_.size(); ++node) {
@@ -172,7 +195,7 @@ private:
 
     const Problem* problem_;
     const NodalMesh* mesh_;
-    std::span<const NodeState> node_states_;
+    std::vector<NodeState> node_states_;
     const std::optional<PoisonDensities>* poisons_;
     const SteadyState* steady_;
     const Parallelism* parallelism_;
@@ -185,6 +208,9 @@ private:
     CmfdSystem system_;
     // Σ̂_r of TM §11.7: the removal cross sections at the last nodal update.
     std::vector<std::array<double, energy_group_count>> removal_;
+    std::vector<double> saved_corrections_;
+    std::vector<std::array<double, energy_group_count>> saved_removal_;
+    bool stale_ = false; // the system is that of a rejected step
 };
 
 Eigen::Index row_of(std::size_t node, std::size_t group) {
@@ -328,6 +354,16 @@ struct NodalUpdateSummary {
         ++updates;
         skipped_face_updates += record.skipped_face_updates;
         largest_ratio = std::max(largest_ratio, record.largest_coupling_correction_ratio);
+    }
+
+    // The updates of a later pass of the same step.
+    void add(const NodalUpdateSummary& later) {
+        updates += later.updates;
+        skipped_face_updates += later.skipped_face_updates;
+        largest_ratio = std::max(largest_ratio, later.largest_ratio);
+        if (later.updates > 0) {
+            power_change = later.power_change;
+        }
     }
 };
 
@@ -526,6 +562,10 @@ public:
         Knobs boron = start_;
         boron.boron_change_ppm = knobs.boron_change_ppm;
         renew(boron, boron_at_, boron_);
+        if (problem_->input.coupling_options.feedback) {
+            doppler_ = thermal_cause(core.node_states(), true);
+            moderator_ = thermal_cause(core.node_states(), false);
+        }
         if (corrections_moved) {
             corrections_ = system_of(start_nodes_, core.coupling_corrections());
         }
@@ -544,6 +584,8 @@ public:
                                                .initial = &initial_,
                                                .rods = pointer(rods_),
                                                .boron = pointer(boron_),
+                                               .doppler = pointer(doppler_),
+                                               .moderator = pointer(moderator_),
                                                .coupling_corrections = pointer(corrections_)},
                            inverse_k_, flux, parameters.weighted_fission_source, *parallelism_),
             .point_kinetics = parameters,
@@ -558,6 +600,23 @@ private:
             coupling.d_hat = corrections;
         }
         return assemble_cmfd_system(mesh_->solve(), coupling, nodes, *parallelism_);
+    }
+
+    // The operator with T_D alone, or T_m and ρ_m alone, from `now`.
+    [[nodiscard]] CmfdSystem thermal_cause(std::span<const NodeState> now, bool doppler) const {
+        std::vector<NodeState> states(node_states_.begin(), node_states_.end());
+        for (std::size_t node = 0; node < states.size(); ++node) {
+            if (doppler) {
+                states[node].doppler_temperature_k = now[node].doppler_temperature_k;
+            } else {
+                states[node].moderator_temperature_k = now[node].moderator_temperature_k;
+                states[node].moderator_density_kg_m3 = now[node].moderator_density_kg_m3;
+            }
+        }
+        const CrossSectionField field =
+            cross_sections_at(*problem_, states, *steady_, *poisons_, start_);
+        std::vector<NodeCrossSections> storage;
+        return system_of(mesh_->expand(field.nodes, storage), start_corrections_);
     }
 
     // The operator with one knob moved, none while it stands at the start.
@@ -591,9 +650,355 @@ private:
     Knobs boron_at_;
     std::optional<CmfdSystem> rods_;
     std::optional<CmfdSystem> boron_;
+    std::optional<CmfdSystem> doppler_;
+    std::optional<CmfdSystem> moderator_;
     std::optional<CmfdSystem> corrections_;
     Eigen::VectorXd weight_;
     double start_source_ = 0.0; // F(0)
+};
+
+// The largest relative change of a node's power, over the new values that are not 0.
+double largest_change(std::span<const double> before, std::span<const double> after) {
+    double largest = 0.0;
+    for (std::size_t node = 0; node < after.size(); ++node) {
+        if (after[node] != 0.0) {
+            largest = std::max(largest, std::abs((after[node] - before[node]) / after[node]));
+        }
+    }
+    return largest;
+}
+
+// The same of T_D and ρ_m.
+double largest_change(std::span<const NodeState> before, std::span<const NodeState> after) {
+    double largest = 0.0;
+    for (std::size_t node = 0; node < after.size(); ++node) {
+        const NodeState& a = before[node];
+        const NodeState& b = after[node];
+        largest = std::max({largest,
+                            std::abs((b.doppler_temperature_k - a.doppler_temperature_k) /
+                                     b.doppler_temperature_k),
+                            std::abs((b.moderator_density_kg_m3 - a.moderator_density_kg_m3) /
+                                     b.moderator_density_kg_m3)});
+    }
+    return largest;
+}
+
+// The node powers at the last two levels and what they predict for the next (TM §18.3 step 3).
+struct PassPowers {
+    std::vector<double> now;
+    std::vector<double> before; // empty after the start
+    double step_before_s = 0.0;
+
+    // Linear in time, never below 0; the last powers after the start and after a jump.
+    [[nodiscard]] std::vector<double> predicted(const StepRule& rule) const {
+        std::vector<double> power_w = now;
+        if (rule.guess && !before.empty()) {
+            const double ratio = rule.step_s / step_before_s;
+            for (std::size_t node = 0; node < power_w.size(); ++node) {
+                power_w[node] = std::max(0.0, now[node] + (ratio * (now[node] - before[node])));
+            }
+        }
+        return power_w;
+    }
+
+    void commit(std::vector<double> power_w, double step_s) {
+        before = std::exchange(now, std::move(power_w));
+        step_before_s = step_s;
+    }
+};
+
+// Whether the first guess of the step met the limit of |α Δt| at an unknown (TM §11.2).
+bool meets_exponent_limit(const StepProblem& step, const KineticState& state, double limit) {
+    constexpr double round_off = 1.0e-9;
+    const double largest = std::exp(limit * (1.0 - round_off));
+    for (Eigen::Index row = 0; row < state.flux.size(); ++row) {
+        const double ratio = step.guess(row) / state.flux(row);
+        if (ratio >= largest || ratio <= 1.0 / largest) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The step between two time levels of the schedule, cut in halves (TM §18.5): 2^depth equal steps,
+// of which `index` are done. Without step control the depth stays 0.
+class StepCutting {
+public:
+    explicit StepCutting(const TransientOptions& options) : options_(&options) {}
+
+    // A new step of the schedule: cut until no step is longer than the last one of a cut step.
+    void start(double schedule_step_s) {
+        const double wanted_s = depth_ == 0 ? schedule_step_s : step_s();
+        schedule_step_s_ = schedule_step_s;
+        index_ = 0;
+        depth_ = 0;
+        constexpr double round_off = 1.0e-9;
+        while (step_s() > wanted_s * (1.0 + round_off) && !exhausted()) {
+            ++depth_;
+        }
+    }
+    [[nodiscard]] bool done() const { return index_ == count(); }
+    [[nodiscard]] bool first() const { return index_ == 0; }
+    [[nodiscard]] bool last() const { return index_ + 1 == count(); }
+    [[nodiscard]] double step_s() const { return schedule_step_s_ / static_cast<double>(count()); }
+    [[nodiscard]] double end_offset_s() const { return static_cast<double>(index_ + 1) * step_s(); }
+    [[nodiscard]] bool exhausted() const { return depth_ >= options_->step_halving_limit; }
+    void halve() {
+        ++depth_;
+        index_ *= 2;
+        easy_ = 0;
+    }
+    void accept(bool easy) {
+        ++index_;
+        easy_ = easy ? easy_ + 1 : 0;
+        if (depth_ > 0 && easy_ >= options_->step_easy_count && index_ % 2 == 0) {
+            --depth_;
+            index_ /= 2;
+            easy_ = 0;
+        }
+    }
+
+private:
+    [[nodiscard]] std::int64_t count() const { return std::int64_t{1} << depth_; }
+
+    const TransientOptions* options_;
+    double schedule_step_s_ = 0.0;
+    std::int64_t depth_ = 0;
+    std::int64_t index_ = 0;
+    std::int64_t easy_ = 0;
+};
+
+// A step taken from the committed state, not committed yet.
+struct Attempt {
+    StepSolution solution;
+    std::vector<double> power_w; // per node of the input, with feedback
+    TransientLevel entry;        // what the passes record
+    std::string failure;
+};
+
+// The transient while it runs: the committed state of the core and what is recorded of it.
+class Run {
+public:
+    // `schedules`: those of the time grid, whose times are its levels.
+    Run(const Problem& problem, const TransientOptions& options, const KnobSchedules& schedules,
+        const SteadyState& steady, std::span<const NodeState> node_states,
+        const std::optional<PoisonDensities>& poisons, const Parallelism& parallelism,
+        StepFeedback* feedback)
+        : problem_(&problem), schedules_(&schedules), options_(&options),
+          parallelism_(&parallelism), feedback_(feedback), inverse_k_(1.0 / steady.k_eff),
+          mesh_(problem.input.reactor),
+          core_(problem, mesh_, node_states, poisons, steady, parallelism) {
+        const Knobs start = knobs_at(problem, schedules, 0.0);
+        core_.set_knobs(start);
+        state_ = start_state(core_, steady, inverse_k_);
+        if (steady.adjoint && steady.adjoint->convergence.converged) {
+            edits_.emplace(problem, mesh_, node_states, poisons, steady, core_, start, parallelism);
+        }
+        if (feedback_ != nullptr) {
+            powers_.now = input_powers(state_.flux);
+        }
+        record(TimeLevel{}, start, {});
+    }
+
+    // The steps between two levels of the schedule; false when one is not accepted.
+    bool advance(const TimeLevel& before, const TimeLevel& level, StepCutting& cutting) {
+        cutting.start(level.time_s - before.time_s);
+        while (!cutting.done()) {
+            const double end_s =
+                cutting.last() ? level.time_s : before.time_s + cutting.end_offset_s();
+            const StepRule rule = step_rule(*options_, cutting.step_s(), state_.step_before_s,
+                                            before.jump && cutting.first());
+            const Knobs knobs = knobs_at(*problem_, *schedules_, end_s);
+            if (options_->step_control) {
+                core_.save();
+            }
+            Attempt attempt = take(rule, knobs);
+            const double power_change = relative_power_change(attempt);
+            if (!accept(rule, power_change, cutting.exhausted(), attempt)) {
+                if (feedback_ != nullptr) {
+                    feedback_->reject();
+                }
+                if (!options_->step_control || cutting.exhausted()) {
+                    result_.failed_step = static_cast<std::int64_t>(result_.history.size());
+                    result_.failed_time_s = end_s;
+                    result_.failure = std::move(attempt.failure);
+                    return false;
+                }
+                core_.restore();
+                cutting.halve();
+                ++result_.rejected_steps;
+                continue;
+            }
+            commit_step(rule, attempt);
+            record(TimeLevel{.time_s = end_s, .field = cutting.last() ? level.field : -1}, knobs,
+                   std::move(attempt.entry));
+            cutting.accept(power_change <= 0.5 * options_->step_power_change_limit);
+        }
+        return true;
+    }
+
+    [[nodiscard]] Transient finish(bool converged) {
+        result_.converged = converged;
+        return std::move(result_);
+    }
+
+private:
+    [[nodiscard]] std::vector<double> input_powers(const Eigen::VectorXd& flux) const {
+        return mesh_.sum_parts(solve_node_powers(mesh_.solve(), core_.nodes(), flux));
+    }
+
+    [[nodiscard]] double total_power(const std::vector<double>& power_w) const {
+        return deterministic_sum(*parallelism_, power_w.size(), node_block_size,
+                                 [&power_w](std::size_t node) { return power_w[node]; });
+    }
+
+    // The step at the cross sections `core_` holds.
+    StepSolution solve(const StepRule& rule) {
+        step_ = make_step(core_, state_, rule, options_->transform_exponent_limit, inverse_k_,
+                          *parallelism_);
+        return solve_step(core_, step_, *options_, inverse_k_, *parallelism_);
+    }
+
+    Attempt take(const StepRule& rule, const Knobs& knobs) {
+        if (feedback_ != nullptr) {
+            return iterate(rule, knobs);
+        }
+        core_.set_knobs(knobs);
+        return Attempt{.solution = solve(rule), .power_w = {}, .entry = {}, .failure = {}};
+    }
+
+    // TM §18.3 step 5.
+    Attempt iterate(const StepRule& rule, const Knobs& knobs) {
+        Attempt attempt;
+        TransientLevel& entry = attempt.entry;
+        attempt.power_w = powers_.predicted(rule);
+        NodalUpdateSummary nodal; // of all passes, and their linear iterations
+        std::int64_t iterations = 0;
+        std::vector<NodeState> last;
+        bool held = false;
+        while (!held && entry.coupled_passes < options_->coupled_pass_limit) {
+            const auto states = feedback_->propose(attempt.power_w, rule.step_s);
+            if (!states) {
+                attempt.failure = states.error();
+                break;
+            }
+            core_.set_state(knobs, *states);
+            attempt.solution = solve(rule);
+            nodal.add(attempt.solution.nodal);
+            iterations += attempt.solution.iterations;
+            ++entry.coupled_passes;
+            if (!attempt.solution.accepted) {
+                break;
+            }
+            std::vector<double> now = input_powers(attempt.solution.flux);
+            entry.pass_power_change = largest_change(attempt.power_w, now);
+            entry.pass_state_change = last.empty() ? 1.0 : largest_change(last, *states);
+            held = entry.pass_power_change <= options_->coupled_tolerance &&
+                   entry.pass_state_change <= options_->coupled_tolerance;
+            last.assign(states->begin(), states->end());
+            attempt.power_w = std::move(now);
+        }
+        attempt.solution.nodal = nodal;
+        attempt.solution.iterations = iterations;
+        attempt.solution.accepted = attempt.solution.accepted && held;
+        return attempt;
+    }
+
+    // Of the core over the step, against its power at the start of the step; only the step control
+    // asks.
+    [[nodiscard]] double relative_power_change(const Attempt& attempt) const {
+        if (!options_->step_control || !attempt.solution.accepted) {
+            return 0.0;
+        }
+        const double power_w =
+            total_power(solve_node_powers(mesh_.solve(), core_.nodes(), attempt.solution.flux));
+        const double before_w = result_.history.back().power_w;
+        return std::abs((power_w - before_w) / before_w);
+    }
+
+    // Whether the step stands; with feedback its thermal side is then committed.
+    bool accept(const StepRule& rule, double power_change, bool exhausted, Attempt& attempt) {
+        if (!attempt.solution.accepted) {
+            return false;
+        }
+        if (options_->step_control && !exhausted &&
+            (power_change > options_->step_power_change_limit ||
+             meets_exponent_limit(step_, state_, options_->transform_exponent_limit))) {
+            return false;
+        }
+        if (feedback_ != nullptr) {
+            auto finished = feedback_->finish(attempt.power_w, rule.step_s);
+            if (!finished) {
+                attempt.failure = std::move(finished.error());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void commit_step(const StepRule& rule, Attempt& attempt) {
+        StepSolution& solution = attempt.solution;
+        if (solution.flux.minCoeff() <= 0.0) {
+            ++result_.non_positive_flux_steps;
+        }
+        attempt.entry.step_s = rule.step_s;
+        attempt.entry.theta = rule.theta;
+        attempt.entry.residual = solution.residual;
+        attempt.entry.linear_iterations = solution.iterations;
+        attempt.entry.nodal_updates = solution.nodal.updates;
+        result_.skipped_face_updates += solution.nodal.skipped_face_updates;
+        result_.largest_coupling_correction_ratio =
+            std::max(result_.largest_coupling_correction_ratio, solution.nodal.largest_ratio);
+        result_.largest_nodal_power_change =
+            std::max(result_.largest_nodal_power_change, solution.nodal.power_change);
+        powers_.commit(std::move(attempt.power_w), rule.step_s);
+        commit(core_, step_, rule, inverse_k_, std::move(solution), state_, *parallelism_);
+    }
+
+    // Writes the committed state down as the level.
+    void record(const TimeLevel& level, const Knobs& knobs, TransientLevel entry) {
+        std::vector<double> power_w = solve_node_powers(mesh_.solve(), core_.nodes(), state_.flux);
+        entry.time_s = level.time_s;
+        entry.power_w = total_power(power_w);
+        if (feedback_ != nullptr) {
+            entry.thermal = feedback_->level();
+        }
+        entry.clamped_nodes = core_.clamped_nodes();
+        entry.boron_change_ppm = knobs.boron_change_ppm;
+        entry.rod_bank_position = knobs.rod_bank_position;
+        if (edits_) {
+            entry.edits = edits_->evaluate(core_, knobs, state_.flux, entry.nodal_updates > 0);
+        }
+        result_.history.push_back(std::move(entry));
+        if (level.field < 0) {
+            return;
+        }
+        const std::span<const double> flux(state_.flux.data(),
+                                           static_cast<std::size_t>(state_.flux.size()));
+        TransientFields fields{.time_s = level.time_s,
+                               .power_w = mesh_.sum_parts(std::move(power_w)),
+                               .flux = mesh_.average_flux(flux),
+                               .node_states = {}};
+        if (feedback_ != nullptr) {
+            const std::span<const NodeState> states = feedback_->node_states();
+            fields.node_states.assign(states.begin(), states.end());
+        }
+        result_.fields.push_back(std::move(fields));
+    }
+
+    const Problem* problem_;
+    const KnobSchedules* schedules_;
+    const TransientOptions* options_;
+    const Parallelism* parallelism_;
+    StepFeedback* feedback_;
+    double inverse_k_; // λ_0
+    NodalMesh mesh_;
+    CoreData core_;
+    KineticState state_;
+    std::optional<LevelEdits> edits_;
+    PassPowers powers_;
+    StepProblem step_; // the last one taken
+    Transient result_;
 };
 
 } // namespace
@@ -601,9 +1006,10 @@ private:
 Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           std::span<const NodeState> node_states,
                           const std::optional<PoisonDensities>& poisons,
-                          const Parallelism& parallelism) {
+                          const Parallelism& parallelism, StepFeedback* feedback) {
     NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
-    NTS_ASSERT(!problem.input.coupling_options.feedback, "this transient has stated node states");
+    NTS_ASSERT(problem.input.coupling_options.feedback == (feedback != nullptr),
+               "the feedback comes with the setting");
     const bool finite_differences =
         problem.input.solver_options.kernel == KernelChoice::finite_difference;
     NTS_ASSERT(
@@ -617,75 +1023,14 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
                "one delayed-fraction ratio per input composition is needed");
     const TransientOptions& options = *problem.input.transient;
     const TimeGrid grid = time_grid(options, problem.input.control_signals.schedules);
-    const NodalMesh mesh(problem.input.reactor);
-    const double inverse_k = 1.0 / steady.k_eff; // λ_0
-
-    CoreData core(problem, mesh, node_states, poisons, steady, parallelism);
-    Knobs knobs = knobs_at(problem, grid.schedules, 0.0);
-    core.set_knobs(knobs);
-    KineticState state = start_state(core, steady, inverse_k);
-    std::optional<LevelEdits> edits;
-    if (steady.adjoint && steady.adjoint->convergence.converged) {
-        edits.emplace(problem, mesh, node_states, poisons, steady, core, knobs, parallelism);
-    }
-
-    Transient result;
-    const auto record = [&](const TimeLevel& level, TransientLevel entry) {
-        std::vector<double> power_w = solve_node_powers(mesh.solve(), core.nodes(), state.flux);
-        entry.time_s = level.time_s;
-        entry.power_w = deterministic_sum(parallelism, power_w.size(), node_block_size,
-                                          [&power_w](std::size_t node) { return power_w[node]; });
-        entry.clamped_nodes = core.clamped_nodes();
-        entry.boron_change_ppm = knobs.boron_change_ppm;
-        entry.rod_bank_position = knobs.rod_bank_position;
-        if (edits) {
-            entry.edits = edits->evaluate(core, knobs, state.flux, entry.nodal_updates > 0);
-        }
-        result.history.push_back(std::move(entry));
-        if (level.field >= 0) {
-            const std::span<const double> flux(state.flux.data(),
-                                               static_cast<std::size_t>(state.flux.size()));
-            result.fields.push_back(TransientFields{.time_s = level.time_s,
-                                                    .power_w = mesh.sum_parts(std::move(power_w)),
-                                                    .flux = mesh.average_flux(flux)});
-        }
-    };
-    record(grid.levels.front(), {});
-
+    Run run(problem, options, grid.schedules, steady, node_states, poisons, parallelism, feedback);
+    StepCutting cutting(options);
     for (std::size_t n = 1; n < grid.levels.size(); ++n) {
-        const TimeLevel& before = grid.levels[n - 1];
-        const TimeLevel& level = grid.levels[n];
-        const StepRule rule =
-            step_rule(options, level.time_s - before.time_s, state.step_before_s, before.jump);
-        knobs = knobs_at(problem, grid.schedules, level.time_s);
-        core.set_knobs(knobs);
-        const StepProblem step =
-            make_step(core, state, rule, options.transform_exponent_limit, inverse_k, parallelism);
-        StepSolution solution = solve_step(core, step, options, inverse_k, parallelism);
-        if (!solution.accepted) {
-            result.failed_step = static_cast<std::int64_t>(n);
-            result.failed_time_s = level.time_s;
-            return result;
+        if (!run.advance(grid.levels[n - 1], grid.levels[n], cutting)) {
+            return run.finish(false);
         }
-        if (solution.flux.minCoeff() <= 0.0) {
-            ++result.non_positive_flux_steps;
-        }
-        TransientLevel entry;
-        entry.step_s = rule.step_s;
-        entry.theta = rule.theta;
-        entry.residual = solution.residual;
-        entry.linear_iterations = solution.iterations;
-        entry.nodal_updates = solution.nodal.updates;
-        result.skipped_face_updates += solution.nodal.skipped_face_updates;
-        result.largest_coupling_correction_ratio =
-            std::max(result.largest_coupling_correction_ratio, solution.nodal.largest_ratio);
-        result.largest_nodal_power_change =
-            std::max(result.largest_nodal_power_change, solution.nodal.power_change);
-        commit(core, step, rule, inverse_k, std::move(solution), state, parallelism);
-        record(level, std::move(entry));
     }
-    result.converged = true;
-    return result;
+    return run.finish(true);
 }
 
 } // namespace nts::kinetics

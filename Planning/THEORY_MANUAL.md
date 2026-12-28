@@ -3031,7 +3031,7 @@ the PARCS sequence kept as an option (end of this section).
    5. compare with the previous iterate: largest relative change of node power, of $T_D$
       (PARCS Eq. (10.10)) and of $\rho_m$, and the residual (11.9) evaluated with the
       current matrix. Leave the loop when all are below their tolerances.
-6. Accept the step: commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
+6. Accept the step: advance fuel rods and coolant once more from $t_{n-1}$ with the final powers [OURS], so that the energy handed over is that of the step; commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
    the stored fission sources, and the xenon and samarium densities.
 
 Every pass of step 5.1 starts again from the state at $t_{n-1}$; the thermal-hydraulic
@@ -3054,6 +3054,9 @@ $\theta q'^{\,n}_w+(1-\theta)q'^{\,n-1}_w$. The power reported at $t_n$ remains 
 After a scram with (12.2) and end-of-step values instead, the fraction
 $x e^{-x}/(1-e^{-x})$ of a group's stored energy would be delivered, 95 % at
 $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3).
+
+The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is
+in equilibrium at every node, whatever a rod does later. In pass p the rods come first, with the coolant of pass p − 1 and fully implicit, then the channels with the wall heat these rods release.
 
 The PARCS sequence remains available as an option for code-to-code comparison: step 5.1
 advances only the fuel rods, and loop and channels are advanced once after step 5.
@@ -3080,6 +3083,9 @@ exceeds its limit (§11.2), or when the relative power change over the step exce
 limit; it is doubled, up to the scheduled size, after an input number of easy steps. Because
 (11.5) and (11.3) carry the ratio of successive steps explicitly, changing the step needs
 no restart.
+
+The halves stay on the grid of the schedule's step: a step of size $\Delta t/2^k$ begins at a multiple of its size, so that a doubling never crosses a time level.
+The core power, relative to that at the start of the step, is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
 
 ### 18.6 Null transient
 

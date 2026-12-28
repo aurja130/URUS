@@ -763,6 +763,45 @@ TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
     EXPECT_LE(scalar_double(convergence, "largest_residual"), 1e-6);
 }
 
+// Milestone 3 plan §3 3.6: the bank moves at power with feedback, on a library without decay heat.
+TEST_F(SecondCoreEndToEnd, CoupledTransientFollowsARodWithdrawalAtPower) {
+    const RunResult run =
+        solve("second_core", "transient_coupled",
+              "--critical-boron --bank-position AIC=100 --transient 4 0.1 --transient-feedback "
+              "--adjoint --bank-schedule AIC=0:100,1:110");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    EXPECT_NE(run.out.find("transient converged = true, steps = 40"), std::string::npos) << run.out;
+    EXPECT_NE(run.out.find("decay heat off"), std::string::npos) << run.out;
+    const H5::H5File file((root_ / "transient_coupled.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group history = root.openGroup("transient").openGroup("history");
+    const std::vector<double> power = doubles(history, "power");
+    EXPECT_NEAR(power[0], thermal_power_w, 1e-9 * thermal_power_w);
+    EXPECT_GT(power[10], 1.01 * power[0]); // the bank going out
+    EXPECT_GT(doubles(history, "doppler_temperature").back(),
+              doubles(history, "doppler_temperature").front());
+    EXPECT_GT(doubles(history, "fuel_energy").back(), 0.0);
+    EXPECT_NEAR(doubles(history, "thermal_power").back(), power.back(), 1e-12 * power.back());
+    for (const double defect : doubles(history, "energy_defect")) {
+        EXPECT_LE(std::abs(defect), 1e-6); // the rods' tolerance is the default 1e-3 K
+    }
+    const H5::Group reactivity = history.openGroup("reactivity");
+    EXPECT_GT(doubles(reactivity, "rods").back(), 1e-4);
+    EXPECT_LT(doubles(reactivity, "doppler").back(), 0.0);
+    EXPECT_LT(std::abs(doubles(reactivity, "remainder").back()),
+              0.05 * doubles(reactivity, "rods").back());
+    const H5::Group convergence = root.openGroup("run_record").openGroup("transient_convergence");
+    EXPECT_EQ(scalar_int(convergence, "decay_heat"), 0);
+    EXPECT_EQ(scalar_int(convergence, "rejected_steps"), 0);
+    EXPECT_FALSE(convergence.nameExists("failure"));
+    // The updates of every pass count, and their part of the reactivity is written.
+    EXPECT_GT(scalar_int(convergence, "nodal_updates"), 0);
+    EXPECT_GT(std::abs(doubles(reactivity, "coupling_corrections").back()), 1e-5);
+    for (const std::int64_t passes : integers(history, "coupled_passes")) {
+        EXPECT_LE(passes, 10);
+    }
+}
+
 TEST_F(SecondCoreEndToEnd, TransientWithFiniteDifferencesMakesNoNodalUpdates) {
     const RunResult run = solve("second_core", "transient_fd",
                                 "--kernel finite_difference --transient 1 0.1 "

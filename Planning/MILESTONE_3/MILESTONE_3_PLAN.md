@@ -243,8 +243,56 @@ profile. Each cell is one linear equation, without the Newton iteration that TM 
 
 **Builds.** The step of TM §18.3 with every pass restarted from the step's start; the PARCS sequence as an option; the step control of TM §18.5 (Proposal 4);
 the energy account of every step; a library without decay-heat data runs with decay heat off, and says so (from 3.4).
-**Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; the second core with a rod withdrawal
-and a boron ramp. A scram from power with decay heat runs to 1,000 s.
+**Contract, frozen 2026-12-28** (TM §18.3, §18.5; problem input contract §8.1; output contract §5c), after a prototype of the pass order.
+- *Structure.* The time loop of `solve_transient` stays the only one. A step asks a feedback object for the node states at its end, given the power at both ends; without feedback the states are the
+  stated ones and nothing changes, bit for bit. The object keeps the committed thermal state and a proposed one; a pass always starts from the committed one, and only an accepted step commits.
+- *One pass.* Step-mean heat of every heated node from (18.1); each rod over the step, fully implicit, with the coolant of the last pass; each channel over the step with the wall heat its rods released and the
+  direct heat; node states from the new cells and Doppler temperatures; cross sections, with the neighbour correction's states held; the kinetics step with its nodal updates; new powers. The rods come first because
+  the coolant changes slowly within a step and the wall heat is what the channel needs. The step ends when node power, T_D and ρ_m change by at most the tolerance from one pass to the next.
+- *Decay heat.* The energy fractions α_i of a node are those of its unrodded composition at its steady state, held through the transient [OURS]: they hardly depend on the state, and the steady state stays in equilibrium.
+- *Fixed in 3.6.* Core flow, inlet temperature and system pressure stay those of the steady state; their schedules come with the loop (milestone 4). Xenon stays frozen (3.7).
+- *Step control.* A step between two time levels is cut in halves, never moved off the levels; a rejected step leaves no trace in the committed state.
+- *Failure.* A step whose sub-solve fails ends the transient as one that does not converge: the steps before it are written, with the message.
+
+**Changed after the freeze** (2026-12-28, while it was built): (a) an accepted step is advanced once more, rods and coolant, with its final powers before it is committed; else the energy account is off by the pass
+tolerance. (b) The Doppler and moderator parts of the reactivity, promised in 3.3 for this sub-milestone and forgotten in the freeze. (c) With the step control, a step that converged is accepted after the last halving
+even if it changes the power by more than the limit: a jump of a rod does so at any step size. With the control a failed sub-solve halves the step too, and ends the transient only after the last halving.
+(d) After the review of `b6c4b4e`: `coupled_pass_limit` at least 2, since a first pass has none to compare with; the decay-heat data are asked of the compositions the map holds at heated nodes, no more and no less; the change of power
+of a step is relative to its own start, so that a rise from low power is cut too. (e) §5 row of the step refinement: the rod withdrawal runs on the second core as frozen, a boron ramp on the verification core beside it; the steps halve four times from
+0.05 s and all three observed orders are judged; from 0.2 or 0.1 s the first ones are irregular; nodal updates in every step, for the reason below. The PARCS row runs with the boron ramp.
+
+**Prototype, 2026-12-28** (`build/interim/coupled36.py`, `coupled36ramp.py`, `null1000.py`; unreviewed; no decay heat): BEAVRS at full power on the interim library, xenon held, one node per assembly, so no result about BEAVRS.
+Null transient, 1,000 steps of 0.05 s: core power within 9e-13. Boron +20 ppm in 1 s, power at 4 s 0.795 of the start; pass tolerance 1e-6; against steps of 0.0125 s:
+
+| Step (s) | Power at 4 s | Passes, mean and most | Time per step, 16 threads |
+|---|---|---|---|
+| 0.05 | −0.056 % | 4.0, 5 | 0.34 s |
+| 0.1 | −0.132 % | 4.4, 5 | 0.42 s |
+| 0.2 | −0.357 % | 4.8, 5 | 0.47 s |
+| 0.5 | −0.827 % | 5.6, 7 | 0.66 s |
+
+First order in the step. With steps of 0.1 s the pass tolerances 1e-3, 1e-4 and 1e-8 differ from 1e-6 by 1.4e-4, 8.7e-6 and 2.6e-8 in power, with 2.0, 2.9 and 7.2 passes: 1e-4 is the default.
+**Closed 2026-12-28**, gate on `54423a7`. Two reviewers: the interface one did not approve `b6c4b4e` (three blockers: decay-heat data asked of the wrong sets, both ways; a refinement row not run as frozen), both approve `54423a7`. Left for 3.7: a scram
+with rods in the core, so that a test tells the unrodded composition's decay fractions from the rodded one's. `TsUpdate` and `TsCommit` stay partial until 3.7 (poisons), `TsSetKnobs` and `TsAdvanceThermal` until milestone 4 (pump, loop).
+
+**Built 2026-12-28 on `milestone-3.6`.** All with invented decay-heat groups on the two small cores; steady states and steps converged to 1e-9 or tighter.
+
+| Row | Limit | Found |
+|---|---|---|
+| Null transient, 1,000 steps | 1e-9 | node power 6e-14 and 1.1e-11; T_D and ρ_m 6e-12 and 2.2e-11 (verification core, second core) |
+| Order in the step, 0.05 s halved four times | 1 ± 0.2, all three | rods on the second core 1.03, 1.06, 1.02; boron on the verification core 0.96, 1.05, 1.02 |
+| Energy of each step, and over the run | 1e-9 | 8e-14, 2e-14; on BEAVRS 5e-10 with the rods' default tolerance |
+| PARCS sequence against the converged one | order 1 | 1.005; −0.11 % at steps of 0.1 s |
+| Repeated step; 1 to 8 threads | bit-identical | bit-identical |
+| Scram, power at 1,000 s | decay heat alone, 1e-4 relative | 0.0125883 of the start's power, 0.0125883 from the closed form with every node's own fractions |
+| Without feedback, three transients of the second core | bit-identical | bit-identical with `187bce9` |
+
+The order is seen only with nodal updates in every step (`nodal_update_threshold` 0): with the default threshold the steps that update change with the step size, which moves the power by about 1e-4.
+Found while it was built: the decay-heat groups store so much energy that a difference of totals loses a step's change to round-off, now summed from the changes; the nodal updates of all but the last pass were not counted, so their
+reactivity stood in the remainder (46 pcm of 25 total on the second core, now 0.09).
+**Cost.** The channels no longer need measures before the build: a step costs less than a second. Starting the flow split from the last pass's flows stays open for a measurement.
+**Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; without feedback every transient of 3.1 to 3.3 bit-identical; the second core with a rod withdrawal
+and a boron ramp; a scram from power with decay heat to 1,000 s; a library without decay-heat data runs with it off, and both the output and the terminal say so.
 
 ### 3.7 Xenon and samarium in time
 
@@ -299,9 +347,9 @@ from a prototype, before the engine's result is known.
 | Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells, with changing heat, flow, inlet enthalpy and pressure | 1e-12 relative to the flow through the channel | Sums that telescope |
 | Inertia | 3.5 | A cold unheated channel whose flow changes in one step: the first term of (15.12) by hand | 1e-9 relative in the difference to the drop at steady flow | Added at the freeze: at uniform density every other term is that of the same flow reached in 1e12 s. Changed after the freeze, before the first run, 2026-12-28. Was: "that of the steady channel"; the steady solve at the new flow has another pressure profile, some 1 kPa, which alone moves the other terms by about 0.1 Pa against a limit of 2e-6 Pa |
 | Identical channels | 3.5 | Three equal channels while the core flow falls | Equal flows within 1e-10 relative | Symmetry, at the flow split's tolerance. The acceptance named the case at the freeze without a row; row and tolerance added after it, before the first run, 2026-12-28 |
-| Coupled null transient | 3.6 | The converged steady state after 1,000 steps, verification core and second core | 1e-7 relative in power, T_D and ρ_m (freeze) | TM §18.6: within the steady state's own tolerances |
-| Coupled step refinement | 3.6 | Second core, rod withdrawal at power, steps halved four times | Order 1 ± 0.2 (freeze) | The channels and rods are first order in time |
-| Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative (freeze) | (18.1) |
+| Coupled null transient | 3.6 | The converged steady state after 1,000 steps, verification core and second core | 1e-9 relative in power, T_D and ρ_m, from a steady state converged to 1e-9 | Was 1e-7 in the draft; the prototype keeps 9e-13 on BEAVRS |
+| Coupled step refinement | 3.6 | Second core, rod withdrawal at power, steps halved four times | Order 1 ± 0.2 | The channels and rods are first order in time |
+| Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative | (18.1) |
 | PARCS sequence | 3.6 | The same transient with converged steps | The two approach each other at order 1 as the step falls | The lag is one step (D1) |
 | Repeated step | 3.6 | A step rejected and taken again | Bit-identical | §2 |
 | Xenon and samarium, one step | 3.7 | Integration of (10.1)–(10.2) at 1e-12, with the limits a → 0, a → λ | 1e-11 relative | TM §19.1 row 6: 3e-13 |

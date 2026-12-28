@@ -458,7 +458,20 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
   `nodal_update_tolerance` (TM §11.6, §11.7); the others keep them. A threshold of 0 updates in every step. A step whose powers still
   change after `nodal_update_limit` updates is not accepted. With `finite_difference` these settings have no effect.
 - **Xenon and samarium** keep the densities of the steady state (TM §10.5, frozen).
-- This version provides the transient with `feedback` 0; 1 is rejected (§10 item 17).
+- **Feedback.** With `feedback` 1 every step is iterated between neutronics and thermal hydraulics (TM §18.3), from the coupled steady state. Core flow, inlet
+  temperature and system pressure stay those of §7. These settings act with `feedback` 1 only and are checked whatever its value:
+
+| Dataset | Symbol | Type | Rule | Default | Source of the default |
+|---|---|---|---|---|---|
+| `coupled_tolerance` | the largest relative change of a node's power, of T_D and of ρ_m from one pass of a step to the next | float64 | 0 < ε < 1 | 1e-4 | milestone 3 plan §3 3.6: 9e-6 in power on BEAVRS |
+| `coupled_pass_limit` | passes of one step; a step that needs more is not accepted. The first pass has none to compare with, so a step takes two at least | integer | ≥ 2 | 50 | [OURS] |
+| `coupling_sequence` | — | string | `converged`, or `parcs`: the coolant advances once, after the passes (TM §18.3) | `converged` | VISION §2.3 |
+| `decay_heat` | — | integer | 0 or 1; 1 needs the library's `/decay_heat` and `decay_heat_fraction` in every set of a composition the map holds at a heated node (one that only a rod brings in needs none) | 1 with `feedback` 1 when the library has them, else 0 | [OURS] |
+| `step_control` | — | integer | 0, or 1: steps are halved and doubled by TM §18.5; also with `feedback` 0 | 0 | milestone 3 plan, Proposal 4 |
+| `step_power_change_limit` | the largest change of the core power over a step relative to the power at its start, with `step_control` | float64 | finite, > 0 | 0.1 | [OURS] |
+| `step_halving_limit` | halvings of a step of the schedule, with `step_control`; a step cut that often is accepted when it converges | integer | 0 to 30 | 10 | [OURS] |
+| `step_easy_count` | successive steps of at most half the power change limit after which the step is doubled, up to that of the schedule | integer | ≥ 1 | 3 | [OURS] |
+
 
 ## 9. Control signals
 
@@ -558,8 +571,8 @@ not listed. The rules checked, in this order, all of them on every run:
     the set and the quantity. An `exterior` group no node uses is not checked. Skipped when the
     library or an input composition does not resolve, or the map is unusable.
 
-17. Transient (§8.1): the members of the group, `step_size` of another length than `step_end_time`; at `/settings/transient`,
-    `feedback` 1; at `/settings/transient/delayed_fractions`, with `effective`, each
+17. Transient (§8.1): the members of the group, `step_size` of another length than `step_end_time`; at `/settings/transient/decay_heat`,
+    1 without the library's data; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
@@ -622,3 +635,4 @@ changes and of the problem input.
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): a transient runs with every kernel; `nodal_update_threshold` and `nodal_updates_per_step` (§8.1); the linear fission source after a much shorter step (milestone 3 Proposal 6). An input with equal steps and `finite_difference` keeps its result bit for bit. |
 | 2026-12-27 | Result, format version 3 kept, while 3.2 was built: the last sentence of the row above does not hold. The balance handed from step to step is now that of the computed flux (TM §11.4), which corrects an error of the solver that a very short step multiplied; a transient of an earlier engine changes by about its step tolerance (3.6e-7 in the power of the second core's transient), and by more only after a much shorter step. |
 | 2026-12-27 | Changed before 3.2 was delivered: `nodal_updates_per_step` (default 1) is replaced by `nodal_update_tolerance` and `nodal_update_limit` (§8.1). A fixed number leaves the corrections behind the flux: with one update a boron jump in a small core left the power up to 2.2 % off. No delivered engine read the old name. `step_iteration_limit` counts for each solve of a step; without nodal updates a step has one, as before. |
+| 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): a transient with `feedback` 1, no longer rejected; `coupled_tolerance`, `coupled_pass_limit`, `coupling_sequence`, `decay_heat`, `step_control`, `step_power_change_limit`, `step_halving_limit`, `step_easy_count` (§8.1). |
