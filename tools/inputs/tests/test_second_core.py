@@ -573,12 +573,26 @@ def test_transient_writes_the_schedules_and_turns_the_feedback_off(tmp_path: Pat
     )
 
 
+def test_transient_feedback_keeps_the_coupled_case(tmp_path: Path) -> None:
+    steady = _read(tmp_path / "steady", "second_core")
+    problem = _read(
+        tmp_path / "transient", "second_core", "--transient", "2", "0.1", "--transient-feedback"
+    )
+    assert problem.settings is not None
+    assert steady.settings is not None
+    assert problem.settings.coupling_options == steady.settings.coupling_options
+    assert problem.settings.coupling_options.feedback is True
+    assert problem.operating_state == steady.operating_state
+    assert problem.settings.transient is not None
+
+
 @pytest.mark.parametrize(
     "options",
     [
         ("--boron-schedule", "0:0"),
         ("--transient", "1", "0.1", "--bank-schedule", "D=0:200"),
         ("--transient", "1", "0.1", "--boron-schedule", "0:0:0"),
+        ("--transient-feedback",),
     ],
 )
 def test_schedules_that_cannot_be_written_are_usage_errors(

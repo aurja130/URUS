@@ -904,14 +904,16 @@ private:
         return attempt;
     }
 
-    // Of the core over the step, against the start of the transient; only the step control asks.
+    // Of the core over the step, against its power at the start of the step; only the step control
+    // asks.
     [[nodiscard]] double relative_power_change(const Attempt& attempt) const {
         if (!options_->step_control || !attempt.solution.accepted) {
             return 0.0;
         }
         const double power_w =
             total_power(solve_node_powers(mesh_.solve(), core_.nodes(), attempt.solution.flux));
-        return std::abs(power_w - result_.history.back().power_w) / result_.history.front().power_w;
+        const double before_w = result_.history.back().power_w;
+        return std::abs((power_w - before_w) / before_w);
     }
 
     // Whether the step stands; with feedback its thermal side is then committed.

@@ -91,6 +91,13 @@ protected:
         set("step_size", setting(step_sizes));
     }
 
+    // The feedback 1 problem of the thermal-hydraulic tests.
+    void with_feedback() {
+        settings().datasets["feedback"] = integer_scalar(1);
+        nts::test::add_thermal_hydraulics(reactor());
+        nts::test::make_feedback_operating_state(operating_state());
+    }
+
     // Bank 0 is the AIC bank, and the rod bank position is `steps`.
     void rod_bank_at(double steps) {
         reactor().groups["rod_banks"].groups["0"] = aic_bank();
@@ -269,17 +276,45 @@ TEST_F(TransientTest, ALibraryWithoutEffectiveFractionsNeedsThePhysicalOnes) {
     static_cast<void>(accepted());
 }
 
-TEST_F(TransientTest, DecayHeatNeedsTheLibrarysData) {
-    library().sets[0].quantities.erase("decay_heat_fraction");
+// Composition 1 is in a second set without decay-heat fractions. Only the sets of the compositions
+// the map holds at heated nodes need them: not one at an unheated node, nor one that a rod brings
+// into a heated node; but any at a heated node, whether it releases power or not.
+TEST_F(TransientTest, DecayHeatNeedsTheDataOfTheHeatedNodes) {
+    nts::test::FixtureSet bare = library().sets[0];
+    bare.name = "bare_set";
+    bare.quantities.erase("decay_heat_fraction");
+    for (const std::string name : {"kappa_Sigma_f1", "kappa_Sigma_f2"}) {
+        std::ranges::fill(bare.quantities.at(name).value, 0.0);
+    }
+    library().sets.push_back(bare);
+    reactor().groups["compositions"].datasets["library_set"].strings[1] = "bare_set";
+    with_feedback();
+    rod_bank_at(10.0); // composition 1 at the heated position (1, 0) or (2, 0)
     transient({10.0}, {1.0});
+    const auto decay_heat = [this] {
+        const Problem loaded = accepted();
+        return loaded.input.transient.has_value() && loaded.input.transient->decay_heat;
+    };
+    EXPECT_TRUE(decay_heat()); // the default, with the data and feedback
+    set("decay_heat", integer_scalar(1));
+    EXPECT_TRUE(decay_heat());
+    set("decay_heat", integer_scalar(0));
+    EXPECT_FALSE(decay_heat());
+
+    // Composition 1 at the heated position 10.
+    reactor().groups["geometry"].datasets["composition_map"].numbers[10] = 1.0;
+    settings().groups["transient"].datasets.erase("decay_heat");
+    EXPECT_FALSE(decay_heat());
     set("decay_heat", integer_scalar(1));
     EXPECT_TRUE(nts::test::has_diagnostic(rejected(), "/settings/transient/decay_heat",
-                                          "composition set 'test_set' lacks decay_heat_fraction"));
+                                          "composition set 'bare_set' lacks decay_heat_fraction"));
+
+    for (nts::test::FixtureSet& tables : library().sets) {
+        tables.quantities.erase("decay_heat_fraction");
+    }
     library().decay_heat.reset();
     EXPECT_TRUE(nts::test::has_diagnostic(rejected(), "/settings/transient/decay_heat",
                                           "the library lacks /decay_heat"));
-    set("decay_heat", integer_scalar(0));
-    static_cast<void>(accepted());
 }
 
 // ----- Item 17: the transient ----------------------------------------------------------------
@@ -320,7 +355,7 @@ TEST_F(TransientTest, RejectsEachOptionOutsideItsRange) {
         {"delayed_fractions", string_scalar("Effective")},
         {"coupled_tolerance", setting(0.0)},
         {"coupled_tolerance", setting(1.0)},
-        {"coupled_pass_limit", integer_scalar(0)},
+        {"coupled_pass_limit", integer_scalar(1)}, // a first pass has none to compare with
         {"coupling_sequence", string_scalar("PARCS")},
         {"decay_heat", integer_scalar(2)},
         {"step_control", integer_scalar(-1)},

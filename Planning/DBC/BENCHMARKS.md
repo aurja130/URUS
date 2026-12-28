@@ -191,7 +191,7 @@ Since 2026-12-07 the zero-power, consistency, iteration-independence and second-
 
 ## Coupled transients
 **Concepts:** `TransientStep`, `TimeStepControl`, `BalanceChecks`
-**Comments:** 2026-11-16, orchestrator: from TM §19.2. Includes the PARCS-sequence option against the converged iteration (D1).
+**Comments:** 2026-11-16, orchestrator: from TM §19.2. Includes the PARCS-sequence option against the converged iteration (D1). 2026-12-28, orchestrator: run in sub-milestone 3.6 as `tests/verification/coupled_transient_test.cpp`, with invented decay-heat groups; results in milestone 3 plan §3 3.6. No BEAVRS transient counts before 2.8 closes.
 **Reference:** Time-step and mesh refinement; energy balance; published PARCS and SIMULATE results for BEAVRS (Vision §6) as they become available.
 **Tolerance:** Observed order matching the scheme; energy balance to round-off. Code-to-code: **Open:** set when the published results are obtained.
 

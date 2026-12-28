@@ -464,11 +464,11 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | Dataset | Symbol | Type | Rule | Default | Source of the default |
 |---|---|---|---|---|---|
 | `coupled_tolerance` | the largest relative change of a node's power, of T_D and of ρ_m from one pass of a step to the next | float64 | 0 < ε < 1 | 1e-4 | milestone 3 plan §3 3.6: 9e-6 in power on BEAVRS |
-| `coupled_pass_limit` | passes of one step; a step that needs more is not accepted | integer | ≥ 1 | 50 | [OURS] |
+| `coupled_pass_limit` | passes of one step; a step that needs more is not accepted. The first pass has none to compare with, so a step takes two at least | integer | ≥ 2 | 50 | [OURS] |
 | `coupling_sequence` | — | string | `converged`, or `parcs`: the coolant advances once, after the passes (TM §18.3) | `converged` | VISION §2.3 |
-| `decay_heat` | — | integer | 0 or 1; 1 needs the library's `/decay_heat` and `decay_heat_fraction` in every set of a heated node | 1 when the library has them, else 0 | [OURS] |
+| `decay_heat` | — | integer | 0 or 1; 1 needs the library's `/decay_heat` and `decay_heat_fraction` in every set of a composition the map holds at a heated node (one that only a rod brings in needs none) | 1 with `feedback` 1 when the library has them, else 0 | [OURS] |
 | `step_control` | — | integer | 0, or 1: steps are halved and doubled by TM §18.5; also with `feedback` 0 | 0 | milestone 3 plan, Proposal 4 |
-| `step_power_change_limit` | the largest relative change of the core power over a step, with `step_control` | float64 | finite, > 0 | 0.1 | [OURS] |
+| `step_power_change_limit` | the largest change of the core power over a step relative to the power at its start, with `step_control` | float64 | finite, > 0 | 0.1 | [OURS] |
 | `step_halving_limit` | halvings of a step of the schedule, with `step_control`; a step cut that often is accepted when it converges | integer | 0 to 30 | 10 | [OURS] |
 | `step_easy_count` | successive steps of at most half the power change limit after which the step is doubled, up to that of the schedule | integer | ≥ 1 | 3 | [OURS] |
 

@@ -47,7 +47,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
-| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node | no |
+| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
 
 When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The output is written
 to a temporary file in the output's directory and renamed onto `<output>` when complete, so
@@ -333,11 +333,14 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `largest_coupling_correction_ratio` | float64 | `1` | the largest \|D̂\|/D̃ after any of them (TM §18.4); 0 without any |
 | `largest_nodal_power_change` | float64 | `1` | the largest relative change of a node's power by the last nodal update of an accepted step, at most `nodal_update_tolerance`; 0 without any |
 | `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
+| `rejected_steps` | integer | — | steps taken again in halves (TM §18.5); 0 without `step_control` |
+| `decay_heat` | integer | — | 1 when the transient followed the decay heat, 0 when the thermal power is the fission power; with `feedback` 1 only |
+| `failure` | string | — | the message of the sub-solve that ended the transient; present only then |
 | `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
 
 A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance`, every flux
 entry is finite and, in a step with nodal updates, the last of them changed no node's power by more than `nodal_update_tolerance`. The first step that is not ends the run: exit status 3 with the reason `not converged: time step <n> at <t> s`,
-`<t>` the time the step would have ended at. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
+`<t>` the time the step would have ended at; when a sub-solve of the thermal hydraulics failed in it, `: ` and its message follow. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
 node-axis clamps in a time step`, `<n>` the largest `clamped_nodes`, unless the steady state clamps already.
 
 **`table_clamps/`**:

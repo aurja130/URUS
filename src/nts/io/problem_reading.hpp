@@ -391,7 +391,7 @@ struct ScheduleBanks {
 // fractions, each composition set with delayed neutrons needs beta_effective; `library` and
 // `compositions` are nullopt when unusable, and that check is then skipped.
 std::optional<TransientOptions>
-read_transient(Reporter& reporter, const Document& settings, const CouplingOptions& coupling,
+read_transient(Reporter& reporter, const Document& settings, const ProblemInput& input,
                const std::optional<NodalLibrary>& library,
                const std::optional<std::vector<BoundComposition>>& compositions);
 

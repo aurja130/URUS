@@ -3081,7 +3081,7 @@ limit; it is doubled, up to the scheduled size, after an input number of easy st
 no restart.
 
 The halves stay on the grid of the schedule's step: a step of size $\Delta t/2^k$ begins at a multiple of its size, so that a doubling never crosses a time level.
-The core power is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
+The core power, relative to that at the start of the step, is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
 
 ### 18.6 Null transient
 

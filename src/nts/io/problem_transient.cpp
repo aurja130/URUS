@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -246,7 +247,7 @@ bool read_setting_float(Reporter& reporter, const H5::Group& group, const std::s
 // Sets `target` from the integer `name` of the transient group (§8.1) when present; at least 1.
 // False when unusable (diagnosed).
 bool read_count(Reporter& reporter, const H5::Group& group, const std::string& path,
-                const std::string& name, std::int64_t& target) {
+                const std::string& name, std::int64_t& target, std::int64_t least = 1) {
     if (!group.nameExists(name)) {
         return true;
     }
@@ -254,8 +255,9 @@ bool read_count(Reporter& reporter, const H5::Group& group, const std::string& p
     if (!value) {
         return false;
     }
-    if (*value < 1) {
-        reporter.add(child_location(path, name), std::format("value {} is not at least 1", *value));
+    if (*value < least) {
+        reporter.add(child_location(path, name),
+                     std::format("value {} is not at least {}", *value, least));
         return false;
     }
     target = *value;
@@ -404,20 +406,6 @@ bool check_effective_fractions(Reporter& reporter, const std::string& location,
     return ok;
 }
 
-// Whether a valid state of `composition` has κΣ_f > 0.
-bool releases_power(const CompositionSet& set, std::size_t composition) {
-    for (const Quantity quantity : {Quantity::kappa_sigma_f1, Quantity::kappa_sigma_f2}) {
-        const QuantityTable* table = set.find(quantity);
-        for (std::size_t state = 0; table != nullptr && state < set.state_count; ++state) {
-            if (is_valid(set, composition, state) &&
-                table->value[(composition * set.state_count) + state] > 0.0) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 // Σβ_eff/Σβ averaged over the valid states of `composition` with Σβ > 0 (§8.1); 1 when there is
 // none.
 double composition_ratio(const CompositionSet& set, std::size_t composition) {
@@ -446,20 +434,39 @@ bool read_feedback_settings(Reporter& reporter, const H5::Group& group, const st
                             TransientOptions& options) {
     bool ok = read_setting_float(reporter, group, path, "coupled_tolerance", open_unit_rule,
                                  options.coupled_tolerance);
-    ok = read_count(reporter, group, path, "coupled_pass_limit", options.coupled_pass_limit) && ok;
+    ok = read_count(reporter, group, path, "coupled_pass_limit", options.coupled_pass_limit, 2) &&
+         ok;
     read_named_choice(reporter, group, path, "coupling_sequence", coupling_sequence_choices,
                       coupling_sequence_name, "'converged' or 'parcs'", options.coupling_sequence);
     return ok;
 }
 
-// The first composition set that releases fission power without decay-heat fractions; nullptr when
-// there is none.
-const CompositionSet* set_without_decay_heat(const NodalLibrary& library,
+// The input compositions of the map at the heated nodes: those whose decay heat a transient follows
+// (TM §18.3), a rodded one only where the map holds it.
+std::set<std::size_t> heated_compositions(const ProblemInput& input) {
+    std::set<std::size_t> heated;
+    if (!input.thermal_hydraulics) {
+        return heated;
+    }
+    const ThermalHydraulicDescription& hydraulics = *input.thermal_hydraulics;
+    const ReactorDescription& reactor = input.reactor;
+    const std::size_t plane = reactor.nx() * reactor.ny();
+    for (const std::size_t position : reactor.node_positions) {
+        const std::size_t layer = position / plane;
+        if (hydraulics.channel_map[position % plane] >= 0 &&
+            layer >= hydraulics.first_heated_layer && layer <= hydraulics.last_heated_layer) {
+            heated.insert(static_cast<std::size_t>(reactor.composition_map[position]));
+        }
+    }
+    return heated;
+}
+
+// The first set of a heated node without decay-heat fractions; nullptr when there is none.
+const CompositionSet* set_without_decay_heat(const ProblemInput& input, const NodalLibrary& library,
                                              const std::vector<BoundComposition>& compositions) {
-    for (const BoundComposition& bound : compositions) {
-        const CompositionSet& set = library.composition_sets[bound.set];
-        if (set.find(Quantity::decay_heat_fraction) == nullptr &&
-            releases_power(set, bound.composition)) {
+    for (const std::size_t composition : heated_compositions(input)) {
+        const CompositionSet& set = library.composition_sets[compositions[composition].set];
+        if (set.find(Quantity::decay_heat_fraction) == nullptr) {
             return &set;
         }
     }
@@ -469,7 +476,7 @@ const CompositionSet* set_without_decay_heat(const NodalLibrary& library,
 // decay_heat (§8.1): 1 needs the library's data; absent, it is 1 when the library has them and the
 // run has feedback.
 bool read_decay_heat(Reporter& reporter, const H5::Group& group, const std::string& path,
-                     const CouplingOptions& coupling, const std::optional<NodalLibrary>& library,
+                     const ProblemInput& input, const std::optional<NodalLibrary>& library,
                      const std::optional<std::vector<BoundComposition>>& compositions,
                      TransientOptions& options) {
     const std::string name = "decay_heat";
@@ -478,18 +485,21 @@ bool read_decay_heat(Reporter& reporter, const H5::Group& group, const std::stri
     if (!library || !compositions) {
         return true;
     }
-    const CompositionSet* lacking = set_without_decay_heat(*library, *compositions);
-    const bool available = library->decay_heat.has_value() && lacking == nullptr;
     if (!given) {
-        options.decay_heat = coupling.feedback && available;
+        options.decay_heat = input.coupling_options.feedback && library->decay_heat &&
+                             set_without_decay_heat(input, *library, *compositions) == nullptr;
         return true;
     }
-    if (options.decay_heat && !available) {
-        reporter.add(
-            child_location(path, name),
-            library->decay_heat && lacking != nullptr
-                ? std::format("composition set '{}' lacks decay_heat_fraction", lacking->name)
-                : std::string("the library lacks /decay_heat"));
+    if (!options.decay_heat) {
+        return true;
+    }
+    if (!library->decay_heat) {
+        reporter.add(child_location(path, name), "the library lacks /decay_heat");
+        return false;
+    }
+    if (const CompositionSet* lacking = set_without_decay_heat(input, *library, *compositions)) {
+        reporter.add(child_location(path, name),
+                     std::format("composition set '{}' lacks decay_heat_fraction", lacking->name));
         return false;
     }
     return true;
@@ -673,7 +683,7 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
 } // namespace
 
 std::optional<TransientOptions>
-read_transient(Reporter& reporter, const Document& settings, const CouplingOptions& coupling,
+read_transient(Reporter& reporter, const Document& settings, const ProblemInput& input,
                const std::optional<NodalLibrary>& library,
                const std::optional<std::vector<BoundComposition>>& compositions) {
     if (!settings.root || !settings.root->nameExists("transient")) {
@@ -720,7 +730,7 @@ read_transient(Reporter& reporter, const Document& settings, const CouplingOptio
              ok;
     }
     ok = read_feedback_settings(reporter, *group, path, options) && ok;
-    ok = read_decay_heat(reporter, *group, path, coupling, library, compositions, options) && ok;
+    ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
     ok = read_step_control(reporter, *group, path, options) && ok;
     if (!ok) {
         return std::nullopt;

@@ -256,7 +256,10 @@ the energy account of every step; a library without decay-heat data runs with de
 
 **Changed after the freeze** (2026-12-28, while it was built): (a) an accepted step is advanced once more, rods and coolant, with its final powers before it is committed; else the energy account is off by the pass
 tolerance. (b) The Doppler and moderator parts of the reactivity, promised in 3.3 for this sub-milestone and forgotten in the freeze. (c) With the step control, a step that converged is accepted after the last halving
-even if it changes the power by more than the limit: a jump of a rod does so at any step size.
+even if it changes the power by more than the limit: a jump of a rod does so at any step size. With the control a failed sub-solve halves the step too, and ends the transient only after the last halving.
+(d) After the review of `b6c4b4e`: `coupled_pass_limit` at least 2, since a first pass has none to compare with; the decay-heat data are asked of the compositions the map holds at heated nodes, no more and no less; the change of power
+of a step is relative to its own start, so that a rise from low power is cut too. (e) §5 row of the step refinement: the rod withdrawal runs on the second core as frozen, a boron ramp on the verification core beside it; the steps halve four times from
+0.05 s and all three observed orders are judged; from 0.2 or 0.1 s the first ones are irregular; nodal updates in every step, for the reason below. The PARCS row runs with the boron ramp.
 
 **Prototype, 2026-12-28** (`build/interim/coupled36.py`, `coupled36ramp.py`, `null1000.py`; unreviewed; no decay heat): BEAVRS at full power on the interim library, xenon held, one node per assembly, so no result about BEAVRS.
 Null transient, 1,000 steps of 0.05 s: core power within 9e-13. Boron +20 ppm in 1 s, power at 4 s 0.795 of the start; pass tolerance 1e-6; against steps of 0.0125 s:
@@ -274,11 +277,11 @@ First order in the step. With steps of 0.1 s the pass tolerances 1e-3, 1e-4 and 
 | Row | Limit | Found |
 |---|---|---|
 | Null transient, 1,000 steps | 1e-9 | node power 6e-14 and 1e-11; T_D and ρ_m 6e-12 and 2e-11 (verification core, second core) |
-| Order in the step, 0.1 to 0.003 s | 1 ± 0.2, last two | rods 1.02, 1.01; boron 1.05, 1.02 |
+| Order in the step, 0.05 s halved four times | 1 ± 0.2, all three | rods on the second core 1.03, 1.06, 1.02; boron on the verification core 0.96, 1.05, 1.02 |
 | Energy of each step, and over the run | 1e-9 | 6e-14, 2e-14; on BEAVRS 5e-10 with the rods' default tolerance |
 | PARCS sequence against the converged one | order 1 | 1.005; −0.11 % at steps of 0.1 s |
 | Repeated step; 1 to 8 threads | bit-identical | bit-identical |
-| Scram, power at 1,000 s | decay heat alone | 0.009991 of the start's power, 0.009991 from the closed form |
+| Scram, power at 1,000 s | decay heat alone, 1e-4 relative | 0.0125883 of the start's power, 0.0125883 from the closed form with every node's own fractions |
 | Without feedback, three transients of the second core | bit-identical | bit-identical with `187bce9` |
 
 The order is seen only with nodal updates in every step (`nodal_update_threshold` 0): with the default threshold the steps that update change with the step size, which moves the power by about 1e-4.
