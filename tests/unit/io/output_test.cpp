@@ -1986,8 +1986,8 @@ TEST(TransientOutput, WritesTheAdjointWeightedEditsOfEveryLevel) {
     const nts::SteadyState state = test_state(reactor);
     const std::vector<nts::NodeState> nodes = test_node_states(reactor);
     nts::RunRecord record = test_record(state, nts::ClampCounts{});
-    record.transient = nts::TransientOptions{
-        .step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    record.transient =
+        nts::TransientOptions{.step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
     nts::kinetics::Transient transient;
     transient.converged = true;
     transient.history.resize(2);
