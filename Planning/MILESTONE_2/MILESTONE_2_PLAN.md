@@ -1172,17 +1172,17 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       grid's. The full-core runs hold the edge assemblies at their true leakage and will test the 0.965 and 0.969 directly.
   - **The core from data tallied in place, 2026-12-28: cause of the tilt found** (`build/interim/fullplace.py`, `swap.py`, `swap2.py`,
     `indep.py`, `spectral.py`, `budget.py`, unreviewed). The library's cross sections and side factors come from infinite
-    lattices, where nothing leaks and the flux is even; in the core neither holds. Source: the first of the eight full-core radial runs
-    (`fullcore_radial_reference_s7`, k 1.00311 ± 0.00004), folded over the core's eight symmetries; to be repeated with all eight. All engine runs converged
+    lattices, where nothing leaks and the flux is even; in the core neither holds. Source: the eight full-core radial runs
+    (banyan, none failed, k 1.00316 ± 0.00001), averaged and folded over the core's eight symmetries; standard deviation of the centre power 0.13 %, of a node's 0.07 % rms. All engine runs converged
     (eigenvalue 1e-8, fission source 1e-7); one node per assembly, two-dimensional, no feedback. The deviations are against this same run.
-    - **The method is right.** With every assembly's and reflector node's data as tallied in its own place, the engine returns the run: k +4 pcm, centre
-      +0.02 %, power rms 0.13 %; with each node's balance closed on its currents 0 pcm, −0.02 %, 0.01 %.
+    - **The method is right.** With every assembly's and reflector node's data as tallied in its own place, the engine returns the run: k −1 pcm, centre
+      −0.30 %, power rms 0.13 %; with each node's balance closed on its currents 0 pcm, −0.02 %, 0.01 %.
     - Library data put in for one kind at a time:
 
       | Library data used for | k (pcm) | Centre | Power rms |
       |---|---|---|---|
-      | Everything | +286 | −19.4 % | 10.0 % |
-      | Fuel cross sections | +154 | −13.6 % | 7.0 % |
+      | Everything | +281 | −19.4 % | 10.0 % |
+      | Fuel cross sections | +149 | −13.7 % | 7.0 % |
       | Fuel side factors | +104 | −5.7 % | 2.8 % |
       | of these, at the faces to the reflector only | +88 | −4.9 % | 2.6 % |
       | Fuel diffusion coefficients (thermal × 1.198) | +14 | −0.7 % | 0.3 % |
@@ -1193,10 +1193,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
       | Data | k (pcm) | Centre | Power rms |
       |---|---|---|---|
-      | Library | +286 | −19.4 % | 10.0 % |
-      | 1. Fuel cross sections follow the assembly's leakage (independent slopes) | +208 | −13.1 % | 6.5 % |
-      | 2. Side factors of the fuel at the reflector in place | +118 | −8.5 % | 4.1 % |
-      | 3. Cross sections of the assemblies with one-sided absorbers (C31-06, C31-15) in place | +8 | −3.0 % | 1.5 % |
+      | Library | +281 | −19.4 % | 10.0 % |
+      | 1. Fuel cross sections follow the assembly's leakage (independent slopes) | +203 | −13.1 % | 6.5 % |
+      | 2. Side factors of the fuel at the reflector in place | +113 | −8.5 % | 4.1 % |
+      | 3. Cross sections of the assemblies with one-sided absorbers (C31-06, C31-15) in place | +5 | −3.1 % | 1.5 % |
       | All other cross sections in place too | +34 | −1.7 % | 1.0 % |
 
       1. *Leakage.* Each cross section times 1 + a L1/φ1 + b L2/φ2, L the node's net leakage per volume, the same a and b for every assembly. The slopes come from the rodded
@@ -1205,19 +1205,19 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
          | a, b (cm) | Independent | Fitted to this core |
          |---|---|---|
-         | Σa1 | −3.25, +0.13 | −3.02, −0.17 |
+         | Σa1 | −3.25, +0.13 | −2.99, −0.18 |
          | Σa2 | −0.11, −1.14 | +0.32, −1.09 |
-         | Σ12 | −5.43, −0.87 | −5.61, −1.27 |
-         | νΣf1 | −1.18, −0.85 | −1.43, −0.97 |
-         | νΣf2 | −0.05, −1.65 | −0.04, −1.69 |
+         | Σ12 | −5.43, −0.87 | −5.62, −1.25 |
+         | νΣf1 | −1.18, −0.85 | −1.42, −0.98 |
+         | νΣf2 | −0.05, −1.65 | −0.04, −1.68 |
 
          Σ12 at the edge is 0.968 (one side) and 0.971 (two sides) of the library's; 0.965 and 0.969 were predicted.
-      2. *Factors at the reflector.* 1.024 fast and 1.086 thermal over the library's (one side), 1.063 and 1.131 (two sides). A form linear in the face
+      2. *Factors at the reflector.* 1.024 fast and 1.087 thermal over the library's (one side), 1.063 and 1.129 (two sides). A form linear in the face
          currents, fitted to the models outside the core, misses the core's factors by 1.5 % and 2.8 %: not usable.
-      3. *One-sided absorbers.* More flux falls on the absorber side than in the lattice: Σa2 is 1.2 % (C31-06) and 0.5 % (C31-15) above the leakage form, Σ12 0.8 and 0.6 % below.
+      3. *One-sided absorbers.* More flux falls on the absorber side than in the lattice: Σa2 is 1.2 % (C31-06) and 0.5 % (C31-15) above the leakage form, Σ12 0.8 and 0.5 % below.
          The others lie within 0.4 %. A term in the flux gradient across the assembly is the natural form [INFERENCE, not tried].
     - The thermal-to-fast flux ratio as a third term, as in the later published versions, gains nothing: the thermal balance ties it to Σ12, and with the
-      ratio from the engine's own solution the result is the same (−6.8 % with and without, other data in place).
+      ratio from the engine's own solution the result is the same (−6.9 % with and without, other data in place).
     - References. SIMULATE-5 recomputes the homogenized cross sections and side factors in the core from a two-dimensional multigroup submesh solution, because the
       lattice values "are based on zero net current boundary conditions" (Bahadir et al., ANFM 2009, §2.3 step 2). The leakage form is the published
       albedo-corrected parameterized equivalence constants method (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, §2.1.2, eq. 11, after Kim, Heo, Kim 2017). PARCS has

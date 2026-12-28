@@ -139,6 +139,8 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
   follow the reflector grid (DM1 plan §12.4), but the threads stood idle: started 2026-12-26 beside the
   `reference` runs at nice 19, below the grid's 18.
 
+- **Runs of `reference-grids` done, 2026-12-28.** All 8 done on banyan, none failed (paused beside the reflector grid from 2026-12-27). Mean k 0.99911 ± 0.00002 against
+  0.99977 ± 0.00001 without the spacer grids, all rods out: **the grids cost 66 ± 2 pcm** (statistics only). Still to do: the checks and the reference file with this case; its power shape.
 - **Results of `reference`, 2026-12-27.** All 16 runs done, 588 to 730 minutes each, none failed. Reference file
   `~/Programming/OpenMC_inputs/DM2/reference.h5` (not final).
 
