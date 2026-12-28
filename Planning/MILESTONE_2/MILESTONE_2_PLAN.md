@@ -1322,6 +1322,18 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       (bank D) rms, of k 3 pcm. Taken as usable for limits of 150 pcm and 2 %.
       **Found on the way:** `production_neighbours.h5` and `beavrs_neighbours_interim.h5` hold the fast diffusion coefficient of `production.h5`, 23 to 25 % too low: they lack the diffusion correction factor. No slice result used them. The full-power
       runs of the acceptance above (668.13 ppm, 674.04 without) did: void as predictions, valid as a check that two starts agree. The final library must carry the corrected fast and thermal coefficients.
+    - **Exam result, 2026-12-28: passed on both cores, opened once** (`build/interim/exam.py`; every engine run converged, residuals below 1e-8; limits of the Captain, 150 pcm, 2 % and 5 %, met also without the 2σ):
+
+      | Core | | k (pcm) | Centre | Power rms | Largest |
+      |---|---|---|---|---|---|
+      | Other loading (2.4 % fuel at the edge) | library data, 1 × 1 | −77 | −6.1 % | 6.56 % | 15.28 % |
+      | | **corrected, 2 × 2** | **−40** | **−0.9 %** | **1.22 %** | **3.86 %** |
+      | BEAVRS with bank D in | library data, 1 × 1 | +319 | −24.5 % | 10.98 % | 28.03 % |
+      | | **corrected, 2 × 2** | **+19** | **−4.5 %** | **1.50 %** | **4.63 %** |
+      | | limit with 2σ | 155 and 156 | — | 2.41 and 2.13 % | 5.78 and 5.68 % |
+
+      Bank D's worth 750 pcm against 764. What is left has one shape in all three cores: too little power in the centre, 2 to 4 % too much in the edge assemblies on the flat side. Only the other loading judges the face factor on an unseen edge.
+      One radial slice at one state: no burnup, no axial shape, no other temperature or boron.
     - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's
       setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
       within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.
