@@ -100,6 +100,8 @@ nts::AdjointSolution test_adjoint(const nts::ReactorDescription& reactor) {
     adjoint.convergence = converged_state();
     adjoint.convergence.outer_iterations = 7;
     adjoint.convergence.residual = 6.0e-9;
+    adjoint.convergence.non_positive_flux_entries = 5;
+    adjoint.convergence.smallest_flux_ratio = -2.5e-3;
     adjoint.flux.resize(nts::energy_group_count * reactor.node_count());
     for (std::size_t index = 0; index < adjoint.flux.size(); ++index) {
         adjoint.flux[index] = 0.5 + static_cast<double>(index);
@@ -779,6 +781,9 @@ TEST(RunRecord, WritesAdjointEigenvalueDifferenceConvergenceAndMethod) {
     EXPECT_EQ(int_dataset(adjoint_convergence, "converged"), 1);
     EXPECT_EQ(int_dataset(adjoint_convergence, "outer_iterations"), 7);
     EXPECT_EQ(double_dataset(adjoint_convergence, "residual"), 6.0e-9);
+    EXPECT_EQ(int_dataset(adjoint_convergence, "non_positive_flux_entries"), 5);
+    EXPECT_EQ(int_dataset(adjoint_convergence, "non_positive_fission_entries"), 0);
+    EXPECT_EQ(double_dataset(adjoint_convergence, "smallest_flux_ratio"), -2.5e-3);
     EXPECT_EQ(string_attribute(adjoint_convergence.openDataSet("residual"), "units"), "1");
     EXPECT_EQ(
         string_dataset(run_record.openGroup("methods"), "adjoint_iteration"),

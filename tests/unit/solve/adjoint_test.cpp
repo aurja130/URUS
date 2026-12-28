@@ -168,6 +168,16 @@ TEST(AdjointSolve, NegativeEntriesInNodesWithFissionAreCountedApart) {
     EXPECT_EQ(reflector.convergence.smallest_flux_ratio,
               std::ranges::min(reflector.flux) / std::ranges::max(reflector.flux));
     EXPECT_LT(reflector.convergence.smallest_flux_ratio, 0.0);
+
+    // The same sign fault between the two fuel nodes, large enough to turn a fuel entry negative.
+    CmfdSystem system = forward.final_system;
+    const auto row = static_cast<Eigen::Index>(unknown_index(0, 1));
+    const auto column = static_cast<Eigen::Index>(unknown_index(1, 1));
+    system.migration.coeffRef(row, column) *= -30.0;
+    const AdjointSolution fuel = solve_adjoint(
+        system, forward.eigen.flux, node_volumes(box.reactor), options, Parallelism::serial());
+    EXPECT_LE(fuel.flux[unknown_index(1, 1)], 0.0);
+    EXPECT_GE(fuel.convergence.non_positive_fission_entries, 1);
 }
 
 // Fᵀw has row (n,1) = νΣ_f2 w_{n,0} when νΣ_f1 = 0, so the adjoint δ_L∞ is non-zero there (TM

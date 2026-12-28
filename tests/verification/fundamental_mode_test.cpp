@@ -376,6 +376,8 @@ TEST(FundamentalMode, ParcsRuleReturnsAHigherHarmonicFlaggedByTheModeCheck) {
 
     const AdjointRun adjoint = solve_adjoint_run(grid, forward, options, parallelism);
     EXPECT_EQ(adjoint.solution.convergence.non_positive_flux_entries, parcs_non_positive_count);
+    // A harmonic is negative in fuel too, so the adjoint is still refused.
+    EXPECT_GT(adjoint.solution.convergence.non_positive_fission_entries, 0);
     print_run("E1 adjoint parcs", adjoint.solution.convergence, adjoint.solution.k_eff);
 }
 

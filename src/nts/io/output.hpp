@@ -45,7 +45,8 @@ enum class ExitStatus : std::uint8_t {
 // Output contract §2: first match wins. A forward solve not converged gives not_converged (the
 // range-end stop of the critical boron search has its own reason); then a forward positivity stop;
 // then a forward eigenvalue stop; then non-positive forward flux; then an adjoint solve not
-// converged, positivity stop, eigenvalue stop or non-positive adjoint flux (not_converged);
+// converged, positivity stop, eigenvalue stop or non-positive adjoint flux in a node with fission
+// (not_converged; elsewhere it is only reported);
 // otherwise any clamp count > 0 gives clamped; otherwise valid.
 struct RunClassification {
     ExitStatus exit_status = ExitStatus::valid;

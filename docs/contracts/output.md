@@ -275,7 +275,7 @@ nodal mesh (problem input contract §3):
 fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss_faces` and
 `coupling_correction_change` 0 (D̂ is frozen); the three poison datasets are not repeated there. It holds besides `non_positive_fission_entries` (integer), those of
 `non_positive_flux_entries` that lie in nodes with fission: only these make the adjoint invalid, and `<n>` of the reason counts them (TM §4.7); and `smallest_flux_ratio` (float64, `1`),
-the smallest entry of the adjoint flux over the largest, negative when any is.
+the smallest entry of the adjoint flux over the largest on the nodal mesh, negative when any is.
 
 **`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
 coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the

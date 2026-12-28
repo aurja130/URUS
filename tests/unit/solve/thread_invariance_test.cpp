@@ -68,6 +68,8 @@ void expect_same_convergence(const ConvergenceState& got, const ConvergenceState
     EXPECT_EQ(got.eigenvalue_bracket_proven, want.eigenvalue_bracket_proven)
         << "threads " << threads;
     EXPECT_EQ(got.m_matrix, want.m_matrix) << "threads " << threads;
+    EXPECT_EQ(got.non_positive_fission_entries, want.non_positive_fission_entries);
+    EXPECT_EQ(got.smallest_flux_ratio, want.smallest_flux_ratio);
     EXPECT_EQ(got.non_positive_flux_entries, want.non_positive_flux_entries)
         << "threads " << threads;
     EXPECT_EQ(got.fission_source_not_positive, want.fission_source_not_positive)
