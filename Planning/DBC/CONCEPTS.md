@@ -176,6 +176,8 @@ classDef planned stroke-dasharray:6 4
 classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 ControlRods["Control rods"] -->|rodded fractions, flux weights| CrossSectionModel["Cross-section model"]
 XenonSamarium["Xenon and samarium"] -->|poison densities| CrossSectionModel
+NeighbourCorrection["Neighbour correction"] -->|corrected cross sections| CrossSectionModel
+CmfdSolve -->|leakage, flux slope| NeighbourCorrection
 CrossSectionModel -->|node cross sections| CmfdSolve["Coarse-mesh solve"]
 NodalKernels["Nodal kernels"] -->|coupling corrections| CmfdSolve
 CmfdSolve -->|node fluxes| NodalKernels
@@ -190,13 +192,14 @@ CmfdSolve -->|fission power| DecayHeat["Decay heat"]
 CmfdSolve -->|node fluxes, face currents| PinPower["Pin power"]
 class PinPower planned
 class DecayHeat implemented
-class Kinetics,EigenvalueSolve,AdjointEdits partial
+class Kinetics,EigenvalueSolve,AdjointEdits,NeighbourCorrection partial
 class NodalKernels,CmfdSolve,CriticalBoron,XenonSamarium,CrossSectionModel,ControlRods implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. The node states are the stated ones, or in a coupled steady state those of the last coupled pass, whose clamps are counted whether or not the input allows clamps (added 2026-12-06). | cross section, multilinear interpolation, table clamp, node state | implemented |
+| `NeighbourCorrection` | The change of an assembly's cross sections because it stands among unlike neighbours: with its own net leakage, and with a flux that rises towards absorbers on one side. The library data hold for an assembly among its like. | neighbour correction | partial |
 | `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | implemented |
 | `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels, and the linear solver of its inner iterations. Changed 2026-11-29; was "The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels." | CMFD, coupling correction, inner iteration | implemented |
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |

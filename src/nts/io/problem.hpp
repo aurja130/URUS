@@ -218,6 +218,9 @@ struct SolverOptions {
     std::int64_t nodal_update_period = 5; // TM §6.1
     double coupling_relaxation = 1.0;     // TM §6.2
     bool adjoint = false;
+    // TM §7.6; on when the library holds its data for the map, unless the settings say otherwise.
+    bool neighbour_correction = false;
+    double neighbour_correction_tolerance = 1.0e-5;
 };
 
 // The coupling options (§8): the feedback switch and the coupled solve's tolerances and

@@ -941,6 +941,53 @@ protected:
     }
 };
 
+// The version 2 library with the neighbour correction's coefficients (§8, §10 item 19).
+class NeighbourOptionTest : public PoisonStateTest {
+protected:
+    void SetUp() override {
+        PoisonStateTest::SetUp();
+        auto& quantities = library().sets.front().quantities;
+        nts::test::FixtureQuantity coefficients = quantities.at("discontinuity_factor");
+        const std::size_t entries = coefficients.value.size() / coefficients.components;
+        coefficients.units = "cm";
+        coefficients.components = 10;
+        coefficients.shape[coefficients.shape.size() - 2] = 5;
+        coefficients.value.assign(entries * 10, -1.0);
+        coefficients.std_dev.assign(entries * 10, 0.0);
+        quantities.emplace("leakage_coefficient", coefficients);
+    }
+
+    void set_nodes_per_assembly(int count) {
+        reactor().groups["geometry"].datasets["nodes_per_assembly"] = integer_scalar(count);
+    }
+};
+
+TEST_F(NeighbourOptionTest, IsOnWhenTheLibraryHoldsItsData) {
+    set_nodes_per_assembly(2);
+    const Problem loaded = accepted();
+    EXPECT_TRUE(loaded.input.solver_options.neighbour_correction);
+    EXPECT_EQ(loaded.input.solver_options.neighbour_correction_tolerance, 1.0e-5);
+}
+
+TEST_F(NeighbourOptionTest, NeedsTwoNodesOnASideUnlessSwitchedOff) {
+    set_option("adjoint", integer_scalar(0)); // the settings exist and leave the default
+    const Diagnostics diagnostics = rejected();
+    ASSERT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(
+        diagnostics, "/settings/neighbour_correction",
+        "the library's correction needs /geometry/nodes_per_assembly of at least 2; set "
+        "neighbour_correction to 0 to solve without it"));
+    set_option("neighbour_correction", integer_scalar(0));
+    EXPECT_FALSE(accepted().input.solver_options.neighbour_correction);
+}
+
+TEST_F(PoisonStateTest, TheNeighbourCorrectionNeedsItsData) {
+    EXPECT_FALSE(accepted().input.solver_options.neighbour_correction);
+    set_option("neighbour_correction", integer_scalar(1));
+    EXPECT_TRUE(has_diagnostic(rejected(), "/settings/neighbour_correction",
+                               "no composition set of the map holds leakage_coefficient"));
+}
+
 TEST_F(PoisonStateTest, ReadsNoPoisonOptionAndNoDensitiesByDefault) {
     const Problem loaded = accepted();
     EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::none);

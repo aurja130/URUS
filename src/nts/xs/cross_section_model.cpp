@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -249,6 +250,42 @@ PoisonData poison_at(const CompositionSet& set, std::size_t composition, const C
     return poison;
 }
 
+// The corrected cross sections of a node in the order of the library's coefficients.
+std::array<double, corrected_count> corrected_values(const NodeCrossSections& node) {
+    return {node.absorption_per_cm[0], node.absorption_per_cm[1], node.down_scatter_per_cm,
+            node.nu_fission_per_cm[0], node.nu_fission_per_cm[1]};
+}
+
+// The correction data of a composition at the corners (TM Eq. (7.6)), from its cross sections
+// there.
+NeighbourData neighbour_at(const CompositionSet& set, std::size_t composition,
+                           const Corners& corners, const NodeCrossSections& node) {
+    NeighbourData data;
+    data.lattice_per_cm = corrected_values(node);
+    std::array<double, neighbour_rows> value{};
+    std::ranges::copy(data.lattice_per_cm, value.begin());
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        value[corrected_count + g] = node.kappa_fission_j_per_cm[g];
+        value[corrected_count + energy_group_count + g] =
+            node.fission_per_cm ? (*node.fission_per_cm)[g] : 0.0;
+    }
+    const bool slopes = set.find(Quantity::flux_slope_coefficient) != nullptr;
+    for (std::size_t x = 0; x < neighbour_rows; ++x) {
+        // κΣ_fg and Σ_fg take the coefficients of νΣ_fg.
+        const std::size_t row = x < corrected_count ? x : 3 + corrected_group[x];
+        for (std::size_t c = 0; c < 2; ++c) {
+            data.per_leakage[x][c] = value[x] * combine(set, Quantity::leakage_coefficient,
+                                                        composition, (row * 2) + c, corners);
+            if (slopes) {
+                data.per_flux_slope[x][c] =
+                    value[x] * combine(set, Quantity::flux_slope_coefficient, composition,
+                                       (row * 2) + c, corners);
+            }
+        }
+    }
+    return data;
+}
+
 // The corners of `state` in `set` and the axes it clamps (TM §7.2).
 struct StateCorners {
     Corners corners;
@@ -321,9 +358,14 @@ const BoundComposition& bound_composition(const Problem& problem, std::size_t in
 InterpolatedComposition interpolate_input(const Problem& problem, std::size_t input,
                                           const NodeState& state) {
     const BoundComposition& bound = bound_composition(problem, input);
+    const CompositionSet& set = problem.library.composition_sets[bound.set];
     InterpolatedComposition data =
-        interpolate_composition(problem.library.composition_sets[bound.set], bound.composition,
-                                state, problem.input.xenon_samarium);
+        interpolate_composition(set, bound.composition, state, problem.input.xenon_samarium);
+    if (problem.input.solver_options.neighbour_correction &&
+        set.find(Quantity::leakage_coefficient) != nullptr) {
+        data.cross_sections.neighbour = neighbour_at(
+            set, bound.composition, state_corners(set, state).corners, data.cross_sections);
+    }
     if (!problem.delayed_fraction_ratio.empty()) {
         for (double& fraction : data.cross_sections.delayed_fraction) {
             fraction *= problem.delayed_fraction_ratio[input];
@@ -388,6 +430,31 @@ double mix(const std::vector<Participant>& participants, std::size_t group, Valu
         sum += participant.weight[group] * value(participant);
     }
     return sum;
+}
+
+// The correction data of a rodded node (TM §7.6): every participant brings its own, one without
+// coefficients is not corrected; `node` holds the mixed cross sections.
+std::optional<NeighbourData> mix_neighbour(const std::vector<Participant>& participants,
+                                           const NodeCrossSections& node) {
+    if (std::ranges::none_of(participants, [](const Participant& p) {
+            return p.data.cross_sections.neighbour.has_value();
+        })) {
+        return std::nullopt;
+    }
+    NeighbourData data;
+    data.lattice_per_cm = corrected_values(node);
+    for (const Participant& participant : participants) {
+        const std::optional<NeighbourData>& given = participant.data.cross_sections.neighbour;
+        const NeighbourData own = given.value_or(NeighbourData{});
+        for (std::size_t x = 0; x < neighbour_rows; ++x) {
+            const double weight = participant.weight[corrected_group[x]];
+            for (std::size_t c = 0; c < 2; ++c) {
+                data.per_leakage[x][c] += weight * own.per_leakage[x][c];
+                data.per_flux_slope[x][c] += weight * own.per_flux_slope[x][c];
+            }
+        }
+    }
+    return data;
 }
 
 // The data of a rodded node (TM Eq. (8.2)). A single participant is taken unchanged. Otherwise
@@ -489,6 +556,7 @@ InterpolatedComposition mix_participants(const std::vector<Participant>& partici
         }
         node.poison = poison;
     }
+    node.neighbour = mix_neighbour(participants, node);
     // A clamped axis of the node is clamped for the first participant that clamps it.
     for (const Participant& participant : participants) {
         for (std::size_t a = 0; a < state_axis_count; ++a) {

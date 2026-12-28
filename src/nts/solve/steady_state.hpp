@@ -15,6 +15,7 @@
 #include "nts/nodal/node_response.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/neighbour_correction.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
@@ -46,6 +47,9 @@ struct SteadyState {
     // What the hybrid choice remembers of each solve node at the end of the solve (TM §5.8), so
     // that a transient keeps the kernels of the steady state; empty with finite differences.
     std::vector<NodeKernelHistory> kernel_history;
+    // The neighbour states of the coarse nodes at the end of the solve (TM §7.6), which a transient
+    // keeps; empty without the correction.
+    std::vector<NeighbourState> neighbour_states;
 };
 
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the

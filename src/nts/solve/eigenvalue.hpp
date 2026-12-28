@@ -13,6 +13,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/inner_solve.hpp"
+#include "nts/solve/neighbour_correction.hpp"
 #include "nts/xs/poisons.hpp"
 
 #include <Eigen/Core>
@@ -89,6 +90,9 @@ struct ConvergenceState {
     // and xenon_density_change +inf when none ran).
     std::int64_t poison_updates = 0;
     PoisonUpdateRecord poison_update;
+    // TM §7.6: updates of the neighbour correction run by the hook and the record of the last one.
+    std::int64_t neighbour_updates = 0;
+    NeighbourUpdateRecord neighbour_update;
 };
 
 // One coupled pass (TM §18.2 step 3) reported by the hook: the field changes of TM §18.2 step 4.
@@ -111,6 +115,9 @@ struct NodalUpdate {
     // When the hook ran a poison update (TM §10.2); one with skipped nodes bars convergence at the
     // next outer iteration. It changes no νΣ_f, so alone it does not refresh the fission source.
     std::optional<PoisonUpdateRecord> poison_update = std::nullopt;
+    // When the hook updated the neighbour correction (TM §7.6): a change above the tolerance or a
+    // skipped node bars convergence at the next outer iteration. It changes νΣ_f.
+    std::optional<NeighbourUpdateRecord> neighbour_update = std::nullopt;
     bool stop = false; // the hook failed or the search stopped: the solve ends not converged
 };
 

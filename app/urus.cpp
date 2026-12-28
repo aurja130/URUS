@@ -181,10 +181,12 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
             print_diagnostics(solvable);
             return std::unexpected(exit_rejected);
         }
-        // The critical boron search and the equilibrium poison update run at each nodal-update
-        // point (TM §6.3, §10.2); otherwise the steady state is solved at the stated node states.
+        // The critical boron search, the equilibrium poison update and the neighbour correction run
+        // at each nodal-update point (TM §6.3, §7.6, §10.2); otherwise the steady state is solved
+        // at the stated node states.
         if (problem.input.critical_boron.search ||
-            problem.input.xenon_samarium == nts::PoisonOption::equilibrium) {
+            problem.input.xenon_samarium == nts::PoisonOption::equilibrium ||
+            options.neighbour_correction) {
             nts::couple::StatedSteadyState stated =
                 nts::couple::solve_stated_with_updates(problem, parallelism);
             return Forward{.state = std::move(stated.steady),

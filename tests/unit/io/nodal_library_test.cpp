@@ -138,6 +138,8 @@ constexpr std::array<ContractQuantity, nts::quantity_count> contract_quantities{
     contract_row_v2("decay_heat_fraction", "1", 0, nts::EntryRule::delayed_fraction),
     contract_row_v2("albedo", "1", 2, non_negative),
     contract_row_v2("discontinuity_matrix", "1", 24, nts::EntryRule::factor_matrix),
+    contract_row_v2("leakage_coefficient", "cm", 10, nts::EntryRule::finite),
+    contract_row_v2("flux_slope_coefficient", "1", 10, nts::EntryRule::finite),
 };
 
 // Contract §5: "delayed group <k>", or "face <face>, group <g>" over the [6, 2] C-order
@@ -1279,6 +1281,10 @@ TEST(NodalLibraryDescription, NamesTheVersion2Components) {
               "face x-, group 1 from group 1");
     EXPECT_EQ(nts::describe_component(Quantity::discontinuity_matrix, 22),
               "face z+, group 2 from group 1");
+    EXPECT_EQ(nts::describe_component(Quantity::leakage_coefficient, 5),
+              "Sigma_s12, leakage of group 2");
+    EXPECT_EQ(nts::describe_component(Quantity::flux_slope_coefficient, 3),
+              "Sigma_a2, direction y");
 }
 
 TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
@@ -1290,8 +1296,11 @@ TEST_F(NodalLibraryTest, ReadsEveryFieldOfAValidVersion2Library) {
     const nts::CompositionSet& set = library->composition_sets.front();
     for (const auto& spec : nts::quantity_specs()) {
         const nts::QuantityTable* table = set.find(spec.quantity);
-        if (spec.quantity == Quantity::discontinuity_matrix) {
-            EXPECT_EQ(table, nullptr); // the set holds discontinuity_factor instead
+        // The set holds discontinuity_factor instead of the matrix, and no correction data.
+        if (spec.quantity == Quantity::discontinuity_matrix ||
+            spec.quantity == Quantity::leakage_coefficient ||
+            spec.quantity == Quantity::flux_slope_coefficient) {
+            EXPECT_EQ(table, nullptr);
             continue;
         }
         ASSERT_NE(table, nullptr) << spec.name;
@@ -1694,6 +1703,34 @@ TEST_F(NodalLibraryTest, RejectsAFactorMatrixThatBreaksItsRule) {
         EXPECT_EQ(diagnostics.front().entry,
                   std::format("{}, {}", probe_text(reflector), broken.component_text));
     }
+}
+
+// The neighbour correction's coefficients may have any sign; the slope needs the leakage beside it.
+TEST_F(NodalLibraryTest, ReadsTheNeighbourCorrection) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    auto& set = only_set(fixture);
+    nts::test::FixtureQuantity coefficients = set.quantities.at("discontinuity_factor");
+    const std::size_t entries = coefficients.value.size() / coefficients.components;
+    coefficients.components = 10;
+    coefficients.shape.back() = 2;
+    coefficients.shape[coefficients.shape.size() - 2] = 5;
+    coefficients.value.assign(entries * 10, -3.5);
+    coefficients.std_dev.assign(entries * 10, 0.0);
+    coefficients.units = "1";
+    set.quantities.emplace("flux_slope_coefficient", coefficients);
+    expect_one(rejected(fixture), set_path() + "/flux_slope_coefficient",
+               "lacks leakage_coefficient");
+    coefficients.units = "cm";
+    set.quantities.emplace("leakage_coefficient", coefficients);
+    const auto library = read(fixture);
+    ASSERT_TRUE(library.has_value()) << all_text(library.error());
+    const nts::QuantityTable* table =
+        library->composition_sets.front().find(Quantity::leakage_coefficient);
+    ASSERT_NE(table, nullptr);
+    EXPECT_EQ(table->extra, (std::vector<std::size_t>{5, 2}));
+    entry_value(set, "leakage_coefficient", fuel, probe_state, 3) =
+        std::numeric_limits<double>::quiet_NaN();
+    expect_one(rejected(fixture), set_path() + "/leakage_coefficient/value", "is not finite");
 }
 
 TEST_F(NodalLibraryTest, RejectsASetWithFactorsAndAFactorMatrix) {

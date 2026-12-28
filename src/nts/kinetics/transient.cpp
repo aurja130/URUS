@@ -14,6 +14,7 @@
 #include "nts/kinetics/time_integration.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/node_response.hpp"
+#include "nts/solve/neighbour_correction.hpp"
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -59,8 +60,10 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
 }
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change
-// added, the rod banks at their positions, and the poison densities `poisons` held.
+// added, the rod banks at their positions, and the neighbour states of `steady` and the poison
+// densities `poisons` held.
 CrossSectionField cross_sections_at(const Problem& problem, std::span<const NodeState> node_states,
+                                    const SteadyState& steady,
                                     const std::optional<PoisonDensities>& poisons,
                                     const Knobs& knobs) {
     std::vector<NodeState> states(node_states.begin(), node_states.end());
@@ -68,6 +71,7 @@ CrossSectionField cross_sections_at(const Problem& problem, std::span<const Node
         state.boron_ppm += knobs.boron_change_ppm;
     }
     CrossSectionField field = evaluate_cross_sections(problem, states, knobs.rod_bank_position);
+    apply_neighbour_correction(field.nodes, steady.neighbour_states);
     if (poisons) {
         apply_poison_absorption(field.nodes, *poisons);
     }
@@ -85,7 +89,8 @@ public:
              const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
              const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
-          parallelism_(&parallelism), steady_kernel_history_(steady.kernel_history) {
+          steady_(&steady), parallelism_(&parallelism),
+          steady_kernel_history_(steady.kernel_history) {
         coupling_.d_hat = steady.coupling_corrections;
     }
 
@@ -93,7 +98,7 @@ public:
         if (knobs_ && *knobs_ == knobs) {
             return;
         }
-        coarse_ = cross_sections_at(*problem_, node_states_, *poisons_, knobs);
+        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
         nodes_ = mesh_->expand(coarse_.nodes, expanded_);
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
         if (!coupling_.d_hat.empty()) {
@@ -169,6 +174,7 @@ private:
     const NodalMesh* mesh_;
     std::span<const NodeState> node_states_;
     const std::optional<PoisonDensities>* poisons_;
+    const SteadyState* steady_;
     const Parallelism* parallelism_;
     std::span<const NodeKernelHistory> steady_kernel_history_;
     std::optional<Knobs> knobs_;
@@ -496,9 +502,10 @@ public:
                const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
                const CoreData& core, Knobs start, const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
-          parallelism_(&parallelism), inverse_k_(1.0 / steady.k_eff), start_(std::move(start)),
-          start_nodes_(core.nodes().begin(), core.nodes().end()), initial_(core.system()),
-          start_corrections_(core.coupling_corrections()), rods_at_(start_), boron_at_(start_) {
+          steady_(&steady), parallelism_(&parallelism), inverse_k_(1.0 / steady.k_eff),
+          start_(std::move(start)), start_nodes_(core.nodes().begin(), core.nodes().end()),
+          initial_(core.system()), start_corrections_(core.coupling_corrections()),
+          rods_at_(start_), boron_at_(start_) {
         NTS_ASSERT(steady.adjoint.has_value(), "the edits are weighted with the adjoint flux");
         std::vector<double> volume_cm3(start_nodes_.size());
         for (std::size_t node = 0; node < volume_cm3.size(); ++node) {
@@ -564,7 +571,7 @@ private:
             return;
         }
         const CrossSectionField field =
-            cross_sections_at(*problem_, node_states_, *poisons_, knobs);
+            cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
         std::vector<NodeCrossSections> storage;
         system = system_of(mesh_->expand(field.nodes, storage), start_corrections_);
     }
@@ -573,6 +580,7 @@ private:
     const NodalMesh* mesh_;
     std::span<const NodeState> node_states_;
     const std::optional<PoisonDensities>* poisons_;
+    const SteadyState* steady_;
     const Parallelism* parallelism_;
     double inverse_k_;
     Knobs start_;

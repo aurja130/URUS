@@ -7,7 +7,9 @@
 // The cross-section model: node data interpolated from the library at the node state
 // (TM §7.1, §7.2, §7.4 steps 1 and 4), mixed at the rodded nodes (TM §8.2), with the poison data
 // of TM §10 when the poison option is not none. The evaluated Σ_a is poison-free; the poison
-// absorption (TM Eq. (10.9)) is added by apply_poison_absorption (nts/xs/poisons.hpp).
+// absorption (TM Eq. (10.9)) is added by apply_poison_absorption (nts/xs/poisons.hpp), and before
+// it the neighbour correction (TM §7.6) by apply_neighbour_correction
+// (nts/solve/neighbour_correction.hpp).
 
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
@@ -28,6 +30,22 @@ struct PoisonData {
     std::array<double, energy_group_count> xenon_absorption_cm2{};    // σ^Xe_ag, cm^2
     std::array<double, energy_group_count> samarium_absorption_cm2{}; // σ^Sm_ag, cm^2
     std::optional<std::array<double, 3>> fission_yield;               // γ_I, γ_Xe, γ_Pm
+};
+
+// The rows of the neighbour correction's data: the corrected cross sections in the order of the
+// library's coefficients, then κΣ_f1, κΣ_f2, Σ_f1 and Σ_f2, which take the coefficients of νΣ_fg.
+inline constexpr std::size_t neighbour_rows = corrected_count + (2 * energy_group_count);
+// g(x) of TM Eq. (7.6): the energy group whose flux each of them multiplies.
+inline constexpr std::array<std::size_t, neighbour_rows> corrected_group{0, 1, 0, 0, 1, 0, 1, 0, 1};
+
+// The data of the neighbour correction of one node (TM Eq. (7.6)), before it is applied; per row in
+// the unit of its cross section.
+struct NeighbourData {
+    std::array<double, corrected_count> lattice_per_cm{}; // x^lat of the corrected cross sections
+    // x^lat a_{x,g}: the change of x per ℓ_g.
+    std::array<std::array<double, energy_group_count>, neighbour_rows> per_leakage{};
+    // x^lat c_{x,u}: the change of x per s_{u,g(x)}.
+    std::array<std::array<double, 2>, neighbour_rows> per_flux_slope{};
 };
 
 // The macroscopic data of one node. Group index 0 is fast. Units are cm, s and J.
@@ -51,6 +69,9 @@ struct NodeCrossSections {
     // Present when the problem's poison option is not none (TM §10.5); interpolated at the node
     // state and mixed in a rodded node, σ^X_ag with w_{a,g} and the yields with w_{a,2} (TM §8.2).
     std::optional<PoisonData> poison;
+    // Present with the neighbour correction when a composition taking part in the node has its
+    // coefficients; in a rodded node each brings its own (TM §7.6).
+    std::optional<NeighbourData> neighbour;
     // α_g of the node's own composition (library `albedo`), present when a face of the node takes
     // the boundary condition `library` (TM §4.2). A rod in the node leaves it unchanged.
     std::optional<std::array<double, energy_group_count>> library_albedo;

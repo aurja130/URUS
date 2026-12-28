@@ -265,6 +265,9 @@ nodal mesh (problem input contract §3):
 | `poison_updates` | integer | — | poison updates done (TM §10.2); present exactly when `xenon_samarium` is `equilibrium` |
 | `poison_skipped_nodes` | integer | — | fissile nodes whose densities the last poison update kept because TM Eq. (10.3) was undefined there (a flux entry ≤ 0 or not finite, or a_Sm ≤ 0); 0 when no update was done; present as `poison_updates` |
 | `xenon_density_change` | float64 | `1` | max over fissile nodes of \|ΔN_Xe\| / N_Xe,new at the last poison update, nodes with N_Xe,new = 0 left out; +∞ when no update was done; reported, not tested (TM §10.2); present as `poison_updates` |
+| `neighbour_correction_updates` | integer | — | updates of the neighbour correction done (TM §7.6); present exactly when `neighbour_correction` is 1 |
+| `neighbour_correction_change` | float64 | `1` | the largest change of a bracket of TM Eq. (7.6) in the last update; +∞ when none was done; tested against `neighbour_correction_tolerance`; present as `neighbour_correction_updates` |
+| `neighbour_correction_skipped_nodes` | integer | — | nodes that kept their values at the last update because a flux entry was not positive and finite or a corrected cross section would not have been positive; a solve with any is not converged; present as `neighbour_correction_updates` |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
@@ -413,3 +416,4 @@ removed member) needs a new format version.
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the root group `transient/` (§5c) and `run_record/transient_convergence/`; the reason `not converged: time step <n> at <t> s`; the settings of problem input contract §8.1 under `options/transient/`. A run without a transient keeps its output bit for bit. |
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |
 | 2026-12-27 | Additive, format version 3 kept, before 3.2 was delivered: `largest_nodal_power_change` in `run_record/transient_convergence/`, and the acceptance of a step with nodal updates (§6). |
+| 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |

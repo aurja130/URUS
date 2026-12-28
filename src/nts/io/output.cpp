@@ -440,6 +440,15 @@ void write_poison_convergence(const H5::Group& group, const ConvergenceState& co
                         convergence.poison_update.xenon_density_change, dimensionless_units);
 }
 
+// Output contract §6, convergence/ with the neighbour correction: its updates in the forward solve.
+void write_neighbour_convergence(const H5::Group& group, const ConvergenceState& convergence) {
+    write_scalar_int(group, "neighbour_correction_updates", convergence.neighbour_updates);
+    write_scalar_double(group, "neighbour_correction_change",
+                        convergence.neighbour_update.largest_change, dimensionless_units);
+    write_scalar_int(group, "neighbour_correction_skipped_nodes",
+                     convergence.neighbour_update.skipped_nodes);
+}
+
 // Output contract §6, table_clamps/: rows in the state axis order of the library contract.
 void write_table_clamps(const H5::Group& run_record, const ClampCounts& clamp_counts) {
     const H5::Group group = run_record.createGroup("table_clamps");
@@ -475,6 +484,9 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_int(group, "nodal_update_period", options.nodal_update_period);
     write_scalar_double(group, "coupling_relaxation", options.coupling_relaxation);
     write_scalar_int(group, "adjoint", options.adjoint ? 1 : 0);
+    write_scalar_int(group, "neighbour_correction", options.neighbour_correction ? 1 : 0);
+    write_scalar_double(group, "neighbour_correction_tolerance",
+                        options.neighbour_correction_tolerance);
     write_scalar_int(group, "allow_table_clamps", record.allow_table_clamps ? 1 : 0);
     const CouplingOptions& coupling = record.coupling_options;
     write_scalar_int(group, "feedback", coupling.feedback ? 1 : 0);
@@ -909,6 +921,9 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
                       record.convergence.largest_coupling_correction_ratio);
     if (record.xenon_samarium == PoisonOption::equilibrium) {
         write_poison_convergence(group.openGroup("convergence"), record.convergence);
+    }
+    if (record.options.neighbour_correction) {
+        write_neighbour_convergence(group.openGroup("convergence"), record.convergence);
     }
     if (record.adjoint_convergence) {
         // The adjoint solve does no nodal update: its coupling corrections are frozen (§6).

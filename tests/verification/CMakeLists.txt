@@ -30,6 +30,7 @@ add_executable(nts_verification_tests
     library_albedo_test.cpp
     infinite_medium_kinetics_test.cpp
     nodal_kinetics_test.cpp
+    neighbour_correction_test.cpp
     point_kinetics_test.cpp
     lmw_test.cpp
 )

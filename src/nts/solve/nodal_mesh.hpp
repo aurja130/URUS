@@ -13,6 +13,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -54,6 +55,13 @@ public:
     [[nodiscard]] std::vector<double> average_flux(std::span<const double> solve_flux) const;
     // The same of a flux no longer needed; m = 1: `solve_flux` itself, moved.
     [[nodiscard]] std::vector<double> average_flux(std::vector<double>&& solve_flux) const;
+
+    // s_{u,g} of TM Eq. (7.6) per coarse node: the relative rise of the solve flux across the node
+    // along x and y, [direction][group]. `average` is average_flux(solve_flux). Precondition: m
+    // > 1.
+    using FluxRise = std::array<std::array<double, energy_group_count>, 2>;
+    [[nodiscard]] std::vector<FluxRise> flux_rise(std::span<const double> solve_flux,
+                                                  std::span<const double> average) const;
 
 private:
     const ReactorDescription* coarse_;

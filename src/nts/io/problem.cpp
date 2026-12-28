@@ -210,7 +210,7 @@ constexpr std::array<std::string_view, 10> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
     "boron",         "system_pressure",     "inlet_temperature", "core_flow",
     "xenon_density", "samarium_density"};
-constexpr std::array<std::string_view, 35> settings_members{"kernel",
+constexpr std::array<std::string_view, 37> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -244,6 +244,8 @@ constexpr std::array<std::string_view, 35> settings_members{"kernel",
                                                             "boron_step_limit",
                                                             "boron_tolerance",
                                                             "xenon_samarium",
+                                                            "neighbour_correction",
+                                                            "neighbour_correction_tolerance",
                                                             "transient"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
 constexpr std::array<std::string_view, 2> control_signals_members{"rod_bank_position", "schedules"};
@@ -2009,6 +2011,35 @@ void check_poison_data(Reporter& reporter, const Document& settings, PoisonOptio
     }
 }
 
+// Check 19 (§8, §10 item 19): the neighbour correction, on by default when a set bound by the map
+// holds its data; on, it needs that data and two nodes on a side of each assembly.
+void check_neighbour_correction(Reporter& reporter, const Document& settings, bool map_usable,
+                                const std::optional<NodalLibrary>& library,
+                                const std::optional<std::vector<BoundComposition>>& compositions,
+                                const ReactorDescription& reactor, SolverOptions& options) {
+    if (!map_usable || !library || !compositions) {
+        return;
+    }
+    const bool available = std::ranges::any_of(*compositions, [&](const BoundComposition& bound) {
+        return library->composition_sets[bound.set].find(Quantity::leakage_coefficient) != nullptr;
+    });
+    const std::string_view name = "neighbour_correction";
+    if (!settings.root || !settings.root->nameExists(std::string(name))) {
+        options.neighbour_correction = available;
+    }
+    if (!options.neighbour_correction) {
+        return;
+    }
+    const std::string location = child_location(settings.root_path, name);
+    if (!available) {
+        reporter.add(location, "no composition set of the map holds leakage_coefficient");
+    } else if (reactor.nodes_per_assembly < 2) {
+        reporter.add(location,
+                     "the library's correction needs /geometry/nodes_per_assembly of at least 2; "
+                     "set neighbour_correction to 0 to solve without it");
+    }
+}
+
 // Check 16 (§4, §10 item 16): each composition set bound by a node with a face of kind library
 // holds the albedo, reported once per face group and set. Nothing is checked when the library or an
 // input composition does not resolve, or the map is unusable.
@@ -2131,6 +2162,9 @@ constexpr std::array solver_float_options{
     FloatOption<SolverOptions>{.name = "coupling_relaxation",
                                .rule = half_open_unit_rule,
                                .member = &SolverOptions::coupling_relaxation},
+    FloatOption<SolverOptions>{.name = "neighbour_correction_tolerance",
+                               .rule = open_unit_rule,
+                               .member = &SolverOptions::neighbour_correction_tolerance},
 };
 
 constexpr std::array solver_integer_options{
@@ -2262,6 +2296,8 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
     read_float_options(reporter, group, settings.root_path, solver_float_options, options);
     read_integer_options(reporter, group, settings.root_path, solver_integer_options, options);
     read_flag(reporter, group, settings.root_path, "adjoint", options.adjoint);
+    read_flag(reporter, group, settings.root_path, "neighbour_correction",
+              options.neighbour_correction);
     read_flag(reporter, group, settings.root_path, "allow_table_clamps", allow_table_clamps);
     read_flag(reporter, group, settings.root_path, "feedback", coupling.feedback);
     read_named_choice(reporter, group, settings.root_path, "initial_power_shape",
@@ -2499,6 +2535,12 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         check_library_albedo(albedo_reporter, reactor, geometry.map, input.reactor, library,
                              compositions);
         reporter.append(albedo_reporter.take());
+
+        // Check 19 (§8, §10 item 19): the neighbour correction, reported in the settings document.
+        Reporter neighbour_reporter(settings.file.string());
+        check_neighbour_correction(neighbour_reporter, settings, geometry.map, library,
+                                   compositions, input.reactor, input.solver_options);
+        reporter.append(neighbour_reporter.take());
 
         // Check 17 (§8.1, §10 item 17): the transient group, reported in the settings document.
         Reporter transient_reporter(settings.file.string());

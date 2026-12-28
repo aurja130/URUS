@@ -375,6 +375,8 @@ default. Every member is a scalar dataset.
 | `boron_step_limit` | ΔC_max of TM §6.3, in ppm | float64 | finite, > 0 | 500 | [OURS]: about 5000 pcm at the default worth |
 | `boron_tolerance` | ε_B of TM §6.3, in ppm | float64 | finite, > 0 | 0.05 | milestone 2 plan §2.1 |
 | `xenon_samarium` | the poison option of TM §10.5 | string | `none`, `equilibrium` (TM Eq. (10.3) at every nodal-update point) or `input` (the input densities of §7) | `none` | — (version 3 behaviour) |
+| `neighbour_correction` | the correction of TM §7.6 | integer | 0 (off) or 1 (on); 1 needs `leakage_coefficient` in the library set of some composition of the map and `/geometry/nodes_per_assembly` ≥ 2 | 1 when the library holds that data for the map, else 0 | milestone 2 plan §3 2.8 |
+| `neighbour_correction_tolerance` | largest change of a bracket of TM Eq. (7.6) from one update to the next | float64 | 0 < ε < 1 | 1e-5 | 1e-5 of a cross section is about 1 pcm |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
 **coupling options**, used only when `feedback` is 1 and checked whatever its value; the next
@@ -560,6 +562,8 @@ not listed. The rules checked, in this order, all of them on every run:
     `feedback` 1; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
+19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
+    two nodes per assembly side. Skipped when the library or an input composition does not resolve.
 18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
@@ -612,6 +616,7 @@ changes and of the problem input.
 | 2026-12-18 | Text only, at the 2.7 review: item 15 checks the set of every input composition, rodded ones included, whatever the rod banks are; it said the rodded compositions were skipped when the rod banks were unusable, which the implementation never did. The result of an input is unchanged; only the diagnostics of an input already rejected for its rod banks can differ from that text. |
 | 2026-12-25 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork): the boundary `kind` `library` (§4), the albedo of each node's own composition from the library at the node state; validation item 16 (§10). An input without it keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8 (milestone 2 plan §3, 2.8 groundwork; 2 × 2 nodes approved by the Captain): `/geometry/nodes_per_assembly` (§3), the nodal mesh. An input without it keeps its meaning and its result bit for bit. |
+| 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: the settings `neighbour_correction` and `neighbour_correction_tolerance` (§8). A library without the data keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the settings group `transient` (§8.1), whose presence makes the run a transient; the control signals group `schedules` (§9); validation items 17 and 18. An input without them keeps its meaning and its result bit for bit. |
 | 2026-12-27 | Limits and text, format version 3 kept, while 3.1 was built and at its review: the times and step sizes of `transient` carry no `units`, as every setting; at most 10⁷ steps in an interval (§8.1); the delayed-fraction ratio averages the valid states; item 18 checks the boron changes other than 0 against the axis of each node's own composition. No input of an earlier engine is affected. |
 | 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): a transient runs with every kernel; `nodal_update_threshold` and `nodal_updates_per_step` (§8.1); the linear fission source after a much shorter step (milestone 3 Proposal 6). An input with equal steps and `finite_difference` keeps its result bit for bit. |

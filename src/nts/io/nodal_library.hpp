@@ -63,12 +63,17 @@ enum class Quantity : std::uint8_t {
     fission_yield,
     decay_heat_fraction,
     albedo,
-    discontinuity_matrix
+    discontinuity_matrix,
+    leakage_coefficient,
+    flux_slope_coefficient
 };
-inline constexpr std::size_t quantity_count = 28;
+inline constexpr std::size_t quantity_count = 30;
 inline constexpr std::size_t delayed_group_count = 8;
 inline constexpr std::size_t face_count = 6;
 inline constexpr std::size_t energy_group_count = 2;
+// The cross sections the neighbour correction changes (TM Eq. (7.6)), in the order of the library's
+// coefficients: Σ_a1, Σ_a2, Σ_12, νΣ_f1, νΣ_f2.
+inline constexpr std::size_t corrected_count = 5;
 
 // The entry rules of contract §3.3. Every value must also be finite.
 enum class EntryRule : std::uint8_t {
@@ -77,6 +82,7 @@ enum class EntryRule : std::uint8_t {
     delayed_fraction, // every component >= 0, their sum < 1
     decay_constant,   // every component >= 0, and > 0 where the entry's beta or beta_effective
                       // component is > 0
+    finite,           // any sign
     factor_matrix     // per face [g][g']: the diagonal > 0, [fast][thermal] = 0, and any
                       // [thermal][fast]
 };
