@@ -134,6 +134,14 @@ TEST_F(TransientTest, ReadsTheTransientWithItsDefaults) {
     EXPECT_EQ(read->nodal_update_tolerance, 1.0e-5);
     EXPECT_EQ(read->nodal_update_limit, 50);
     EXPECT_EQ(read->delayed_fractions, DelayedFractions::effective);
+    EXPECT_EQ(read->coupled_tolerance, 1.0e-4);
+    EXPECT_EQ(read->coupled_pass_limit, 50);
+    EXPECT_EQ(read->coupling_sequence, nts::CouplingSequence::converged);
+    EXPECT_FALSE(read->decay_heat); // feedback 0
+    EXPECT_FALSE(read->step_control);
+    EXPECT_EQ(read->step_power_change_limit, 0.1);
+    EXPECT_EQ(read->step_halving_limit, 10);
+    EXPECT_EQ(read->step_easy_count, 3);
 }
 
 TEST_F(TransientTest, ReadsNoTransientAndNoSchedulesWhenTheSettingsHaveNone) {
@@ -178,6 +186,14 @@ TEST_F(TransientTest, ReadsEveryOption) {
     set("nodal_update_tolerance", setting(1.0e-7));
     set("nodal_update_limit", integer_scalar(3));
     set("delayed_fractions", string_scalar("physical"));
+    set("coupled_tolerance", setting(1.0e-8));
+    set("coupled_pass_limit", integer_scalar(7));
+    set("coupling_sequence", string_scalar("parcs"));
+    set("decay_heat", integer_scalar(1));
+    set("step_control", integer_scalar(1));
+    set("step_power_change_limit", setting(0.02));
+    set("step_halving_limit", integer_scalar(0));
+    set("step_easy_count", integer_scalar(1));
 
     const Problem loaded = accepted();
     if (!loaded.input.transient) {
@@ -195,6 +211,14 @@ TEST_F(TransientTest, ReadsEveryOption) {
     EXPECT_EQ(read.nodal_update_tolerance, 1.0e-7);
     EXPECT_EQ(read.nodal_update_limit, 3);
     EXPECT_EQ(read.delayed_fractions, DelayedFractions::physical);
+    EXPECT_EQ(read.coupled_tolerance, 1.0e-8);
+    EXPECT_EQ(read.coupled_pass_limit, 7);
+    EXPECT_EQ(read.coupling_sequence, nts::CouplingSequence::parcs);
+    EXPECT_TRUE(read.decay_heat);
+    EXPECT_TRUE(read.step_control);
+    EXPECT_EQ(read.step_power_change_limit, 0.02);
+    EXPECT_EQ(read.step_halving_limit, 0);
+    EXPECT_EQ(read.step_easy_count, 1);
 }
 
 // ----- The delayed-fraction ratio (§8.1) -----------------------------------------------------
@@ -245,6 +269,19 @@ TEST_F(TransientTest, ALibraryWithoutEffectiveFractionsNeedsThePhysicalOnes) {
     static_cast<void>(accepted());
 }
 
+TEST_F(TransientTest, DecayHeatNeedsTheLibrarysData) {
+    library().sets[0].quantities.erase("decay_heat_fraction");
+    transient({10.0}, {1.0});
+    set("decay_heat", integer_scalar(1));
+    EXPECT_TRUE(nts::test::has_diagnostic(rejected(), "/settings/transient/decay_heat",
+                                          "composition set 'test_set' lacks decay_heat_fraction"));
+    library().decay_heat.reset();
+    EXPECT_TRUE(nts::test::has_diagnostic(rejected(), "/settings/transient/decay_heat",
+                                          "the library lacks /decay_heat"));
+    set("decay_heat", integer_scalar(0));
+    static_cast<void>(accepted());
+}
+
 // ----- Item 17: the transient ----------------------------------------------------------------
 
 TEST_F(TransientTest, RejectsAStepSizeOfAnotherLength) {
@@ -267,12 +304,6 @@ TEST_F(TransientTest, AcceptsEveryKernel) {
     }
 }
 
-TEST_F(TransientTest, RejectsFeedbackInATransient) {
-    settings().datasets["feedback"] = integer_scalar(1);
-    transient({10.0}, {1.0});
-    EXPECT_TRUE(has_location(rejected(), "/settings/transient"));
-}
-
 TEST_F(TransientTest, RejectsEachOptionOutsideItsRange) {
     const std::vector<std::pair<std::string, FixtureDataset>> defects{
         {"theta", setting(0.49)},
@@ -287,6 +318,16 @@ TEST_F(TransientTest, RejectsEachOptionOutsideItsRange) {
         {"nodal_update_tolerance", setting(0.0)},
         {"nodal_update_limit", integer_scalar(0)},
         {"delayed_fractions", string_scalar("Effective")},
+        {"coupled_tolerance", setting(0.0)},
+        {"coupled_tolerance", setting(1.0)},
+        {"coupled_pass_limit", integer_scalar(0)},
+        {"coupling_sequence", string_scalar("PARCS")},
+        {"decay_heat", integer_scalar(2)},
+        {"step_control", integer_scalar(-1)},
+        {"step_power_change_limit", setting(0.0)},
+        {"step_halving_limit", integer_scalar(-1)},
+        {"step_halving_limit", integer_scalar(31)},
+        {"step_easy_count", integer_scalar(0)},
         {"field_time", setting({0.0, 1.0})},
         {"field_time", setting({2.0, 1.0})},
         {"field_time", setting({5.0, 10.5})},

@@ -26,6 +26,7 @@ add_executable(nts_verification_tests
     fundamental_mode_test.cpp
     nodal_update_bracket_test.cpp
     coupled_steady_state_test.cpp
+    coupled_transient_test.cpp
     xenon_equilibrium_test.cpp
     library_albedo_test.cpp
     infinite_medium_kinetics_test.cpp

@@ -81,9 +81,9 @@ struct TransientLevel {
     double step_s = 0.0;   // 0 at entry 0
     double theta = 0.0;    // θ of the step, 1 after a jump; 0 at entry 0
     double residual = 0.0; // δ_2 of TM Eq. (11.9), from the returned flux; 0 at entry 0
-    std::int64_t linear_iterations = 0;
-    std::int64_t nodal_updates = 0; // of the step (TM §11.7)
-    std::int64_t clamped_nodes = 0; // node-axis clamps at the node states of this level
+    std::int64_t linear_iterations = 0; // of the step, all passes
+    std::int64_t nodal_updates = 0;     // the same (TM §11.7)
+    std::int64_t clamped_nodes = 0;     // node-axis clamps at the node states of this level
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
     std::int64_t coupled_passes = 0;       // of the step; 0 without feedback

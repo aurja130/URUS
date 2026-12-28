@@ -211,8 +211,8 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/step_size` | float64 `[S+1]` | `s` | Δt_n; 0 at entry 0 |
 | `history/theta` | float64 `[S+1]` | `1` | θ of the step, 1 after a jump (TM §11.4); 0 at entry 0 |
 | `history/residual` | float64 `[S+1]` | `1` | δ_2 of TM Eq. (11.9) at the end of the step; 0 at entry 0 |
-| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step |
-| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7); 0 with `finite_difference` |
+| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step, over all its passes |
+| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7), over all its passes; 0 with `finite_difference` |
 | `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
 | `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |

@@ -1,0 +1,498 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+// Coupled transients (milestone 3 plan §5; TM §18.3, §18.5) on the verification core and the second
+// core: the null transient, the order of the step, the energy of every step, the PARCS sequence,
+// a step taken again, the thread count, a scram with decay heat and steps that fail.
+
+#include "nts/common/diagnostic.hpp"
+#include "nts/common/parallel.hpp"
+#include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/coupled_step.hpp"
+#include "nts/couple/field_exchange.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+namespace nts::verification {
+namespace {
+
+constexpr std::size_t worker_threads = 4;
+
+// Stops the test with a message; gtest reports the exception as a failure of the running test.
+[[noreturn]] void fail(const std::string& message) {
+    throw std::runtime_error(message);
+}
+
+// Single-quotes a shell word, as urus_test.cpp does.
+std::string shell_quote(const std::string& text) {
+    std::string quoted{"'"};
+    for (const char c : text) {
+        if (c == '\'') {
+            quoted += R"('\'')";
+        } else {
+            quoted += c;
+        }
+    }
+    quoted += "'";
+    return quoted;
+}
+
+std::string describe(const Diagnostics& diagnostics) {
+    std::string text;
+    for (const Diagnostic& diagnostic : diagnostics) {
+        text += std::format("{}: {}\n", diagnostic.entry, diagnostic.message);
+    }
+    return text;
+}
+
+Problem load_or_fail(const std::filesystem::path& file) {
+    std::expected<Problem, Diagnostics> loaded = load_problem(file);
+    if (!loaded.has_value()) {
+        fail(describe(loaded.error()));
+    }
+    return std::move(*loaded);
+}
+
+// Runs the case writer for `case_name` with `options` into `dir`; its output goes to a log beside
+// the case directory, which the failure names.
+void write_case(std::string_view case_name, std::string_view options,
+                const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path log(dir.string() + ".log");
+    const std::string command =
+        std::format("cd {} && {} -m tools.inputs.second_core {} {} --library {} {} > {} 2>&1",
+                    shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE), case_name,
+                    shell_quote(dir.string()), shell_quote(NTS_SECOND_CORE_LIBRARY), options,
+                    shell_quote(log.string()));
+    // NOLINTNEXTLINE(bugprone-command-processor)
+    if (std::system(command.c_str()) != 0) {
+        fail("the case writer failed, see " + log.string());
+    }
+}
+
+// Three decay-heat groups of invented size and speed, in every set of the library.
+constexpr std::array<double, 3> decay_fraction{0.03, 0.02, 0.01};
+constexpr std::array<double, 3> decay_constant{0.5, 1.0e-2, 1.0e-6}; // s^-1
+
+void add_decay_heat(NodalLibrary& library) {
+    library.decay_heat =
+        DecayHeatGroups{.decay_constant = {decay_constant.begin(), decay_constant.end()},
+                        .amplitude = std::vector<double>(3, 1.0),
+                        .nuclide = std::vector<std::string>(3, "invented"),
+                        .source = "invented"};
+    for (CompositionSet& set : library.composition_sets) {
+        QuantityTable table;
+        table.extra = {decay_fraction.size()};
+        table.components = decay_fraction.size();
+        for (std::size_t entry = 0; entry < set.valid.size(); ++entry) {
+            table.value.insert(table.value.end(), decay_fraction.begin(), decay_fraction.end());
+        }
+        table.std_dev.assign(table.value.size(), 0.0);
+        set.quantities[static_cast<std::size_t>(Quantity::decay_heat_fraction)] = table;
+    }
+}
+
+// A problem with its coupled steady state.
+struct Case {
+    Problem problem;
+    couple::CoreLayout layout;
+    couple::CoupledSteadyState steady;
+};
+
+TransientOptions& options_of(Problem& problem) {
+    if (!problem.input.transient) {
+        fail("the problem has no transient");
+    }
+    return *problem.input.transient;
+}
+
+void set_steps(Problem& problem, double end_s, double step_s) {
+    options_of(problem).step_end_time_s = {end_s};
+    options_of(problem).step_size_s = {step_s};
+}
+
+void set_boron(Problem& problem, KnobTable change) {
+    problem.input.control_signals.schedules.boron_change_ppm = std::move(change);
+}
+
+class CoupledTransient : public ::testing::Test {
+public:
+    static void SetUpTestSuite() {
+        case_root = std::filesystem::temp_directory_path() /
+                    std::format("nts_coupled_transient_{}", ::getpid());
+        std::filesystem::remove_all(case_root);
+        std::filesystem::create_directories(case_root);
+    }
+    static void TearDownTestSuite() {
+        cases.clear();
+        std::filesystem::remove_all(case_root);
+    }
+
+    // The case `name` with invented decay heat and a transient of 1 s in steps of 0.1 s.
+    static const Case& case_of(std::string_view name) {
+        if (const auto found = cases.find(std::string(name)); found != cases.end()) {
+            return found->second;
+        }
+        const std::filesystem::path dir = case_root / name;
+        // The bank stands inside a layer, so that its tip crosses no node edge when it moves.
+        write_case(name, name == "verification_core_rod_bank" ? "--bank-position CTR=60" : "", dir);
+        Problem problem = load_or_fail(dir / "problem.h5");
+        add_decay_heat(problem.library);
+        problem.delayed_fraction_ratio.assign(problem.compositions.size(), 1.0);
+        TransientOptions options;
+        options.decay_heat = true;
+        options.coupled_tolerance = 1.0e-9;
+        options.step_residual_tolerance = 1.0e-10;
+        options.nodal_update_tolerance = 1.0e-9;
+        options.nodal_update_limit = 500;
+        problem.input.transient = options;
+        set_steps(problem, 1.0, 0.1);
+        const Parallelism parallelism(worker_threads);
+        auto start = couple::start_coupled_steady_state(problem, parallelism);
+        if (!start) {
+            fail(start.error().message);
+        }
+        couple::CoreLayout layout = start->layout;
+        auto steady = couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+        if (!steady) {
+            fail(steady.error().message);
+        }
+        if (!steady->steady.convergence.converged) {
+            fail("the steady state did not converge");
+        }
+        return cases
+            .emplace(std::string(name), Case{.problem = std::move(problem),
+                                             .layout = std::move(layout),
+                                             .steady = std::move(*steady)})
+            .first->second;
+    }
+
+    static inline std::filesystem::path case_root;
+    static inline std::map<std::string, Case> cases;
+};
+
+// `problem`: that of `from` with other options and knobs.
+kinetics::Transient run(const Problem& problem, const Case& from,
+                        std::size_t threads = worker_threads) {
+    const Parallelism parallelism(threads);
+    couple::ThermalFeedback feedback(problem, from.layout, from.steady.thermal_hydraulics,
+                                     from.steady.steady.power_w, parallelism);
+    return kinetics::solve_transient(problem, from.steady.steady,
+                                     from.steady.thermal_hydraulics.node_states,
+                                     from.steady.poisons, parallelism, &feedback);
+}
+
+double relative(double value, double reference) {
+    return std::abs((value / reference) - 1.0);
+}
+
+double end_power(const kinetics::Transient& transient) {
+    EXPECT_TRUE(transient.converged) << transient.failure;
+    return transient.history.back().power_w;
+}
+
+const kinetics::ThermalLevel& thermal_of(const kinetics::TransientLevel& level) {
+    if (!level.thermal) {
+        fail("the level has no thermal side");
+    }
+    return *level.thermal;
+}
+
+double largest_energy_defect(const kinetics::Transient& transient) {
+    double largest = 0.0;
+    for (const kinetics::TransientLevel& level : transient.history) {
+        largest = std::max(largest, std::abs(thermal_of(level).energy_defect));
+    }
+    return largest;
+}
+
+void expect_null(const Case& from) {
+    Problem problem = from.problem;
+    set_steps(problem, 50.0, 0.05);
+    options_of(problem).field_time_s = {50.0};
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    ASSERT_EQ(transient.history.size(), 1001U);
+    ASSERT_EQ(transient.fields.size(), 1U);
+    double power = 0.0;
+    double state = 0.0;
+    for (std::size_t node = 0; node < from.steady.steady.power_w.size(); ++node) {
+        if (from.steady.steady.power_w[node] > 0.0) {
+            power = std::max(power, relative(transient.fields[0].power_w[node],
+                                             from.steady.steady.power_w[node]));
+        }
+        const NodeState& now = transient.fields[0].node_states[node];
+        const NodeState& then = from.steady.thermal_hydraulics.node_states[node];
+        state = std::max({state, relative(now.doppler_temperature_k, then.doppler_temperature_k),
+                          relative(now.moderator_density_kg_m3, then.moderator_density_kg_m3)});
+    }
+    std::cout << "largest change after 1,000 steps: node power " << power << ", T_D and rho_m "
+              << state << "\n";
+    EXPECT_LE(power, 1.0e-9);
+    EXPECT_LE(state, 1.0e-9);
+}
+
+TEST_F(CoupledTransient, TheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core"));
+}
+
+TEST_F(CoupledTransient, TheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification"));
+}
+
+// A boron ramp in the first half of a second, at power.
+Problem boron_ramp(const Case& from, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, 1.6, step_s);
+    set_boron(problem, {.time_s = {0.0, 0.8, 1.6}, .value = {0.0, 20.0, 20.0}});
+    return problem;
+}
+
+// The orders seen between runs whose step halves: log2 of the ratio of successive differences.
+std::vector<double> orders(const std::vector<double>& values) {
+    std::vector<double> found;
+    for (std::size_t n = 2; n < values.size(); ++n) {
+        found.push_back(
+            std::log2(std::abs((values[n - 1] - values[n - 2]) / (values[n] - values[n - 1]))));
+    }
+    return found;
+}
+
+TEST_F(CoupledTransient, TheStepIsOfFirstOrder) {
+    const Case& from = case_of("verification_core_rod_bank");
+    const double start = from.problem.input.control_signals.rod_bank_position.at(0);
+    const auto powers = [&](auto&& knobs) {
+        std::vector<double> values;
+        for (const double step_s : {0.1, 0.05, 0.025, 0.0125, 0.00625, 0.003125}) {
+            Problem problem = from.problem;
+            set_steps(problem, 1.6, step_s);
+            // With a threshold the steps that renew the nodal corrections change with the step
+            // size, which moves the power by about 1e-4 and hides the order.
+            options_of(problem).nodal_update_threshold = 0.0;
+            knobs(problem);
+            values.push_back(end_power(run(problem, from)));
+        }
+        std::cout << "power at the end over the start's:";
+        for (const double value : values) {
+            std::cout << " "
+                      << std::format("{:.8f}",
+                                     value / from.problem.input.operating_state.thermal_power_w);
+        }
+        std::cout << "\n";
+        return values;
+    };
+    const std::vector<double> rods = orders(powers([&](Problem& problem) {
+        problem.input.control_signals.schedules.rod_banks = {
+            KnobTable{.time_s = {0.0, 0.8, 1.6}, .value = {start, start + 4.0, start + 4.0}}};
+    }));
+    const std::vector<double> boron = orders(powers([&](Problem& problem) {
+        set_boron(problem, {.time_s = {0.0, 0.8, 1.6}, .value = {0.0, 20.0, 20.0}});
+    }));
+    for (const auto& [name, found] : {std::pair{"rods", rods}, std::pair{"boron", boron}}) {
+        std::cout << name << ": orders " << found[0] << " " << found[1] << " " << found[2] << " "
+                  << found[3] << "\n";
+        EXPECT_NEAR(found[2], 1.0, 0.2) << name;
+        EXPECT_NEAR(found[3], 1.0, 0.2) << name;
+    }
+}
+
+// Fission energy = heat carried out + changes of the stored energies, in every step and in sum.
+TEST_F(CoupledTransient, EveryStepBalancesItsEnergy) {
+    for (const std::string_view name : {"verification_core", "second_core_verification"}) {
+        SCOPED_TRACE(name);
+        const Case& from = case_of(name);
+        for (const CouplingSequence sequence :
+             {CouplingSequence::converged, CouplingSequence::parcs}) {
+            Problem problem = boron_ramp(from, 0.1);
+            problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+            options_of(problem).coupling_sequence = sequence;
+            options_of(problem).coupled_tolerance = 1.0e-4; // the balance does not rest on it
+            const kinetics::Transient transient = run(problem, from);
+            ASSERT_TRUE(transient.converged) << transient.failure;
+            double fission = 0.0;
+            double out = 0.0;
+            for (std::size_t n = 1; n < transient.history.size(); ++n) {
+                const kinetics::TransientLevel& level = transient.history[n];
+                fission += 0.5 * (level.power_w + transient.history[n - 1].power_w) * level.step_s;
+                out += thermal_of(level).coolant_outflow_w * level.step_s;
+            }
+            const kinetics::ThermalLevel& end = thermal_of(transient.history.back());
+            const double stored = end.fuel_energy_j + end.coolant_energy_j + end.decay_energy_j;
+            std::cout << name << ": largest defect " << largest_energy_defect(transient)
+                      << ", over the run " << ((fission - out - stored) / fission) << "\n";
+            EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+            EXPECT_NEAR((out + stored) / fission, 1.0, 1.0e-9);
+            // Less power: every store gives heat up.
+            EXPECT_LT(end.fuel_energy_j, 0.0);
+            EXPECT_LT(end.decay_energy_j, 0.0);
+        }
+    }
+}
+
+// The PARCS sequence lags the coolant by one step: the two sequences meet at first order.
+TEST_F(CoupledTransient, TheParcsSequenceApproachesTheConvergedOne) {
+    const Case& from = case_of("verification_core");
+    std::vector<double> difference;
+    for (const double step_s : {0.1, 0.05, 0.025, 0.0125}) {
+        Problem problem = boron_ramp(from, step_s);
+        options_of(problem).nodal_update_threshold = 0.0; // as in the test of the order
+        const double converged = end_power(run(problem, from));
+        options_of(problem).coupling_sequence = CouplingSequence::parcs;
+        difference.push_back((end_power(run(problem, from)) / converged) - 1.0);
+        std::cout << "step " << step_s << " s: parcs less converged " << difference.back() << "\n";
+    }
+    EXPECT_GT(std::abs(difference.back()), 1.0e-8); // not the same scheme
+    const double order = std::log2(std::abs(difference[difference.size() - 2] / difference.back()));
+    std::cout << "order " << order << "\n";
+    EXPECT_NEAR(order, 1.0, 0.2);
+}
+
+void expect_same(const kinetics::Transient& a, const kinetics::Transient& b) {
+    ASSERT_TRUE(a.converged) << a.failure;
+    ASSERT_EQ(a.history.size(), b.history.size());
+    for (std::size_t n = 0; n < a.history.size(); ++n) {
+        SCOPED_TRACE(n);
+        EXPECT_EQ(a.history[n].time_s, b.history[n].time_s);
+        EXPECT_EQ(a.history[n].step_s, b.history[n].step_s);
+        EXPECT_EQ(a.history[n].power_w, b.history[n].power_w);
+        EXPECT_EQ(a.history[n].coupled_passes, b.history[n].coupled_passes);
+        EXPECT_EQ(a.history[n].nodal_updates, b.history[n].nodal_updates);
+        EXPECT_EQ(thermal_of(a.history[n]).thermal_power_w,
+                  thermal_of(b.history[n]).thermal_power_w);
+        EXPECT_EQ(thermal_of(a.history[n]).coolant_outflow_w,
+                  thermal_of(b.history[n]).coolant_outflow_w);
+        EXPECT_EQ(thermal_of(a.history[n]).doppler_temperature_k,
+                  thermal_of(b.history[n]).doppler_temperature_k);
+    }
+}
+
+// Steps cut by the step control against a schedule that asks for the steps it ended up with: a
+// rejected step must leave no trace. Halves of 0.5 s are exact in binary.
+TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core_rod_bank");
+    Problem problem = from.problem;
+    set_steps(problem, 2.0, 0.5);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).nodal_update_threshold = 0.0; // nodal updates in rejected steps too
+    options_of(problem).step_control = true;
+    options_of(problem).step_power_change_limit = 0.03;
+    const kinetics::Transient controlled = run(problem, from);
+    ASSERT_TRUE(controlled.converged) << controlled.failure;
+    ASSERT_GT(controlled.rejected_steps, 1);
+    TransientOptions& options = options_of(problem);
+    options.step_control = false;
+    options.step_end_time_s.clear();
+    options.step_size_s.clear();
+    double largest_change = 0.0;
+    double smallest = 1.0;
+    double largest = 0.0;
+    for (std::size_t n = 1; n < controlled.history.size(); ++n) {
+        const kinetics::TransientLevel& level = controlled.history[n];
+        options.step_end_time_s.push_back(level.time_s);
+        options.step_size_s.push_back(level.step_s);
+        largest_change =
+            std::max(largest_change, std::abs(level.power_w - controlled.history[n - 1].power_w) /
+                                         controlled.history[0].power_w);
+        smallest = std::min(smallest, level.step_s);
+        largest = std::max(largest, level.step_s);
+    }
+    std::cout << controlled.rejected_steps << " steps rejected, " << controlled.history.size() - 1
+              << " taken, from " << smallest << " to " << largest << " s\n";
+    EXPECT_LE(largest_change, 0.03);
+    EXPECT_LT(smallest, largest); // doubled again when the ramp was over
+    expect_same(controlled, run(problem, from));
+}
+
+TEST_F(CoupledTransient, TheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("second_core_verification");
+    const Problem problem = boron_ramp(from, 0.2);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+// Boron that shuts the core down in 1 s; after 1,000 s only decay heat is left. The precursors are
+// gone too, and the groups that stood in equilibrium at P_0 release Σ α_i P_0 e^{-ζ_i t}.
+TEST_F(CoupledTransient, AScramLeavesTheDecayHeat) {
+    const Case& from = case_of("verification_core");
+    Problem problem = from.problem;
+    set_boron(problem, {.time_s = {0.0, 1.0}, .value = {0.0, 1000.0}});
+    options_of(problem).step_end_time_s = {1.0, 10.0, 100.0, 1000.0};
+    options_of(problem).step_size_s = {0.05, 0.25, 2.0, 20.0};
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    const kinetics::TransientLevel& end = transient.history.back();
+    const double start_w = transient.history.front().power_w;
+    double left = 0.0;
+    for (std::size_t i = 0; i < decay_fraction.size(); ++i) {
+        left += decay_fraction.at(i) * std::exp(-decay_constant.at(i) * end.time_s);
+    }
+    std::cout << "at " << end.time_s << " s: fission " << end.power_w / start_w << ", thermal "
+              << thermal_of(end).thermal_power_w / start_w << ", decay heat of the start " << left
+              << "\n";
+    EXPECT_LT(end.power_w / start_w, 1.0e-3);
+    // The fission after the start adds to the slow groups: more than `left`, by little.
+    EXPECT_GT(thermal_of(end).thermal_power_w / start_w, left);
+    EXPECT_LT(thermal_of(end).thermal_power_w / start_w, 1.05 * left + 1.0e-3);
+    EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+
+    // Without decay heat the thermal power is the fission power.
+    options_of(problem).decay_heat = false;
+    const kinetics::Transient without = run(problem, from);
+    ASSERT_TRUE(without.converged) << without.failure;
+    EXPECT_NEAR(thermal_of(without.history.back()).thermal_power_w / without.history.back().power_w,
+                1.0, 1.0e-12);
+}
+
+// A step that does not hold ends the transient with the steps before it.
+TEST_F(CoupledTransient, AStepThatFailsEndsTheTransient) {
+    const Case& from = case_of("verification_core");
+    Problem problem = boron_ramp(from, 0.1);
+    options_of(problem).coupled_pass_limit = 1;
+    const kinetics::Transient passes = run(problem, from);
+    EXPECT_FALSE(passes.converged);
+    EXPECT_EQ(passes.failed_step, 1);
+    EXPECT_EQ(passes.history.size(), 1U);
+    EXPECT_TRUE(passes.failure.empty());
+
+    // Less boron, far above prompt critical, in steps too long for it: the implicit step gives
+    // negative powers, which the rods refuse. The message comes back.
+    problem = from.problem;
+    set_steps(problem, 1.0, 0.05);
+    set_boron(problem, {.time_s = {0.0, 0.5}, .value = {0.0, -900.0}});
+    const kinetics::Transient excursion = run(problem, from);
+    EXPECT_FALSE(excursion.converged);
+    EXPECT_FALSE(excursion.failure.empty());
+    EXPECT_EQ(static_cast<std::size_t>(excursion.failed_step), excursion.history.size());
+    std::cout << "step " << excursion.failed_step << ": " << excursion.failure << "\n";
+}
+
+} // namespace
+} // namespace nts::verification

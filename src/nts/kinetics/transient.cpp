@@ -355,6 +355,16 @@ struct NodalUpdateSummary {
         skipped_face_updates += record.skipped_face_updates;
         largest_ratio = std::max(largest_ratio, record.largest_coupling_correction_ratio);
     }
+
+    // The updates of a later pass of the same step.
+    void add(const NodalUpdateSummary& later) {
+        updates += later.updates;
+        skipped_face_updates += later.skipped_face_updates;
+        largest_ratio = std::max(largest_ratio, later.largest_ratio);
+        if (later.updates > 0) {
+            power_change = later.power_change;
+        }
+    }
 };
 
 // The solution of a step, with δ_2 of TM Eq. (11.9) from the returned flux and the last matrix.
@@ -850,6 +860,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
         }
         // TM §18.3 step 5.
         StepSolution solution;
+        NodalUpdateSummary nodal; // of all passes, and their linear iterations
+        std::int64_t iterations = 0;
         std::vector<double> power_w = powers.predicted(rule);
         std::vector<NodeState> last;
         bool held = false;
@@ -861,6 +873,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
             }
             core.set_state(at, *states);
             solution = solve();
+            nodal.add(solution.nodal);
+            iterations += solution.iterations;
             ++entry.coupled_passes;
             if (!solution.accepted) {
                 break;
@@ -874,6 +888,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
             last.assign(states->begin(), states->end());
             power_w = std::move(now);
         }
+        solution.nodal = nodal;
+        solution.iterations = iterations;
         solution.accepted = solution.accepted && held;
         final_power_w = std::move(power_w);
         return solution;
