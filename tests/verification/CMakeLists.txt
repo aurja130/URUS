@@ -16,6 +16,7 @@ add_executable(nts_verification_tests
     critical_boron_test.cpp
     cmfd_properties_test.cpp
     coolant_channel_test.cpp
+    channel_transient_test.cpp
     fuel_rod_test.cpp
     fuel_rod_transient_test.cpp
     decay_heat_test.cpp

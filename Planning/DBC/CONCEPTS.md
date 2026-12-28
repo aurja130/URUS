@@ -448,7 +448,9 @@ Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChann
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow,BoronTransport planned
-class WaterProperties,FlowDistribution,Closures,CoolantChannel implemented
+class WaterProperties,Closures implemented
+class FlowDistribution implemented
+class CoolantChannel implemented
 class FuelRod implemented
 ```
 
@@ -505,7 +507,7 @@ NodeCoolantState -->|"density, viscosity"| PressureSweep
 EquilibriumTwoPhase["Equilibrium two-phase state"] -->|saturated mixture| NodeCoolantState
 ChannelTransient["Channel transient"] -.->|replaces the steady march| EnthalpyMarch
 class ChannelGeometry,EnthalpyMarch,PressureSweep,EquilibriumTwoPhase,NodeCoolantState implemented
-class ChannelTransient planned
+class ChannelTransient implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -515,7 +517,7 @@ class ChannelTransient planned
 | `PressureSweep` | The steady momentum balance integrated downward from the outlet pressure: acceleration, gravity, friction and form loss of every cell, and the inlet and outlet losses, repeated until the pressures stop changing. | pressure sweep, pressure drop | implemented |
 | `NodeCoolantState` | The coolant state a node receives, taken at the mean of its cell's inlet and outlet enthalpy, with its temperature, density, the wall temperature and the boiling regime at the wall. The same temperature and density are taken at any pressure and enthalpy for the coolant next to a reflector node (added 2026-12-06). | node coolant state, moderator density, onset of nucleate boiling | implemented |
 | `EquilibriumTwoPhase` | The saturated mixture of a cell whose bulk enthalpy lies between the saturated liquid and vapour: quality, homogeneous density and void; a cell beyond saturated vapour stops the solve. | homogeneous equilibrium model, saturation | implemented |
-| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | planned |
+| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | implemented |
 
 #### L3 · Water properties (`WaterProperties`)
 ```mermaid

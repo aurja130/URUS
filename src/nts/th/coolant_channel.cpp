@@ -200,31 +200,34 @@ std::optional<ChannelError> check_description(const ChannelDescription& descript
     return std::nullopt;
 }
 
+// Whether heat may leave the coolant through the wall: in a time step only.
+enum class WallCooling : bool { rejected, accepted };
+
 std::optional<ChannelError> check_heat(const ChannelDescription& description,
-                                       const ChannelHeat& heat) {
+                                       const ChannelHeat& heat, WallCooling cooling) {
     const std::size_t cells = description.cell_heights_m.size();
-    const auto check = [cells](const std::vector<double>& values,
-                               std::string_view name) -> std::optional<ChannelError> {
+    const auto check = [cells](const std::vector<double>& values, std::string_view name,
+                               bool any_sign) -> std::optional<ChannelError> {
         if (!values.empty() && values.size() != cells) {
             return invalid_input(
                 std::format("{} has {} entries for {} cells", name, values.size(), cells));
         }
         for (std::size_t k = 0; k < values.size(); ++k) {
-            if (!finite_nonnegative(values[k])) {
-                return invalid_input(std::format("{} of cell {} is {:.9g} W, not finite and ≥ 0",
-                                                 name, k, values[k]));
+            if (any_sign ? !std::isfinite(values[k]) : !finite_nonnegative(values[k])) {
+                return invalid_input(std::format("{} of cell {} is {:.9g} W, not finite{}", name, k,
+                                                 values[k], any_sign ? "" : " and ≥ 0"));
             }
         }
         return std::nullopt;
     };
-    if (auto error = check(heat.wall_heat_w, "wall heat")) {
+    if (auto error = check(heat.wall_heat_w, "wall heat", cooling == WallCooling::accepted)) {
         return error;
     }
-    if (auto error = check(heat.direct_heat_w, "direct heat")) {
+    if (auto error = check(heat.direct_heat_w, "direct heat", false)) {
         return error;
     }
     const bool any_wall_heat =
-        std::ranges::any_of(heat.wall_heat_w, [](double watts) { return watts > 0.0; });
+        std::ranges::any_of(heat.wall_heat_w, [](double watts) { return watts != 0.0; });
     if (any_wall_heat && !(description.geometry.heated_perimeter_m > 0.0)) {
         return invalid_input("wall heat needs a heated perimeter P_h > 0");
     }
@@ -314,7 +317,7 @@ std::expected<ChannelModel, ChannelError> build_model(const ChannelDescription& 
         const double direct_w = heat_at(heat.direct_heat_w, k);
         model.edge_enthalpy_j_per_kg[k + 1] =
             model.edge_enthalpy_j_per_kg[k] + ((wall_w + direct_w) / mass_flow);
-        if (wall_w > 0.0) {
+        if (wall_w != 0.0) {
             model.wall_heat_flux_w_per_m2[k] =
                 wall_w / (description.geometry.heated_perimeter_m * model.height_m[k]);
         }
@@ -322,29 +325,38 @@ std::expected<ChannelModel, ChannelError> build_model(const ChannelDescription& 
     return model;
 }
 
+// The mean pressure, enthalpy, state and mass flux of a cell.
+struct CellMean {
+    double pressure_pa = 0.0;
+    double enthalpy_j_per_kg = 0.0;
+    FluidState state;
+    double mass_flux_kg_per_m2_s = 0.0;
+};
+
+Site cell_site(const ChannelModel& model, std::size_t k) {
+    return Site{.is_cell = true,
+                .index = k,
+                .elevation_m = model.edge_elevation_m[k] + (0.5 * model.height_m[k])};
+}
+
 // One cell: its state at the mean enthalpy and pressure, the four terms of (15.9) with the
 // lower and upper edge states, and the wall result.
 std::expected<ChannelCell, ChannelError> evaluate_cell(const ChannelModel& model, std::size_t k,
-                                                       double pressure_pa,
+                                                       const CellMean& mean,
                                                        const FluidState& lower_edge,
                                                        const FluidState& upper_edge, Tally& tally) {
-    const double enthalpy_j_per_kg =
-        0.5 * (model.edge_enthalpy_j_per_kg[k] + model.edge_enthalpy_j_per_kg[k + 1]);
+    const double pressure_pa = mean.pressure_pa;
+    const double enthalpy_j_per_kg = mean.enthalpy_j_per_kg;
     const double height_m = model.height_m[k];
-    const Site site{
-        .is_cell = true, .index = k, .elevation_m = model.edge_elevation_m[k] + (0.5 * height_m)};
-    auto evaluated = evaluate_state(pressure_pa, enthalpy_j_per_kg, site);
-    if (!evaluated) {
-        return std::unexpected(evaluated.error());
-    }
-    const FluidState& state = *evaluated;
+    const FluidState& state = mean.state;
     const auto saturation = saturation_at(pressure_pa);
     if (!saturation) {
-        return std::unexpected(state_error(ChannelErrorKind::water_state, site, pressure_pa,
-                                           enthalpy_j_per_kg, saturation.error().message));
+        return std::unexpected(state_error(ChannelErrorKind::water_state, cell_site(model, k),
+                                           pressure_pa, enthalpy_j_per_kg,
+                                           saturation.error().message));
     }
 
-    const double mass_flux = model.mass_flux_kg_per_m2_s;
+    const double mass_flux = mean.mass_flux_kg_per_m2_s;
     const double mass_flux_sq = mass_flux * mass_flux;
     const double hydraulic_diameter_m = model.hydraulic_diameter_m;
     const double viscosity_pa_s = state.liquid_transport.viscosity_pa_s;
@@ -421,9 +433,19 @@ std::expected<void, ChannelError> evaluate_sweep(const ChannelModel& model,
         states.edges[k] = *edge;
     }
     for (std::size_t k = 0; k < cells; ++k) {
-        const double cell_pressure_pa = 0.5 * (edge_pressure_pa[k] + edge_pressure_pa[k + 1]);
-        auto cell = evaluate_cell(model, k, cell_pressure_pa, states.edges[k], states.edges[k + 1],
-                                  states.tally);
+        const double pressure_pa = 0.5 * (edge_pressure_pa[k] + edge_pressure_pa[k + 1]);
+        const double enthalpy_j_per_kg =
+            0.5 * (model.edge_enthalpy_j_per_kg[k] + model.edge_enthalpy_j_per_kg[k + 1]);
+        const auto state = evaluate_state(pressure_pa, enthalpy_j_per_kg, cell_site(model, k));
+        if (!state) {
+            return std::unexpected(state.error());
+        }
+        const CellMean mean{.pressure_pa = pressure_pa,
+                            .enthalpy_j_per_kg = enthalpy_j_per_kg,
+                            .state = *state,
+                            .mass_flux_kg_per_m2_s = model.mass_flux_kg_per_m2_s};
+        auto cell =
+            evaluate_cell(model, k, mean, states.edges[k], states.edges[k + 1], states.tally);
         if (!cell) {
             return std::unexpected(cell.error());
         }
@@ -485,7 +507,7 @@ std::expected<ChannelSolution, ChannelError> solve_channel(const ChannelDescript
     if (auto error = check_description(description)) {
         return std::unexpected(std::move(*error));
     }
-    if (auto error = check_heat(description, heat)) {
+    if (auto error = check_heat(description, heat, WallCooling::rejected)) {
         return std::unexpected(std::move(*error));
     }
     if (auto error = check_boundary(boundary)) {
@@ -558,6 +580,161 @@ std::expected<ChannelSolution, ChannelError> solve_channel(const ChannelDescript
         .message = std::format("channel pressure sweeps did not converge in {} sweeps; last "
                                "change {:.9g} Pa",
                                options.max_sweeps, last_change_pa)});
+}
+
+ChannelTimeState channel_time_state(const ChannelSolution& steady,
+                                    const ChannelBoundary& boundary) {
+    ChannelTimeState state;
+    state.cell_enthalpy_j_per_kg.reserve(steady.cells.size());
+    state.cell_density_kg_per_m3.reserve(steady.cells.size());
+    for (const ChannelCell& cell : steady.cells) {
+        state.cell_enthalpy_j_per_kg.push_back(cell.mean_enthalpy_j_per_kg);
+        state.cell_density_kg_per_m3.push_back(cell.density_kg_per_m3);
+    }
+    state.edge_mass_flow_kg_per_s.assign(steady.cells.size() + 1, boundary.mass_flow_kg_per_s);
+    state.edge_pressure_pa = steady.edge_pressure_pa;
+    state.outlet_pressure_pa = boundary.outlet_pressure_pa;
+    return state;
+}
+
+std::expected<ChannelStepSolution, ChannelError>
+advance_channel(const ChannelDescription& description, const ChannelTimeState& start,
+                const ChannelHeat& heat, const ChannelBoundary& boundary, double step_s) {
+    if (auto error = check_description(description)) {
+        return std::unexpected(std::move(*error));
+    }
+    if (auto error = check_heat(description, heat, WallCooling::accepted)) {
+        return std::unexpected(std::move(*error));
+    }
+    if (auto error = check_boundary(boundary)) {
+        return std::unexpected(std::move(*error));
+    }
+    if (!finite_positive(step_s)) {
+        return std::unexpected(
+            invalid_input(std::format("time step {:.9g} s is not finite and positive", step_s)));
+    }
+    const std::size_t cells = description.cell_heights_m.size();
+    if ((start.cell_enthalpy_j_per_kg.size() != cells) ||
+        (start.cell_density_kg_per_m3.size() != cells) ||
+        (start.edge_mass_flow_kg_per_s.size() != cells + 1) ||
+        (start.edge_pressure_pa.size() != cells + 1)) {
+        return std::unexpected(
+            invalid_input(std::format("the start of the step does not hold {} cells", cells)));
+    }
+    auto built = build_model(description, heat, boundary);
+    if (!built) {
+        return std::unexpected(built.error());
+    }
+    ChannelModel& model = *built;
+    const double area_m2 = description.geometry.flow_area_m2;
+    const double pressure_change_pa = boundary.outlet_pressure_pa - start.outlet_pressure_pa;
+
+    ChannelStepSolution step;
+    ChannelTimeState& end = step.end;
+    end.outlet_pressure_pa = boundary.outlet_pressure_pa;
+    end.edge_pressure_pa = start.edge_pressure_pa;
+    for (double& pressure_pa : end.edge_pressure_pa) {
+        pressure_pa += pressure_change_pa;
+    }
+    end.cell_enthalpy_j_per_kg.resize(cells);
+    end.cell_density_kg_per_m3.resize(cells);
+    end.edge_mass_flow_kg_per_s.resize(cells + 1);
+    end.edge_mass_flow_kg_per_s[0] = boundary.mass_flow_kg_per_s;
+
+    ChannelSolution& solution = step.solution;
+    solution.cells.resize(cells);
+    Tally tally;
+    const auto edge_state = [&](std::size_t k) {
+        return evaluate_state(
+            end.edge_pressure_pa[k], model.edge_enthalpy_j_per_kg[k],
+            Site{.is_cell = false, .index = k, .elevation_m = model.edge_elevation_m[k]});
+    };
+    auto lower_edge = edge_state(0);
+    if (!lower_edge) {
+        return std::unexpected(lower_edge.error());
+    }
+    // G² v at an edge, and K G² v/2 of a plenum loss.
+    const auto momentum_flux = [&](std::size_t k, const FluidState& state) {
+        const double mass_flux = end.edge_mass_flow_kg_per_s[k] / area_m2;
+        return mass_flux * mass_flux * state.specific_volume_m3_per_kg;
+    };
+    solution.inlet_loss_pa =
+        description.inlet_loss_coefficient * momentum_flux(0, *lower_edge) / 2.0;
+    double drop_pa = solution.inlet_loss_pa;
+
+    for (std::size_t k = 0; k < cells; ++k) {
+        // (15.11b): the mass at the start, and the flow and enthalpy that enter from below.
+        const double volume_m3 = area_m2 * model.height_m[k];
+        const double held_kg_per_s = (volume_m3 * start.cell_density_kg_per_m3[k]) / step_s;
+        const double inflow_kg_per_s = end.edge_mass_flow_kg_per_s[k];
+        const double heat_w = heat_at(heat.wall_heat_w, k) + heat_at(heat.direct_heat_w, k);
+        const double enthalpy_j_per_kg =
+            ((held_kg_per_s * start.cell_enthalpy_j_per_kg[k]) +
+             (inflow_kg_per_s * model.edge_enthalpy_j_per_kg[k]) + (0.5 * heat_w) +
+             ((volume_m3 * pressure_change_pa) / step_s)) /
+            (held_kg_per_s + inflow_kg_per_s);
+        const double pressure_pa = 0.5 * (end.edge_pressure_pa[k] + end.edge_pressure_pa[k + 1]);
+        const auto mean_state = evaluate_state(pressure_pa, enthalpy_j_per_kg, cell_site(model, k));
+        if (!mean_state) {
+            return std::unexpected(mean_state.error());
+        }
+        // (15.10) and (15.11a).
+        const double outflow_kg_per_s =
+            inflow_kg_per_s -
+            ((volume_m3 * (mean_state->density_kg_per_m3 - start.cell_density_kg_per_m3[k])) /
+             step_s);
+        if (!(outflow_kg_per_s > 0.0)) {
+            return std::unexpected(
+                ChannelError{.kind = ChannelErrorKind::flow_reversal,
+                             .message = std::format("mass flow {:.9g} kg/s ≤ 0 leaves cell {}",
+                                                    outflow_kg_per_s, k)});
+        }
+        end.cell_enthalpy_j_per_kg[k] = enthalpy_j_per_kg;
+        end.cell_density_kg_per_m3[k] = mean_state->density_kg_per_m3;
+        end.edge_mass_flow_kg_per_s[k + 1] = outflow_kg_per_s;
+        model.edge_enthalpy_j_per_kg[k + 1] =
+            enthalpy_j_per_kg + ((0.5 * heat_w) / outflow_kg_per_s);
+        const auto upper_edge = edge_state(k + 1);
+        if (!upper_edge) {
+            return std::unexpected(upper_edge.error());
+        }
+
+        // (15.12).
+        const double mass_flux = (inflow_kg_per_s + outflow_kg_per_s) / (2.0 * area_m2);
+        auto cell = evaluate_cell(model, k,
+                                  CellMean{.pressure_pa = pressure_pa,
+                                           .enthalpy_j_per_kg = enthalpy_j_per_kg,
+                                           .state = *mean_state,
+                                           .mass_flux_kg_per_m2_s = mass_flux},
+                                  *lower_edge, *upper_edge, tally);
+        if (!cell) {
+            return std::unexpected(cell.error());
+        }
+        PressureDropTerms& terms = cell->pressure_drop;
+        terms.acceleration_pa = momentum_flux(k + 1, *upper_edge) - momentum_flux(k, *lower_edge);
+        terms.total_pa =
+            terms.acceleration_pa + terms.gravity_pa + terms.friction_pa + terms.form_pa;
+        const double start_mass_flux =
+            (start.edge_mass_flow_kg_per_s[k] + start.edge_mass_flow_kg_per_s[k + 1]) /
+            (2.0 * area_m2);
+        step.inertia_pa += (model.height_m[k] * (mass_flux - start_mass_flux)) / step_s;
+        drop_pa += terms.total_pa;
+        solution.cells[k] = *cell;
+        lower_edge = upper_edge;
+    }
+
+    solution.outlet_loss_pa =
+        description.outlet_loss_coefficient * momentum_flux(cells, *lower_edge) / 2.0;
+    drop_pa += solution.outlet_loss_pa + step.inertia_pa;
+    solution.edge_enthalpy_j_per_kg = std::move(model.edge_enthalpy_j_per_kg);
+    solution.edge_pressure_pa = end.edge_pressure_pa;
+    solution.pressure_drop_pa = drop_pa;
+    solution.inlet_pressure_pa = boundary.outlet_pressure_pa + drop_pa;
+    solution.mass_flux_kg_per_m2_s = model.mass_flux_kg_per_m2_s;
+    solution.out_of_range = tally.out_of_range;
+    solution.two_phase_cells = tally.two_phase_cells;
+    solution.nucleate_boiling_cells = tally.nucleate_boiling_cells;
+    return step;
 }
 
 std::expected<CoolantState, ChannelError> coolant_state(double pressure_pa,
