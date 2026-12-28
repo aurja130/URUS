@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -162,6 +163,66 @@ inline Transient run(const Problem& problem,
         throw std::runtime_error("the steady state did not converge");
     }
     return kinetics::solve_transient(problem, steady, states, std::nullopt, parallelism);
+}
+
+// Two fuels and a reflector on a non-uniform 3 x 2 x 4 mesh with an excluded corner column and one
+// rod bank, whose rodded composition is the first fuel with more absorption.
+inline Problem small_core(double fraction_scale = 1.0) {
+    const Medium first;
+    Medium second;
+    second.sigma_a2_at_zero = 0.075;
+    second.fraction = {2.0e-4, 1.1e-3, 1.0e-3, 2.5e-3, 1.1e-3, 4.0e-4, 0.0, 0.0};
+    Medium reflector;
+    reflector.sigma_a1 = 0.002;
+    reflector.sigma_s12 = 0.03;
+    reflector.sigma_a2_at_zero = 0.02;
+    reflector.nu_sigma_f1 = reflector.nu_sigma_f2 = 0.0;
+    reflector.kappa_sigma_f1 = reflector.kappa_sigma_f2 = 0.0;
+    reflector.fraction = {};
+    reflector.decay = {};
+    Medium rodded;
+    rodded.sigma_a1 = 0.0115;
+    rodded.sigma_a2_at_zero = 0.105;
+    ReactorDescription reactor = test::make_reactor(
+        {20.0, 15.0, 20.0}, {20.0, 18.0}, {20.0, 25.0, 25.0, 20.0}, all_faces(BoundaryKind::vacuum),
+        test::boundary(BoundaryKind::vacuum), {5, 11, 17, 23});
+    for (std::size_t position = 0; position < reactor.position_count(); ++position) {
+        std::int64_t& composition = reactor.composition_map[position];
+        if (composition >= 0) {
+            const std::size_t i = position % 3;
+            composition = i == 2 ? 2 : static_cast<std::int64_t>(i);
+        }
+    }
+    std::vector<Medium> media{first, second, reflector, rodded};
+    for (Medium& medium : media) {
+        for (double& fraction : medium.fraction) {
+            fraction *= fraction_scale;
+        }
+    }
+    Problem problem = make_problem(std::move(reactor), media);
+    RodBank bank;
+    bank.name = "A";
+    bank.assembly_positions = {{0, 0}};
+    bank.step_length_cm = 1.0;
+    bank.tip_elevation_at_step_zero_cm = 0.0;
+    bank.maximum_step = 90.0;
+    bank.zone_length_cm = {90.0};
+    bank.rodded_composition = {{3, -1, -1, -1}};
+    bank.flux_weighting_factor = {{1.0, 1.0}};
+    problem.input.rod_banks = {bank};
+    problem.input.control_signals.rod_bank_position = {45.0};
+    return problem;
+}
+
+// A withdrawal of the bank with a boron jump during it.
+inline Problem moving_core(double fraction_scale = 1.0) {
+    Problem problem = small_core(fraction_scale);
+    options_of(problem).step_end_time_s = {0.5, 2.0};
+    options_of(problem).step_size_s = {0.05, 0.25};
+    problem.input.control_signals.schedules = KnobSchedules{
+        .rod_banks = {KnobTable{.time_s = {0.0, 1.0}, .value = {45.0, 55.0}}},
+        .boron_change_ppm = KnobTable{.time_s = {0.0, 0.7, 0.7}, .value = {0.0, 0.0, 60.0}}};
+    return problem;
 }
 
 } // namespace nts::verification

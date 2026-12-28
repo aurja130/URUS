@@ -117,9 +117,9 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Point-kinetics equivalence
 **Concepts:** `Kinetics`, `AdjointEdits`
-**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run.
-**Reference:** Point kinetics with the edited parameters, for a spatially uniform problem.
-**Tolerance:** Agreement to the time-integration error, shown by refining the step.
+**Comments:** 2026-11-16, orchestrator: from TM §19.2. Not run. 2026-12-28, orchestrator: respecified at the 3.3 freeze, before the engine ran: the point equations are the kinetics equations weighted with the adjoint and summed (TM Eq. (9.5)), so they hold for any core and step by step; the reference takes the engine's own steps, which leaves no time-integration error, and the core moves. Was: a spatially uniform problem, to the time-integration error. Passes: at most 3e-13 over 17 steps with every kernel, on whole and divided nodes.
+**Reference:** The point-kinetics equations by the theta method with the reactivity, generation time and delayed fractions of every level, the delayed source integrated by quadrature; a small core with two fuels, a reflector, a moving rod bank and a boron jump, without the exponential transform.
+**Tolerance:** 1e-8 relative in the amplitude at every level.
 
 ## Null transient
 **Concepts:** `TransientStep`, `SteadyCoupledSolve`, `Kinetics`, `FuelRod`, `PrimaryLoop`

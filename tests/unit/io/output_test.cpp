@@ -1915,7 +1915,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .residual = 1.0e-7,
                             .linear_iterations = 12,
                             .nodal_updates = 2,
-                            .rod_bank_position = {}};
+                            .rod_bank_position = {},
+                            .edits = std::nullopt};
     transient.history[2] = {.time_s = 0.75,
                             .power_w = 1.2e6,
                             .step_s = 0.25,
@@ -1923,7 +1924,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .residual = 3.0e-7,
                             .linear_iterations = 10,
                             .nodal_updates = 1,
-                            .rod_bank_position = {}};
+                            .rod_bank_position = {},
+                            .edits = std::nullopt};
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 0.75,
                                        .power_w = std::vector<double>(reactor.node_count(), 2.0e6),
@@ -1948,6 +1950,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_EQ(double_array(history, "residual", 3), (std::vector<double>{0.0, 1.0e-7, 3.0e-7}));
     EXPECT_EQ(int_array(history, "nodal_updates", 3), (std::vector<std::int64_t>{0, 2, 1}));
     EXPECT_FALSE(history.nameExists("rod_bank_position"));
+    EXPECT_FALSE(history.nameExists("reactivity"));
+    EXPECT_FALSE(history.nameExists("point_kinetics"));
     const H5::Group fields = transient_group.openGroup("fields");
     EXPECT_EQ(double_array(fields, "time", 1), (std::vector<double>{0.75}));
     EXPECT_EQ(dims_of(fields.openDataSet("flux")),
@@ -1973,6 +1977,57 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_threshold"), 0.0);
     EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_tolerance"), 1.0e-7);
     EXPECT_EQ(int_dataset(settings, "nodal_update_limit"), 3);
+}
+
+// Output contract §5c: the adjoint-weighted edits, present when the levels hold them, each value in
+// its own dataset.
+TEST(TransientOutput, WritesTheAdjointWeightedEditsOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient = nts::TransientOptions{
+        .step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    nts::kinetics::Transient transient;
+    transient.converged = true;
+    transient.history.resize(2);
+    transient.history[0].edits.emplace();
+    nts::kinetics::AdjointEdits& edits = transient.history[1].edits.emplace();
+    edits.reactivity = {.total = 1.0e-3,
+                        .rods = 2.0e-3,
+                        .boron = -4.0e-3,
+                        .coupling_corrections = 5.0e-4,
+                        .initial_operator = 6.0e-9,
+                        .remainder = 7.0e-6};
+    edits.point_kinetics.generation_time_s = 2.0e-5;
+    edits.point_kinetics.delayed_fraction = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
+    edits.amplitude = 1.25;
+    const std::vector<double> ratios{1.0, 1.0};
+    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                  std::nullopt, std::nullopt, output)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group history = h5.openGroup("transient").openGroup("history");
+    const H5::Group reactivity = history.openGroup("reactivity");
+    const auto last = [](const H5::Group& group, const char* name) {
+        return double_array(group, name, 2).back();
+    };
+    EXPECT_EQ(last(reactivity, "total"), 1.0e-3);
+    EXPECT_EQ(last(reactivity, "rods"), 2.0e-3);
+    EXPECT_EQ(last(reactivity, "boron"), -4.0e-3);
+    EXPECT_EQ(last(reactivity, "coupling_corrections"), 5.0e-4);
+    EXPECT_EQ(last(reactivity, "initial_operator"), 6.0e-9);
+    EXPECT_EQ(last(reactivity, "remainder"), 7.0e-6);
+    const H5::Group point_kinetics = history.openGroup("point_kinetics");
+    EXPECT_EQ(last(point_kinetics, "generation_time"), 2.0e-5);
+    EXPECT_EQ(last(point_kinetics, "amplitude"), 1.25);
+    EXPECT_EQ(dims_of(point_kinetics.openDataSet("effective_delayed_fraction")),
+              (std::vector<hsize_t>{2, 8}));
+    EXPECT_EQ(double_array(point_kinetics, "effective_delayed_fraction", 16).at(10), 3.0);
 }
 
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {

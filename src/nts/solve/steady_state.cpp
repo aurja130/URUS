@@ -155,8 +155,10 @@ SteadyState finish_steady_state(const NodalMesh& mesh,
     }
     result.volume_cm3 = mesh.sum_parts(std::move(powers.volume_cm3));
     result.power_w = mesh.sum_parts(std::move(powers.power_w));
-    if (result.adjoint) {
-        result.adjoint->flux = mesh.average_flux(std::move(result.adjoint->flux));
+    if (result.adjoint && mesh.refined()) {
+        result.nodal_adjoint_flux = std::move(result.adjoint->flux);
+        result.adjoint->flux =
+            mesh.average_flux(std::span<const double>(result.nodal_adjoint_flux));
     }
     return result;
 }

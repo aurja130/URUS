@@ -697,7 +697,7 @@ pi.write_problem_input(updated, target)
 TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
     const RunResult run =
         solve("second_core", "transient",
-              "--critical-boron --bank-position AIC=100 --transient 2 0.1 "
+              "--critical-boron --bank-position AIC=100 --transient 2 0.1 --adjoint "
               "--bank-schedule AIC=0:100,1:90 --boron-schedule 0:0,1.5:0,1.5:-20");
     ASSERT_EQ(run.status, status_ok) << run.err;
     EXPECT_NE(run.out.find("transient converged = true, steps = 20"), std::string::npos) << run.out;
@@ -722,6 +722,22 @@ TEST_F(SecondCoreEndToEnd, TransientFollowsItsSchedulesFromTheCriticalState) {
         EXPECT_LT(power[n], power[n - 1]) << n;
     }
     EXPECT_GT(power[16], 1.2 * power[15]); // the prompt rise
+
+    // The edits (3.3): the bank and the boron move the reactivity their own way, and what the parts
+    // leave is their cross term.
+    const H5::Group reactivity = history.openGroup("reactivity");
+    const std::vector<double> total_reactivity = doubles(reactivity, "total");
+    const std::vector<double> remainder = doubles(reactivity, "remainder");
+    ASSERT_EQ(total_reactivity.size(), 21U);
+    EXPECT_LT(std::abs(total_reactivity.front()), 1e-6);
+    EXPECT_LT(doubles(reactivity, "rods").back(), -1e-4);
+    EXPECT_EQ(doubles(reactivity, "boron")[15], 0.0);
+    EXPECT_GT(doubles(reactivity, "boron").back(), 1e-3);
+    EXPECT_LT(std::abs(remainder[15]), 1e-10); // the bank alone
+    EXPECT_LT(std::abs(remainder.back()), 0.05 * doubles(reactivity, "boron").back());
+    const H5::Group point_kinetics = history.openGroup("point_kinetics");
+    EXPECT_EQ(doubles(point_kinetics, "effective_delayed_fraction").size(), 21U * 8U);
+    EXPECT_EQ(doubles(point_kinetics, "amplitude").front(), 1.0);
 
     const H5::Group fields = transient.openGroup("fields");
     EXPECT_EQ(doubles(fields, "time"), std::vector<double>{2.0});

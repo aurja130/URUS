@@ -10,6 +10,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/knob_schedule.hpp"
+#include "nts/kinetics/reactivity.hpp"
 #include "nts/kinetics/time_integration.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/node_response.hpp"
@@ -57,6 +58,22 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
     return knobs;
 }
 
+// The cross sections of the nodes of the input at `knobs`: their states with the boron change
+// added, the rod banks at their positions, and the poison densities `poisons` held.
+CrossSectionField cross_sections_at(const Problem& problem, std::span<const NodeState> node_states,
+                                    const std::optional<PoisonDensities>& poisons,
+                                    const Knobs& knobs) {
+    std::vector<NodeState> states(node_states.begin(), node_states.end());
+    for (NodeState& state : states) {
+        state.boron_ppm += knobs.boron_change_ppm;
+    }
+    CrossSectionField field = evaluate_cross_sections(problem, states, knobs.rod_bank_position);
+    if (poisons) {
+        apply_poison_absorption(field.nodes, *poisons);
+    }
+    return field;
+}
+
 // The core's data at the knob values of one level: the cross sections of the solve nodes, the
 // coupling with its corrections D̂, and the system they give. The cross sections are evaluated again
 // only when a knob has moved; D̂ is kept until the next nodal update.
@@ -76,14 +93,7 @@ public:
         if (knobs_ && *knobs_ == knobs) {
             return;
         }
-        std::vector<NodeState> states(node_states_.begin(), node_states_.end());
-        for (NodeState& state : states) {
-            state.boron_ppm += knobs.boron_change_ppm;
-        }
-        coarse_ = evaluate_cross_sections(*problem_, states, knobs.rod_bank_position);
-        if (poisons_->has_value()) {
-            apply_poison_absorption(coarse_.nodes, **poisons_);
-        }
+        coarse_ = cross_sections_at(*problem_, node_states_, *poisons_, knobs);
         nodes_ = mesh_->expand(coarse_.nodes, expanded_);
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
         if (!coupling_.d_hat.empty()) {
@@ -136,6 +146,9 @@ public:
 
     [[nodiscard]] std::span<const NodeCrossSections> nodes() const { return nodes_; }
     [[nodiscard]] const CmfdSystem& system() const { return system_; }
+    [[nodiscard]] const std::vector<double>& coupling_corrections() const {
+        return coupling_.d_hat;
+    }
     [[nodiscard]] std::int64_t clamped_nodes() const {
         std::size_t count = 0;
         for (const auto& [below, above] : coarse_.clamp_counts) {
@@ -452,24 +465,128 @@ KineticState start_state(const CoreData& core, const SteadyState& steady, double
     return state;
 }
 
+double node_volume_cm3(const ReactorDescription& reactor, std::size_t node) {
+    const std::size_t nx = reactor.nx();
+    const std::size_t ny = reactor.ny();
+    const std::size_t position = reactor.node_positions[node];
+    return reactor.width_x_cm[position % nx] * reactor.width_y_cm[(position / nx) % ny] *
+           reactor.width_z_cm[position / (nx * ny)];
+}
+
 // The fission power of each solve node, V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2) (TM Eq. (3.10)).
 std::vector<double> solve_node_powers(const ReactorDescription& reactor,
                                       std::span<const NodeCrossSections> nodes,
                                       const Eigen::VectorXd& flux) {
     std::vector<double> power_w(nodes.size());
-    const std::size_t nx = reactor.nx();
-    const std::size_t ny = reactor.ny();
     for (std::size_t node = 0; node < nodes.size(); ++node) {
-        const std::size_t position = reactor.node_positions[node];
-        const double volume_cm3 = reactor.width_x_cm[position % nx] *
-                                  reactor.width_y_cm[(position / nx) % ny] *
-                                  reactor.width_z_cm[position / (nx * ny)];
-        power_w[node] =
-            volume_cm3 * ((nodes[node].kappa_fission_j_per_cm[0] * flux(row_of(node, 0))) +
-                          (nodes[node].kappa_fission_j_per_cm[1] * flux(row_of(node, 1))));
+        power_w[node] = node_volume_cm3(reactor, node) *
+                        ((nodes[node].kappa_fission_j_per_cm[0] * flux(row_of(node, 0))) +
+                         (nodes[node].kappa_fission_j_per_cm[1] * flux(row_of(node, 1))));
     }
     return power_w;
 }
+
+// The adjoint-weighted edits of the levels (TM §9.2, §9.3), with the operators of the single causes
+// kept until their knob or D̂ moves.
+class LevelEdits {
+public:
+    // `core` stands at the start, with the knobs `start`. Precondition: steady.adjoint.
+    LevelEdits(const Problem& problem, const NodalMesh& mesh,
+               std::span<const NodeState> node_states,
+               const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
+               const CoreData& core, Knobs start, const Parallelism& parallelism)
+        : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
+          parallelism_(&parallelism), inverse_k_(1.0 / steady.k_eff), start_(std::move(start)),
+          start_nodes_(core.nodes().begin(), core.nodes().end()), initial_(core.system()),
+          start_corrections_(core.coupling_corrections()), rods_at_(start_), boron_at_(start_) {
+        NTS_ASSERT(steady.adjoint.has_value(), "the edits are weighted with the adjoint flux");
+        std::vector<double> volume_cm3(start_nodes_.size());
+        for (std::size_t node = 0; node < volume_cm3.size(); ++node) {
+            volume_cm3[node] = node_volume_cm3(mesh.solve(), node);
+        }
+        weight_ = adjoint_weight(steady.nodal_adjoint_flux.empty() ? steady.adjoint->flux
+                                                                   : steady.nodal_adjoint_flux,
+                                 volume_cm3);
+    }
+
+    // The edits of the level at `knobs`, whose data `core` holds; `corrections_moved` when the step
+    // made nodal updates.
+    AdjointEdits evaluate(const CoreData& core, const Knobs& knobs, const Eigen::VectorXd& flux,
+                          bool corrections_moved) {
+        Knobs rods = start_;
+        rods.rod_bank_position = knobs.rod_bank_position;
+        renew(rods, rods_at_, rods_);
+        Knobs boron = start_;
+        boron.boron_change_ppm = knobs.boron_change_ppm;
+        renew(boron, boron_at_, boron_);
+        if (corrections_moved) {
+            corrections_ = system_of(start_nodes_, core.coupling_corrections());
+        }
+        const auto pointer = [](const std::optional<CmfdSystem>& system) {
+            return system ? &*system : nullptr;
+        };
+        const PointKineticsParameters parameters =
+            point_kinetics_parameters(weight_, core.nodes(), inverse_k_, flux, *parallelism_);
+        if (start_source_ == 0.0) {
+            start_source_ = parameters.weighted_fission_source;
+        }
+        return AdjointEdits{
+            .reactivity =
+                reactivity(weight_,
+                           ReactivityOperators{.current = &core.system(),
+                                               .initial = &initial_,
+                                               .rods = pointer(rods_),
+                                               .boron = pointer(boron_),
+                                               .coupling_corrections = pointer(corrections_)},
+                           inverse_k_, flux, parameters.weighted_fission_source, *parallelism_),
+            .point_kinetics = parameters,
+            .amplitude = parameters.weighted_fission_source / start_source_};
+    }
+
+private:
+    [[nodiscard]] CmfdSystem system_of(std::span<const NodeCrossSections> nodes,
+                                       const std::vector<double>& corrections) const {
+        CmfdCoupling coupling = make_cmfd_coupling(mesh_->solve(), nodes);
+        if (!corrections.empty()) {
+            coupling.d_hat = corrections;
+        }
+        return assemble_cmfd_system(mesh_->solve(), coupling, nodes, *parallelism_);
+    }
+
+    // The operator with one knob moved, none while it stands at the start.
+    void renew(const Knobs& knobs, Knobs& at, std::optional<CmfdSystem>& system) const {
+        if (knobs == at) {
+            return;
+        }
+        at = knobs;
+        if (knobs == start_) {
+            system.reset();
+            return;
+        }
+        const CrossSectionField field =
+            cross_sections_at(*problem_, node_states_, *poisons_, knobs);
+        std::vector<NodeCrossSections> storage;
+        system = system_of(mesh_->expand(field.nodes, storage), start_corrections_);
+    }
+
+    const Problem* problem_;
+    const NodalMesh* mesh_;
+    std::span<const NodeState> node_states_;
+    const std::optional<PoisonDensities>* poisons_;
+    const Parallelism* parallelism_;
+    double inverse_k_;
+    Knobs start_;
+    std::vector<NodeCrossSections> start_nodes_;
+    CmfdSystem initial_;
+    std::vector<double> start_corrections_;
+    Knobs rods_at_;
+    Knobs boron_at_;
+    std::optional<CmfdSystem> rods_;
+    std::optional<CmfdSystem> boron_;
+    std::optional<CmfdSystem> corrections_;
+    Eigen::VectorXd weight_;
+    double start_source_ = 0.0; // F(0)
+};
 
 } // namespace
 
@@ -499,6 +616,10 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
     Knobs knobs = knobs_at(problem, grid.schedules, 0.0);
     core.set_knobs(knobs);
     KineticState state = start_state(core, steady, inverse_k);
+    std::optional<LevelEdits> edits;
+    if (steady.adjoint && steady.adjoint->convergence.converged) {
+        edits.emplace(problem, mesh, node_states, poisons, steady, core, knobs, parallelism);
+    }
 
     Transient result;
     const auto record = [&](const TimeLevel& level, TransientLevel entry) {
@@ -509,6 +630,9 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
         entry.clamped_nodes = core.clamped_nodes();
         entry.boron_change_ppm = knobs.boron_change_ppm;
         entry.rod_bank_position = knobs.rod_bank_position;
+        if (edits) {
+            entry.edits = edits->evaluate(core, knobs, state.flux, entry.nodal_updates > 0);
+        }
         result.history.push_back(std::move(entry));
         if (level.field >= 0) {
             const std::span<const double> flux(state.flux.data(),
