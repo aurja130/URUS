@@ -2387,9 +2387,26 @@ A\,\Delta z_k\,\frac{(\rho_mh_m)_k^{\,n}-(\rho_mh_m)_k^{\,n-1}}{\Delta t}+W_{k+1
 \tag{15.11}
 $$
 
-with $h^+_0$ the inlet enthalpy. For downward flow in a cell the donor is the cell above.
-Given the inlet flow, (15.10)–(15.11) are two equations for $h_k$ and $W_{k+1/2}$ in each
-cell, solved cell by cell in the flow direction by Newton iteration.
+with $h_k$ the mean enthalpy of the cell and $h^+$ the one that leaves it.
+
+**What leaves a cell [OURS, 2026-12-28].** With $h^+_{k+1/2}=h_k$, the plain donor cell, the steady state of (15.11) differs from (15.8) with (15.13) by half a cell's
+heat rise, and a transient would drift from its start. The heat of a cell raises the enthalpy linearly along it, so half of the rise lies downstream of its mean:
+
+$$
+W_{k+1/2}h^{+}_{k+1/2}=W_{k+1/2}h_k+\tfrac12Q_k,\qquad h^{+}_{1/2}=h_\text{in}.
+\tag{15.11a}
+$$
+
+The steady state of (15.10), (15.11) and (15.11a) is then exactly (15.8) with the mean (15.13). Without heat this is the donor cell. The sum over the cells still
+telescopes. Subtracting $h_k^n$ times (15.10) from (15.11) leaves one linear equation, solved from the inlet upward:
+
+$$
+h_k^{\,n}=\frac{\dfrac{A\Delta z_k\rho_k^{\,n-1}}{\Delta t}h_k^{\,n-1}+W_{k-1/2}^{\,n}h^{+,n}_{k-1/2}+\tfrac12Q_k^{\,n}+A\Delta z_k\dfrac{p^{\,n}-p^{\,n-1}}{\Delta t}}{\dfrac{A\Delta z_k\rho_k^{\,n-1}}{\Delta t}+W_{k-1/2}^{\,n}},
+\tag{15.11b}
+$$
+
+after which $\rho_k^n=\rho(p_k^n,h_k^n)$ and (15.10) gives $W_{k+1/2}^n$. The weights are positive and add up to one: no step size oscillates or grows. Upward flow only;
+a flow that is not positive stops the solve (§15.10).
 
 **Pressure.** Density and enthalpy are evaluated at a pressure that varies in space only
 through the steady profile and in time only through the system pressure $p_\text{sys}(t)$
@@ -2409,8 +2426,8 @@ flow and feeds the flow distribution of §15.8.
 
 ### 15.6 What the neutronics and the fuel rod receive [OURS]
 
-With donor-cell advection the state of cell k is its outlet state. Used directly as the node
-state it would bias the moderator temperature by half the temperature rise of a node, about
+The mean state of a cell, not the one that leaves it. The outlet state used directly as the node
+state would bias the moderator temperature by half the temperature rise of a node, about
 1 K for BEAVRS at full power, which is not negligible against a moderator coefficient of
 tens of pcm per kelvin. The node-average state is therefore taken at the mean of the inlet
 and outlet enthalpies of the cell:
@@ -2424,7 +2441,7 @@ in single-phase flow, and correspondingly with (15.1) and the void fraction at $
 two-phase flow. If the flow in a cell is downward, $h_{k-1}$ is replaced by the state of
 the cell above, the donor. $T_b$ in (14.8) and the properties in the correlations of §16
 use the same state. At steady state this is the box (edge-centred) scheme and is second
-order in the axial mesh.
+order in the axial mesh. In a transient $\bar h_k$ is the $h_k$ of (15.11b), of which (15.13) is the steady value.
 
 ### 15.7 Boron transport [OURS]
 

@@ -229,11 +229,13 @@ Moved from 3.4 to 3.6 at the freeze, for the Captain's word: "a library without 
 ### 3.5 Coolant channels in time
 
 **Builds.** TM §15.5: implicit donor-cell mass and energy balances, the flow's inertia in the pressure drop, the flow split over channels in every step;
-the bypass channel.
-**Consequence to settle at the freeze.** The steady channel (TM §15.4) is second order in the cell height, the transient one first order.
-The transient must start from a state that is steady for its own equations, or the null transient drifts. Recommended: a steady solve
-of the transient's equations as its start, with the difference to the ordinary steady state reported.
-**Acceptance.** §5 rows: channel null transient, enthalpy front, channel mass and energy, identical channels.
+the bypass channel. In `src/nts/th/`: one channel over one step, and all channels over one step; the coupled step that uses them is 3.6.
+**Settled at the freeze, 2026-12-28.** The transient's equations have the steady state of TM §15.4 as their own: the enthalpy that leaves a cell is its mean enthalpy plus
+half of its heat rise (TM Eq. (15.11a)). This takes the place of the recommendation above it until then, a second steady solve as the start, and leaves no difference between
+the two steady states to report. Without heat it is the donor-cell scheme as approved. It is first order in the cell for a moving front, second order for the steady
+profile. Each cell is one linear equation, without the Newton iteration that TM §15.5 named. No input or output member before 3.6.
+*Limits:* upward flow only, as in the steady channel (`flow_reversal` otherwise); a wall colder than the coolant gives heat back by the convective law alone.
+**Acceptance.** §5 rows: channel null transient, enthalpy front, channel mass and energy, inertia, identical channels.
 
 ### 3.6 Coupled transients
 
@@ -290,9 +292,10 @@ from a prototype, before the engine's result is known.
 | Decay heat, one step | 3.4 | (12.3) against numerical integration with linear power | 1e-12 relative | TM §19.1 row 6: 3e-13 |
 | Energy after shutdown | 3.4 | The released decay energy against the energy stored at shutdown | 1e-10 relative | (12.1) summed over time |
 | Decay-heat curve | 3.4 | Schrock 1979, Table 2, through the engine: 1e13 s of operation, the table's "infinite", then shutdown (the operating time named 2026-12-28, after a first run from equilibrium missed the table by a constant) | 0.1 % | TM §12.3: the constants reproduce it within 0.05 % |
-| Channel null transient | 3.5 | The steady start after 1,000 steps | 1e-9 relative in enthalpy and flow | As above |
-| Enthalpy front | 3.5 | A change of inlet enthalpy carried through an unheated channel | Transit time within one cell; order 1 ± 0.2 in cell and step (freeze) | First-order donor cell |
-| Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells | 1e-12 relative | Sums that telescope |
+| Channel null transient | 3.5 | The steady start after 1,000 steps of 0.01 s, unequal heated channels with grids, equal pressure drop | 1e-9 relative in enthalpy, density, flow and pressure drop | As above; against the ordinary steady state itself (freeze, 2026-12-28) |
+| Enthalpy front | 3.5 | A smooth rise of the inlet enthalpy by 1 kJ/kg in 1 s through an unheated channel, against the same rise delayed by the transit time of the coolant | Mean delay at the outlet within the transit time of one cell of 40; order 1 ± 0.2 from 40 to 160 cells with the step in proportion; no value outside the inlet's range | First-order donor cell; frozen 2026-12-28. The density changes by 2e-3, far below the scheme's error at these cells |
+| Channel mass and energy | 3.5 | (15.10) and (15.11) summed over cells, with changing heat, flow, inlet enthalpy and pressure | 1e-12 relative to the flow through the channel | Sums that telescope |
+| Inertia | 3.5 | A cold unheated channel whose flow changes in one step: the first term of (15.12) by hand | 1e-9 relative in the difference to the drop at steady flow | Added at the freeze: at uniform density every other term is that of the steady channel |
 | Coupled null transient | 3.6 | The converged steady state after 1,000 steps, verification core and second core | 1e-7 relative in power, T_D and ρ_m (freeze) | TM §18.6: within the steady state's own tolerances |
 | Coupled step refinement | 3.6 | Second core, rod withdrawal at power, steps halved four times | Order 1 ± 0.2 (freeze) | The channels and rods are first order in time |
 | Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative (freeze) | (18.1) |

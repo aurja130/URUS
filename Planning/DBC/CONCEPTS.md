@@ -448,15 +448,15 @@ Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChann
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow,BoronTransport planned
-class WaterProperties,FlowDistribution,Closures,CoolantChannel implemented
-class FuelRod partial
+class WaterProperties,Closures implemented
+class FuelRod,CoolantChannel,FlowDistribution partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | partial |
-| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | implemented |
-| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | implemented |
+| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | partial |
+| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | partial |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
@@ -505,7 +505,7 @@ NodeCoolantState -->|"density, viscosity"| PressureSweep
 EquilibriumTwoPhase["Equilibrium two-phase state"] -->|saturated mixture| NodeCoolantState
 ChannelTransient["Channel transient"] -.->|replaces the steady march| EnthalpyMarch
 class ChannelGeometry,EnthalpyMarch,PressureSweep,EquilibriumTwoPhase,NodeCoolantState implemented
-class ChannelTransient planned
+class ChannelTransient partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -515,7 +515,7 @@ class ChannelTransient planned
 | `PressureSweep` | The steady momentum balance integrated downward from the outlet pressure: acceleration, gravity, friction and form loss of every cell, and the inlet and outlet losses, repeated until the pressures stop changing. | pressure sweep, pressure drop | implemented |
 | `NodeCoolantState` | The coolant state a node receives, taken at the mean of its cell's inlet and outlet enthalpy, with its temperature, density, the wall temperature and the boiling regime at the wall. The same temperature and density are taken at any pressure and enthalpy for the coolant next to a reflector node (added 2026-12-06). | node coolant state, moderator density, onset of nucleate boiling | implemented |
 | `EquilibriumTwoPhase` | The saturated mixture of a cell whose bulk enthalpy lies between the saturated liquid and vapour: quality, homogeneous density and void; a cell beyond saturated vapour stops the solve. | homogeneous equilibrium model, saturation | implemented |
-| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | planned |
+| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | partial |
 
 #### L3 · Water properties (`WaterProperties`)
 ```mermaid
