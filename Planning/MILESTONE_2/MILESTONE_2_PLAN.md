@@ -1310,6 +1310,12 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
       The bold pair is taken, at every state: the edge of BEAVRS is C31 and C31-06. Its spread within a class is up to 0.017 and 0.034 between faces. Known limits: cold cores (outward corners 0.03 and 0.05 higher) and
       an edge of 1.6 % fuel (0.015 and 0.05 higher). The exam's other loading has 2.4 % fuel at the edge, for which no quarter core ran.
+    - **The whole correction on the known core, 2026-12-28** (`build/interim/edgetest.py`; the engine's own correction, radial slice, rods out, reference state, 2 × 2, against the eight full-core runs; converged). With the rule
+      as fixed above: k +7 pcm, centre −3.27 %, power rms 1.50 %, largest 3.49 %. Without a factor at the reflector +79 pcm, −7.14 %, 3.29 %, 7.41 %; library data on 1 × 1 +281 pcm, −19.4 %, 10.0 %. One mean of the same
+      quarter core would give −1 pcm, −2.91 %, 1.26 %, 2.95 %, the A16 pair −3 pcm, −2.71 %, 1.34 %, 3.54 %: the rule was fixed first and stays. This core was seen while the method was made; only the exam's other loading judges it.
+    - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's
+      setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
+      within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].
