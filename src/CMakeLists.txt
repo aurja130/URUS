@@ -46,6 +46,7 @@ add_library(nts_core STATIC
     nts/xs/control_rods.cpp
     nts/xs/cross_section_model.cpp
     nts/xs/poisons.cpp
+    nts/xs/reflector_faces.cpp
 )
 target_include_directories(nts_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(nts_core PRIVATE "${CMAKE_BINARY_DIR}/generated")

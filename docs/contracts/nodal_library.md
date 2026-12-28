@@ -143,6 +143,9 @@ neutron lost and its x neutrons scattered (the ν-scatter matrix carries them). 
 gain the infinite-medium eigenvalue misses the Monte Carlo one by −119 to −204 pcm (DM1 sizing
 analysis §1).
 
+**Factors at the reflector (version 2, optional).** `/composition_sets/<set>/reflector_face_factor`: float64 `[2, 2]`, units `1`, each finite and > 0: $e_g$ of TM Eq. (7.7), class (outward corner, other) by
+energy group (fast, thermal). Only in a set with `leakage_coefficient`; it is used with the neighbour correction.
+
 ### 3.4 Entries and the validity flag
 
 An **entry** is one composition at one branch state: index `[c, i₁, …]` of the leading
@@ -577,3 +580,4 @@ format version.
 | 2026-12-26 | Additive, approved by the Captain (no format change): the optional quantity `discontinuity_matrix` (§3.3). The reflector set carries it, from runs beside A16 and C31, in place of `discontinuity_factor` and `albedo` (§7.6), and leaves out an axis with one value; its `run_index` names both runs of an entry; the composition `REFLECTOR-CORNER-ONLY` has no fuel face; provenance `fuels` and `fixed_<axis>` replace `radial_fuel` and `axial_fuel`; the lattice provenance states `fast_diffusion_factor`. `albedo` stays an optional quantity. |
 | 2026-12-26 | Reflector sets: `D1` and `D2` from fine-group tallies with in-scatter where the runs hold them (§7.6), item 8 of the approved matrix contract; provenance `diffusion_coefficient`. No format change. |
 | 2026-12-28 | Additive, frozen for milestone 2 sub-milestone 2.8 (no format change): the optional quantities `leakage_coefficient` and `flux_slope_coefficient` (§3.3, TM §7.6); provenance `longer_warm_up` of the reflector set (§6). |
+| 2026-12-28 | Additive, second part of the neighbour correction (no format change): the optional dataset `reflector_face_factor` of a set (§3.3, TM §7.7). |

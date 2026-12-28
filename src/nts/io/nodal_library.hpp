@@ -129,6 +129,8 @@ struct CompositionSet {
     std::size_t state_count = 1;
     std::vector<std::uint8_t> valid; // [composition * state_count + state]
     std::array<std::optional<QuantityTable>, quantity_count> quantities; // nullopt: absent
+    // e_g of TM Eq. (7.7), [class][group]: outward corner, other (contract §3.3).
+    std::optional<std::array<std::array<double, energy_group_count>, 2>> reflector_face_factor;
 
     [[nodiscard]] std::size_t composition_count() const;
     [[nodiscard]] const QuantityTable* find(Quantity quantity) const;

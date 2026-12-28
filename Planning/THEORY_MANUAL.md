@@ -1220,6 +1220,25 @@ the proportion of $\nu\Sigma_{fg}$; diffusion coefficients, discontinuity factor
 - **In time** (§11) $\ell$ and $s$ keep the values of the steady state [OURS, until 3.6]: the null transient stays exact, the correction follows the state through $x^\text{lat}$ but not a leakage that
   changes.
 
+### 7.7 Factors at the reflector [OURS, part of D7]
+
+A lattice calculation gives a discontinuity factor for a face between like assemblies. At the edge of the core the flux falls steeply towards the reflector, and the factor that
+the two-group nodal problem needs is larger. For a radial face u of a fuel node whose neighbour is a reflector node,
+
+$$
+f_{g,u}=f_{g,u}^\text{lat}\,e_g(\text{class of }u),
+\tag{7.7}
+$$
+
+with $e$ from the library (`reflector_face_factor`), taken from quarter cores of one assembly type. Fuel nodes are those of the sets that hold $e$; a node of another set, or no
+node, is not fuel here. The class follows from the outline of the fuel in the node's layer. Stand on the face and look at its two ends, along the face: at each, the *side* node beside the fuel
+node and the *far* node beside the reflector node. An end turns *inward* when the far node is fuel, goes *straight on* when only the side node is, and turns *outward* when neither is. The face is
+at an **outward corner** when one end turns outward and the other goes straight on, else it is of the class **other**.
+The factors act on the outline faces of an assembly, not between its solve nodes. They do not change with the state or in time. Axial faces keep the lattice's factor,
+and so does a face on the outside of the map; at a reflective bounding face the outline goes on as its mirror image. The mirror is taken
+to lie between assemblies; one through the middle of an assembly, whose half is then a node, is not recognized, and a face beside it can get the wrong class. A rodded node takes $e$ from the
+set of its unrodded composition. An off-diagonal factor is not changed.
+
 ## 8. Control rods
 
 ### 8.1 Geometry [PARCS]
