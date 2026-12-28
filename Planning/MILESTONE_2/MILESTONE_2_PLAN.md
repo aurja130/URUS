@@ -1317,6 +1317,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
       within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.
       *Built 2026-12-28.* The engine's own classes and factors give the slice above with no difference in k or in any assembly's power (`build/interim/edgeengine.py`, one-off); BEAVRS problems bit-identical without the dataset.
+      **Changed after the freeze** (2026-12-28, found while the tests were written): at a reflective bounding face the outline goes on as its mirror image; as frozen, a quarter core between mirrors would have got other classes
+      than the whole core. Stated with it: no factor on the outside of the map (already implied), a mirror through the middle of an assembly not recognized, the set a rodded node takes $e$ from. BEAVRS is solved whole here.
+      The review of `cfb3994` found no fault in the engine and did not approve: this change was not named as one, and no committed test went through the cross-section evaluation. Now one does, with every factor of a small core against
+      a list by hand, in assemblies and in 2 × 2 solve nodes. **For the Captain's word:** the slice of the acceptance as a one-off check, as in the first part.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].

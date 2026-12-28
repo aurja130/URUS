@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <iostream>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core_fixture.hpp"
@@ -349,6 +350,93 @@ TEST(NeighbourCorrection, ANullTransientHoldsTheCorrectedCore) {
                                   std::nullopt, Parallelism::serial());
     ASSERT_TRUE(transient.converged);
     EXPECT_NEAR(transient.history.back().power_w / transient.history.front().power_w, 1.0, 1.0e-8);
+}
+
+// The factors at the reflector (TM §7.7) as the cross-section evaluation puts them on, on the small
+// core with three changes: (1, 1) is reflector in the top layer, so that the fuel below has a
+// reflector above; a mirror at y-; open at y+. Column (2, 1) is excluded, (2, 0) the reflector.
+using Pair = std::array<double, 2>;
+constexpr Pair corner_factor{1.06, 1.13};
+constexpr Pair other_factor{1.02, 1.05};
+constexpr Pair no_factor{1.0, 1.0};
+
+// By hand: the factor of a face of the node at a position of the 3 x 2 x 4 map.
+Pair factor_by_hand(std::size_t position, Face face) {
+    const std::size_t column = position % 6;
+    if (position / 6 < 3) {
+        // (1, 0) right: straight on behind the mirror and beside (1, 1). (1, 1) right: no node.
+        return column == 1 && face == Face::x_plus ? other_factor : no_factor;
+    }
+    if (column == 1 && face == Face::x_plus) {
+        return corner_factor; // straight on behind the mirror, outward above
+    }
+    // (1, 0) top and (0, 1) right: the step around (1, 1) turns inward at one end.
+    const bool step =
+        (column == 1 && face == Face::y_plus) || (column == 3 && face == Face::x_plus);
+    return step ? other_factor : no_factor;
+}
+
+void expect_factors(const NodeCrossSections& found, const NodeCrossSections& plain, Face face,
+                    const Pair& factor) {
+    for (std::size_t g = 0; g < 2; ++g) {
+        const std::size_t entry = (static_cast<std::size_t>(face) * 2) + g;
+        EXPECT_EQ(found.discontinuity_factor[entry], plain.discontinuity_factor[entry] * factor[g])
+            << "face " << static_cast<int>(face) << ", group " << g;
+    }
+}
+
+TEST(NeighbourCorrection, TheFactorsAtTheReflectorReachTheFacesOfTheOutline) {
+    Problem problem = corrected_core(2);
+    ReactorDescription& reactor = problem.input.reactor;
+    reactor.composition_map[(3 * 6) + 3 + 1] = reactor.composition_map[2];
+    reactor.bounding_faces[static_cast<std::size_t>(Face::y_minus)].kind = BoundaryKind::reflective;
+    const std::vector<NodeState>& states = problem.input.operating_state.node_states;
+    const std::vector<NodeCrossSections> plain = evaluate_cross_sections(problem, states).nodes;
+    for (const std::size_t set : {0U, 1U}) {
+        problem.library.composition_sets[set].reflector_face_factor = {
+            {corner_factor, other_factor}};
+    }
+    const std::vector<NodeCrossSections> found = evaluate_cross_sections(problem, states).nodes;
+    ASSERT_EQ(found.size(), 20U);
+    for (std::size_t node = 0; node < found.size(); ++node) {
+        SCOPED_TRACE("position " + std::to_string(reactor.node_positions[node]));
+        for (std::size_t face = 0; face < face_count; ++face) {
+            const auto side = static_cast<Face>(face);
+            expect_factors(found[node], plain[node], side,
+                           factor_by_hand(reactor.node_positions[node], side));
+        }
+    }
+
+    // In 2 x 2 solve nodes: the assembly's factors on its outline, 1 between the parts.
+    const NodalMesh mesh(reactor);
+    std::vector<NodeCrossSections> storage;
+    const auto parts = mesh.expand(found, storage);
+    ASSERT_EQ(parts.size(), 4 * found.size());
+    NodeCrossSections inside;
+    inside.discontinuity_factor.fill(1.0);
+    for (std::size_t part = 0; part < parts.size(); ++part) {
+        const std::size_t at = mesh.solve().node_positions[part];
+        const std::size_t x = at % 6;
+        const std::size_t y = (at / 6) % 4;
+        const std::size_t position = ((at / 24) * 6) + ((y / 2) * 3) + (x / 2);
+        const auto node = static_cast<std::size_t>(reactor.position_nodes[position]);
+        SCOPED_TRACE("solve position " + std::to_string(at));
+        const Face outer_x = x % 2 == 0 ? Face::x_minus : Face::x_plus;
+        const Face inner_x = x % 2 == 0 ? Face::x_plus : Face::x_minus;
+        const Face outer_y = y % 2 == 0 ? Face::y_minus : Face::y_plus;
+        const Face inner_y = y % 2 == 0 ? Face::y_plus : Face::y_minus;
+        expect_factors(parts[part], plain[node], outer_x, factor_by_hand(position, outer_x));
+        expect_factors(parts[part], plain[node], outer_y, factor_by_hand(position, outer_y));
+        expect_factors(parts[part], inside, inner_x, no_factor);
+        expect_factors(parts[part], inside, inner_y, no_factor);
+    }
+
+    // The setting switches them off.
+    problem.input.solver_options.neighbour_correction = false;
+    const std::vector<NodeCrossSections> off = evaluate_cross_sections(problem, states).nodes;
+    for (std::size_t node = 0; node < off.size(); ++node) {
+        EXPECT_EQ(off[node].discontinuity_factor, plain[node].discontinuity_factor);
+    }
 }
 
 } // namespace

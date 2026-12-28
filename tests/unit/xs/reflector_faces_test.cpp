@@ -157,6 +157,8 @@ TEST(ReflectorFaces, OnlyFacesWithAClassTakeTheirFactor) {
     plain.discontinuity_factor.fill(1.0);
     const FuelOutline off(map.problem);
     EXPECT_FALSE(off.any());
+    off.apply((1 * 3) + 1, plain);
+    EXPECT_TRUE(std::ranges::all_of(plain.discontinuity_factor, [](double f) { return f == 1.0; }));
     EXPECT_FALSE(off.face_class((1 * 3) + 1, Face::x_minus).has_value());
 }
 

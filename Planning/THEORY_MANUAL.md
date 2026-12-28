@@ -1235,7 +1235,9 @@ node, is not fuel here. The class follows from the outline of the fuel in the no
 node and the *far* node beside the reflector node. An end turns *inward* when the far node is fuel, goes *straight on* when only the side node is, and turns *outward* when neither is. The face is
 at an **outward corner** when one end turns outward and the other goes straight on, else it is of the class **other**.
 The factors act on the outline faces of an assembly, not between its solve nodes. They do not change with the state or in time. Axial faces keep the lattice's factor,
-and so does a face on the outside of the map; at a reflective bounding face the outline goes on as its mirror image.
+and so does a face on the outside of the map; at a reflective bounding face the outline goes on as its mirror image. The mirror is taken
+to lie between assemblies; one through the middle of an assembly, whose half is then a node, is not recognized, and a face beside it can get the wrong class. A rodded node takes $e$ from the
+set of its unrodded composition. An off-diagonal factor is not changed.
 
 ## 8. Control rods
 
