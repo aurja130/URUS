@@ -42,7 +42,7 @@ void count_fission_entries(AdjointSolution& result, std::span<const double> sour
     for (std::size_t node = 0; node < source.size(); ++node) {
         for (std::size_t group = 0; group < energy_group_count; ++group) {
             const double value = result.flux[unknown_index(node, group)];
-            if (source[node] != 0.0 && !(std::isfinite(value) && value > 0.0)) {
+            if (source[node] != 0.0 && (!std::isfinite(value) || value <= 0.0)) {
                 ++result.convergence.non_positive_fission_entries;
             }
         }
