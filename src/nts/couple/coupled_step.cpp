@@ -94,19 +94,24 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
 }
 
 std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const double> power_w,
-                                                                 double step_s,
+                                                                 double step_s, double theta,
                                                                  bool advance_coolant,
                                                                  Decay& decay) const {
     const std::size_t groups = decay_constant_.size();
     std::vector<double> mean_w(power_w.size());
-    decay = {.energy_j = decay_j_, .change_j = 0.0};
+    decay = {.energy_j = decay_j_, .change_j = 0.0, .fission_j = 0.0};
     const DecayHeatStep decay_step(decay_constant_, step_s);
     for (std::size_t node = 0; node < mean_w.size(); ++node) {
-        // TM Eq. (18.1); without groups the mean of the two fission powers.
+        // TM Eq. (18.1) with the θ of the step: the fission power goes linearly from a start value
+        // to its end so that its mean is (1 − θ) P_start + θ P_end.
+        const double start_w =
+            (2.0 * (1.0 - theta) * power_w_[node]) + (((2.0 * theta) - 1.0) * power_w[node]);
+        const double fission_w = 0.5 * (start_w + power_w[node]);
         mean_w[node] = decay_step.advance(std::span(decay_fraction_).subspan(node * groups, groups),
-                                          power_w_[node], power_w[node],
+                                          start_w, power_w[node],
                                           std::span(decay.energy_j).subspan(node * groups, groups));
-        decay.change_j += ((0.5 * (power_w_[node] + power_w[node])) - mean_w[node]) * step_s;
+        decay.change_j += (fission_w - mean_w[node]) * step_s;
+        decay.fission_j += fission_w * step_s;
     }
     std::expected<ThermalStep, ThermalHydraulicFailure> step = advance_thermal_hydraulics(
         *problem_, *layout_, start_, last_, mean_w, step_s, advance_coolant, *parallelism_);
@@ -120,10 +125,10 @@ std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const
 }
 
 std::expected<std::span<const NodeState>, std::string>
-ThermalFeedback::propose(std::span<const double> power_w, double step_s) {
+ThermalFeedback::propose(std::span<const double> power_w, double step_s, double theta) {
     Decay decay;
     std::expected<ThermalStep, std::string> step =
-        advance(power_w, step_s,
+        advance(power_w, step_s, theta,
                 options_of(*problem_).coupling_sequence == CouplingSequence::converged, decay);
     if (!step) {
         return std::unexpected(std::move(step.error()));
@@ -133,22 +138,22 @@ ThermalFeedback::propose(std::span<const double> power_w, double step_s) {
 }
 
 std::expected<void, std::string> ThermalFeedback::finish(std::span<const double> power_w,
-                                                         double step_s) {
+                                                         double step_s, double theta) {
     Decay decay;
-    std::expected<ThermalStep, std::string> step = advance(power_w, step_s, true, decay);
+    std::expected<ThermalStep, std::string> step = advance(power_w, step_s, theta, true, decay);
     if (!step) {
         return std::unexpected(std::move(step.error()));
     }
     const double coolant_before_j = level_.coolant_energy_j;
-    const double fission_j = 0.5 * (sum_of(power_w_) + sum_of(power_w)) * step_s;
     level_.coolant_heat_w = step->heat_to_coolant_w;
     level_.coolant_outflow_w = step->outflow_w;
     level_.fuel_energy_j += step->fuel_energy_change_j;
     level_.coolant_energy_j = coolant_energy_j(*layout_, step->end) - coolant_start_j_;
     level_.decay_energy_j += decay.change_j;
-    level_.energy_defect = (fission_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
-                            (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
-                           (steady_power_w_ * step_s);
+    level_.energy_defect =
+        (decay.fission_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
+         (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
+        (steady_power_w_ * step_s);
     level_.thermal_power_w = 0.0;
     const std::size_t groups = decay_constant_.size();
     for (std::size_t node = 0; node < power_w.size(); ++node) {

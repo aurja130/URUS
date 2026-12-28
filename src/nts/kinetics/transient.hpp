@@ -53,11 +53,11 @@ public:
 
     // One pass. The span holds until the next call.
     [[nodiscard]] virtual std::expected<std::span<const NodeState>, std::string>
-    propose(std::span<const double> power_w, double step_s) = 0;
+    propose(std::span<const double> power_w, double step_s, double theta) = 0;
     // Advances the step with its final powers, so that its energy balances, and commits it. After
     // an error nothing is committed.
     [[nodiscard]] virtual std::expected<void, std::string> finish(std::span<const double> power_w,
-                                                                  double step_s) = 0;
+                                                                  double step_s, double theta) = 0;
     // Drops the proposals of a step that is not accepted.
     virtual void reject() = 0;
 

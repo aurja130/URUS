@@ -768,6 +768,74 @@ private:
     std::int64_t easy_ = 0;
 };
 
+// The core power to try in the next pass. In a long step the core is nearly critical: the power B a
+// pass gives back for the power A it was given is a source over a small reactivity, B = S/(a + b
+// A), with a pole near the solution, so handing B on diverges. 1/B is nearly linear in A. The line
+// through the last two passes and 1/B = 1/A give the next A.
+class PowerSearch {
+public:
+    double next(double given, double found) {
+        const double inverse = 1.0 / found;
+        double tried = found;
+        if (before_) {
+            const double slope = (inverse - before_->inverse) / (given - before_->given);
+            const double constant = inverse - (slope * given);
+            const double root = (constant * constant) + (4.0 * slope);
+            if (std::isfinite(slope) && slope > 0.0 && root > 0.0) {
+                tried = 2.0 / (constant + std::sqrt(root));
+            }
+        }
+        before_ = Point{.given = given, .inverse = inverse};
+        // A negative B is beyond the pole: the feedback needs more power.
+        constexpr double largest_factor = 1.5;
+        if (tried <= 0.0) {
+            return largest_factor * given;
+        }
+        return std::clamp(tried, given / largest_factor, largest_factor * given);
+    }
+
+private:
+    struct Point {
+        double given = 0.0;
+        double inverse = 0.0;
+    };
+    std::optional<Point> before_;
+};
+
+// The shape of the node powers to try in the next pass, relaxed by Aitken's rule: where the shape a
+// pass gives back overshoots the one it was given, the next step is shortened to where the last two
+// passes say the difference vanishes. Both shapes add up to 1.
+class ShapeSearch {
+public:
+    void next(std::span<const double> given, std::span<double> found) {
+        std::vector<double> difference(given.size());
+        for (std::size_t node = 0; node < difference.size(); ++node) {
+            difference[node] = found[node] - given[node];
+        }
+        if (!before_.empty()) {
+            double along = 0.0;
+            double square = 0.0;
+            for (std::size_t node = 0; node < difference.size(); ++node) {
+                const double change = difference[node] - before_[node];
+                along += before_[node] * change;
+                square += change * change;
+            }
+            constexpr double least = 0.1;
+            if (square > 0.0) {
+                relaxation_ = std::clamp(-relaxation_ * along / square, least, 1.0);
+            }
+        }
+        for (std::size_t node = 0; node < difference.size(); ++node) {
+            found[node] = given[node] + (relaxation_ * difference[node]);
+        }
+        before_ = std::move(difference);
+    }
+
+private:
+    std::vector<double> before_;
+    double relaxation_ = 1.0;
+};
+
 // A step taken from the committed state, not committed yet.
 struct Attempt {
     StepSolution solution;
@@ -875,9 +943,11 @@ private:
         NodalUpdateSummary nodal; // of all passes, and their linear iterations
         std::int64_t iterations = 0;
         std::vector<NodeState> last;
+        PowerSearch search;
+        ShapeSearch shape;
         bool held = false;
         while (!held && entry.coupled_passes < options_->coupled_pass_limit) {
-            const auto states = feedback_->propose(attempt.power_w, rule.step_s);
+            const auto states = feedback_->propose(attempt.power_w, rule.step_s, rule.theta);
             if (!states) {
                 attempt.failure = states.error();
                 break;
@@ -896,6 +966,20 @@ private:
             held = entry.pass_power_change <= options_->coupled_tolerance &&
                    entry.pass_state_change <= options_->coupled_tolerance;
             last.assign(states->begin(), states->end());
+            if (!held) {
+                const double given = total_power(attempt.power_w);
+                const double found = total_power(now);
+                std::vector<double> given_shape = attempt.power_w;
+                for (std::size_t node = 0; node < now.size(); ++node) {
+                    given_shape[node] /= given;
+                    now[node] /= found;
+                }
+                shape.next(given_shape, now);
+                const double tried = search.next(given, found);
+                for (double& power : now) {
+                    power *= tried;
+                }
+            }
             attempt.power_w = std::move(now);
         }
         attempt.solution.nodal = nodal;
@@ -927,7 +1011,7 @@ private:
             return false;
         }
         if (feedback_ != nullptr) {
-            auto finished = feedback_->finish(attempt.power_w, rule.step_s);
+            auto finished = feedback_->finish(attempt.power_w, rule.step_s, rule.theta);
             if (!finished) {
                 attempt.failure = std::move(finished.error());
                 return false;
