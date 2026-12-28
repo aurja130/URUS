@@ -50,7 +50,7 @@ rows). They divided cross sections at 900 K fuel by lattice data at 600 K. The l
 | Reflector grid, 1,728 (`~/dm1-reflector/reflector`) | 985 done, 0 failed, about 77 per hour: ends about 22:45 on 27 December | copy, check, write the reflector library: `after_grid.sh` |
 | Full-core radial, 8 seeds × 32 threads (`~/dm1-fullcore`) | Armed: `start_after_grid.sh` starts it when the grid ends | 5 to 10 hours [INFERENCE] |
 | DM2 spacer grids, 8 (`~/dm1/reference-grids`) | Paused (SIGSTOP); the same script resumes them beside the full-core runs | reference writer, campaign `reference-grids` |
-| Burnup, 19 (`depletion`) | Not started; after the above | milestone 2 burnup bias |
+| Burnup, 19 (`depletion`) | Running since 2026-12-28, `/home/aurja/dm1-depletion` | milestone 2 burnup bias |
 
 banyan needs nothing from the laptop. **The two laptop watchers belong to the old session and die with it.** Restart both, in the
 background and without a deadline: `bash build/interim/watch_banyan.sh` (a line every 15 minutes, `ALERT` when something is

@@ -879,6 +879,7 @@ DM2 on banyan. Work in `external/BEAVRS_minimal`: `dm1_sizing/depletion.py` (the
   at step 207 and the power history before 25 EFPD (48.6 % to 98.5 %).
 - **Acceptance.** Tests pass; smoke runs of every run go through the report; a reviewer approves.
   The Captain approved the run list 2026-12-25; the runs start after DM2's.
+  Started 2026-12-28, 08:01 EST, on banyan (`/home/aurja/dm1-depletion`, submodule `ac1cbce`, 19 runners × 16 threads, nice 18).
 - **State.** Built and reviewed 2026-12-25; the 19 smoke runs (2,000 particles, laptop) finish and go
   through the report; their values are not data. In them the burnt fuel's xenon and samarium at
   25 EFPD lie within 4 % of the `equilibrium` runs', and the uranium burnt matches the energy
@@ -1252,8 +1253,24 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       extrapolated transverse leakage in the edge nodes makes that spread larger, so the quadratic form stays.
     - *Mesh.* 2 × 2 is worth about 2 % at the centre, 4 × 4 only 0.2 % more. Corrected data need the 2 × 2 mesh.
     - Still to show: other states (rods in, boron, density, burnup) and another loading, a reflector model with a stepped edge to settle the face factor without this core, review.
-    - **Open, engine:** two of these problems stopped at the limit of 1,000 outer iterations with the eigenvalue settled to 9e-10 and the fission source not below 1e-7
-      (leakage term at 2 × 2, round 9; straight-face factors at 1 × 1, round 3). Cause unknown; to be found before the correction is built, since it changes data between solves.
+    - **The two stalled solves explained, 2026-12-28** (`build/interim/stall.py`, `stall2.py`). The hybrid kernel uses NEM in a node whose |1 − k∞/k| is below 0.01, ANM otherwise
+      (TM Eq. (5.27)), and chooses again at each nodal update. In both problems eight or more nodes lie within 4e-7 of that limit (0.01), so the
+      small change of k from one update moves them to the other kernel, which moves k back: the coupling corrections keep changing by 3.6e-4 and 1.1e-4 at every
+      update period tried (1 to 20). With NEM alone, ANM alone, or the limit at 0.001, 0.005, 0.009, 0.011 or 0.02 both converge, in 77 and 60 iterations; k differs
+      by at most 1.1 pcm between the two kernels. No wrong result was reported: the engine said "not converged". **Fix proposed, the Captain's to approve:** a node that has
+      once used NEM keeps it until the solve ends; PARCS's rule is otherwise unchanged. The time-dependent solves choose the kernel in the same way and need the same.
+    - **New OpenMC runs proposed, 2026-12-28; none starts without the Captain's approval.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
+
+      | Set | Runs | Settles | Cost |
+      |---|---|---|---|
+      | R1 Quarter core filled with one assembly type: A16 and C31 at the reference state, C31 also cold and at hot full power | 4 | The reflector-face factor on the stepped edge, without this core's loading | 4 × 3 h on 32 threads [INFERENCE: a quarter of a full-core run] |
+      | R2 The three unrodded 3 × 3 groups of the rodded study at 0 ppm, 2,000 ppm, cold and hot full power | 12 | Whether the leakage slopes change with the state | 12 × 1 h on 16 threads |
+      | R3 The three groups with Ag-In-Cd rods at hot full power; at the reference state they exist | 3 | The same for rodded assemblies | 3 × 1 h on 16 threads |
+      | R4 3 × 3 groups with C31-06 and with C31-15 in the middle, unlike sides | 2 | The absorber term, outside the core | 2 × 1 h on 16 threads |
+      | R5 Two test cores never used for fitting: another loading of the same assemblies, and BEAVRS with bank D in; two seeds each | 4 | Whether the finished correction holds | 4 × 12 h on 32 threads |
+      | R6 The two reflector-grid runs over the entropy limit, with a longer warm-up | 2 | Closes DM1.6's two failures | below 1 h |
+
+      R1, R4 and R5 need new model code, reviewed first. No burnup runs: the library holds fresh fuel only. R5 is judged once, with everything fixed before it is opened; its tolerance is to be frozen with the contract.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
