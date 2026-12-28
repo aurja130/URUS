@@ -1297,6 +1297,19 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       faces and in inward corners, 1.070 and 1.135, 1.114 and 1.218 on the two faces that end at an outward corner. Faces between fuel assemblies: 1.000 ± 0.004 and ± 0.005. The rule (one mean, or one by place) is chosen
       from all four cores before any BEAVRS run is made with it.
       Second, C31 hot (k 1.19151 ± 0.00006): mean 1.030 and 1.058; straight faces 1.016 to 1.022 and 1.041 to 1.044; outward corners 1.046 and 1.092, 1.072 and 1.124. The straight faces hardly change with the state, the outward corners do.
+    - **Rule for the reflector-face factor, chosen 2026-12-28 from the quarter cores alone, before any BEAVRS run with it** (`build/interim/edgerule.py`, unreviewed; four of four runs pass every check). A fuel face to the
+      reflector is at an *outward corner* when the outline turns away at one of its ends and goes straight on at the other; every other face (straight, or with an inward corner at an end) is the second class.
+      Means over the faces, times the library's factor:
+
+      | Quarter core | Outward corner: fast, thermal (4 faces) | Other: fast, thermal (12 faces) |
+      |---|---|---|
+      | C31, reference | **1.058, 1.128** | **1.020, 1.047** |
+      | A16, reference | 1.073, 1.175 | 1.018, 1.059 |
+      | C31, cold | 1.092, 1.177 | 1.018, 1.049 |
+      | C31, hot | 1.059, 1.108 | 1.020, 1.042 |
+
+      The bold pair is taken, at every state: the edge of BEAVRS is C31 and C31-06. Its spread within a class is up to 0.017 and 0.034 between faces. Known limits: cold cores (outward corners 0.03 and 0.05 higher) and
+      an edge of 1.6 % fuel (0.015 and 0.05 higher). The exam's other loading has 2.4 % fuel at the edge, for which no quarter core ran.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].
