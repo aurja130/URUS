@@ -40,7 +40,7 @@ Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class PrimaryLoop planned
 class Parallelism,Tooling implemented
-class CoreThermalHydraulics partial
+class CoreThermalHydraulics implemented
 class NodalLibrary,Coupling,ProblemInput,Neutronics,Results,Knobs partial
 ```
 
@@ -50,7 +50,7 @@ class NodalLibrary,Coupling,ProblemInput,Neutronics,Results,Knobs partial
 | `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | partial |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | partial |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | partial |
-| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | partial |
+| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | partial |
@@ -449,15 +449,16 @@ Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow,BoronTransport planned
 class WaterProperties,Closures implemented
-class CoolantChannel,FlowDistribution partial
+class FlowDistribution implemented
+class CoolantChannel implemented
 class FuelRod implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FuelRod` | Radial heat conduction through fuel, gap and cladding of the average pin of a node, steady and transient, giving the Doppler temperature. | fuel rod, gap conductance, Doppler temperature | implemented |
-| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | partial |
-| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | partial |
+| `CoolantChannel` | One flow channel per assembly solving mass, energy and momentum on the neutronic axial mesh, with the drift-flux model for two-phase states. | coolant channel, drift-flux model, enthalpy | implemented |
+| `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | implemented |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
@@ -506,7 +507,7 @@ NodeCoolantState -->|"density, viscosity"| PressureSweep
 EquilibriumTwoPhase["Equilibrium two-phase state"] -->|saturated mixture| NodeCoolantState
 ChannelTransient["Channel transient"] -.->|replaces the steady march| EnthalpyMarch
 class ChannelGeometry,EnthalpyMarch,PressureSweep,EquilibriumTwoPhase,NodeCoolantState implemented
-class ChannelTransient partial
+class ChannelTransient implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -516,7 +517,7 @@ class ChannelTransient partial
 | `PressureSweep` | The steady momentum balance integrated downward from the outlet pressure: acceleration, gravity, friction and form loss of every cell, and the inlet and outlet losses, repeated until the pressures stop changing. | pressure sweep, pressure drop | implemented |
 | `NodeCoolantState` | The coolant state a node receives, taken at the mean of its cell's inlet and outlet enthalpy, with its temperature, density, the wall temperature and the boiling regime at the wall. The same temperature and density are taken at any pressure and enthalpy for the coolant next to a reflector node (added 2026-12-06). | node coolant state, moderator density, onset of nucleate boiling | implemented |
 | `EquilibriumTwoPhase` | The saturated mixture of a cell whose bulk enthalpy lies between the saturated liquid and vapour: quality, homogeneous density and void; a cell beyond saturated vapour stops the solve. | homogeneous equilibrium model, saturation | implemented |
-| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | partial |
+| `ChannelTransient` | The time-dependent channel: donor-cell energy and mass balances solved implicitly in every time step, and the channel pressure drop with the inertia of the flow. | coolant channel, time step | implemented |
 
 #### L3 · Water properties (`WaterProperties`)
 ```mermaid
