@@ -272,13 +272,16 @@ Null transient, 1,000 steps of 0.05 s: core power within 9e-13. Boron +20 ppm in
 | 0.5 | −0.827 % | 5.6, 7 | 0.66 s |
 
 First order in the step. With steps of 0.1 s the pass tolerances 1e-3, 1e-4 and 1e-8 differ from 1e-6 by 1.4e-4, 8.7e-6 and 2.6e-8 in power, with 2.0, 2.9 and 7.2 passes: 1e-4 is the default.
+**Closed 2026-12-28**, gate on `54423a7`. Two reviewers: the interface one did not approve `b6c4b4e` (three blockers: decay-heat data asked of the wrong sets, both ways; a refinement row not run as frozen), both approve `54423a7`. Left for 3.7: a scram
+with rods in the core, so that a test tells the unrodded composition's decay fractions from the rodded one's. `TsUpdate` and `TsCommit` stay partial until 3.7 (poisons), `TsSetKnobs` and `TsAdvanceThermal` until milestone 4 (pump, loop).
+
 **Built 2026-12-28 on `milestone-3.6`.** All with invented decay-heat groups on the two small cores; steady states and steps converged to 1e-9 or tighter.
 
 | Row | Limit | Found |
 |---|---|---|
-| Null transient, 1,000 steps | 1e-9 | node power 6e-14 and 1e-11; T_D and ρ_m 6e-12 and 2e-11 (verification core, second core) |
+| Null transient, 1,000 steps | 1e-9 | node power 6e-14 and 1.1e-11; T_D and ρ_m 6e-12 and 2.2e-11 (verification core, second core) |
 | Order in the step, 0.05 s halved four times | 1 ± 0.2, all three | rods on the second core 1.03, 1.06, 1.02; boron on the verification core 0.96, 1.05, 1.02 |
-| Energy of each step, and over the run | 1e-9 | 6e-14, 2e-14; on BEAVRS 5e-10 with the rods' default tolerance |
+| Energy of each step, and over the run | 1e-9 | 8e-14, 2e-14; on BEAVRS 5e-10 with the rods' default tolerance |
 | PARCS sequence against the converged one | order 1 | 1.005; −0.11 % at steps of 0.1 s |
 | Repeated step; 1 to 8 threads | bit-identical | bit-identical |
 | Scram, power at 1,000 s | decay heat alone, 1e-4 relative | 0.0125883 of the start's power, 0.0125883 from the closed form with every node's own fractions |
