@@ -243,6 +243,17 @@ profile. Each cell is one linear equation, without the Newton iteration that TM 
 
 **Builds.** The step of TM §18.3 with every pass restarted from the step's start; the PARCS sequence as an option; the step control of TM §18.5 (Proposal 4);
 the energy account of every step; a library without decay-heat data runs with decay heat off, and says so (from 3.4).
+**Design, drafted 2026-12-28; frozen at the sub-milestone's start, after a prototype of the pass order.**
+- *Structure.* The time loop of `solve_transient` stays the only one. A step asks a feedback object for the node states at its end, given the power at both ends; without feedback the states are the
+  stated ones and nothing changes, bit for bit. The object keeps the committed thermal state and a proposed one; a pass always starts from the committed one, and only an accepted step commits.
+- *One pass.* Step-mean heat of every heated node from (18.1); each rod over the step with the coolant of the last pass; each channel over the step with the wall heat its rods released and the direct heat;
+  node states from the new cells and Doppler temperatures; cross sections, with the neighbour correction's states held; the kinetics step with its nodal updates; new powers. The rods come first because the coolant
+  changes slowly within a step and the wall heat is what the channel needs; the pass ends when node power, T_D and ρ_m change by less than the tolerance from one pass to the next.
+- *Fixed in 3.6.* Core flow, inlet temperature and system pressure stay those of the steady state; their schedules come with the loop (milestone 4). Xenon stays frozen (3.7).
+- *Input.* `feedback` 1 with a transient; `coupled_pass_limit` (default 50) and `coupled_tolerance` (default 1e-4 relative); `coupling_sequence` `converged` or `parcs`; `decay_heat` 0 or 1, on when the library holds the
+  data; step control off by default. *Output.* Per level: passes and last changes, thermal power, heat to the coolant, stored fuel, coolant and decay energy with the balance's defect, largest T_D and fuel centre
+  temperature; T_D, ρ_m and T_m at the field times.
+- *Cost to settle.* A BEAVRS step would spend about 2 s of one core's time in the channels per pass (3.5). First measures: start the flow split from the last pass's flows, evaluate water properties once per state.
 **Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; the second core with a rod withdrawal
 and a boron ramp. A scram from power with decay heat runs to 1,000 s.
 
