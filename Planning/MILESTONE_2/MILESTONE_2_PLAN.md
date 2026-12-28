@@ -1277,7 +1277,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | Largest rms misfit of a cross section | Library | Corrected with these slopes | With slopes of that state's own |
       |---|---|---|---|
       | Unrodded groups, reference state (fitted) | 0.77 % | 0.10 % | — |
-      | The same at 0 ppm, 2,000 ppm, cold, hot (not fitted) | 0.80 to 0.90 % | 0.14, 0.14, 0.16, 0.13 % | 0.10, 0.13, 0.09, 0.10 % |
+      | The same at 0 ppm, 2,000 ppm, cold, hot (not fitted) | 0.78 to 0.90 % | 0.14, 0.14, 0.16, 0.13 % | 0.10, 0.13, 0.09, 0.10 % |
       | Unrodded nodes beside rodded ones (not fitted) | 0.4 to 1.3 % | 0.13 to 0.27 % | — |
       | Rodded nodes (fitted) | up to 9.5 % | 0.42 % | 0.33 % Ag-In-Cd, 0.30 % B4C |
       | A rodded node left out of the fit | up to 9.5 % | up to 1.05 % | — |
