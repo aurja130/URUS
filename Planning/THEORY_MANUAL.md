@@ -2375,7 +2375,7 @@ pressure profile stops changing.
 
 Finite volumes with donor-cell (upwind) advection, implicit in time (Dem §5.4,
 Eqs. (5.217)–(5.233): the upwind implicit scheme is unconditionally stable). Cell k carries
-its mean state $\bar \bar h_k$, $\bar\rho_k$; what leaves it follows from (15.11a). For upward flow:
+its mean state $\bar h_k$, $\bar\rho_k$; what leaves it follows from (15.11a). For upward flow:
 
 $$
 A\,\Delta z_k\,\frac{\bar\rho_k^{\,n}-\bar\rho_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}-W_{k-1/2}^{\,n}=0,
@@ -2433,12 +2433,12 @@ tens of pcm per kelvin. The node-average state is therefore taken at the mean of
 and outlet enthalpies of the cell:
 
 $$
-\bar h_k=\tfrac12\left(h_{k-1}+h_k\right),\qquad T_{m,k}=T(p_k,\bar h_k),\qquad \rho_{m,k}=\rho(p_k,\bar h_k),
+\bar h_k=\tfrac12\left(h^{+}_{k-1/2}+h^{+}_{k+1/2}\right),\qquad T_{m,k}=T(p_k,\bar h_k),\qquad \rho_{m,k}=\rho(p_k,\bar h_k),
 \tag{15.13}
 $$
 
 in single-phase flow, and correspondingly with (15.1) and the void fraction at $\bar h_k$ in
-two-phase flow. If the flow in a cell is downward, $h_{k-1}$ is replaced by the state of
+two-phase flow. If the flow in a cell is downward, $h^{+}_{k-1/2}$ is replaced by the state of
 the cell above, the donor. $T_b$ in (14.8) and the properties in the correlations of §16
 use the same state. At steady state this is the box (edge-centred) scheme and is second
 order in the axial mesh. In a transient $\bar h_k$ is that of (15.11b), of which (15.13) is the steady value.
