@@ -37,8 +37,9 @@ struct PointKineticsParameters {
     std::array<double, delayed_group_count> delayed_fraction = {}; // β_k^eff
 };
 
-// From the cross sections of the solve nodes, with the delayed fractions they carry. Precondition:
-// F > 0.
+// From the cross sections of the solve nodes, with the delayed fractions they carry. A flux that is
+// not positive everywhere (a transient that has gone unstable) is no error here; Λ and β_k^eff are
+// NaN when F = 0.
 [[nodiscard]] PointKineticsParameters
 point_kinetics_parameters(const Eigen::VectorXd& weight, std::span<const NodeCrossSections> nodes,
                           double inverse_k, const Eigen::VectorXd& flux,
@@ -63,7 +64,8 @@ struct Reactivity {
     double remainder = 0.0;            // total − the four above
 };
 
-// `weighted_fission_source` is F of the same flux with the current cross sections.
+// `weighted_fission_source` is F of the same flux with the current cross sections; every part is
+// NaN when it is 0.
 [[nodiscard]] Reactivity reactivity(const Eigen::VectorXd& weight,
                                     const ReactivityOperators& operators, double inverse_k,
                                     const Eigen::VectorXd& flux, double weighted_fission_source,

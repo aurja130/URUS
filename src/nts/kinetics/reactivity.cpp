@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <span>
 
 namespace nts::kinetics {
@@ -23,6 +24,9 @@ namespace {
 Eigen::Index row_of(std::size_t node, std::size_t group) {
     return static_cast<Eigen::Index>(unknown_index(node, group));
 }
+
+// What the edits hold when they would divide by F = 0.
+constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
 
 // The sums of TM Eq. (9.4) over a block of nodes.
 struct Sums {
@@ -92,9 +96,13 @@ PointKineticsParameters point_kinetics_parameters(const Eigen::VectorXd& weight,
             }
             return a;
         });
-    NTS_ASSERT(sums.source > 0.0, "the weighted fission source must be positive");
     PointKineticsParameters parameters;
     parameters.weighted_fission_source = sums.source;
+    if (sums.source == 0.0) {
+        parameters.generation_time_s = undefined;
+        parameters.delayed_fraction.fill(undefined);
+        return parameters;
+    }
     parameters.generation_time_s = sums.neutrons / sums.source;
     for (std::size_t k = 0; k < delayed_group_count; ++k) {
         parameters.delayed_fraction[k] = sums.delayed[k] / sums.source;
@@ -107,7 +115,14 @@ Reactivity reactivity(const Eigen::VectorXd& weight, const ReactivityOperators& 
                       const Parallelism& parallelism) {
     NTS_ASSERT(operators.current != nullptr && operators.initial != nullptr,
                "the operators of the level and of the start are needed");
-    NTS_ASSERT(weighted_fission_source > 0.0, "the weighted fission source must be positive");
+    if (weighted_fission_source == 0.0) {
+        return Reactivity{.total = undefined,
+                          .rods = undefined,
+                          .boron = undefined,
+                          .coupling_corrections = undefined,
+                          .initial_operator = undefined,
+                          .remainder = undefined};
+    }
     const auto part = [&](const CmfdSystem& system) {
         return weighted_net_production(weight, system, inverse_k, flux, parallelism) /
                weighted_fission_source;

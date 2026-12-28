@@ -224,7 +224,7 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the other four: the causes' cross terms |
 | `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
 | `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
-| `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4) |
+| `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |

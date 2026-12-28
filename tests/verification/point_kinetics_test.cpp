@@ -171,6 +171,10 @@ TEST(PointKinetics, FollowsTheAmplitudeOfAMovingCore) {
             const double error = point_kinetics_error(
                 transient.history, Medium{}.decay, options_of(problem).transform_step_ratio_limit);
             EXPECT_LE(error, 1.0e-8);
+            // (9.5) holds for any weight; ρ_NULL vanishes at every flux only for the adjoint.
+            for (const TransientLevel& level : transient.history) {
+                EXPECT_LE(std::abs(edits_of(level).reactivity.initial_operator), 1.0e-9);
+            }
             std::cout << std::format("{}, m = {}: {:.1e} over {} steps\n",
                                      kernel_choice_name(kernel), m, error,
                                      transient.history.size() - 1);
@@ -200,7 +204,11 @@ TEST(PointKinetics, ThreadCountChangesNoEdit) {
             const AdjointEdits& a = edits_of(serial.history[n]);
             const AdjointEdits& b = edits_of(parallel.history[n]);
             EXPECT_EQ(a.reactivity.total, b.reactivity.total) << n;
+            EXPECT_EQ(a.reactivity.rods, b.reactivity.rods) << n;
+            EXPECT_EQ(a.reactivity.boron, b.reactivity.boron) << n;
+            EXPECT_EQ(a.reactivity.coupling_corrections, b.reactivity.coupling_corrections) << n;
             EXPECT_EQ(a.reactivity.remainder, b.reactivity.remainder) << n;
+            EXPECT_EQ(a.point_kinetics.delayed_fraction, b.point_kinetics.delayed_fraction) << n;
             EXPECT_EQ(a.amplitude, b.amplitude) << n;
             EXPECT_EQ(a.point_kinetics.generation_time_s, b.point_kinetics.generation_time_s) << n;
         }
@@ -257,6 +265,31 @@ TEST(DynamicReactivity, OfASmallChangeIsThatOfTheEigenvalue) {
     EXPECT_LE(5.0 * one[1], ten[1]);
 }
 
+// The edits of a flux that an unstable transient has left: a negative one keeps the ratios of the
+// positive one, and none at all has no edits.
+TEST(PointKinetics, EditsSurviveAFluxThatIsNotPositive) {
+    const Problem problem = small_core();
+    const std::vector<NodeCrossSections> nodes =
+        evaluate_cross_sections(problem, problem.input.operating_state.node_states).nodes;
+    const CmfdSystem system = assemble_cmfd_system(problem.input.reactor,
+                                                   make_cmfd_coupling(problem.input.reactor, nodes),
+                                                   nodes, Parallelism::serial());
+    const auto size = static_cast<Eigen::Index>(2 * nodes.size());
+    const Eigen::VectorXd weight = Eigen::VectorXd::Ones(size);
+    const auto edits = [&](double level) {
+        const Eigen::VectorXd flux = Eigen::VectorXd::Constant(size, level);
+        const kinetics::PointKineticsParameters parameters =
+            kinetics::point_kinetics_parameters(weight, nodes, 1.0, flux, Parallelism::serial());
+        const kinetics::Reactivity part = kinetics::reactivity(
+            weight, kinetics::ReactivityOperators{.current = &system, .initial = &system}, 1.0,
+            flux, parameters.weighted_fission_source, Parallelism::serial());
+        return std::pair{parameters.generation_time_s, part.total};
+    };
+    EXPECT_EQ(edits(-1.0), edits(1.0));
+    EXPECT_TRUE(std::isnan(edits(0.0).first));
+    EXPECT_TRUE(std::isnan(edits(0.0).second));
+}
+
 // (9.3): one cause alone, with the coupling corrections beside it, leaves no remainder; the parts
 // that do not move are exactly 0; two causes together leave their cross term.
 TEST(DynamicReactivity, PartsAddUpToTheTotal) {
@@ -270,6 +303,9 @@ TEST(DynamicReactivity, PartsAddUpToTheTotal) {
                 .quantities[static_cast<std::size_t>(Quantity::sigma_a2)];
         ASSERT_TRUE(rodded.has_value());
         rodded->value.back() -= 5.0e-3;
+        // Both causes add reactivity, so that the total is a measure of the cross term.
+        both.input.control_signals.schedules.boron_change_ppm =
+            KnobTable{.time_s = {0.0, 0.7, 0.7}, .value = {0.0, 0.0, -20.0}};
         Problem rods = both;
         rods.input.control_signals.schedules.boron_change_ppm.reset();
         Problem boron = both;
@@ -289,11 +325,11 @@ TEST(DynamicReactivity, PartsAddUpToTheTotal) {
         }
         const kinetics::Reactivity end = last(both);
         EXPECT_GT(last(rods).rods, 1.0e-4);
-        EXPECT_LT(last(boron).boron, -1.0e-4);
+        EXPECT_GT(last(boron).boron, 1.0e-4);
         EXPECT_GT(end.rods, 0.0);
-        EXPECT_LT(end.boron, 0.0);
+        EXPECT_GT(end.boron, 0.0);
         EXPECT_GT(std::abs(end.remainder), 1.0e-9);
-        EXPECT_LE(std::abs(end.remainder), 0.01 * (end.rods - end.boron));
+        EXPECT_LE(std::abs(end.remainder), 0.01 * std::abs(end.total));
         EXPECT_EQ(end.coupling_corrections == 0.0, kernel == KernelChoice::finite_difference);
         std::cout << std::format("{}: total {:+.3e} rods {:+.3e} boron {:+.3e} corrections {:+.3e} "
                                  "initial {:+.1e} remainder {:+.1e}\n",

@@ -445,7 +445,7 @@ def _settings(tolerances: Tolerances, options: Overrides) -> pi.SettingsDocument
     return pi.SettingsDocument(
         solver_options=pi.SolverOptions(
             kernel=_pick(options.kernel, pi.KernelChoice.HYBRID),
-            adjoint=options.adjoint,
+            adjoint=True if options.adjoint else None,
             nodal_update_period=options.nodal_update_period,
             eigenvalue_tolerance=tolerances.eigenvalue,
             fission_source_l2_tolerance=tolerances.fission_source_l2,

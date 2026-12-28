@@ -1444,9 +1444,9 @@ $$
 \tag{9.5}
 $$
 
-where only $\lambda_k$ is taken the same in all nodes. A constant shape is not needed. The theta method without the exponential
+where $\lambda_k$ is taken the same in all nodes and $1/v_g$ of a node constant in time; a constant shape is not needed. The theta method without the exponential
 transform and the precursor formula (11.4) are linear in the flux and the sources, so the same holds step by step when no node's
-$\beta_k$ changes: a check of the time integration, the reactivity and the parameters at once. The *amplitude* reported is $F(t)/F(0)$.
+$\beta_k$ or $1/v_g$ changes: a check of the time integration, the reactivity and the parameters against each other. It holds for any weight; that the weight is the adjoint shows in $\rho_\text{NULL}=0$ at every flux. The *amplitude* reported is $F(t)/F(0)$.
 
 **A limit of the model.** With a single emission group, a delayed neutron and a prompt
 neutron born at the same place have the same importance. (9.4) then gives
