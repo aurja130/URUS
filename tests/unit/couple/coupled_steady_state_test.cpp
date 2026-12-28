@@ -236,6 +236,51 @@ TEST_F(CoupledSteadyStateTest, DividedNodesShareTheirChannelAndRod) {
     EXPECT_GT(std::abs(coupled.steady.k_eff - whole.steady.k_eff), 1e-4);
 }
 
+// The neighbour correction (TM §7.6) in the coupled pass: the same core from either start, with the
+// correction felt and its cross sections those of the returned node states.
+TEST_F(CoupledSteadyStateTest, TheNeighbourCorrectionDoesNotDependOnTheStart) {
+    const auto solve = [&](const char* shape, bool corrected) {
+        Problem problem = make_coupled_problem(directory_.path(), [&](FixtureGroup& root) {
+            tighten(root);
+            set_option(root, "initial_power_shape", string_scalar(shape));
+            root.groups["reactor"].groups["geometry"].datasets["nodes_per_assembly"] =
+                integer_scalar(2);
+        });
+        for (CompositionSet& set : problem.library.composition_sets) {
+            QuantityTable table;
+            table.extra = {corrected_count, 2};
+            table.components = 2 * corrected_count;
+            for (std::size_t c = 0; c < set.composition_count(); ++c) {
+                for (std::size_t s = 0; s < set.state_count; ++s) {
+                    table.value.insert(table.value.end(),
+                                       {-1.0, 0.0, 0.0, -0.3, -2.0, -0.4, -0.3, -0.2, 0.0, -0.5});
+                }
+            }
+            table.std_dev.assign(table.value.size(), 0.0);
+            set.quantities[static_cast<std::size_t>(Quantity::leakage_coefficient)] = table;
+        }
+        problem.input.solver_options.neighbour_correction = corrected;
+        problem.input.solver_options.neighbour_correction_tolerance = 1.0e-8;
+        auto start = nts::couple::start_coupled_steady_state(problem, Parallelism::serial());
+        if (!start.has_value()) {
+            fail(start.error().message);
+        }
+        auto coupled = nts::couple::solve_coupled_steady_state(problem, std::move(*start),
+                                                               Parallelism::serial());
+        if (!coupled.has_value()) {
+            fail(coupled.error().message);
+        }
+        return std::move(*coupled);
+    };
+    const auto cosine = solve("cosine", true);
+    const auto flat = solve("flat", true);
+    const auto plain = solve("cosine", false);
+    ASSERT_TRUE(cosine.steady.convergence.converged && flat.steady.convergence.converged);
+    EXPECT_NEAR(cosine.steady.k_eff, flat.steady.k_eff, 1.0e-8);
+    EXPECT_LE(largest_relative_difference(flat.steady.power_w, cosine.steady.power_w), 1.0e-6);
+    EXPECT_GT(std::abs(cosine.steady.k_eff - plain.steady.k_eff), 1.0e-4);
+}
+
 // Both feedbacks of the library lower k as the power rises (hotter fuel absorbs more, less
 // dense water moderates less): four times the power gives a lower k and hotter fuel.
 TEST_F(CoupledSteadyStateTest, HigherPowerLowersTheEigenvalue) {

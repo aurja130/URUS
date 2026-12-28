@@ -94,7 +94,8 @@ group carries the `units` attribute. The `std_dev` dataset carries the string at
 - `tally, reported upper bound`: the standard deviation OpenMC reports for a lattice
   calculation, which overstates the true spread of the result (decision B6; DM1 sizing
   analysis, replica check);
-- `first-order propagation without correlations`: propagated by the writer (§7).
+- `first-order propagation without correlations`: propagated by the writer (§7);
+- `least-squares fit`: the standard error of a fitted coefficient (`leakage_coefficient`, 2026-12-28).
 
 The engine does not interpret `method`.
 

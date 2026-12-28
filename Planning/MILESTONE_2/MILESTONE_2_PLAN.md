@@ -1262,7 +1262,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       nodes and make the result depend on the path. Both problems converge at every update period, in 78 and 61 iterations at the default one, with k equal within 0.0001 pcm between the periods. Six
       BEAVRS problems are bit-identical with the engine before. A transient takes over the kernels its steady state kept; the review found that without it a null
       transient moved the power (2e-8 in the test slab).
-    - **Leakage and absorber terms settled on the short runs, 2026-12-28** (`build/interim/settle.py`, `rodfit.py`, unreviewed; R2, R3, R4: 17 of 17 runs pass every check).
+    - **Leakage and absorber terms settled on the short runs, 2026-12-28** (`build/interim/settle.py`, `rodfit.py`, `rodform.py`; now `dm1_sizing/neighbour_coefficients.py`; reviewed; R2, R3, R4: 17 of 17 runs pass every check).
       No core run enters. Fitted: one pair of slopes per cross section for unrodded nodes, from the three 3 × 3 groups of the rodded study at the reference state (27 nodes), and one pair for
       rodded nodes, from the nine rodded middle assemblies (Ag-In-Cd and B4C at the reference state, Ag-In-Cd hot).
 
@@ -1271,7 +1271,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | Σa1 | −3.52, −0.17 | −3.49, −1.25 |
       | Σa2 | +0.08, −0.98 | +0.60, +0.87 |
       | Σ12 | −5.53, −1.16 | −7.61, −4.84 |
-      | νΣf1 | −1.05, −0.85 | −0.10, −3.97 |
+      | νΣf1 | −1.05, −0.85 | 0, −4.18 |
       | νΣf2 | +0.03, −1.61 | +0.02, −1.44 |
 
       | Largest rms misfit of a cross section | Library | Corrected with these slopes | With slopes of that state's own |
@@ -1280,11 +1280,16 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | The same at 0 ppm, 2,000 ppm, cold, hot (not fitted) | 0.78 to 0.90 % | 0.14, 0.14, 0.16, 0.13 % | 0.10, 0.13, 0.09, 0.10 % |
       | Unrodded nodes beside rodded ones (not fitted) | 0.4 to 1.3 % | 0.13 to 0.27 % | — |
       | Rodded nodes (fitted) | up to 9.5 % | 0.42 % | 0.33 % Ag-In-Cd, 0.30 % B4C |
-      | A rodded node left out of the fit | up to 9.5 % | up to 1.05 % | — |
+      | A whole fuel left out of the fit, unrodded | up to 1.0 % | up to 0.33 % | — |
+      | A whole fuel left out of the fit, rodded | up to 9.5 % (Σ12), 2.1 % (νΣf1), 4.0 % (Σa1) | up to 1.25, 0.74, 0.56 % | — |
 
+      - *What the data cover.* The 27 unrodded nodes are nine settings, the rest copies by symmetry; |L/φ| up to about 3e-3 per cm. The nine rodded nodes are three fuels, each with nearly one leakage:
+        L1/φ1 from −4.6e-3 to −10.8e-3, L2/φ2 from −1.0e-3 to −4.1e-3 per cm, beyond which the form is extrapolated. The first test left out one node, not its fuel, and hid that νΣf1 with both slopes misses
+        a fuel it has not seen by 3.3 %, more than the library's 2.1 %; with the thermal slope alone 0.74 %. That form was chosen after seeing this, by the review of 2026-12-28. The rodded Σ12 slopes are known to
+        ±0.37 and ±0.92 cm.
       - *One set of slopes serves all states:* those of a state's own gain at most 0.08 %. Rodded nodes need their own pair; with the unrodded one Σ12 stays 1.4 to 3.6 % off.
-      - *Absorber term, nothing fitted, outside the core:* Σa2 needs +1.16 % (C31-06) and +2.11 % (C31-15) in groups made to be steep; leakage and absorber term together
-        predict +1.26 and +2.31 %. Σa1 +0.60 and +1.34 % against +0.68 and +1.49 %; Σ12 −0.51 and −0.05 % against −0.42 and −0.36 %, its largest miss 0.31 %.
+      - *Absorber term, itself not fitted, beside the fitted leakage slopes, outside the core:* Σa2 needs +1.16 % (C31-06) and +2.11 % (C31-15) in groups made to be steep; leakage and absorber term together
+        predict +1.26 and +2.31 %. Σa1 +0.60 and +1.34 % against +0.68 and +1.49 %; Σ12 −0.51 and −0.05 % against −0.42 and −0.36 %, its largest miss 0.31 %; νΣf1 0.00 and +0.17 % against −0.01 and +0.05 %.
       - Not covered: burnt fuel, and leakage along the core's axis, which these radial models do not have.
       - Open: the reflector-face factor, from the quarter cores (R1).
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
@@ -1294,9 +1299,13 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       *Acceptance of the build:* bit-identical results without the data; a uniform infinite core (no leakage, even flux) unchanged by the data within the solve's tolerance; with invented coefficients on
       a small core, the brackets recomputed from the output's own fluxes and k by an independent script within ten times the tolerance; k and powers independent of the update period and of the start within
       1 pcm and 1e-4; the prototype's core (radial slice, 2 × 2) reproduced within 5 pcm and 0.1 % in every assembly.
-      *Built 2026-12-28* (`e2f785a`), in review. Nine BEAVRS problems bit-identical without the data; the four tests of the acceptance pass; the engine gives the prototype's core to every printed digit
-      (`build/interim/protoengine.py`: +79 pcm, centre −7.14 %, rms 3.29 % with the library's factors at the reflector; −13 pcm, −2.24 %, 0.99 % with 1.035 and 1.074) in one solve instead of 15.
-      The coefficients come from a tested module now, equal to the scripts'. The reflector library is rewritten with the two repeated runs: 1,728 of 1,728 pass.
+      *Built 2026-12-28.* Nine BEAVRS problems bit-identical without the data. The equation is checked in a test that works out leakage, flux rise, coefficients and rodded shares by itself, for 2 and 3 nodes a side; it fails
+      for a wrong rise, mixing or group. **Changed after the freeze:** the acceptance asked for a script reading the output, which does not hold the corrected cross sections; the test takes its place. The result does
+      not depend on the update period, on the start of a boron search (also from an end of its range) or of a coupled solve. Full power with xenon and boron search on the interim library: two starts agree within
+      1e-7 in every node's power and 3e-5 ppm; 84 outer iterations instead of 74. The prototype's core is a one-off check, not a committed test (`build/interim/protoengine.py`): every printed digit equal, +79 pcm, centre −7.14 %,
+      rms 3.29 % with the library's factors at the reflector; −13 pcm, −2.24 %, 0.99 % with 1.035 and 1.074.
+      Two reviewers on `e708367` did not approve: acceptance not covered by tests, a boron search that could stop at a range end before the correction had acted, a rodded coefficient that did not carry over; all corrected.
+      The reflector library is rewritten: `reflector-final` links the 1,726 runs that passed and the two repeats with 240 warm-up batches, not the two that failed; the file names the repeats.
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
 
       | Set | Runs | Settles | Cost |

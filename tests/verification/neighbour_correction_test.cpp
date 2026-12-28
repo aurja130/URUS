@@ -2,9 +2,15 @@
 // Copyright (C) 2026 Aurora Jahan
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
+#include "nts/cmfd/cmfd_system.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/couple/stated_steady_state.hpp"
-#include "nts/solve/neighbour_correction.hpp"
+#include "nts/io/nodal_library.hpp"
+#include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/nodal_mesh.hpp"
+#include "nts/solve/steady_state.hpp"
+#include "nts/xs/cross_section_model.hpp"
 
 #include <gtest/gtest.h>
 
@@ -12,9 +18,12 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <optional>
 #include <vector>
 
+#include "core_fixture.hpp"
 #include "transient_fixture.hpp"
 
 // The neighbour correction (TM §7.6; milestone 2 plan §3 2.8) with invented coefficients on the
@@ -46,6 +55,7 @@ void add_table(CompositionSet& set, Quantity quantity, const Table& entry) {
 Problem corrected_core(std::size_t nodes_per_assembly = 2) {
     Problem problem = small_core();
     problem.input.transient.reset();
+    problem.input.control_signals.rod_bank_position = {55.0};
     problem.input.reactor.nodes_per_assembly = nodes_per_assembly;
     std::vector<CompositionSet>& sets = problem.library.composition_sets;
     add_table(sets[0], Quantity::leakage_coefficient, first_leakage);
@@ -65,14 +75,6 @@ couple::StatedSteadyState solve(const Problem& problem) {
     return result;
 }
 
-double volume_of(const ReactorDescription& reactor, std::size_t node) {
-    const std::size_t position = reactor.node_positions[node];
-    const std::size_t nx = reactor.nx();
-    const std::size_t ny = reactor.ny();
-    return reactor.width_x_cm[position % nx] * reactor.width_y_cm[(position / nx) % ny] *
-           reactor.width_z_cm[position / (nx * ny)];
-}
-
 double relative_change(double value, double reference) {
     return std::abs((value / reference) - 1.0);
 }
@@ -87,81 +89,210 @@ double largest_power_difference(const SteadyState& a, const SteadyState& b) {
     return largest;
 }
 
-// The rows of (7.6) worked out from the returned fluxes and k alone, with the leakage taken from
-// the currents of the final coarse-mesh system rather than from the node's balance.
-TEST(NeighbourCorrection, TheReturnedStateSatisfiesItsEquation) {
-    const Problem problem = corrected_core();
+// Coefficients of a node of the core by position and the weight of its rodded part: worked out here
+// from the bank, not taken from the cross-section model. Position 0, 0 holds the bank with its tip
+// 55 cm up, between the layers' edges at 45 and 70 cm.
+struct Blend {
+    std::array<Table, 2> leakage{}; // unrodded, rodded
+    Table slope{};
+    double rodded_share = 0.0;
+};
+
+Blend blend_at(std::size_t position) {
+    const std::size_t i = position % 3;
+    const std::size_t j = (position / 3) % 2;
+    const std::size_t k = position / 6;
+    Blend blend{.leakage = {i == 0 ? first_leakage : second_leakage, rodded_leakage},
+                .slope = i == 0 ? no_slope : second_slope};
+    if (i == 0 && j == 0) {
+        blend.rodded_share = std::array{0.0, 0.0, 15.0 / 25.0, 1.0}.at(k);
+    }
+    return blend;
+}
+
+// The five corrected cross sections and κΣ_f of both groups.
+std::array<double, 7> values_of(const NodeCrossSections& xs) {
+    return {xs.absorption_per_cm[0],     xs.absorption_per_cm[1], xs.down_scatter_per_cm,
+            xs.nu_fission_per_cm[0],     xs.nu_fission_per_cm[1], xs.kappa_fission_j_per_cm[0],
+            xs.kappa_fission_j_per_cm[1]};
+}
+
+// The rise over the mean of the straight line fitted to the parts of an assembly by least squares.
+double fitted_rise(const std::vector<double>& centre, const std::vector<double>& flux) {
+    double sxx = 0.0;
+    double sxy = 0.0;
+    double sum = 0.0;
+    for (std::size_t n = 0; n < centre.size(); ++n) {
+        sxx += centre[n] * centre[n];
+        sxy += centre[n] * flux[n];
+        sum += flux[n];
+    }
+    return (sxy / sxx) / (sum / static_cast<double>(flux.size()));
+}
+
+// (7.6) worked out from the returned solve flux alone: the leakage from the currents of the final
+// coarse-mesh system rather than from the balance, the rise from a fitted line, the coefficients
+// and rodded shares from the tables above.
+void expect_equation_holds(std::size_t parts) {
+    const Problem problem = corrected_core(parts);
     const couple::StatedSteadyState result = solve(problem);
-    const CrossSectionField lattice =
-        evaluate_cross_sections(problem, problem.input.operating_state.node_states);
-    const NodalMesh mesh(problem.input.reactor);
+    Problem plain = problem;
+    plain.input.solver_options.neighbour_correction = false;
+    const std::vector<NodeState>& states = problem.input.operating_state.node_states;
+    // The lattice data of the unrodded and of the fully rodded core.
+    plain.input.control_signals.rod_bank_position = {90.0};
+    const std::vector<NodeCrossSections> out = evaluate_cross_sections(plain, states).nodes;
+    plain.input.control_signals.rod_bank_position = {0.0};
+    const std::vector<NodeCrossSections> in = evaluate_cross_sections(plain, states).nodes;
+
+    const ReactorDescription& reactor = problem.input.reactor;
+    const NodalMesh mesh(reactor);
+    const ReactorDescription& fine = mesh.solve();
     std::vector<NodeCrossSections> storage;
     const auto solve_nodes = mesh.expand(result.cross_sections.nodes, storage);
-    CmfdCoupling coupling = make_cmfd_coupling(mesh.solve(), solve_nodes);
+    CmfdCoupling coupling = make_cmfd_coupling(fine, solve_nodes);
     coupling.d_hat = result.steady.coupling_corrections;
     const CmfdSystem system =
-        assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, Parallelism::serial());
+        assemble_cmfd_system(fine, coupling, solve_nodes, Parallelism::serial());
     const std::vector<double>& flux = result.steady.nodal_flux;
     const Eigen::VectorXd loss =
         system.migration *
         Eigen::Map<const Eigen::VectorXd>(flux.data(), static_cast<Eigen::Index>(flux.size()));
-    // Leakage of a solve node: its rows of Mφ (per unit volume) less removal and down-scatter.
-    std::vector<double> removal(flux.size());
-    for (std::size_t n = 0; n < solve_nodes.size(); ++n) {
-        const NodeCrossSections& xs = solve_nodes[n];
-        removal[2 * n] = xs.removal_per_cm[0] * flux[2 * n];
-        removal[(2 * n) + 1] =
-            ((xs.removal_per_cm[1] * flux[(2 * n) + 1]) - (xs.down_scatter_per_cm * flux[2 * n]));
-    }
-    double largest_leakage = 0.0;
+
     double largest_change = 0.0;
-    std::vector<std::array<double, 2>> leakage(lattice.nodes.size());
-    for (std::size_t g = 0; g < 2; ++g) {
-        std::vector<double> net(solve_nodes.size());
-        for (std::size_t n = 0; n < net.size(); ++n) {
-            const std::size_t row = (2 * n) + g;
-            net[n] =
-                volume_of(mesh.solve(), n) * (loss(static_cast<Eigen::Index>(row)) - removal[row]);
-        }
-        const std::vector<double> coarse = mesh.sum_parts(std::move(net));
-        for (std::size_t m = 0; m < coarse.size(); ++m) {
-            leakage[m][g] =
-                coarse[m] / (volume_of(problem.input.reactor, m) * result.steady.flux[(2 * m) + g]);
-        }
-    }
-    const std::vector<NodalMesh::FluxRise> rise = mesh.flux_rise(flux, result.steady.flux);
-    for (std::size_t m = 0; m < lattice.nodes.size(); ++m) {
-        const NodeCrossSections& before = lattice.nodes[m];
-        const NodeCrossSections& after = result.cross_sections.nodes[m];
-        if (!before.neighbour) {
-            EXPECT_EQ(after.absorption_per_cm, before.absorption_per_cm);
+    for (std::size_t m = 0; m < reactor.node_count(); ++m) {
+        const std::size_t position = reactor.node_positions[m];
+        if (position % 3 == 2) {
+            EXPECT_EQ(values_of(result.cross_sections.nodes[m]), values_of(out[m]));
             continue;
         }
-        const Table values{before.absorption_per_cm[0], after.absorption_per_cm[0],
-                           before.absorption_per_cm[1], after.absorption_per_cm[1],
-                           before.down_scatter_per_cm,  after.down_scatter_per_cm,
-                           before.nu_fission_per_cm[0], after.nu_fission_per_cm[0],
-                           before.nu_fission_per_cm[1], after.nu_fission_per_cm[1]};
-        for (std::size_t x = 0; x < corrected_count; ++x) {
-            const std::size_t group = (x == 1 || x == 4) ? 1 : 0;
-            double expected = values[2 * x];
-            for (std::size_t c = 0; c < 2; ++c) {
-                expected += (before.neighbour->per_leakage[x][c] * leakage[m][c]) +
-                            (before.neighbour->per_flux_slope[x][c] * rise[m][c][group]);
+        // The parts of the assembly in this layer.
+        std::array<std::array<double, 2>, 2> rise{}; // [direction][group]
+        std::array<double, 2> leakage{};
+        std::array<double, 2> total{};
+        std::array<std::vector<double>, 2> centre;
+        std::array<std::vector<double>, 2> part_flux;
+        for (std::size_t n = 0; n < fine.node_count(); ++n) {
+            const std::size_t at = fine.node_positions[n];
+            const std::size_t x = at % fine.nx();
+            const std::size_t y = (at / fine.nx()) % fine.ny();
+            const std::size_t z = at / (fine.nx() * fine.ny());
+            if ((((z * 2) + (y / parts)) * 3) + (x / parts) != position) {
+                continue;
             }
-            EXPECT_NEAR(values[(2 * x) + 1], expected, 1.0e-8 * expected) << m << ", " << x;
-            largest_change =
-                std::max(largest_change, relative_change(values[(2 * x) + 1], values[2 * x]));
+            const auto within = [parts](std::size_t index) {
+                return ((static_cast<double>(index % parts) + 0.5) / static_cast<double>(parts)) -
+                       0.5;
+            };
+            centre[0].push_back(within(x));
+            centre[1].push_back(within(y));
+            const NodeCrossSections& xs = solve_nodes[n];
+            const double fast = flux[2 * n];
+            const double thermal = flux[(2 * n) + 1];
+            leakage[0] += loss(static_cast<Eigen::Index>(2 * n)) - (xs.removal_per_cm[0] * fast);
+            leakage[1] += loss(static_cast<Eigen::Index>((2 * n) + 1)) -
+                          (xs.removal_per_cm[1] * thermal) + (xs.down_scatter_per_cm * fast);
+            total[0] += fast;
+            total[1] += thermal;
+            part_flux[0].push_back(fast);
+            part_flux[1].push_back(thermal);
         }
-        largest_leakage = std::max(largest_leakage, std::abs(leakage[m][0]));
-        EXPECT_NEAR(after.removal_per_cm[0], after.absorption_per_cm[0] + after.down_scatter_per_cm,
-                    1.0e-15);
-        EXPECT_NEAR(after.kappa_fission_j_per_cm[1] / before.kappa_fission_j_per_cm[1],
-                    after.nu_fission_per_cm[1] / before.nu_fission_per_cm[1], 1.0e-14);
+        ASSERT_EQ(centre[0].size(), parts * parts);
+        for (std::size_t g = 0; g < 2; ++g) {
+            leakage[g] /= total[g];
+            for (std::size_t u = 0; u < 2; ++u) {
+                rise[u][g] = fitted_rise(centre[u], part_flux[g]);
+            }
+        }
+        const Blend blend = blend_at(position);
+        const std::array<double, 7> unrodded = values_of(out[m]);
+        const std::array<double, 7> rodded = values_of(in[m]);
+        const std::array<double, 7> found = values_of(result.cross_sections.nodes[m]);
+        for (std::size_t x = 0; x < found.size(); ++x) {
+            const std::size_t row = x < 5 ? x : x - 2; // κΣ_f as νΣ_f
+            const std::size_t group = (row == 1 || row == 4) ? 1 : 0;
+            const auto bracket = [&](const Table& a, const Table& c) {
+                return 1.0 + (a.at(2 * row) * leakage[0]) + (a.at((2 * row) + 1) * leakage[1]) +
+                       (c.at(2 * row) * rise[0][group]) + (c.at((2 * row) + 1) * rise[1][group]);
+            };
+            const double expected =
+                ((1.0 - blend.rodded_share) * unrodded.at(x) *
+                 bracket(blend.leakage[0], blend.slope)) +
+                (blend.rodded_share * rodded.at(x) * bracket(blend.leakage[1], no_slope));
+            EXPECT_NEAR(found.at(x), expected, 1.0e-8 * expected) << m << ", " << x;
+            const double lattice =
+                ((1.0 - blend.rodded_share) * unrodded.at(x)) + (blend.rodded_share * rodded.at(x));
+            largest_change = std::max(largest_change, relative_change(found.at(x), lattice));
+        }
     }
-    std::cout << "largest fast leakage over flux " << largest_leakage
-              << " per cm, largest change of a cross section " << largest_change << "\n";
+    std::cout << parts << " parts: largest change of a cross section " << largest_change << "\n";
     EXPECT_GT(largest_change, 0.01);
+}
+
+TEST(NeighbourCorrection, TheReturnedStateSatisfiesItsEquation) {
+    expect_equation_holds(2);
+    expect_equation_holds(3);
+}
+
+// The search finds one boron and one core from any start, also from the end of its range, where the
+// uncorrected core would need more boron than the library has and the corrected one does not.
+TEST(NeighbourCorrection, TheBoronSearchDoesNotDependOnTheStart) {
+    Problem problem = corrected_core();
+    problem.input.critical_boron.tolerance_ppm = 1.0e-6;
+    const auto with_boron = [](Problem at, double boron) {
+        for (NodeState& state : at.input.operating_state.node_states) {
+            state.boron_ppm = boron;
+        }
+        return at;
+    };
+    const Problem at_end = with_boron(problem, boron_high_ppm);
+    const double corrected = solve(at_end).steady.k_eff;
+    Problem plain = at_end;
+    plain.input.solver_options.neighbour_correction = false;
+    const CrossSectionField field =
+        evaluate_cross_sections(plain, plain.input.operating_state.node_states);
+    const double uncorrected =
+        solve_steady_state(plain.input.reactor, field.nodes, plain.input.solver_options,
+                           thermal_power_w, Parallelism::serial())
+            .k_eff;
+    ASSERT_GT(uncorrected, corrected + 1.0e-3);
+    problem.input.critical_boron.search = true;
+    problem.input.critical_boron.target_eigenvalue = 0.5 * (corrected + uncorrected);
+    const couple::StatedSteadyState from_end = solve(with_boron(problem, boron_high_ppm));
+    const couple::StatedSteadyState from_middle = solve(with_boron(problem, 1000.0));
+    if (!from_end.search || !from_middle.search) {
+        FAIL() << "a search has no result";
+    }
+    EXPECT_FALSE(from_end.search->stopped_at_range_end);
+    EXPECT_LT(from_end.search->boron_ppm, boron_high_ppm - 1.0);
+    EXPECT_NEAR(from_end.search->boron_ppm, from_middle.search->boron_ppm, 1.0e-4);
+    EXPECT_LE(largest_power_difference(from_end.steady, from_middle.steady), 1.0e-7);
+
+    // With loose tests, which hold at the first update, where the correction has hardly acted: the
+    // search must wait for it at the range end.
+    Problem loose = with_boron(problem, boron_high_ppm);
+    loose.input.solver_options.eigenvalue_tolerance = 1.0e-3;
+    loose.input.solver_options.fission_source_l2_tolerance = 1.0;
+    loose.input.solver_options.fission_source_linf_tolerance = 1.0;
+    loose.input.solver_options.neighbour_correction_tolerance = 1.0e-5;
+    const couple::StatedSteadyState waited = solve(loose);
+    EXPECT_FALSE(waited.steady.convergence.boron_range_end_stop);
+}
+
+// A state that would leave a cross section negative is not taken, and the solve is not converged.
+TEST(NeighbourCorrection, ANegativeCrossSectionIsRefused) {
+    Problem problem = corrected_core();
+    Table strong{};
+    strong[0] = -5000.0;
+    add_table(problem.library.composition_sets[1], Quantity::leakage_coefficient, strong);
+    problem.input.solver_options.outer_iteration_limit = 60;
+    const couple::StatedSteadyState result =
+        couple::solve_stated_with_updates(problem, Parallelism::serial());
+    EXPECT_FALSE(result.steady.convergence.converged);
+    EXPECT_GT(result.steady.convergence.neighbour_update.skipped_nodes, 0);
+    for (const NodeCrossSections& node : result.cross_sections.nodes) {
+        EXPECT_GT(node.absorption_per_cm[0], 0.0);
+    }
 }
 
 // Like among like: no leakage and an even flux, so the coefficients have nothing to act on.
@@ -198,7 +329,7 @@ TEST(NeighbourCorrection, TheResultDoesNotDependOnTheUpdatePeriod) {
     }
 }
 
-// The null transient keeps the corrected steady state, and the boron search meets the correction.
+// The null transient keeps the corrected steady state.
 TEST(NeighbourCorrection, ANullTransientHoldsTheCorrectedCore) {
     Problem problem = corrected_core();
     const couple::StatedSteadyState start = solve(problem);

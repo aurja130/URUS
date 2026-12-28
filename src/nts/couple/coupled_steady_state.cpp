@@ -14,6 +14,7 @@
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/node_response.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/neighbour_correction.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -90,6 +91,13 @@ PoisonUpdateRecord scaled_poison_update(const Problem& problem,
     PoisonDensities discarded = poisons;
     return equilibrium_poison_update(cross_sections, absolute_flux, *problem.library.decay_chains,
                                      discarded);
+}
+
+// Sets the boron of every state in `states` to `boron_ppm`, in place.
+void set_boron(std::span<NodeState> states, double boron_ppm) {
+    for (NodeState& state : states) {
+        state.boron_ppm = boron_ppm;
+    }
 }
 
 // TM §6.3: the range-end stop of the boron search, its pass, boron step and, with equilibrium,
@@ -199,8 +207,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     const CmfdSystem initial_system =
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
-    // TM §7.6: every node starts as one among its like; empty without the correction.
-    std::vector<NeighbourState> neighbours(options.neighbour_correction ? reactor.node_count() : 0);
+    NeighbourCorrection neighbours(options, reactor.node_count());
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
@@ -249,13 +256,17 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         const CoupledPassRecord pass =
             pass_record(thermal.node_states, next->node_states, field_tolerance);
         update.coupled_pass = pass;
+        // TM §7.6, before the boron step: a search must not stop at a range end for a k that the
+        // correction is still moving.
+        update.neighbour_update = neighbours.propose(mesh, cross_sections.nodes, flux, k_eff);
         // TM §6.3, §18.2 step 3 item 5: the boron step follows the thermal hydraulics. It reads
         // only k_eff and the tests, so it is taken before the poison update (TM §10.2) of the same
         // point, whose result it does not see; a range-end stop then keeps the densities with the
         // rest of the previous state.
         std::optional<BoronStepOutcome> outcome;
         if (search.has_value()) {
-            outcome = search->step(k_eff, tests_held, pass.fields_converged);
+            outcome =
+                search->step(k_eff, tests_held, pass.fields_converged && neighbours.settled());
             update.boron_step = outcome->record;
         }
         const bool range_end_stop = outcome.has_value() && outcome->range_end_stop;
@@ -277,22 +288,17 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
             update.stop = true;
             return update;
         }
-        if (options.neighbour_correction) {
-            update.neighbour_update =
-                update_neighbour_states(mesh, cross_sections.nodes, flux, k_eff, neighbours);
-        }
+        neighbours.accept();
         // The boron of every node state is the search's, before the cross sections. The field
         // changes above do not see the boron.
         if (search.has_value()) {
-            for (NodeState& state : next->node_states) {
-                state.boron_ppm = search->boron_ppm();
-            }
+            set_boron(next->node_states, search->boron_ppm());
         }
         thermal = std::move(*next);
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
         cross_sections = evaluate_cross_sections(problem, thermal.node_states);
-        apply_neighbour_correction(cross_sections.nodes, neighbours);
+        neighbours.apply(cross_sections.nodes);
         if (poisons.has_value()) {
             apply_poison_absorption(cross_sections.nodes, *poisons);
         }
@@ -313,7 +319,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     }
     SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w,
                                              initial_system, std::move(eigen), parallelism);
-    steady.neighbour_states = std::move(neighbours);
+    steady.neighbour_states = neighbours.states();
     std::optional<CriticalBoronResult> boron_search;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

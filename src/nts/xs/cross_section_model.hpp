@@ -32,17 +32,20 @@ struct PoisonData {
     std::optional<std::array<double, 3>> fission_yield;               // γ_I, γ_Xe, γ_Pm
 };
 
-// g(x) of TM Eq. (7.6): the energy group whose flux each corrected cross section multiplies.
-inline constexpr std::array<std::size_t, corrected_count> corrected_group{0, 1, 0, 0, 1};
+// The rows of the neighbour correction's data: the corrected cross sections in the order of the
+// library's coefficients, then κΣ_f1, κΣ_f2, Σ_f1 and Σ_f2, which take the coefficients of νΣ_fg.
+inline constexpr std::size_t neighbour_rows = corrected_count + (2 * energy_group_count);
+// g(x) of TM Eq. (7.6): the energy group whose flux each of them multiplies.
+inline constexpr std::array<std::size_t, neighbour_rows> corrected_group{0, 1, 0, 0, 1, 0, 1, 0, 1};
 
-// The data of the neighbour correction of one node (TM Eq. (7.6)), before it is applied; the order
-// of the cross sections is that of the library's coefficients.
+// The data of the neighbour correction of one node (TM Eq. (7.6)), before it is applied; per row in
+// the unit of its cross section.
 struct NeighbourData {
-    std::array<double, corrected_count> lattice_per_cm{}; // x^lat
+    std::array<double, corrected_count> lattice_per_cm{}; // x^lat of the corrected cross sections
     // x^lat a_{x,g}: the change of x per ℓ_g.
-    std::array<std::array<double, energy_group_count>, corrected_count> per_leakage{};
-    // x^lat c_{x,u}: the change of x per s_{u,g(x)}, in cm^-1.
-    std::array<std::array<double, 2>, corrected_count> per_flux_slope{};
+    std::array<std::array<double, energy_group_count>, neighbour_rows> per_leakage{};
+    // x^lat c_{x,u}: the change of x per s_{u,g(x)}.
+    std::array<std::array<double, 2>, neighbour_rows> per_flux_slope{};
 };
 
 // The macroscopic data of one node. Group index 0 is fast. Units are cm, s and J.

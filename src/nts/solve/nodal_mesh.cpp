@@ -9,6 +9,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>

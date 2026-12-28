@@ -267,7 +267,7 @@ nodal mesh (problem input contract §3):
 | `xenon_density_change` | float64 | `1` | max over fissile nodes of \|ΔN_Xe\| / N_Xe,new at the last poison update, nodes with N_Xe,new = 0 left out; +∞ when no update was done; reported, not tested (TM §10.2); present as `poison_updates` |
 | `neighbour_correction_updates` | integer | — | updates of the neighbour correction done (TM §7.6); present exactly when `neighbour_correction` is 1 |
 | `neighbour_correction_change` | float64 | `1` | the largest change of a bracket of TM Eq. (7.6) in the last update; +∞ when none was done; tested against `neighbour_correction_tolerance`; present as `neighbour_correction_updates` |
-| `neighbour_correction_skipped_nodes` | integer | — | nodes that kept their values at the last update because a flux entry was not positive and finite; a solve with any is not converged; present as `neighbour_correction_updates` |
+| `neighbour_correction_skipped_nodes` | integer | — | nodes that kept their values at the last update because a flux entry was not positive and finite or a corrected cross section would not have been positive; a solve with any is not converged; present as `neighbour_correction_updates` |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so

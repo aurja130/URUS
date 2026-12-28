@@ -1215,7 +1215,8 @@ the proportion of $\nu\Sigma_{fg}$; diffusion coefficients, discontinuity factor
   the corrected data themselves: with one, the centre of BEAVRS moves by 2 % (milestone 2 plan §3 2.8).
 - **A rodded node** mixes the corrected data: each composition with its own coefficients and the node's $\ell$, $s$, weighted as in (8.2).
 - **Iteration.** $\ell$ and $s$ start at 0 and are renewed at every nodal-update point, before the poisons, $\ell\leftarrow\ell+\omega(\ell_\text{new}-\ell)$ with ω = 0.6 [OURS]. A node whose flux is
-  not positive and finite keeps its values. The solve converges only when the largest change of a bracket of (7.6) is within the setting's tolerance.
+  not positive and finite, or whose new values would leave a cross section that is not positive, keeps its values and is counted as skipped. The solve converges only when the largest change of a bracket of (7.6) is within the setting's tolerance and no node was skipped;
+  the critical boron search stops at a range end (§6.3) only then too, since k still moves with the correction before.
 - **In time** (§11) $\ell$ and $s$ keep the values of the steady state [OURS, until 3.6]: the null transient stays exact, the correction follows the state through $x^\text{lat}$ but not a leakage that
   changes.
 
