@@ -21,7 +21,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -428,7 +427,7 @@ TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
 }
 
 TEST_F(CoupledTransient, TheThreadCountDoesNotChangeTheResult) {
-    const Case& from = case_of("second_core_verification");
+    const Case& from = case_of("verification_core");
     const Problem problem = boron_ramp(from, 0.2);
     const kinetics::Transient one = run(problem, from, 1);
     for (const std::size_t threads : {2U, 4U, 8U}) {
@@ -460,7 +459,7 @@ TEST_F(CoupledTransient, AScramLeavesTheDecayHeat) {
     EXPECT_LT(end.power_w / start_w, 1.0e-3);
     // The fission after the start adds to the slow groups: more than `left`, by little.
     EXPECT_GT(thermal_of(end).thermal_power_w / start_w, left);
-    EXPECT_LT(thermal_of(end).thermal_power_w / start_w, 1.05 * left + 1.0e-3);
+    EXPECT_LT(thermal_of(end).thermal_power_w / start_w, (1.05 * left) + 1.0e-3);
     EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
 
     // Without decay heat the thermal power is the fission power.

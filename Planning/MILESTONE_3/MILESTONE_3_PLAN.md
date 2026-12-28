@@ -269,6 +269,21 @@ Null transient, 1,000 steps of 0.05 s: core power within 9e-13. Boron +20 ppm in
 | 0.5 | −0.827 % | 5.6, 7 | 0.66 s |
 
 First order in the step. With steps of 0.1 s the pass tolerances 1e-3, 1e-4 and 1e-8 differ from 1e-6 by 1.4e-4, 8.7e-6 and 2.6e-8 in power, with 2.0, 2.9 and 7.2 passes: 1e-4 is the default.
+**Built 2026-12-28 on `milestone-3.6`.** All with invented decay-heat groups on the two small cores; steady states and steps converged to 1e-9 or tighter.
+
+| Row | Limit | Found |
+|---|---|---|
+| Null transient, 1,000 steps | 1e-9 | node power 6e-14 and 1e-11; T_D and ρ_m 6e-12 and 2e-11 (verification core, second core) |
+| Order in the step, 0.1 to 0.003 s | 1 ± 0.2, last two | rods 1.02, 1.01; boron 1.05, 1.02 |
+| Energy of each step, and over the run | 1e-9 | 6e-14, 2e-14; on BEAVRS 5e-10 with the rods' default tolerance |
+| PARCS sequence against the converged one | order 1 | 1.005; −0.11 % at steps of 0.1 s |
+| Repeated step; 1 to 8 threads | bit-identical | bit-identical |
+| Scram, power at 1,000 s | decay heat alone | 0.009991 of the start's power, 0.009991 from the closed form |
+| Without feedback, three transients of the second core | bit-identical | bit-identical with `187bce9` |
+
+The order is seen only with nodal updates in every step (`nodal_update_threshold` 0): with the default threshold the steps that update change with the step size, which moves the power by about 1e-4.
+Found while it was built: the decay-heat groups store so much energy that a difference of totals loses a step's change to round-off, now summed from the changes; the nodal updates of all but the last pass were not counted, so their
+reactivity stood in the remainder (46 pcm of 25 total on the second core, now 0.09).
 **Cost.** The channels no longer need measures before the build: a step costs less than a second. Starting the flow split from the last pass's flows stays open for a measurement.
 **Acceptance.** §5 rows: coupled null transient, step refinement, energy, PARCS sequence, repeated step; without feedback every transient of 3.1 to 3.3 bit-identical; the second core with a rod withdrawal
 and a boron ramp; a scram from power with decay heat to 1,000 s; a library without decay-heat data runs with it off, and both the output and the terminal say so.

@@ -886,6 +886,7 @@ void write_transient_fields(const H5::Group& group, const ReactorDescription& re
         std::vector<double> values;
         for (const kinetics::TransientFields& frame : fields) {
             std::vector<double> of_node;
+            of_node.reserve(frame.node_states.size());
             for (const NodeState& state : frame.node_states) {
                 of_node.push_back(state.*member);
             }

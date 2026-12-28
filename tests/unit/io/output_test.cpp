@@ -2069,8 +2069,9 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
                                                      .energy_defect = 7.0,
                                                      .doppler_temperature_k = 8.0,
                                                      .fuel_centre_temperature_k = 9.0};
-    last_level.edits->reactivity.doppler = -1.0e-3;
-    last_level.edits->reactivity.moderator = -2.0e-3;
+    nts::kinetics::Reactivity& reactivity = last_level.edits.emplace().reactivity;
+    reactivity.doppler = -1.0e-3;
+    reactivity.moderator = -2.0e-3;
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 1.0,
                                        .power_w = std::vector<double>(reactor.node_count(), 1.0),
