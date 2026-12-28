@@ -1280,8 +1280,8 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | The same at 0 ppm, 2,000 ppm, cold, hot (not fitted) | 0.78 to 0.90 % | 0.14, 0.14, 0.16, 0.13 % | 0.10, 0.13, 0.09, 0.10 % |
       | Unrodded nodes beside rodded ones (not fitted) | 0.4 to 1.3 % | 0.13 to 0.27 % | — |
       | Rodded nodes (fitted) | up to 9.5 % | 0.42 % | 0.33 % Ag-In-Cd, 0.30 % B4C |
-      | A whole fuel left out of the fit, unrodded | up to 1.0 % | up to 0.33 % | — |
-      | A whole fuel left out of the fit, rodded | up to 9.5 % (Σ12), 2.1 % (νΣf1), 4.0 % (Σa1) | up to 1.25, 0.74, 0.56 % | — |
+      | A whole fuel left out of the fit, unrodded (largest node) | up to 2.1 % | up to 0.33 % | — |
+      | A whole fuel left out of the fit, rodded (largest node) | up to 9.5 % (Σ12), 2.1 % (νΣf1), 4.0 % (Σa1) | up to 1.25, 0.74, 0.56 % | — |
 
       - *What the data cover.* The 27 unrodded nodes are nine settings, the rest copies by symmetry; |L/φ| up to about 3e-3 per cm. The nine rodded nodes are three fuels, each with nearly one leakage:
         L1/φ1 from −4.6e-3 to −10.8e-3, L2/φ2 from −1.0e-3 to −4.1e-3 per cm, beyond which the form is extrapolated. The first test left out one node, not its fuel, and hid that νΣf1 with both slopes misses
@@ -1292,6 +1292,10 @@ result of DM1.6 or DM2; every run is a code-path exercise.
         predict +1.26 and +2.31 %. Σa1 +0.60 and +1.34 % against +0.68 and +1.49 %; Σ12 −0.51 and −0.05 % against −0.42 and −0.36 %, its largest miss 0.31 %; νΣf1 0.00 and +0.17 % against −0.01 and +0.05 %.
       - Not covered: burnt fuel, and leakage along the core's axis, which these radial models do not have.
       - Open: the reflector-face factor, from the quarter cores (R1).
+    - **Reflector-face factor, first of four quarter cores, 2026-12-28** (`build/interim/quarteredge.py`, unreviewed; C31, cold, k 1.18929 ± 0.00005). The factor the engine's node solution needs, over the
+      library's: mean over the 16 fuel faces at the edge 1.036 fast, 1.081 thermal, against 1.035 and 1.074 chosen before after seeing BEAVRS. It depends on the place: 1.002 to 1.031 and 1.041 to 1.057 on straight
+      faces and in inward corners, 1.070 and 1.135, 1.114 and 1.218 on the two faces that end at an outward corner. Faces between fuel assemblies: 1.000 ± 0.004 and ± 0.005. The rule (one mean, or one by place) is chosen
+      from all four cores before any BEAVRS run is made with it.
     - **Contract of the correction, first part, frozen 2026-12-28.** TM §7.6 (7.6), departure D7; library contract §3.3 (two optional quantities); problem input §8 (on when the library holds the
       data, needs two nodes per assembly side); output §6 (its change is tested for convergence). The coefficients are written for all states alike; a rodded composition carries the rodded pair. Leakage
       along the axis counts like any other, though the models behind the coefficients leak sideways only [INFERENCE: the effect is one of the neutrons' spectrum, not of direction; DM2 will show it].
@@ -1304,6 +1308,7 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       not depend on the update period, on the start of a boron search (also from an end of its range) or of a coupled solve. Full power with xenon and boron search on the interim library: two starts agree within
       1e-7 in every node's power and 3e-5 ppm; 84 outer iterations instead of 74. The prototype's core is a one-off check, not a committed test (`build/interim/protoengine.py`): every printed digit equal, +79 pcm, centre −7.14 %,
       rms 3.29 % with the library's factors at the reflector; −13 pcm, −2.24 %, 0.99 % with 1.035 and 1.074.
+      Approved on `0b640a5` and submodule `4777b32`. **For the Captain's word:** the test in place of the script, and the prototype's core as a one-off check.
       Two reviewers on `e708367` did not approve: acceptance not covered by tests, a boron search that could stop at a range end before the correction had acted, a rodded coefficient that did not carry over; all corrected.
       The reflector library is rewritten: `reflector-final` links the 1,726 runs that passed and the two repeats with 240 warm-up batches, not the two that failed; the file names the repeats.
     - **New OpenMC runs, approved by the Captain 2026-12-28.** Radial slices, ENDF/B-VII.1. Reference state: 600 K, 550 K, 0.8 g/cm³, 975 ppm.
