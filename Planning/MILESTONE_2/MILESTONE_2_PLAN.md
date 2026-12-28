@@ -1231,6 +1231,29 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       at hand, before any engine code or new OpenMC run.
     - Limit of the self-test: the factors tallied in place also absorb the error of diffusion theory. It shows that two-group nodal diffusion with the right data
       returns the run, not that diffusion alone would; cause 2 may hold part of that error.
+  - **Option A tested on the runs at hand, 2026-12-28** (`build/interim/parta.py`, `tlshape.py`, `parta2.py`, `parta3.py`, `parta4.py`, unreviewed). Same reference (the
+    eight full-core runs), one state, rods out, radial slice. Leakage from the engine's own solution; reflector nodes as tallied in place (library ones move the
+    centre by 0.2 %). The runs in the table converged (eigenvalue 1e-8, fission source 1e-7, leakage 1e-7 per cm).
+
+    | Data | 1 × 1: k, centre, rms | 2 × 2: k, centre, rms |
+    |---|---|---|
+    | Library | +278 pcm, −19.4 %, 10.0 % | +234 pcm, −17.5 %, 9.0 % |
+    | Leakage term | +205 pcm, −13.2 %, 6.6 % | not converged |
+    | And absorber term | +105 pcm, −8.5 %, 4.1 % | +79 pcm, −7.1 %, 3.3 % |
+    | And reflector-face factors from the reflector models | +19 pcm, −4.0 %, 1.8 % | **−13 pcm, −2.2 %, 1.0 %** |
+    | Instead each reflector-face factor as tallied in this core | +13 pcm, −3.6 %, 1.6 % | −23 pcm, −1.7 %, 0.8 % |
+
+    - *Absorber term.* Nothing fitted: the change of a cross section is (1 − Σ of C31 / Σ of the assembly) × the distance of the absorbers' centroid from the assembly's
+      centre × the relative flux slope of the group; centroids 0.273 (C31-06) and 0.090 per axis (C31-15) of the assembly's width. Misfit of Σa2 from +1.13 to +1.21 %
+      down to −0.14 % (C31-06), +0.52 to +0.04 % (C31-15); of Σ12 −0.85 to −0.36 %, −0.50 to −0.30 %. The slope came from the run at 1 × 1 and from the engine at 2 × 2.
+    - *Reflector faces.* One factor over the library's on every fuel face to the reflector, 1.035 fast and 1.074 thermal: the mean at the outer faces beside the corner in the
+      two corner models. **Chosen after seeing the core's result:** the straight-face models give 0.990 and 1.024, and using those on assemblies with one such face leaves −5.1 %
+      and 2.4 % at 2 × 2. In the core the factor runs from 1.006 to 1.119 fast and 1.046 to 1.219 thermal with the place on the stepped edge. Flat or
+      extrapolated transverse leakage in the edge nodes makes that spread larger, so the quadratic form stays.
+    - *Mesh.* 2 × 2 is worth about 2 % at the centre, 4 × 4 only 0.2 % more. Corrected data need the 2 × 2 mesh.
+    - Still to show: other states (rods in, boron, density, burnup) and another loading, a reflector model with a stepped edge to settle the face factor without this core, review.
+    - **Open, engine:** two of these problems stopped at the limit of 1,000 outer iterations with the eigenvalue settled to 9e-10 and the fission source not below 1e-7
+      (leakage term at 2 × 2, round 9; straight-face factors at 1 × 1, round 3). Cause unknown; to be found before the correction is built, since it changes data between solves.
   - **Nodes per assembly in the engine, 2026-12-27.** Built (`c0d47ad`, `e1810b9`), reviewed: approved without
     blockers, five notes, all corrected (counts in the output contract, DBC rows, missing tests, the poison
     rule in TM §10.2, a needless copy). With one node per assembly six BEAVRS cases (hot zero power, hot full
