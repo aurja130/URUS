@@ -147,7 +147,7 @@ scope item 6 (boron axis, xenon data, reflectors, rodded compositions) and the D
 references before close."
 
 **State.** Started 2026-12-01; milestone 2 plan approved 2026-12-01 (`MILESTONE_2/MILESTONE_2_PLAN.md`,
-sub-milestones 2.1–2.8). **Done 2026-12-29** (gate results in `CURRENT_PROJECT_STATE.md` §3; BEAVRS results in the plan, 2.8); DM1's Zenodo record stays open.
+sub-milestones 2.1–2.8). **Done 2026-12-29** (gate results in `CURRENT_PROJECT_STATE.md` §3; BEAVRS results in the plan, 2.8); DM1's Zenodo record moved to DM3 (the Captain, 2026-12-29).
 
 ### Milestone 3 · Kinetics
 
@@ -377,7 +377,7 @@ and is not repeated in the tables.
 | Run | Machine time for the development library (17,280 runs at 1e6 active histories) | Scope 3 |
 | Run | Machine time for the pilot | Scope 3 |
 | Run | Machine time for the production runs and the reflector models | Scope 4 |
-| Obtain | A Zenodo record of the DM1 statepoints and the 72 present statepoints, its DOI recorded | Close |
+| Obtain | A Zenodo record of the DM1 statepoints and the 72 present statepoints, its DOI recorded | Close of DM3 (moved 2026-12-29; was close of DM1) |
 
 ### 5.3 DM2
 
@@ -488,3 +488,4 @@ each one is due.
 | 2026-12-25 | The Captain defers P11 with its early step until the core simulator is finished (milestone 5); the milestone 2 depletion runs stay at about 30 EFPD. |
 | 2026-12-26 | The Captain agrees that DM1 and milestone 2 close on the present runs with corrected data, without the long rerun, and that milestone 3 does not wait for it. DM3, the second production library, recorded as a scope proposal (§4, P12). |
 | 2026-12-27 | The Captain decides P7 (yes) and that milestone 3 starts beside the open sub-milestone 2.8, which stays open; the engine is validated on ENDF/B-VII.1 before any newer nuclear data (P13). The [milestone 3 plan](MILESTONE_3/MILESTONE_3_PLAN.md) drafted. |
+| 2026-12-29 | Milestones 2 and 3 closed. The Captain: the Zenodo record waits for the second production library, DM3, so DM1 is done without it. The known weaknesses go to `CLEANUP_LIST.md`, to be worked through when the main engine is mostly done; results of other codes and the basis of the limits to `CODE_COMPARISONS.md`. |

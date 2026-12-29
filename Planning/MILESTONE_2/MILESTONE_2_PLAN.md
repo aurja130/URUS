@@ -1542,7 +1542,7 @@ worths are at 975 ppm, and their total is our sum of its table.
 Power defect, reported: moderator 248, Doppler 918, xenon 2858, samarium 565 pcm. *Known limits of the evidence:*
 (1) the bank-worth rule was changed after the result at 975 ppm was known; at 975 ppm, A misses by −146 and SE by
 −114 pcm and the count is 16 of 18. (2) The neighbour correction and the reflector-face factors were developed with
-the rods-out core of DM2 in view, so that core is no independent test; the two exam cores are, in a radial slice at one state. (3) Partial
+both cores of DM2 in view (corrected 2026-12-29; was: the rods-out core only), so neither is an independent test; the two exam cores are, in a radial slice at one state, and only the other loading for the reflector-face factors. (3) Partial
 insertions carry the uncorrected cusping error (Proposal 3). (4) The beginning of the cycle only. (5) The full-core
 reference misses its own statistics target, as above; its σ widens the limits. (6) The full-core cases are at one uniform
 state, without spacer grids.
@@ -1757,6 +1757,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-25 | The second-core xenon consistency test, a full-core solve at the verification tolerances, gets the `physics` label it lacked since 2.7: it took 558 s of the 749 s of `dev-gcc` in the local CI and up to 725 s under the sanitizers. |
 | 2026-12-28 | §5, DM2 node references: the limits frozen by the Captain for the exam before any exam result, k 150 pcm, assembly power rms 2 % and largest 5 %, each widened by 2σ; taken for the DM2 cases as well on 2026-12-29 (proposed until then: 300 pcm). |
 | 2026-12-29 | §5, bank worths: each at the mean of the critical borons before and after the bank, no longer at 975 ppm; decided by the Captain after the result at 975 ppm (16 of 18 rows) was known; tolerances unchanged. The statistics of the full-core reference (σ 0.49 and 0.51 %, target 0.30 %) accepted by her the same day. 2.8 closes with DM1 open on its Zenodo record only. |
+| 2026-12-29 | VERA (OSTI 1658018) also takes each bank's worth at one boron, interpolated along the insertion where the plant gives none: support for the falling boron, found after the rule was adopted. Results of other codes and the basis of every limit gathered in `Planning/CODE_COMPARISONS.md`, open weaknesses in `Planning/CLEANUP_LIST.md`. |
 | 2026-12-29 | 2.8 closed and the milestone 2 gate passed on `240c29c`: physics suite 59 of 59, full local CI 14 of 14, gate reviewer approved. The work of 2.8 and of milestone 3 share the branch `milestone-3`, which merges into `main` for both. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).

@@ -141,9 +141,9 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## NEACRP transient benchmark
 **Concepts:** `Kinetics`, `ControlRods`, `TransientStep`
-**Comments:** 2026-11-16, orchestrator: PARCS §10.2.1 uses NEACRP case C1.
-**Reference:** NEACRP-L-335 and NEA/NSC/DOC(93)25, obtained 2026-12-27. **Open:** their completeness, to be checked before the coupled transients need them.
-**Tolerance:** **Open:** set from the published spread of nodal solutions once obtained.
+**Comments:** 2026-11-16, orchestrator: PARCS §10.2.1 uses NEACRP case C1. 2026-12-29, orchestrator: all six cases run (milestone 3 plan 3.8), 35 of 39 judged numbers within tolerance, the four others accepted by the Captain as recorded misses; beside other codes in `Planning/CODE_COMPARISONS.md` §2.
+**Reference:** NEACRP-L-335 and NEA/NSC/DOC(93)25, obtained 2026-12-27, complete; for critical boron and worth the refined PANTHER solution as quoted by Cui 2025.
+**Tolerance:** Set 2026-12-29 from the published spread of nodal solutions, case by case: milestone 3 plan §5.
 
 ## Decay heat
 **Concepts:** `DecayHeat`

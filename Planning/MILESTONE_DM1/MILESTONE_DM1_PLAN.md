@@ -1090,7 +1090,7 @@ converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
   the milestone 2 comparison; C2, of the assembly data in `production.h5` (C2 passed, DM1.5) only D1 and D2 are
   changed, and flux slope, leakage and reflector-face coefficients are added; none enters the infinite-medium eigenvalue; C3, 0 of 22,680 entries invalid (reflectors 0 of 2,376); C4,
   its reflector set is that of `reflectors.h5` bit for bit, and the writer refuses a set above 1e-10. **Open, the
-  Captain's:** the Zenodo record, and with it the gate of §8.
+  Captain's:** the Zenodo record, and with it the gate of §8. **Decided 2026-12-29:** the record waits for the second production library (DM3) and closes with it; DM1 is done without it.
 
 ## 7. Checks, references and tolerances
 
@@ -1232,4 +1232,4 @@ Order of the work:
    the Captain as an exception with its cause shown; no tolerance is loosened.
 
 **Open, the Captain's:** the Zenodo record. DM1 closes on its DOI (§8), and she wants no upload before a
-real production version (§1.3): whether the corrected library is that version or DM3's.
+real production version (§1.3): whether the corrected library is that version or DM3's. **Decided 2026-12-29: DM3's.**
