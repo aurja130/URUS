@@ -188,7 +188,7 @@ UO2_DENSITY_KG_M3: Final = 10412.0 * (1.0 - 0.01248)  # §2.7, less the dishing
 # per axis are for D = 1/(3 Sigma_tr) alone.
 AXES: Final[Mapping[str, tuple[NDArray[np.float64], str]]] = {
     "fuel_temperature": (np.array([300.0, 1450.0, 3200.0]), "K"),
-    "moderator_density": (np.arange(500.0, 801.0, 10.0), "kg m^-3"),
+    "moderator_density": (np.arange(500.0, 801.0, 5.0), "kg m^-3"),
     "moderator_temperature": (np.array([540.0, 585.0, 630.0]), "K"),
     "boron": (np.arange(400.0, 1401.0, 25.0), "ppm"),
 }
