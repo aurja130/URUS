@@ -19,7 +19,7 @@
 
 namespace nts::th {
 
-enum class FuelConductivityModel : std::uint8_t { constant, fink };
+enum class FuelConductivityModel : std::uint8_t { constant, fink, neacrp };
 enum class CladConductivityModel : std::uint8_t { constant, matpro };
 enum class GapModel : std::uint8_t { constant, gas };
 
@@ -138,7 +138,7 @@ gas_gap_conductance_w_per_m2_k(const GasGap& gas, double fuel_surface_temperatur
 solve_fuel_rod(const FuelRodDescription& rod, const FuelRodBoundary& boundary,
                const FuelRodSolveOptions& options = {});
 
-enum class FuelHeatCapacityModel : std::uint8_t { constant, matpro };
+enum class FuelHeatCapacityModel : std::uint8_t { constant, matpro, neacrp };
 enum class CladHeatCapacityModel : std::uint8_t { constant, kelly };
 
 // Heat capacities ρ c_p of the rod's rings; the gap stores no heat (TM §14.3).

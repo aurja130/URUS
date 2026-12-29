@@ -264,7 +264,8 @@ void read_grid(Reporter& reporter, const H5::Group& group, const std::string& pa
     }
 }
 
-// The fuel conductivity model (§6): fink takes the fuel density, constant the conductivity.
+// The fuel conductivity model (§6): fink and neacrp take the fuel density, constant the
+// conductivity.
 void read_fuel_model(Reporter& reporter, const H5::Group& group, const std::string& path,
                      th::FuelRodDescription& fuel_rod) {
     const std::optional<std::string> model =
@@ -272,22 +273,23 @@ void read_fuel_model(Reporter& reporter, const H5::Group& group, const std::stri
     if (!model) {
         return;
     }
-    if (*model != "fink" && *model != "constant") {
+    if (*model != "fink" && *model != "neacrp" && *model != "constant") {
         reporter.add(
             child_location(path, "fuel_conductivity_model"),
-            std::format("unknown fuel conductivity model '{}'; expected fink or constant", *model));
+            std::format("unknown fuel conductivity model '{}'; expected fink, neacrp or constant",
+                        *model));
         return;
     }
-    const bool fink = *model == "fink";
-    if (expect_dataset(reporter, group, path, "fuel_conductivity", !fink,
+    const bool constant = *model == "constant";
+    if (expect_dataset(reporter, group, path, "fuel_conductivity", constant,
                        "fuel_conductivity_model = constant")) {
         fuel_rod.fuel_conductivity_w_per_m_k =
             read_ruled_scalar(reporter, group, path, "fuel_conductivity", unit_w_per_m_k,
                               positive_rule)
                 .value_or(0.0);
     }
-    if (expect_dataset(reporter, group, path, "fuel_density", fink,
-                       "fuel_conductivity_model = fink")) {
+    if (expect_dataset(reporter, group, path, "fuel_density", !constant,
+                       "fuel_conductivity_model = fink or neacrp")) {
         const std::optional<double> density =
             read_float_scalar(reporter, group, path, "fuel_density", unit_kg_per_m3);
         if (density) {
@@ -301,8 +303,12 @@ void read_fuel_model(Reporter& reporter, const H5::Group& group, const std::stri
             }
         }
     }
-    fuel_rod.fuel_model =
-        fink ? th::FuelConductivityModel::fink : th::FuelConductivityModel::constant;
+    if (constant) {
+        fuel_rod.fuel_model = th::FuelConductivityModel::constant;
+    } else {
+        fuel_rod.fuel_model =
+            *model == "fink" ? th::FuelConductivityModel::fink : th::FuelConductivityModel::neacrp;
+    }
 }
 
 // The clad conductivity model (§6): matpro, or constant with the conductivity.

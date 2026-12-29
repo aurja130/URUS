@@ -65,6 +65,10 @@ struct ConductivityResult {
 [[nodiscard]] std::expected<double, FuelRodError>
 porosity_from_density(double pellet_density_kg_per_m3);
 
+// UO₂ conductivity of the NEACRP benchmark (TM §14.7), in the range of its heat capacity below;
+// outside it as above. Temperature finite and > 0 (asserted).
+[[nodiscard]] ConductivityResult neacrp_uo2_conductivity(double temperature_k);
+
 // Zircaloy conductivity, MATPRO-11 Eq. (B-2.1). Outside [zircaloy_min, zircaloy_max] the value at
 // the nearest bound is returned and flagged. Temperature finite and > 0 (asserted).
 [[nodiscard]] ConductivityResult zircaloy_conductivity(double temperature_k);
@@ -80,6 +84,8 @@ struct HeatCapacityResult {
 // UO₂ (TM §14.7) at the density (1 − P) ρ_TD, for a porosity in [0, uo2_max_porosity) and a
 // temperature finite and > 0 (asserted).
 [[nodiscard]] HeatCapacityResult uo2_heat_capacity(double temperature_k, double porosity);
+// The same of the NEACRP benchmark (TM §14.7), at the same density.
+[[nodiscard]] HeatCapacityResult neacrp_uo2_heat_capacity(double temperature_k, double porosity);
 // Zircaloy (TM §14.7). Temperature finite and > 0 (asserted).
 [[nodiscard]] HeatCapacityResult zircaloy_heat_capacity(double temperature_k);
 

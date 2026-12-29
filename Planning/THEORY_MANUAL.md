@@ -2264,6 +2264,7 @@ Properties are selectable correlations of temperature. Defaults, all from `Resou
 | Property | Correlation | Source |
 |---|---|---|
 | UO₂ conductivity | $k=\left(6.8337\times10^{-2}+1.6693\times10^{-4}T+3.1886\times10^{-8}T^2\right)^{-1}+1.2783\times10^{-1}\,T\,\exp\!\left[-1.1608/(8.6144\times10^{-5}T)\right]$ W m⁻¹ K⁻¹, T < 2670 K, times the porosity factor $1-2.5\,P$ | Kolev Eqs. (17.2.34), (17.2.36); Fink et al. (1981) |
+| UO₂ of the NEACRP benchmark, conductivity and specific heat; for that benchmark only | $k=1.05+2150/(T-73.15)$ W m⁻¹ K⁻¹, no porosity factor; $c_p=162.3+0.3038\,T-2.391\times10^{-4}T^2+6.404\times10^{-8}T^3$ J kg⁻¹ K⁻¹; taken from 300 to 3113 K [OURS: no range is given] | NEACRP-L-335 (Rev. 1) §2.7 |
 | UO₂ specific heat | $c_p=\dfrac{K_1\theta^2e^{\theta/T}}{T^2(e^{\theta/T}-1)^2}+K_2T+\dfrac{Y}{2}\dfrac{K_3E_D}{RT^2}e^{-E_D/RT}$, $K_1$ = 296.7 J kg⁻¹ K⁻¹, $K_2$ = 2.43×10⁻² J kg⁻¹ K⁻², $K_3$ = 8.745×10⁷ J kg⁻¹, θ = 535.285 K, $E_D$ = 1.577×10⁵ J mol⁻¹, R = 8.3143 J mol⁻¹ K⁻¹, Y = 2, from 300 K to melting | MATPRO-11 (NUREG/CR-0497) Eq. (A-1.1), Table A-1.I; Kolev Eq. (17.2.6), Table 17.2.1 (misprinted θ) |
 | Zircaloy volumetric heat capacity | $\rho c_p=1.673\times10^{6}+721.6\,T$ J m⁻³ K⁻¹, 300 < T < 1090 K | Kolev §17.5.1.1; Kelly et al. (1981) |
 | Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | MATPRO-11 (NUREG/CR-0497, 1979) §B-2.1.1 Eq. (B-2.1); Kolev §17.5.1.6 (misprinted $c_1$); Kelly et al. (1981) |

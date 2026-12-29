@@ -588,9 +588,14 @@ advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
             const std::size_t n = heated[h];
             const NodePlace& place = layout.nodes[n];
             const th::ChannelCell& cell = previous.flow.channels[place.channel].cells[place.cell];
+            const th::FuelRodDescription& rod =
+                layout.fuel_rods[layout.channel_types[place.channel]];
             rods[h] = th::advance_fuel_rod(
-                layout.fuel_rods[layout.channel_types[place.channel]],
-                th::RodHeatCapacity{.fuel_model = th::FuelHeatCapacityModel::matpro,
+                rod,
+                th::RodHeatCapacity{.fuel_model =
+                                        rod.fuel_model == th::FuelConductivityModel::neacrp
+                                            ? th::FuelHeatCapacityModel::neacrp
+                                            : th::FuelHeatCapacityModel::matpro,
                                     .clad_model = th::CladHeatCapacityModel::kelly},
                 th::FuelRodStep{.step_s = step_s},
                 th::FuelRodBoundary{

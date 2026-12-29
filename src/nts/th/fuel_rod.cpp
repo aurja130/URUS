@@ -176,6 +176,10 @@ evaluate_conductivities(const FuelRodDescription& rod, std::span<const double> t
             }
             k[p] = uo2->conductivity_w_per_m_k;
             counts.uo2_clamped += uo2->clamped ? 1U : 0U;
+        } else if (rod.fuel_model == FuelConductivityModel::neacrp) {
+            const ConductivityResult uo2 = neacrp_uo2_conductivity(temperature_k[p]);
+            k[p] = uo2.conductivity_w_per_m_k;
+            counts.uo2_clamped += uo2.clamped ? 1U : 0U;
         } else {
             k[p] = rod.fuel_conductivity_w_per_m_k;
         }
@@ -521,9 +525,17 @@ void evaluate_heat(const FuelRodDescription& rod, const RodHeatCapacity& model,
         const double t = temperature_k[p];
         HeatCapacityResult ring;
         if (p < rod.pellet_rings) {
-            ring = (model.fuel_model == FuelHeatCapacityModel::matpro)
-                       ? uo2_heat_capacity(t, rod.porosity)
-                       : constant(model.fuel_j_per_m3_k, t);
+            switch (model.fuel_model) {
+            case FuelHeatCapacityModel::constant:
+                ring = constant(model.fuel_j_per_m3_k, t);
+                break;
+            case FuelHeatCapacityModel::matpro:
+                ring = uo2_heat_capacity(t, rod.porosity);
+                break;
+            case FuelHeatCapacityModel::neacrp:
+                ring = neacrp_uo2_heat_capacity(t, rod.porosity);
+                break;
+            }
         } else {
             ring = (model.clad_model == CladHeatCapacityModel::kelly)
                        ? zircaloy_heat_capacity(t)
@@ -598,7 +610,7 @@ std::optional<FuelRodError> check_step_inputs(const FuelRodDescription& rod,
         return invalid_value("cladding heat capacity (J m^-3 K^-1)", heat_capacity.clad_j_per_m3_k,
                              "finite and > 0");
     }
-    if ((heat_capacity.fuel_model == FuelHeatCapacityModel::matpro) &&
+    if ((heat_capacity.fuel_model != FuelHeatCapacityModel::constant) &&
         (!std::isfinite(rod.porosity) || (rod.porosity < 0.0) ||
          (rod.porosity >= uo2_max_porosity))) {
         return invalid_value("UO2 porosity (-)", rod.porosity, "in [0, 0.4)");
