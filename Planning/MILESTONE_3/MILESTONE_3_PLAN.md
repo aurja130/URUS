@@ -311,6 +311,14 @@ and a boron ramp; a scram from power with decay heat to 1,000 s; a library witho
 - *Output.* Mean densities over the nodes with fission in every entry of the history, the four fields at the field times, the part of the reactivity from xenon and samarium.
 - *Tests.* The §5 rows; the null transient with moving poisons; a scram with rods in the core at the start (left from 3.6); a step of 3,600 s with feedback.
 
+**Changed after the freeze, 2026-12-29, while it was built.** (a) *Passes in long steps.* The line of 1/B with a relaxed shape failed as soon as xenon moved: near the pole a change of the shape alone throws the power. Replaced by a solve at the power tried, with a multiplier of
+the fission source near 1 as what is left to bring to 1, and Anderson's method (TM §18.3). (b) The acceptance of a long step: |μ − 1| ≤ 1e-8 and the change of the powers tried, not of those found; the latter would ask for a reactivity to 2e-10. (c) The poison rates of a pass belong to the powers
+tried. (d) Steps with θ = 1 take the fission source linear in time: after a fall by thousands the parabola of (11.5) goes below 0. (e) The prediction of the powers never falls below a tenth and is left out in a step more than `transform_step_ratio_limit` longer than the last. (f) §5 rows added: a shutdown in
+the core, hour-long steps against the steady solver. (g) A test of 3.6 provoked a negative power to see a message; that no longer happens, another change does it now.
+
+**A core whose power nobody holds is unstable with xenon.** BEAVRS at full power, no change of any knob, xenon moving: the core power swings, 13-fold more every 18 h. An iodine-xenon model of one point with the core's own burnout rate and power coefficient grows alike (0.13 to 0.21 per hour, engine 0.14).
+Less power means more xenon. A plant holds the power with boron and rods; the engine cannot yet: proposal to the Captain, a boron that holds a given power in time.
+
 **Prototype, 2026-12-29** (BEAVRS at full power, xenon frozen, +1 ppm boron over the first step, unreviewed): core power over the start after 1, 2, … steps:
 
 | Step (s) | θ = 1 | Most passes | θ = 1/2 |
@@ -372,9 +380,12 @@ from a prototype, before the engine's result is known.
 | Core energy | 3.6 | Fission energy against heat to the coolant and changes of stored decay, fuel and coolant energy, each step and over the run | 1e-9 relative | (18.1) |
 | PARCS sequence | 3.6 | The same transient with converged steps | The two approach each other at order 1 as the step falls | The lag is one step (D1) |
 | Repeated step | 3.6 | A step rejected and taken again | Bit-identical | §2 |
-| Xenon and samarium, one step | 3.7 | Integration of (10.1)–(10.2) at 1e-12, with the limits a → 0, a → λ | 1e-11 relative | TM §19.1 row 6: 3e-13 |
+| Xenon and samarium, one step | 3.7 | Integration of (10.1)–(10.2) at 1e-12 (as built: the matrix exponential in 90-digit arithmetic, `tools/references/poison_step.py`), with the limits a → 0, a → λ | 1e-11 relative | TM §19.1 row 6: 3e-13 |
 | Shutdown peak | 3.7 | The time and height of the xenon peak from the two-nuclide solution | Height 1e-6 relative at 100 s steps; the time within one step | Exact between steps when the flux is zero |
 | Equilibrium from zero | 3.7 | (10.3) after long constant power | 1e-8 relative | (10.5)–(10.8) tend to it exactly |
+| Very long steps | 3.7 | Verification core, +2 ppm, steps of 1 h for 40 h, xenon frozen: the coupled steady solver at the power reached and the new boron must find the eigenvalue of the start | 1e-7 in k; last step within 1e-6 in power | Two solvers; ten times the pass tolerance over the power coefficient. Tolerance set at the freeze of the test, before its first run; the first run missed it by 1.1e-5 with the nodal updates at their default threshold, and meets it with an update in every step |
+| Null transient, moving xenon | 3.7 | Verification core, 100 steps of 0.1 s, then 10 of 1 h | 1e-5 relative in power and mean xenon | The steady state's tolerances times the growth of the steps |
+| Shutdown in the core | 3.7 | From 600 s on, the chain at zero flux from the core's mean densities, 72 h | 1e-6 relative in mean xenon and samarium | The fission left is all that differs |
 | NEACRP rod ejections (PWR cases) | 3.8 | The reference results of the NEA report: peak power and its time, power at the end, Doppler and coolant temperatures, critical boron | Within the spread of the report's own solutions, stated per quantity (freeze) | The participants differ in method and water properties; ours are IAPWS-IF97 |
 | Reference transient run time (P8) | 3.8 | None | Recorded | P8 |
 

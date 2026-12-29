@@ -25,6 +25,8 @@ struct TimeLevel {
     // The index into TransientOptions::field_time_s when the fields of this level are asked for,
     // else -1.
     std::ptrdiff_t field = -1;
+    // The interval of TransientOptions::step_end_time_s the step ending here lies in.
+    std::size_t interval = 0;
 };
 
 // The time levels of a transient and the schedules its knobs follow.

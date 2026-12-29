@@ -92,10 +92,10 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 **Tolerance:** Every proven bracket contains the reference within 1e-12 relative (TM Eq. (4.11) is a bound in exact arithmetic; the dense eigenvalue of a few dozen rows is accurate near 1e-14); a bracket is proven exactly when the rebuilt matrix has no positive off-diagonal entry; the shift equals max(k_hi, k) + δk exactly, and the next outer iteration uses it exactly; at least one proven bracket over the three grids.
 
 ## Xenon and samarium
-**Concepts:** `XenonSamarium`
-**Comments:** 2026-11-16, orchestrator: TM §19.1 row 6, equations checked (one step of 3e4 s, relative difference below 3e-13).
-**Reference:** Stiff ODE integration at tolerance 1e-12; the analytic two-nuclide solution for the shutdown peak time; equilibrium.
-**Tolerance:** 1e-10 relative for the exact step (round-off with margin); equilibrium reached from zero.
+**Concepts:** `XenonSamarium`, `XsStep`, `TsNextPowers`
+**Comments:** 2026-11-16, orchestrator: TM §19.1 row 6, equations checked (one step of 3e4 s, relative difference below 3e-13). 2026-12-29, orchestrator: built. Ten steps from 0.01 s to 1e9 s, two with equal or nearly equal decay constants, one without absorption: largest difference 1.2e-14. Peak after shutdown from the test's equilibrium 2.57 times the start after 9.24 h. In the verification core, 72 h after a shutdown by boron: peak 2.04 times after 8.1 h, 3.3e-11 from the chain. Hour-long steps after +2 ppm: power 0.979 of the start, k of the steady solver there 3e-9 from the start's.
+**Reference:** The matrix exponential of the balance equations in 90-digit arithmetic, `tools/references/poison_step.py`; the analytic two-nuclide solution for the shutdown peak; Eq. (10.3); for hour-long steps the coupled steady solver at the power reached.
+**Tolerance:** 1e-11 relative for one step; peak height 1e-6 and its time within one step of 100 s; equilibrium 1e-8; in the core 1e-6 against the chain at zero flux, 1e-7 in k for hour-long steps. Justifications: milestone 3 plan §5.
 
 ## Equilibrium xenon and samarium in the steady state
 **Concepts:** `XsEquilibrium`, `XsZero`, `XsKeep`, `XsDefined`, `XsData`, `XsAbsorption`, `XsInput`, `XsNone`, `XsFlux`, `ScXenon`, `EsNodalUpdate`

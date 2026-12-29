@@ -344,7 +344,7 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `failure` | string | — | the message of the sub-solve that ended the transient; present only then |
 | `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
 
-A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance`, every flux
+In a long step (TM §18.3) with feedback or moving xenon the linear system holds the fission source times a multiplier within 1e-8 of 1. A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance`, every flux
 entry is finite and, in a step with nodal updates, the last of them changed no node's power by more than `nodal_update_tolerance`. The first step that is not ends the run: exit status 3 with the reason `not converged: time step <n> at <t> s`,
 `<t>` the time the step would have ended at; when a sub-solve of the thermal hydraulics failed in it, `: ` and its message follow. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
 node-axis clamps in a time step`, `<n>` the largest `clamped_nodes`, unless the steady state clamps already.

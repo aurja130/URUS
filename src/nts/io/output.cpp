@@ -721,6 +721,7 @@ void write_adjoint_edits(const H5::Group& history_group,
     std::vector<double> remainder;
     std::vector<double> doppler;
     std::vector<double> moderator;
+    std::vector<double> poisons;
     std::vector<double> delayed;
     std::vector<double> generation;
     std::vector<double> amplitude;
@@ -735,6 +736,7 @@ void write_adjoint_edits(const H5::Group& history_group,
         remainder.push_back(rho.remainder);
         doppler.push_back(rho.doppler);
         moderator.push_back(rho.moderator);
+        poisons.push_back(rho.poisons);
         const kinetics::PointKineticsParameters& parameters = level.edits->point_kinetics;
         delayed.insert(delayed.end(), parameters.delayed_fraction.begin(),
                        parameters.delayed_fraction.end());
@@ -754,6 +756,9 @@ void write_adjoint_edits(const H5::Group& history_group,
         write_double_array(reactivity, "doppler", doppler, dims, dimensionless_units);
         write_double_array(reactivity, "moderator", moderator, dims, dimensionless_units);
     }
+    if (history.front().poisons) {
+        write_double_array(reactivity, "xenon_samarium", poisons, dims, dimensionless_units);
+    }
     const H5::Group point_kinetics = history_group.createGroup("point_kinetics");
     write_double_array(point_kinetics, "effective_delayed_fraction", delayed,
                        {levels, static_cast<hsize_t>(delayed_group_count)}, dimensionless_units);
@@ -761,15 +766,13 @@ void write_adjoint_edits(const H5::Group& history_group,
     write_double_array(point_kinetics, "amplitude", amplitude, dims, dimensionless_units);
 }
 
-// Output contract §5c: the passes and the thermal side of every level, with feedback.
-void write_thermal_history(const H5::Group& group,
-                           std::span<const kinetics::TransientLevel> history) {
+// Output contract §5c: the passes of every level, with feedback or moving poisons.
+void write_pass_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history) {
     const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
     std::vector<std::int64_t> passes;
     std::vector<double> power_change;
     std::vector<double> state_change;
     for (const kinetics::TransientLevel& level : history) {
-        NTS_ASSERT(level.thermal.has_value(), "write_thermal_history: a level has no thermal side");
         passes.push_back(level.coupled_passes);
         power_change.push_back(level.pass_power_change);
         state_change.push_back(level.pass_state_change);
@@ -777,11 +780,38 @@ void write_thermal_history(const H5::Group& group,
     write_int_array(group, "coupled_passes", passes, dims);
     write_double_array(group, "pass_power_change", power_change, dims, dimensionless_units);
     write_double_array(group, "pass_state_change", state_change, dims, dimensionless_units);
+}
+
+// Output contract §5c: the mean poison densities of every level, with moving poisons.
+void write_poison_history(const H5::Group& group,
+                          std::span<const kinetics::TransientLevel> history) {
+    const auto write = [&](const std::string& name, double kinetics::PoisonMeans::* member) {
+        std::vector<double> values;
+        values.reserve(history.size());
+        for (const kinetics::TransientLevel& level : history) {
+            NTS_ASSERT(level.poisons.has_value(), "write_poison_history: a level has no densities");
+            values.push_back((*level.poisons).*member);
+        }
+        write_double_array(group, name, values, {static_cast<hsize_t>(values.size())},
+                           number_density_units);
+    };
+    write("iodine_density", &kinetics::PoisonMeans::iodine_per_cm3);
+    write("xenon_density", &kinetics::PoisonMeans::xenon_per_cm3);
+    write("promethium_density", &kinetics::PoisonMeans::promethium_per_cm3);
+    write("samarium_density", &kinetics::PoisonMeans::samarium_per_cm3);
+}
+
+// Output contract §5c: the thermal side of every level, with feedback.
+void write_thermal_history(const H5::Group& group,
+                           std::span<const kinetics::TransientLevel> history) {
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
     const auto write = [&](const std::string& name, double kinetics::ThermalLevel::* member,
                            std::string_view units) {
         std::vector<double> values;
         values.reserve(history.size());
         for (const kinetics::TransientLevel& level : history) {
+            NTS_ASSERT(level.thermal.has_value(),
+                       "write_thermal_history: a level has no thermal side");
             values.push_back((*level.thermal).*member);
         }
         write_double_array(group, name, values, dims, units);
@@ -846,8 +876,14 @@ void write_transient_history(const H5::Group& group,
                            {static_cast<hsize_t>(levels), static_cast<hsize_t>(banks)},
                            dimensionless_units);
     }
+    if (history.front().thermal || history.front().poisons) {
+        write_pass_history(group, history);
+    }
     if (history.front().thermal) {
         write_thermal_history(group, history);
+    }
+    if (history.front().poisons) {
+        write_poison_history(group, history);
     }
     if (history.front().edits) {
         write_adjoint_edits(group, history);
@@ -878,6 +914,24 @@ void write_transient_fields(const H5::Group& group, const ReactorDescription& re
     write_double_array(group, "time", times, {frames}, time_units);
     write_double_array(group, "power", power, power_dims, power_units);
     write_double_array(group, "flux", flux, flux_dims, flux_units);
+    if (!fields.empty() && fields.front().poisons) {
+        const auto write_density = [&](const std::string& name,
+                                       std::vector<double> PoisonDensities::* member) {
+            std::vector<double> values;
+            for (const kinetics::TransientFields& frame : fields) {
+                NTS_ASSERT(frame.poisons.has_value(),
+                           "write_transient_fields: a time has no densities");
+                const std::vector<double> scattered =
+                    scatter_node_values(reactor, (*frame.poisons).*member);
+                values.insert(values.end(), scattered.begin(), scattered.end());
+            }
+            write_double_array(group, name, values, power_dims, number_density_units);
+        };
+        write_density("iodine_density", &PoisonDensities::iodine_per_cm3);
+        write_density("xenon_density", &PoisonDensities::xenon_per_cm3);
+        write_density("promethium_density", &PoisonDensities::promethium_per_cm3);
+        write_density("samarium_density", &PoisonDensities::samarium_per_cm3);
+    }
     if (fields.empty() || fields.front().node_states.empty()) {
         return;
     }
@@ -951,6 +1005,7 @@ void write_transient_convergence(const H5::Group& run_record, const TransientOut
                         dimensionless_units);
     write_scalar_int(group, "non_positive_flux_steps", transient.non_positive_flux_steps);
     write_scalar_int(group, "rejected_steps", transient.rejected_steps);
+    write_scalar_int(group, "source_level_steps", transient.source_level_steps);
     if (transient.history.front().thermal) {
         write_scalar_int(group, "decay_heat", decay_heat ? 1 : 0);
     }
@@ -969,7 +1024,12 @@ void write_transient_options(const H5::Group& options, const TransientOptions& t
     write_setting_array(group, "step_end_time", transient.step_end_time_s);
     write_setting_array(group, "step_size", transient.step_size_s);
     write_setting_array(group, "field_time", transient.field_time_s);
-    write_scalar_double(group, "theta", transient.theta);
+    if (transient.theta.size() == 1) {
+        write_scalar_double(group, "theta", transient.theta.front());
+    } else {
+        write_setting_array(group, "theta", transient.theta);
+    }
+    write_scalar_string(group, "xenon_samarium", transient.moving_poisons ? "transient" : "frozen");
     write_scalar_int(group, "exponential_transform", transient.exponential_transform ? 1 : 0);
     write_scalar_double(group, "transform_exponent_limit", transient.transform_exponent_limit);
     write_scalar_double(group, "transform_step_ratio_limit", transient.transform_step_ratio_limit);

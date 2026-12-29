@@ -681,10 +681,11 @@ TsAdvanceThermal --> TsCrossSections["Cross sections at the step end"]
 TsCrossSections --> TsSolveNeutronics["Solve the transient fixed-source problem"]
 TsSolveNeutronics --> TsUpdate["Update decay heat, step-mean heat, xenon and samarium"]
 TsUpdate --> TsConverged{"All changes below tolerance?"}
-TsConverged -->|no| TsAdvanceThermal
+TsConverged -->|no| TsNextPowers["Choose the powers to try next"]
+TsNextPowers --> TsAdvanceThermal
 TsConverged -->|yes| TsCommit["Commit the step"]
 class TsPredict,TsTimeData,TsCrossSections,TsSolveNeutronics,TsConverged implemented
-class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit partial
+class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit,TsNextPowers partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -696,8 +697,9 @@ class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit partial
 | `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | implemented |
 | `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | implemented |
 | `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | partial |
-| `TsConverged` | Asks whether node power, Doppler temperature, moderator density and the residual all changed less than their tolerances. | convergence state, tolerance | implemented |
-| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end. | delayed-neutron precursor, decay-heat group | partial |
+| `TsConverged` | Asks whether node power, Doppler temperature, moderator density, moving xenon and the residual all changed less than their tolerances. | convergence state, tolerance | implemented |
+| `TsNextPowers` | The core power and the shape of the node powers to try in the next pass, from how far the core was from holding the power tried in the last ones. | long step, node power | partial |
+| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end; a core that has nearly died out is held at its source level (added 2026-12-29). | delayed-neutron precursor, decay-heat group | partial |
 
 ### L2 · Results (`Results`)
 ```mermaid

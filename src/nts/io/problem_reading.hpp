@@ -385,6 +385,10 @@ struct ScheduleBanks {
     std::vector<std::optional<double>> maximum_step;
 };
 
+// The setting `xenon_samarium` of the transient group (§8.1): whether the poisons move in time.
+void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
+                         bool& moving);
+
 // Check 17 (§8.1, §10 items 17 and 18), in problem_transient.cpp: the transient group of the
 // settings document, or nullopt when it is absent or unusable (diagnosed). A feedback 1 is
 // rejected at /settings/transient. With effective delayed

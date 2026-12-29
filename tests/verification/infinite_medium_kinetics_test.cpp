@@ -102,7 +102,7 @@ Case reference_case(const std::string& name) {
 double final_error(const Case& reference, double theta, bool transform, int steps) {
     Problem problem = infinite_medium();
     TransientOptions& options = options_of(problem);
-    options.theta = theta;
+    options.theta = {theta};
     options.exponential_transform = transform;
     options.step_end_time_s = {reference.end_s};
     options.step_size_s = {reference.end_s / static_cast<double>(steps)};
@@ -175,7 +175,7 @@ TEST(InfiniteMediumTransient, JumpsConverge) {
 // terms that cancel in the balance, so round-off keeps the relative residual above some 1e-11.
 TEST(InfiniteMediumTransient, OneVeryLongStepKeepsTheSteadyState) {
     Problem problem = infinite_medium();
-    options_of(problem).theta = 1.0;
+    options_of(problem).theta = {1.0};
     options_of(problem).step_residual_tolerance = 1.0e-10;
     options_of(problem).step_end_time_s = {1.0e5};
     options_of(problem).step_size_s = {1.0e5};

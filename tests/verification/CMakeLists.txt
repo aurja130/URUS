@@ -28,6 +28,7 @@ add_executable(nts_verification_tests
     coupled_steady_state_test.cpp
     coupled_transient_test.cpp
     xenon_equilibrium_test.cpp
+    xenon_transient_test.cpp
     library_albedo_test.cpp
     infinite_medium_kinetics_test.cpp
     nodal_kinetics_test.cpp
@@ -49,6 +50,7 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_FUNDAMENTAL_MODE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/fundamental_mode_reference.csv"
     NTS_CRITICAL_BORON_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/critical_boron_reference.csv"
     NTS_XENON_EQUILIBRIUM_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/xenon_equilibrium_reference.csv"
+    NTS_POISON_STEP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/poison_step_reference.csv"
     NTS_SLAB_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/slab_kinetics_reference.csv"
     NTS_INFINITE_MEDIUM_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/infinite_medium_kinetics_reference.csv"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"

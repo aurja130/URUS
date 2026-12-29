@@ -216,10 +216,10 @@ constexpr std::array<std::string_view, face_count + 1> boundary_members{
     "x_minus", "x_plus", "y_minus", "y_plus", "z_minus", "z_plus", "exterior"};
 constexpr std::array<std::string_view, 1> albedo_members{"albedo"};
 constexpr std::array<std::string_view, 2> composition_members{"library_set", "library_composition"};
-constexpr std::array<std::string_view, 10> operating_state_members{
+constexpr std::array<std::string_view, 12> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
     "boron",         "system_pressure",     "inlet_temperature", "core_flow",
-    "xenon_density", "samarium_density"};
+    "xenon_density", "samarium_density",    "iodine_density",    "promethium_density"};
 constexpr std::array<std::string_view, 37> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
@@ -1571,6 +1571,10 @@ constexpr ValueField xenon_field{
     .name = "xenon_density", .units = unit_per_cm3, .rule = non_negative_rule};
 constexpr ValueField samarium_field{
     .name = "samarium_density", .units = unit_per_cm3, .rule = non_negative_rule};
+constexpr ValueField iodine_field{
+    .name = "iodine_density", .units = unit_per_cm3, .rule = non_negative_rule};
+constexpr ValueField promethium_field{
+    .name = "promethium_density", .units = unit_per_cm3, .rule = non_negative_rule};
 
 // The node-state fields, in the order of their values in NodeValues.
 constexpr std::array<NodeField, node_field_count> node_fields{
@@ -1797,6 +1801,22 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
     return values;
 }
 
+// Whether the settings hold a transient that moves the poisons (§8.1); its own reader reports what
+// is wrong with it.
+bool asks_moving_poisons(const Document& settings) {
+    if (!settings.root || !settings.root->nameExists("transient")) {
+        return false;
+    }
+    Reporter silent("");
+    const std::optional<H5::Group> group =
+        open_group(silent, *settings.root, settings.root_path, "transient");
+    bool moving = false;
+    if (group) {
+        read_moving_poisons(silent, *group, "", moving);
+    }
+    return moving;
+}
+
 // Check 10 (§7): the operating state document. Its `source` and its thermal power are read here.
 // With feedback 0 the node-state fields are returned in node order, each nullopt when it is
 // unusable; the node states are filled when all four are usable. With feedback 1 the core
@@ -1804,7 +1824,7 @@ NodeValues read_coupled_state(Reporter& reporter, const H5::Group& group, const 
 NodeValues read_operating_state(Reporter& reporter, const Document& state,
                                 const GeometryUsability& geometry,
                                 const ReactorDescription& reactor, bool feedback, bool boron_search,
-                                PoisonOption poison, OperatingState& operating,
+                                PoisonOption poison, bool moving_poisons, OperatingState& operating,
                                 std::optional<double>& start_boron) {
     if (!state.root) {
         return {};
@@ -1824,6 +1844,20 @@ NodeValues read_operating_state(Reporter& reporter, const Document& state,
                        operating.xenon_density_per_cm3);
     read_input_density(reporter, group, state.root_path, samarium_field, geometry, reactor, poison,
                        operating.samarium_density_per_cm3);
+    if (poison == PoisonOption::input && !moving_poisons) {
+        for (const ValueField& field : {iodine_field, promethium_field}) {
+            const std::string name(field.name);
+            if (group.nameExists(name)) {
+                reporter.add(child_location(state.root_path, name),
+                             "rejected without a transient that moves xenon and samarium");
+            }
+        }
+    } else {
+        read_input_density(reporter, group, state.root_path, iodine_field, geometry, reactor,
+                           poison, operating.iodine_density_per_cm3);
+        read_input_density(reporter, group, state.root_path, promethium_field, geometry, reactor,
+                           poison, operating.promethium_density_per_cm3);
+    }
     if (feedback) {
         reject_members(reporter, group, state.root_path, stated_node_fields, true);
         return read_coupled_state(reporter, group, state.root_path, geometry, reactor, operating,
@@ -1989,7 +2023,7 @@ resolved_compositions(const std::vector<std::optional<BoundComposition>>& bound)
 // are input compositions (§6a), so their sets are among those checked. Nothing is checked when the
 // library or an input composition does not resolve.
 void check_poison_data(Reporter& reporter, const Document& settings, PoisonOption option,
-                       const std::optional<NodalLibrary>& library,
+                       bool moving_poisons, const std::optional<NodalLibrary>& library,
                        const std::optional<std::vector<BoundComposition>>& compositions) {
     if (option == PoisonOption::none || !library || !compositions) {
         return;
@@ -2002,7 +2036,7 @@ void check_poison_data(Reporter& reporter, const Document& settings, PoisonOptio
     const auto duplicates = std::ranges::unique(sets);
     sets.erase(duplicates.begin(), duplicates.end());
     std::vector<Quantity> needed{Quantity::sigma_a_Xe135, Quantity::sigma_a_Sm149};
-    if (option == PoisonOption::equilibrium) {
+    if (option == PoisonOption::equilibrium || moving_poisons) {
         needed.insert(needed.end(),
                       {Quantity::sigma_f1, Quantity::sigma_f2, Quantity::fission_yield});
     }
@@ -2493,7 +2527,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         std::optional<double> start_boron;
         const NodeValues node_values = read_operating_state(
             state_reporter, operating, geometry, input.reactor, input.coupling_options.feedback,
-            input.critical_boron.search, input.xenon_samarium, input.operating_state, start_boron);
+            input.critical_boron.search, input.xenon_samarium, asks_moving_poisons(settings),
+            input.operating_state, start_boron);
         reporter.append(state_reporter.take());
 
         // Check 12 (§9): the control signals document. Its positions are checked against the
@@ -2537,7 +2572,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // Check 15 (§8, §10 item 15): the poison data of the composition sets, when a poison option
         // is set; reported in the settings document.
         Reporter poison_reporter(settings.file.string());
-        check_poison_data(poison_reporter, settings, input.xenon_samarium, library, compositions);
+        check_poison_data(poison_reporter, settings, input.xenon_samarium,
+                          asks_moving_poisons(settings), library, compositions);
         reporter.append(poison_reporter.take());
 
         // Check 16 (§4, §10 item 16): the library albedo, reported in the reactor document.

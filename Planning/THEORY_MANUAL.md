@@ -3059,9 +3059,13 @@ $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3)
 **Long steps [OURS] (3.7, 2026-12-29).** (18.1) holds for θ = 1/2. In general the fission power goes linearly from
 $2(1-\theta)q_f^{\,n-1}+(2\theta-1)q_f^{\,n}$ to $q_f^{\,n}$, so that its mean is $(1-\theta)q_f^{\,n-1}+\theta q_f^{\,n}$, the weights the
 neutronics gives the two ends; the first bracket of (18.1) becomes this mean. With θ = 1/2 a step much longer than the precursors' lives reaches a power whose *mean* with the start is the steady one, and the
-power rings; long steps take θ = 1. In them the pass's core power $B$ for a given power $A$ is that of a source over a small reactivity, $1/B\approx a+bA$, so the plain iteration diverges. The next pass takes
-the power where the line through the last two passes meets $1/B=1/A$, within a factor 1.5 of the last, and a shape relaxed by Aitken's rule, $\omega_{p+1}=-\omega_p\,r_{p-1}\cdot(r_p-r_{p-1})/|r_p-r_{p-1}|^2$ within 0.1 and 1, with $r$ the difference of the
-shape found and given. The solution satisfies the same test as before.
+power rings; long steps take θ = 1.
+
+The passes then need care: with the sources known at the start small, the core power a solve of (11.7) gives back has a pole near the solution, and handing it on diverges. Every pass therefore solves (11.7) with the fission source times a multiplier μ, moved until the
+core power is the one the pass was given. Summed over the nodes that solution gives two numbers, both relative to the fission source: the drive ε, the known sources, and the deficit b, what losses exceed the fission by; μ = 1 + b − ε. The step is solved where μ = 1.
+The next power is A x with $c x^2+(b-c)x=\varepsilon$, a deficit that grows by $c=10^{-2}$ per relative power (it only sets the speed); Anderson's method over the last eight passes corrects ln A and the shape of the node powers together. In a pass rods and
+coolant are repeated until the node states belong to the powers alone. A step is long when ε < 10⁻³ in its first pass, about a minute or more. It is accepted when the powers tried next differ from those tried by the pass tolerance at most, the node states likewise, and
+|μ − 1| ≤ 10⁻⁸. In a short step μ = 1 exactly and the powers found are compared, as before.
 
 **Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources and residual are
 multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.

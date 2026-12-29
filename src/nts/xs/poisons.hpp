@@ -20,8 +20,8 @@
 namespace nts {
 
 // The poison densities, per node, atoms cm^-3 (TM §10.1). With the poison option `equilibrium`
-// all four hold one entry per node; with `input` only xenon and samarium do, and iodine and
-// promethium are empty (problem input contract §7: the steady state does not use them).
+// all four hold one entry per node; with `input` iodine and promethium are empty unless a transient
+// moves the poisons (problem input contract §7: the steady state does not use them).
 struct PoisonDensities {
     std::vector<double> iodine_per_cm3;     // N_I, I-135
     std::vector<double> xenon_per_cm3;      // N_Xe, Xe-135
@@ -41,8 +41,8 @@ struct PoisonUpdateRecord {
 // The densities at the start of an equilibrium solve: all four zero at every node (TM §10.2).
 [[nodiscard]] PoisonDensities zero_poison_densities(std::size_t node_count);
 
-// The input densities of `state` (problem input contract §7): xenon and samarium copied, iodine
-// and promethium empty. Precondition: both input density vectors hold one entry per node.
+// The input densities of `state` (problem input contract §7); iodine and promethium empty where the
+// input has none. Precondition: xenon and samarium hold one entry per node.
 [[nodiscard]] PoisonDensities input_poison_densities(const OperatingState& state);
 
 // TM Eq. (10.3) under the rules of TM §10.2, in place, node by node. F = Σ_f1 φ_1 + Σ_f2 φ_2,
@@ -58,6 +58,31 @@ struct PoisonUpdateRecord {
 equilibrium_poison_update(std::span<const NodeCrossSections> cross_sections,
                           std::span<const double> absolute_flux, const DecayChains& decay_chains,
                           PoisonDensities& densities);
+
+// The rates of a node that TM Eqs. (10.5)-(10.8) hold constant over a step: the sources γ F of
+// iodine, xenon and promethium in cm^-3 s^-1 and the absorption rates a_Xe, a_Sm in s^-1.
+struct PoisonRates {
+    double iodine_source = 0.0;
+    double xenon_source = 0.0;
+    double promethium_source = 0.0;
+    double xenon_absorption_per_s = 0.0;
+    double samarium_absorption_per_s = 0.0;
+};
+
+// The rates of every node at the absolute flux (cm^-2 s^-1, unknown_index layout), all 0 in a node
+// without fission or absorption by poisons. Preconditions: as equilibrium_poison_update.
+[[nodiscard]] std::vector<PoisonRates>
+poison_rates(std::span<const NodeCrossSections> cross_sections,
+             std::span<const double> absolute_flux);
+
+// The densities after `step_s` from `start`: the exact solution (10.5)-(10.8) of TM Eqs. (10.1),
+// (10.2) with the rates (1 - theta) before + theta after of each node. Its limits, no absorption
+// and equal decay constants, are finite. Preconditions: `start` holds all four densities, one entry
+// per node like `before` and `after`; the rates are finite; step_s >= 0; 0 <= theta <= 1.
+[[nodiscard]] PoisonDensities advance_poisons(const PoisonDensities& start,
+                                              std::span<const PoisonRates> before,
+                                              std::span<const PoisonRates> after, double theta,
+                                              double step_s, const DecayChains& decay_chains);
 
 // TM Eq. (10.9), in place: Σ_ag ← Σ_ag + σ^Xe_ag N_Xe + σ^Sm_ag N_Sm, summed left to right, then
 // the removal formed again from the new Σ_a as the cross-section model forms it (Σ_r1 = Σ_a1 +
