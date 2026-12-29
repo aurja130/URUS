@@ -521,7 +521,7 @@ units. **Elevations** are heights in m above the bottom of the core's heated len
 
 A steady run solves the loop around the converged core (TM §17.8): §7 still gives the core inlet, so the core's results are those without the
 plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). In a transient (§8.1) the
-loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. The pumps turn as fast as the flow asks for. Without a schedule
+loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. The pumps turn as fast as the flow asks for; a flow below what passes them at rest has no solution, and the run stops with that reason. Without a schedule
 the heat load of the steady state stays. A transient that holds its power by boron (§8.1) with a plant is rejected.
 
 `/components/` holds one group per component. The group's name is the component's name, any text without a `.`; its string

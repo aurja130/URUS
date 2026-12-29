@@ -240,7 +240,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/fuel_energy` | float64 `[S+1]` | `J` | heat stored in the rods, against the steady state |
 | `history/coolant_energy` | float64 `[S+1]` | `J` | the same of the coolant in the channels and the bypass |
 | `history/decay_energy` | float64 `[S+1]` | `J` | Σ D_i of the core, against the steady state; 0 with decay heat off |
-| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
+| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step and what a change of the pressure does on the core's coolant, less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
 | `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
 | `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
 | `history/heat_load`, `history/pump_power` | float64 `[S+1]` | `W` | heat to the secondary sides, and the shaft power of the pumps that goes into the water, of all loops; this and the rows down to `loop_core_solves` are present with a plant (TM §17.8) |

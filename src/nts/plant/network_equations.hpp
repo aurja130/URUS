@@ -140,6 +140,10 @@ public:
     [[nodiscard]] std::expected<double, std::string>
     linear_flows(double density_kg_per_m3, double core_pressure_drop_pa, LoopUnknowns& x) const;
 
+    // Whether the imposed flow asks for less than pumps at rest let through: a rotor does not turn
+    // backwards, so that there is no solution.
+    [[nodiscard]] bool flow_below_pumps_at_rest(const LoopIterate& at) const;
+
     // Solves of the core so far.
     [[nodiscard]] std::size_t core_solves() const { return core_solves_; }
 

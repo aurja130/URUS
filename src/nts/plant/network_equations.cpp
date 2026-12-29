@@ -499,6 +499,10 @@ NetworkEquations::core_derivatives(const LoopIterate& at) const {
                            .by_enthalpy = slope(*hotter, enthalpy_step)};
 }
 
+bool NetworkEquations::flow_below_pumps_at_rest(const LoopIterate& at) const {
+    return !conditions_->relative_speed && at.x.relative_speed == 0.0;
+}
+
 LoopUnknowns NetworkEquations::moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const {
     LoopUnknowns next = x;
@@ -645,9 +649,12 @@ std::expected<std::size_t, std::string> solve_network(const NetworkEquations& eq
         } else if (!moved) {
             return std::unexpected(std::format(
                 "no solution found after {} Newton steps, {}; residuals: mass {:.3e}, energy "
-                "{:.3e}, momentum {:.3e}",
+                "{:.3e}, momentum {:.3e}{}",
                 iterations, moved.error(), now.largest.mass, now.largest.energy,
-                now.largest.momentum));
+                now.largest.momentum,
+                equations.flow_below_pumps_at_rest(now)
+                    ? "; the pumps stand still, and more water passes them than the imposed flow"
+                    : ""));
         } else {
             fresh = false;
         }

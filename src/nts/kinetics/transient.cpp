@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <expected>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -1003,15 +1004,22 @@ class PlantGuide {
 public:
     PlantGuide() = default;
     explicit PlantGuide(const PlantHeatBalance& balance)
-        : balanced_w_(std::max(0.0, balance.end_power_w)), k_per_w_(balance.heating_k_per_w) {}
+        : balanced_w_(balance.end_power_w), k_per_w_(balance.heating_k_per_w),
+          reach_w_(largest_heating_k / k_per_w_) {}
 
-    // The first power to try: the predicted one unless the water would heat or cool too much.
+    // The first power to try, > 0: the predicted one unless the water would heat or cool too much.
     [[nodiscard]] double first(double predicted_w) const {
-        return near(predicted_w, balanced_w_) == predicted_w ? predicted_w : balanced_w_;
+        if (std::abs(predicted_w - balanced_w_) <= reach_w_) {
+            return predicted_w;
+        }
+        // Where other heat is already too much, as little as heats the water no further than that.
+        return balanced_w_ > 0.0
+                   ? balanced_w_
+                   : std::min(predicted_w, std::max(balanced_w_ + reach_w_, 1.0e-3 * predicted_w));
     }
     // The power to try after `given_w`, for the one the search wants.
     [[nodiscard]] double next(double wanted_w, double given_w) const {
-        return near(wanted_w, given_w);
+        return std::clamp(wanted_w, given_w - reach_w_, given_w + reach_w_);
     }
     // c of PowerBalance at this power.
     [[nodiscard]] double coefficient(double power_w) const {
@@ -1020,18 +1028,11 @@ public:
     }
 
 private:
-    [[nodiscard]] double near(double power_w, double middle_w) const {
-        if (k_per_w_ == 0.0) {
-            return power_w;
-        }
-        constexpr double largest_heating_k = 10.0;
-        const double reach_w = largest_heating_k / k_per_w_;
-        return std::clamp(power_w, std::max(0.1 * middle_w, middle_w - reach_w),
-                          middle_w + reach_w);
-    }
+    static constexpr double largest_heating_k = 10.0;
 
     double balanced_w_ = 0.0;
     double k_per_w_ = 0.0; // heating of the loop's water per power at the end of the step
+    double reach_w_ = std::numeric_limits<double>::infinity();
 };
 
 struct Passes {

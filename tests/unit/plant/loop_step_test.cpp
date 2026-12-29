@@ -240,7 +240,7 @@ TEST(LoopStep, APlenumMixesAsAnExponential) {
 }
 
 // Inertia of the water: without a pump head the flow falls as W0 / (1 + t / t_h) with t_h =
-// sum(L/A) W0 / dp0. The network is level, so that no weight drives it.
+// sum(L/A) W0 / dp0. The density is one, so that no weight drives it.
 TEST(LoopStep, TheFlowRunsDownAgainstTheLosses) {
     const LoopNetwork network = small_network();
     const SteadyLoop driven = solve_steady_loop(network, small_core(), tolerance).value();
@@ -285,6 +285,8 @@ TEST(LoopStep, TheFlowRunsDownAgainstTheLosses) {
                 loss += (junction.from_loss + junction.to_loss) * flow * flow / density;
             }
         }
+        // Half of every pipe's and the tubes' L / A on each side, the surge line left out.
+        EXPECT_NEAR(inertia, 67.05, 0.01);
         const double half_time = inertia * core.flow_kg_per_s / loss;
         const LoopKnobs knobs{.system_pressure_pa = core.system_pressure_pa,
                               .heat_load_w = 0.0,

@@ -564,8 +564,7 @@ TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysSecondCore) {
     expect_null(case_of("second_core_verification plant"));
 }
 
-// The core and the loop each balance in every step, whichever sequence, and together over the run:
-// fission and pumps give what the steam generators and the surge line take and what is stored.
+// The core and the loop each balance in every step, whichever sequence.
 void expect_plant_balances(const std::string& name) {
     const Case& from = CoupledTransient::case_of(name);
     for (const CouplingSequence sequence : {CouplingSequence::converged, CouplingSequence::parcs}) {
@@ -669,6 +668,38 @@ TEST_F(CoupledTransient, WithAPlantStepsOfAnHourFollowTheHeatLoad) {
     }
     EXPECT_NEAR(power[0], power[1], 1.0e-5 * power[1]);
     EXPECT_NEAR(inlet[0], inlet[1], 1.0e3); // J/kg
+}
+
+// A shutdown at falling flow with the heat load held: the power leaves the heat load far behind,
+// and short steps take it as it comes: from the predicted power, not from that of the heat load.
+TEST_F(CoupledTransient, WithAPlantAShutdownIsNotHeldAtTheHeatLoad) {
+    const Case& from = case_of("verification_core plant");
+    Problem problem = from.problem;
+    set_steps(problem, 3.0, 0.1);
+    set_boron(problem, {.time_s = {0.0, 1.0}, .value = {0.0, 1000.0}});
+    problem.input.control_signals.schedules.flow_fraction = {.time_s = {0.0, 2.0},
+                                                             .value = {1.0, 0.5}};
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    std::int64_t passes = 0;
+    for (const kinetics::TransientLevel& level : transient.history) {
+        if (level.time_s > 0.45) {
+            passes = std::max(passes, level.coupled_passes);
+        }
+    }
+    std::cout << "power at the end "
+              << transient.history.back().power_w / transient.history.front().power_w
+              << " of the start's, at most " << passes << " passes behind the drop\n";
+    EXPECT_LT(transient.history.back().power_w, 0.1 * transient.history.front().power_w);
+    EXPECT_LE(passes, 4);
+
+    // At a third of the flow the weight of the cold side alone drives more past pumps at rest.
+    problem.input.control_signals.schedules.flow_fraction = {.time_s = {0.0, 2.0},
+                                                             .value = {1.0, 0.2}};
+    const kinetics::Transient impossible = run(problem, from);
+    EXPECT_FALSE(impossible.converged);
+    EXPECT_TRUE(impossible.failure.contains("the pumps stand still")) << impossible.failure;
 }
 
 // Boron that shuts the core down in 1 s; after 1,000 s only decay heat is left. The precursors are
