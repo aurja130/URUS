@@ -1,7 +1,7 @@
 # Milestone 4 Plan · Primary loop
 
-**Status.** Second draft of 2026-12-29, for the Captain's approval, after her discussion of the first draft's simplifications (§9). Hers already: the decisions
-of §1.1. For her decision: the data set (§8) and the proposals of §1.2. Each sub-milestone's contract freezes when its session starts (§4).
+**Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 stay open,
+each decided by its due point. Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow, pressure and boron, so that all four knobs act
 where they act in a plant: load changes, pump speed changes and coastdown, one pump of four tripped, boron injection with its delay, rod moves with
@@ -23,7 +23,7 @@ balances, refinement, limiting cases and closed forms.
 | 4.3 Loop in time | Change the heat load or the imposed flow and watch the reactor follow | `HeatLoadKnob`, `FlowKnob` (imposed flow), `LoopClosure` (in time), `TsSetKnobs`, `TsAdvanceThermal`, `KnobSchedule`; `BalanceChecks` changes |
 | 4.4 Pumps and reversed flow | Change the pump speed, trip one pump or all, and see natural circulation take over | `Pump`, `FlowKnob` |
 | 4.5 Vessel mixing and metal | See loops at different temperatures reach different parts of the core, and the metal slow the plant down | `VesselMixing`, `MetalHeat`; `CoreThermalHydraulics` changes |
-| 4.6 Pressurizer | See the pressure move with the water's expansion, and heaters, spray and relief valves hold it | `Pressurizer`, `SystemPressure` |
+| 4.6 Pressurizer | See the pressure move with the water's expansion, and heaters, spray and relief valves hold it, up to 20 MPa | `Pressurizer`, `SystemPressure`; `WaterProperties` changes |
 | 4.7 Boron through the loop | Inject boron or clean water and see it reach the core after its delay | `BoronKnob`; `CoreThermalHydraulics` changes |
 | 4.8 Scenarios and milestone gate | Run one scenario per knob on BEAVRS with the Zion loops | `PrimaryLoop`; every node above `implemented` |
 
@@ -53,6 +53,8 @@ flowchart LR
 | Pressurizer | A component of this milestone (the Captain, 2026-12-29) | Replaces O4, the imposed pressure. Imposed pressure stays as an input option, for tests and comparisons |
 | Heat load | A knob in the first version; a secondary side replaces it later, step by step (the Captain, 2026-12-29) | The heat connection of §2.1 is where it will attach |
 | Local pressure differences | Left out of the loop's densities for now, to be looked at again if accidents are modelled (the Captain, 2026-12-29) | Densities at the system pressure and the local enthalpy. The pump's 0.63 MPa would change them by 0.15 % at the inlet and 0.33 % at the outlet temperature (computed, IAPWS-IF97). No sound waves, so no limit on the time step. The core channels keep their own pressures |
+| Reversed flow | Through the loops, not through the core (the Captain, 2026-12-29) | Proposal 3. Legs, pumps, steam generators, surge line, downcomer and plena may turn; a core channel or the bypass that turns stops the run with its name |
+| Water properties | IAPWS-IF97 region 3 added, the limit raised from 16.5 to 20 MPa (the Captain, 2026-12-29) | First part of 4.6 |
 
 Decided earlier and used here: D1 (every step converged), O3 (the flow knob is the pump speed, imposed flow first), O6 (boron injection,
 uniform boron first), O14 (heat load shared by conductance).
@@ -61,11 +63,11 @@ uniform boron first), O14 (heat load shared by conductance).
 
 | Item | Proposal | Alternative | Due |
 |---|---|---|---|
-| Proposal 1: how many loops | BEAVRS runs with four loops; the input may merge equal loops into one | One merged loop: the same answer while all loops are equal, but no single pump can trip | Approval |
-| Proposal 2: the water of the upper head | A volume of its own between the top of the downcomer and the upper plenum, with the 22.2 kg/s of the Zion benchmark (Table A.5) at full flow. Its size, 42.5 m³, is all vessel water outside the flow path, so it also stands for corners such as the space behind the baffle [OURS] | Leave it out: temperature and boron then change some 16 % too fast over times beyond half an hour | Approval |
-| Proposal 3: reversed flow | Allowed everywhere in the loop: each connection carries the water of the side it comes from, and the pump curve covers a stopped rotor with flow from either side (Table A.41, octants 2 and 4). A ratchet keeps the rotor from turning backwards (UFSAR §5.4.1.8). In the core channels flow stays upward (§2.3) | Forward only: a run with one pump tripped stops just when it gets interesting | Approval |
-| Proposal 4: mixing in the vessel | Downcomer, lower and upper plenum in four quarters, one per loop, joined so that water moves between them as the flows demand, and with a *mixing fraction*: the part of the temperature or boron difference between quarters that a plenum evens out. The core channels take the water of their quarter. Values of §8.3, from tests at another plant type: 0.1 below the core, 0.44 above. Input; 1 means perfect mixing. Each result with unequal loops is run at 0.1 and 1, so that its dependence is known | Perfect mixing: one inlet temperature for the whole core. The tests say the opposite is nearer the truth. A resolved flow field needs a CFD code | Approval |
-| Proposal 5: heat in the metal | Each component carries the metal that touches its water: one temperature for thin parts, a few layers for the vessel wall. Rough size (§8.3): 500 MJ/K against the water's 1106. Changes TM §17.2, which neglects it. No heat loss to the outside | Neglect: slow heating and cooling is then some 45 % too fast | Approval |
+| Proposal 1: how many loops. **Approved 2026-12-29** | BEAVRS runs with four loops; the input may merge equal loops into one | One merged loop: the same answer while all loops are equal, but no single pump can trip | Approval |
+| Proposal 2: the water of the upper head. **Approved 2026-12-29** | A volume of its own between the top of the downcomer and the upper plenum, with the 22.2 kg/s of the Zion benchmark (Table A.5) at full flow. Its size, 42.5 m³, is all vessel water outside the flow path, so it also stands for corners such as the space behind the baffle [OURS] | Leave it out: temperature and boron then change some 16 % too fast over times beyond half an hour | Approval |
+| Proposal 3: reversed flow. **Decided 2026-12-29 by the Captain: in the loops, not in the core** | Allowed everywhere in the loop: each connection carries the water of the side it comes from, and the pump curve covers a stopped rotor with flow from either side (Table A.41, octants 2 and 4). A ratchet keeps the rotor from turning backwards (UFSAR §5.4.1.8). In the core channels flow stays upward (§2.3) | Forward only: a run with one pump tripped stops just when it gets interesting | Approval |
+| Proposal 4: mixing in the vessel. **Approved 2026-12-29** | Downcomer, lower and upper plenum in four quarters, one per loop, joined so that water moves between them as the flows demand, and with a *mixing fraction*: the part of the temperature or boron difference between quarters that a plenum evens out. The core channels take the water of their quarter. Values of §8.3, from tests at another plant type: 0.1 below the core, 0.44 above. Input; 1 means perfect mixing. Each result with unequal loops is run at 0.1 and 1, so that its dependence is known | Perfect mixing: one inlet temperature for the whole core. The tests say the opposite is nearer the truth. A resolved flow field needs a CFD code | Approval |
+| Proposal 5: heat in the metal. **Approved 2026-12-29** | Each component carries the metal that touches its water: one temperature for thin parts, a few layers for the vessel wall. Rough size (§8.3): 500 MJ/K against the water's 1106. Changes TM §17.2, which neglects it. No heat loss to the outside | Neglect: slow heating and cooling is then some 45 % too fast | Approval |
 | Proposal 6: pressurizer model | Two regions, water and steam, each with its own temperature, at one pressure; boiling and condensation as soon as a region passes saturation; spray condenses steam until it is saturated itself; heaters in the water; relief valves. Heaters, spray and valves follow the pressure set points of §8.2, or a schedule | One region at saturation: too soft when water surges in. Several water layers: later, behind the same connections | Start of 4.6 |
 | Proposal 7: pump friction | No friction torque beyond the hydraulic one, since no source gives it; the NEA steam line break benchmark also takes 0. The end of a coastdown is then a rotor turned slowly by the flow. A friction torque can be given in the input | A made-up value | Start of 4.4 |
 | Proposal 8: loss coefficients of the vessel | Zion's estimated drop over the vessel is 359 kPa; the engine computes 108 kPa of it in the BEAVRS core channels. The rest is put into the downcomer and lower plenum as one loss coefficient, fixed at Zion's flow [OURS] | Coefficients of each part: no source found | Start of 4.2 |
@@ -75,7 +77,7 @@ uniform boron first), O14 (heat load shared by conductance).
 | Category | Item | Due | State |
 |---|---|---|---|
 | Obtain | Sources for a generic four-loop plant | Start | Done 2026-12-29 (§8.1) |
-| Approve data | The Zion data set (§8.2, §8.3) | With this plan | For the Captain |
+| Approve data | The Zion data set (§8.2, §8.3) | With this plan | Done 2026-12-29: approved by the Captain. The values marked rough or missing in §8.3 and §8.5 come to her when found |
 | Obtain | The Zion safety report and NUREG/CR-2401 as PDF, to check the values first read from extracted text | Close of 4.1 | Done 2026-12-29: downloaded by the Captain (`Resources/`); the pages of every table used in §8 compared by eye, all values equal |
 
 ## 2. Engineering baseline (all sub-milestones)
@@ -182,8 +184,11 @@ Core solves are the cost: the number per pass is measured on BEAVRS and reported
 
 ### 4.6 Pressurizer
 
-**Builds.** The two regions, heaters, spray, relief valves, surge line, set points and schedules; the pressure as an unknown of the network; TM §17.3 rewritten.
-The water properties end at 16.5 MPa. The relief valves open below that, at 16.20 MPa; the plant's reactor trip is at 16.55 and its safety valves at 17.23 MPa. A run that passes 16.5 MPa stops and says so.
+**Builds.** First the water properties, then the two regions, heaters, spray, relief valves, surge line, set points and schedules; the pressure as an unknown of the network; TM §16.1 and §17.3 rewritten.
+- *Water properties.* The limit of 16.5 MPa came from the regions built so far: from 623.15 K and 16.53 MPa on, saturated water and steam belong to region 3 of IAPWS-IF97, whose equation gives
+  pressure and enthalpy from density and temperature (release §7, Eq. (28), Table 30; border to region 2 by Eqs. (5), (6)); it is solved for density. The new limit is 20 MPa, for liquid, steam and
+  saturation: above the reactor trip (16.55 MPa) and the safety valves (17.23 MPa), and below the critical point at 22.06 MPa, near which the properties change too steeply for a robust solver.
+  States accepted today give the same result bit for bit. A run that passes 20 MPa stops and says so.
 **Acceptance.** §5 rows: pressurizer rows, null transient again.
 
 ### 4.7 Boron through the loop
@@ -231,6 +236,9 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Quarters | 4.5 | Four equal loops: quarters against one mixed plenum | 1e-9 relative | Symmetry |
 | Mixing fraction | 4.5 | One loop 1 K colder: the core inlet temperatures by hand, for fractions 0, 0.1 and 1 | 1e-9 relative | Linear at constant density; the values of §8.3 then give the tests' ratio of 0.5 between hot and cold legs |
 | Metal | 4.5 | A thin wall: the exponential of two heat capacities; a thick wall: the series solution of a slab | Order 1 ± 0.1 in the step; 2 % in the wall's heat with the default layers (freeze) | Closed forms |
+| Region 3 of the water properties | 4.6 | The release's verification values, Table 33 and those of Eqs. (5), (6) | All printed digits | IAPWS R7-97(2012) |
+| Saturation above 16.53 MPa | 4.6 | Pressure and Gibbs energy of water and steam at the saturation line, Eq. (30), up to 20 MPa; both sides of the borders between regions | Within the inconsistencies the release states for its regions (freeze) | The release's equations meet at their borders only to a stated tolerance |
+| Water below the old limit | 4.6 | The properties before the change, over the old range | Bit-identical | Earlier results must not move |
 | Pressurizer at saturation | 4.6 | Heating with no surge: `primary_loop.py` from total mass, energy and volume with IAPWS-IF97 | 1e-8 relative in pressure | Both regions stay saturated, so the state follows from the three totals |
 | Steam compressed | 4.6 | Water surges in, no condensation, no spray: the isentrope of the steam | Order 1 ± 0.1 in the step | Closed form through the steam's entropy |
 | Pressurizer mass and energy | 4.6 | In and out against the change of the content, spray, heaters and valves at work | 1e-10 relative | Sums that telescope |
@@ -381,3 +389,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 |---|---|
 | 2026-12-29 | First draft: one merged loop, forward flow only, standing water and metal left out, imposed pressure, perfect mixing. |
 | 2026-12-29 | Second draft after the Captain's questions. Hers: a pressurizer; the heat load as a knob until a secondary side replaces it; local pressure differences left out for now; mixing in the lower plenum to be modelled if it can. Added on proposal: four loops, reversed flow, upper head, metal. The first draft said no source gives the upper head's flow path; the Zion benchmark does. All table values compared with the printed pages. |
+| 2026-12-29 | Reversed flow in the loops but not in the core: the Captain's decision. IAPWS-IF97 region 3 and the limit of 20 MPa added on her question about the 16.5 MPa limit. **Plan and data set approved by the Captain.** |

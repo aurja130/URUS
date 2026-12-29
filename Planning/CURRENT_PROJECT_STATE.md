@@ -16,7 +16,7 @@ Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
 | DM3 Second production library | — | Scope proposal of 2026-12-26 ([project plan](PROJECT_PLAN.md) §4, P12); the DM2 comparison it waited for is in, scope and size are the Captain's. No engine milestone waits for it |
 | 2 Coupled steady state | `milestone-2` | **Closed 2026-12-29** (gate §3). Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
 | 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 and 3.2 done 2026-12-27; 3.3 (reactivity and point kinetics) done 2026-12-28; 3.4 (fuel rod in time, decay heat) done 2026-12-28; 3.5 (coolant channels in time) done 2026-12-28; 3.6 (coupled transients) done 2026-12-28; 3.7 (xenon and samarium in time, long steps), 3.7b (power held by boron) and 3.8 (NEACRP benchmark, reference transient, milestone gate) done 2026-12-29. **Closed 2026-12-29**; merged into `main` with milestone 2 |
-| 4 Primary loop | `milestone-4` | Second draft of the plan 2026-12-29, awaiting the Captain's approval ([plan](MILESTONE_4/MILESTONE_4_PLAN.md), sub-milestones 4.1–4.8), with the Zion data set (§8) and Proposals 1–8. Decided by her 2026-12-29: Zion as the generic four-loop plant, SI units for plant data, loop components with a general solver, a pressurizer, the heat load as a knob for now |
+| 4 Primary loop | `milestone-4` | [Plan](MILESTONE_4/MILESTONE_4_PLAN.md) approved by the Captain 2026-12-29 (sub-milestones 4.1–4.8), with the Zion data set (§8); Proposals 6–8 stay open, each due at its sub-milestone. Next: 4.1, module borders and plant data |
 | 5 Fidelity | — | Not started |
 | 6 Polishing | — | Not started |
 
@@ -129,7 +129,12 @@ States: open, done (with date), waived (by the Captain, with date).
 | 3 | Obtain | LMW and NEACRP specifications and reference solutions | Close; read before 3.2 and 3.6 | LMW obtained and complete 2026-12-27 (milestone 3 plan §3 3.2); NEACRP found, its completeness and the Captain's approval open |
 | 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
 | 4 | Obtain | Sources for a generic four-loop PWR | Start | Done 2026-12-29: Zion (safety report, NEA benchmark), completed from NUREG/CR-2401 (milestone 4 plan §8.1) |
-| 4 | Approve data | Generic four-loop data set | Scope 1 | Assembled 2026-12-29 (milestone 4 plan §8), for the Captain's approval |
+| 4 | Approve data | Generic four-loop data set | Scope 1 | Done 2026-12-29: the Zion data set approved by the Captain (milestone 4 plan §8) |
+| 4 | Decide | Plan Proposal 8: loss coefficients of the vessel | Start of 4.2 | Open |
+| 4 | Decide | Plan Proposal 7: pump friction | Start of 4.4 | Open |
+| 4 | Obtain | Densities and heat capacities of the metals, with sources | Start of 4.5 | Open |
+| 4 | Decide | Plan Proposal 6: pressurizer model | Start of 4.6 | Open |
+| 4 | Obtain | Division of the pressurizer heaters, steady spray, surge line length | Start of 4.6 | Open |
 | 4 | Obtain | The Zion safety report and NUREG/CR-2401 as PDF, to check the values read from extracted text | Close of 4.1 | Done 2026-12-29: downloaded by the Captain; every table used compared with its page, all values equal (milestone 4 plan §1.3) |
 | 5 | Decide | O13: critical heat flux and drift-flux correlations | Scope 4 | Open |
 | 5 | Obtain | Documents of the chosen correlations | Scope 4 | Open |

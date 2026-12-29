@@ -170,17 +170,17 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | coolant connection | The link from the outlet of one loop component to the inlet of the next; it carries flow, pressure, enthalpy and boron. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | heat connection | The link through which heat leaves a loop component without coolant; at the steam generator the heat load is at its other end, later a secondary side. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | loop network | The loop components of a run and the connections between them. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
-| network solver | The solution of the mass, energy and momentum balances of a whole loop network together, by Newton's method. **Open:** the method is approved with the milestone 4 plan. | Milestone 4 plan §2.1 |
+| network solver | The solution of the mass, energy and momentum balances of a whole loop network together, by Newton's method. | Milestone 4 plan §2.1, approved 2026-12-29 |
 | merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
 | plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. **Open:** its layout, frozen in sub-milestone 4.1. | Milestone 4 plan §3 4.1 |
-| generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. **Open:** the values await the Captain's approval. | O12; the Captain, 2026-12-29; milestone 4 plan §8 |
+| generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. | O12; data approved by the Captain, 2026-12-29; milestone 4 plan §8 |
 | surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
 | pressurizer | The vessel, partly water and partly steam, joined to one hot leg, that takes up the expansion of the loop's water and holds the pressure: heaters raise it, spray and relief valves lower it. | The Captain, 2026-12-29; milestone 4 plan §1.1, Proposal 6 |
 | upper head | The water above the upper plenum, under the vessel's lid, through which little coolant flows. | Milestone 4 plan, Proposal 2 |
-| vessel quarter | One of four equal sectors of downcomer, lower and upper plenum, each belonging to one loop. **Open:** approved with the milestone 4 plan. | Milestone 4 plan, Proposal 4 |
-| mixing fraction | The part of the temperature or boron difference between the vessel quarters that a plenum evens out: 0 none, 1 perfect mixing. **Open:** the values. | Milestone 4 plan, Proposal 4, §8.3 |
-| heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. **Open:** approved with the milestone 4 plan; TM §17.2 neglects it. | Milestone 4 plan, Proposal 5 |
-| reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. | Milestone 4 plan, Proposal 3 |
+| vessel quarter | One of four equal sectors of downcomer, lower and upper plenum, each belonging to one loop. | Milestone 4 plan, Proposal 4, approved 2026-12-29 |
+| mixing fraction | The part of the temperature or boron difference between the vessel quarters that a plenum evens out: 0 none, 1 perfect mixing. For Zion 0.1 below and 0.44 above the core, from tests at another plant type; every result with unequal loops is also run at 1. | Milestone 4 plan, Proposal 4, §8.3, approved 2026-12-29 |
+| heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. | Milestone 4 plan, Proposal 5, approved 2026-12-29; replaces the neglect of TM §17.2 |
+| reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. Supported in the loops, not in the core channels. | The Captain, 2026-12-29; milestone 4 plan, Proposal 3 |
 | natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped. | TM §17.4, §17.9 |
 | coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
