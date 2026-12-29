@@ -437,6 +437,12 @@ constants $\lambda_{k,i}$ from Schrock 1979, Table 1 (INIS 10455380; the same as
 `energy_per_fission_MeV` = [193.405, 197.266]. No capture correction; the engine starts the
 groups at equilibrium (TM §12.1). Decided by the Captain 2026-12-06 (L8).
 
+**Finished library** (2026-12-29; `dm1_sizing/finish_library.py` of the submodule). The lattice runs tally the two-group transport cross section only, whose inverse average is too low for a diffusion coefficient. The finished file holds `D1`, `D2` and their
+`std_dev` times the ratio of the P1 value with in-scatter from fine-group tallies (§7.6) to the two-group average, read in the fuel nodes of the reflector runs: a table over moderator density, moderator temperature and boron for A16 and for C31, their mean for the
+compositions of B24, the same at every fuel temperature. Against lattice runs with fine-group tallies it holds within 0.7 %; this is not part of `std_dev`. `/provenance/diffusion_ratio`: the tables `A16`, `C31` `[density, temperature, boron, group]`, `largest_spread` `[2]` between the runs
+of one fuel and state, `runs`, the attributes `method`, `generator_commit` and `reflector_library_commit`. A file without this group holds the two-group averages, times `fast_diffusion_factor` where `/provenance/lattice` has it. The finished file also holds the reflector set, its runs after those of the lattice set, and
+`reflector_face_factor`.
+
 **Writer report.** For the lattice set the writer prints, besides the invalid entries:
 
 - **C2** (DM1 plan §7): per entry $k_\text{lib}=(\nu\Sigma_{f1}+\nu\Sigma_{f2}\Sigma_{12}/\Sigma_{a2})/(\Sigma_{a1}+\Sigma_{12})$
@@ -581,3 +587,4 @@ format version.
 | 2026-12-26 | Reflector sets: `D1` and `D2` from fine-group tallies with in-scatter where the runs hold them (§7.6), item 8 of the approved matrix contract; provenance `diffusion_coefficient`. No format change. |
 | 2026-12-28 | Additive, frozen for milestone 2 sub-milestone 2.8 (no format change): the optional quantities `leakage_coefficient` and `flux_slope_coefficient` (§3.3, TM §7.6); provenance `longer_warm_up` of the reflector set (§6). |
 | 2026-12-28 | Additive, second part of the neighbour correction (no format change): the optional dataset `reflector_face_factor` of a set (§3.3, TM §7.7). |
+| 2026-12-29 | Finished lattice library (no format change): `D1`, `D2` from fine-group tallies through a ratio per state, `/provenance/diffusion_ratio` (§7.5). |

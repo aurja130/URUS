@@ -1334,8 +1334,8 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
       Bank D's worth 750 pcm against 764. What is left has one shape in all three cores: too little power in the centre, 2 to 4 % too much in the edge assemblies on the flat side. Only the other loading judges the face factor on an unseen edge.
       One radial slice at one state: no burnup, no axial shape, no other temperature or boron.
-    - **Finished library, 2026-12-29** (`libraries/beavrs.h5`, submodule `e0c35e2`, `dm1_sizing/finish_library.py`, not yet reviewed). The lattice set with the neighbour correction, the reflector set, the factors at the reflector, and D1, D2 times the ratio of the
-      in-scatter value from fine-group tallies to the two-group average, now at every density, temperature and boron: from the fuel nodes of 864 reflector runs, all 216 states beside both fuels. Fast 1.265 to 1.332, thermal 1.142 to 1.297; largest spread of the four runs
+    - **Finished library, 2026-12-29** (`libraries/beavrs.h5`, submodule `db6ff98`, `dm1_sizing/finish_library.py`; first written from `e0c35e2`, whose file lacked the record of the reflector runs). The lattice set with the neighbour correction, the reflector set, the factors at the reflector, and D1, D2 times the ratio of the
+      in-scatter value from fine-group tallies to the two-group average, now at every density, temperature and boron: from the fuel nodes of 864 reflector runs, all 216 states beside both fuels. Fast 1.265 to 1.332, thermal 1.142 to 1.297; largest spread of the two runs
       of a fuel and state 0.3 %. In place of one number for the fast coefficient and none for the thermal. The two libraries without it are in `libraries/superseded/`. On the three slices it repeats the exam: −2, −42, +13 pcm; rms 1.30, 1.20, 1.45 %.
       The four factors at the reflector stand in the tool as numbers; the scripts that made them (`build/interim/quarteredge.py`, `edgerule.py`) are not in the repository.
     - **Full core in 3D against Monte Carlo, 2026-12-29** (DM2 `reference.h5`, uniform state, 2 × 2, engine `cab135e`; both runs converged):
