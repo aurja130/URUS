@@ -8,22 +8,25 @@ the measurements of the BEAVRS specification (Tables 22 and 25) and, with `--ref
 full-core reference file (docs/contracts/full_core_reference.md). The sections:
 
 - `boron`: critical boron at hot zero power in five rod configurations;
-- `worths`: rod bank worths in the insertion sequence, at 975 ppm;
+- `worths`: rod bank worths in the insertion sequence, each at the mean of the critical borons
+  computed before and after the insertion, as the boron falls while the banks go in; the worths at
+  a fixed 975 ppm are listed and not judged;
 - `itc`: isothermal temperature coefficients, a central difference over +-2.5 F of inlet
   temperature at the critical boron computed for the same rod configuration;
 - `power`: hot full power boron at 25 EFPD, the boron swing from hot zero power, and the parts of
   the power defect from stated-state runs that change one field at a time;
 - `reference`: eigenvalue, assembly and node powers at the uniform state against the references.
 
-A row is judged only when every run behind it is valid (exit status 0). `report.md` and
-`report.json` in the output directory hold the rows with the convergence state of every run. The
-report is headed as a code-path exercise unless `--validation` states that the library is the
-production library.
+A row is judged only when every run behind it is valid (exit status 0) and its reference passed
+its own checks, but for problems accepted word for word with `--accept-reference-problems`.
+`report.md` and `report.json` in the output directory hold the rows with the convergence state of
+every run. The report is headed as a code-path exercise unless `--validation` states that the
+library is the production library.
 
 CLI: `python3 -m tools.comparisons.beavrs_plant --library <file> --urus <program>
---output-dir <dir> [--sections S ...] [--reference <file>] [--burnup-bias RHO SIGMA]
-[--jobs N] [--threads N] [--nodes-per-assembly M] [--validation]`. Exit status 0 only when every
-run is valid and every row passes or is only reported; 1 otherwise.
+--output-dir <dir> [--sections S ...] [--reference <file>] [--accept-reference-problems P ...]
+[--burnup-bias RHO SIGMA] [--jobs N] [--threads N] [--nodes-per-assembly M] [--validation]`.
+Exit status 0 only when every run is valid and every row passes or is only reported; 1 otherwise.
 """
 
 from __future__ import annotations
@@ -59,7 +62,7 @@ MEASURED_WORTH_PCM: Final = {
 }  # fmt: skip
 MEASURED_ITC_PCM_PER_F: Final = {0: -1.75, 1: -2.75, 2: -8.01}
 MEASURED_FULL_POWER_BORON_PPM: Final = 598.0  # Table 25, 25 EFPD
-WORTH_BORON_PPM: Final = 975.0
+FIXED_WORTH_BORON_PPM: Final = 975.0  # of the listed worths; NUREG/IA-0529 Table 3-8
 ITC_HALF_STEP_F: Final = 2.5
 
 # Tolerances of milestone 2 plan §5, with their justification there.
@@ -68,7 +71,7 @@ UNCORRECTED_FULL_POWER_TOLERANCE_PPM: Final = 90.0  # indicative, without the bu
 WORTH_TOLERANCE: Final = (0.15, 100.0)  # relative, pcm: the larger
 TOTAL_WORTH_TOLERANCE: Final = 0.10
 ITC_TOLERANCE_PCM_PER_F: Final = 2.0
-REFERENCE_K_TOLERANCE_PCM: Final = 300.0
+REFERENCE_K_TOLERANCE_PCM: Final = 150.0
 ASSEMBLY_RMS_TOLERANCE: Final = 0.02
 ASSEMBLY_MAX_TOLERANCE: Final = 0.05
 
@@ -252,47 +255,86 @@ def boron_rows(campaign: Campaign) -> list[Row]:
 
 
 def worth_cases() -> dict[str, core.CoreCase]:
+    """Every configuration of the insertion sequence at its critical boron and at the fixed one."""
+    cases: dict[str, core.CoreCase] = {}
+    for n in range(len(SEQUENCE) + 1):
+        critical = replace(HOT_ZERO_POWER, bank_steps=inserted(n))
+        cases[f"worth-boron-{n}"] = critical
+        cases[f"worth-fixed-{n}"] = replace(
+            critical, boron_ppm=FIXED_WORTH_BORON_PPM, critical_boron=False
+        )
+    return cases
+
+
+def worth_step_boron(campaign: Campaign, n: int) -> float:
+    """The mean of the critical borons before and after bank `n` of the sequence goes in."""
+    return 0.5 * (campaign.boron(f"worth-boron-{n}") + campaign.boron(f"worth-boron-{n + 1}"))
+
+
+def worth_step_cases(campaign: Campaign) -> dict[str, core.CoreCase]:
     return {
-        f"worth-{n}": replace(
+        f"worth-{bank}-{side}": replace(
             HOT_ZERO_POWER,
-            bank_steps=inserted(n),
-            boron_ppm=WORTH_BORON_PPM,
+            bank_steps=inserted(count),
+            boron_ppm=worth_step_boron(campaign, n),
             critical_boron=False,
         )
-        for n in range(len(SEQUENCE) + 1)
+        for n, bank in enumerate(SEQUENCE)
+        for side, count in (("out", n), ("in", n + 1))
     }
 
 
 def worth_rows(campaign: Campaign) -> list[Row]:
-    rho = [reactivity_pcm(campaign.k_eff(f"worth-{n}")) for n in range(len(SEQUENCE) + 1)]
-    rows: list[Row] = []
+    judged: list[Row] = []
+    listed: list[Row] = []
     for n, bank in enumerate(SEQUENCE):
         measured = MEASURED_WORTH_PCM[bank]
-        with_banks = f" with {', '.join(SEQUENCE[:n])} in" if n else ""
-        rows.append(
+        quantity = f"worth of bank {bank}" + (f" with {', '.join(SEQUENCE[:n])} in" if n else "")
+        runs = (f"worth-{bank}-out", f"worth-{bank}-in")
+        fixed = (f"worth-fixed-{n}", f"worth-fixed-{n + 1}")
+        searches = (f"worth-boron-{n}", f"worth-boron-{n + 1}")
+        judged.append(
             Row(
                 section="worths",
-                quantity=f"worth of bank {bank}{with_banks}",
+                quantity=quantity,
                 unit="pcm",
-                computed=rho[n] - rho[n + 1],
+                computed=_worth(campaign, *runs),
                 reference=measured,
                 tolerance=max(WORTH_TOLERANCE[0] * measured, WORTH_TOLERANCE[1]),
-                runs=(f"worth-{n}", f"worth-{n + 1}"),
+                runs=(*searches, *runs),
+                note=f"at {worth_step_boron(campaign, n):.1f} ppm",
+            )
+        )
+        listed.append(
+            Row(
+                section="worths",
+                quantity=quantity,
+                unit="pcm",
+                computed=_worth(campaign, *fixed),
+                reference=measured,
+                tolerance=None,
+                runs=fixed,
+                note=f"at a fixed {FIXED_WORTH_BORON_PPM:.0f} ppm, not judged",
             )
         )
     total = sum(MEASURED_WORTH_PCM.values())
-    rows.append(
+    judged.append(
         Row(
             section="worths",
             quantity="worth of all seven banks",
             unit="pcm",
-            computed=rho[0] - rho[-1],
+            computed=sum(row.computed for row in judged),
             reference=total,
             tolerance=TOTAL_WORTH_TOLERANCE * total,
-            runs=("worth-0", f"worth-{len(SEQUENCE)}"),
+            runs=tuple(dict.fromkeys(name for row in judged for name in row.runs)),
+            note="sum of the seven",
         )
     )
-    return rows
+    return judged + listed
+
+
+def _worth(campaign: Campaign, out: str, into: str) -> float:
+    return reactivity_pcm(campaign.k_eff(out)) - reactivity_pcm(campaign.k_eff(into))
 
 
 # The search that gives each configuration its boron; `boron-0` has bank D at step 213, so all rods
@@ -493,14 +535,18 @@ def relative_powers(output: Path) -> tuple[Array, Array]:
     return np.where(fuel, density / average, np.nan), assembly / np.nanmean(assembly)
 
 
-def reference_rows(campaign: Campaign, reference: Path) -> list[Row]:
+def reference_rows(campaign: Campaign, reference: Path, accepted: Sequence[str] = ()) -> list[Row]:
+    """The rows of each reference case; `accepted` lists reference problems that do not count."""
     rows: list[Row] = []
     with h5py.File(str(reference), "r") as file:
         marks = "smoke runs, not data" if int(cast(int, file.attrs["smoke"])) else ""
         for name in REFERENCE_CASES:
             _check_reference(file, name, campaign.output_dir / name / PROBLEM_FILE)
             group = f"cases/{name}"
-            failed = str(cast(h5py.Group, file[group]).attrs["problems"])
+            problems = str(cast(h5py.Group, file[group]).attrs["problems"]).split("; ")
+            failed = "; ".join(p for p in problems if p and p not in accepted)
+            waived = "; ".join(p for p in problems if p in accepted)
+            note = f"accepted: {waived}" if waived else ""
             unusable = marks or (f"reference checks failed: {failed}" if failed else "")
             node, assembly = relative_powers(campaign.output(name))
 
@@ -532,9 +578,10 @@ def reference_rows(campaign: Campaign, reference: Path) -> list[Row]:
                 tolerance: float | None,
                 name: str = name,
                 unusable: str = unusable,
+                note: str = note,
             ) -> Row:
                 return Row("reference", f"{name}: {quantity}", unit, computed, 0.0, tolerance,
-                           (name,), unusable_reference=unusable)  # fmt: skip
+                           (name,), note, unusable_reference=unusable)  # fmt: skip
 
             rows += [
                 row("eigenvalue difference", "pcm", (campaign.k_eff(name) - k_reference) * PCM,
@@ -618,6 +665,7 @@ def compare(
     sections: Sequence[str],
     reference: Path | None,
     burnup_bias: tuple[float, float] | None,
+    accepted_problems: Sequence[str] = (),
 ) -> list[Row]:
     """Run the cases of `sections` and return their rows, in the order of SECTIONS."""
     chosen = set(sections)
@@ -634,6 +682,8 @@ def compare(
         first |= reference_cases()
     campaign.run(first)
     second: dict[str, core.CoreCase] = {}
+    if "worths" in chosen:
+        second |= worth_step_cases(campaign)
     if "itc" in chosen:
         second |= itc_cases(campaign)
     if "power" in chosen:
@@ -650,7 +700,7 @@ def compare(
     if "power" in chosen:
         rows += power_rows(campaign, burnup_bias)
     if "reference" in chosen and reference is not None:
-        rows += reference_rows(campaign, reference)
+        rows += reference_rows(campaign, reference, accepted_problems)
     return rows
 
 
@@ -669,6 +719,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="default: all, `reference` only with --reference",
     )
     parser.add_argument("--reference", type=Path, help="full-core reference file")
+    parser.add_argument(
+        "--accept-reference-problems",
+        nargs="+",
+        default=[],
+        metavar="PROBLEM",
+        help="failed checks of the reference, word for word, that do not keep it from judging",
+    )
     parser.add_argument(
         "--burnup-bias",
         nargs=2,
@@ -703,7 +760,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.urus, args.library, output_dir, args.jobs, args.threads, nodes_per_assembly
     )
     try:
-        rows = compare(campaign, sections, reference, bias)
+        rows = compare(campaign, sections, reference, bias, args.accept_reference_problems)
     except RunError as error:
         print(error)
         return 1

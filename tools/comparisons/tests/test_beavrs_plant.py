@@ -36,20 +36,44 @@ def _write_boron(campaign: plant.Campaign, name: str, boron: float) -> None:
     campaign.states[name] = _state(name)
 
 
-def test_worths_are_reactivity_differences_in_the_insertion_sequence(tmp_path: Path) -> None:
+def test_worths_are_taken_at_the_boron_between_the_critical_ones(tmp_path: Path) -> None:
     campaign = _campaign(tmp_path)
-    rho = np.cumsum([0.0, *(-worth for worth in plant.MEASURED_WORTH_PCM.values())])
-    for n, value in enumerate(rho):
-        campaign.states[f"worth-{n}"] = _state(f"worth-{n}", 1.0 / (1.0 - value / plant.PCM))
+    critical = [980.0, 910.0, 800.0, 750.0, 690.0, 640.0, 580.0, 500.0]
+    for n, boron in enumerate(critical):
+        _write_boron(campaign, f"worth-boron-{n}", boron)
+        campaign.states[f"worth-fixed-{n}"] = _state(
+            f"worth-fixed-{n}", 1.0 / (1.0 + 500.0 * n / plant.PCM)
+        )
+    steps = plant.worth_step_cases(campaign)
+    assert len(steps) == 14
+    for n, bank in enumerate(plant.SEQUENCE):
+        out, into = steps[f"worth-{bank}-out"], steps[f"worth-{bank}-in"]
+        assert out.boron_ppm == into.boron_ppm == 0.5 * (critical[n] + critical[n + 1])
+        assert not out.critical_boron
+        assert not into.critical_boron
+        assert into.bank_steps == {**out.bank_steps, bank: 0.0}
+        # The step's level is its own: only the difference is the worth.
+        level = 40.0 * n
+        for side, rho in (("out", level), ("in", level - plant.MEASURED_WORTH_PCM[bank])):
+            name = f"worth-{bank}-{side}"
+            campaign.states[name] = _state(name, 1.0 / (1.0 - rho / plant.PCM))
     rows = plant.worth_rows(campaign)
-    assert [row.computed for row in rows] == pytest.approx(
+    judged, listed = rows[:8], rows[8:]
+    assert [row.computed for row in judged] == pytest.approx(
         [788.0, 1203.0, 1171.0, 548.0, 461.0, 772.0, 1099.0, 6042.0]
     )
     # 15 % or 100 pcm, the larger; 10 % of the total.
-    assert [row.tolerance for row in rows] == pytest.approx(
+    assert [row.tolerance for row in judged] == pytest.approx(
         [118.2, 180.45, 175.65, 100.0, 100.0, 115.8, 164.85, 604.2]
     )
-    assert all(plant.verdict(row, campaign.states) == "pass" for row in rows)
+    assert all(plant.verdict(row, campaign.states) == "pass" for row in judged)
+    # The worths at the fixed boron miss and are listed only.
+    assert [row.computed for row in listed] == pytest.approx([500.0] * 7)
+    assert {plant.verdict(row, campaign.states) for row in listed} == {"reported"}
+    # A search that failed takes the verdict from both of its banks and from the total.
+    campaign.states["worth-boron-3"] = _state("worth-boron-3", exit_status=4)
+    unjudged = [plant.verdict(row, campaign.states) != "pass" for row in judged]
+    assert unjudged == [False, False, True, True, False, False, False, True]
 
 
 def test_temperature_coefficient_has_the_sign_of_the_reactivity_change(tmp_path: Path) -> None:
@@ -117,9 +141,7 @@ def test_only_passes_on_valid_runs_succeed() -> None:
 def test_the_command_fails_when_a_run_did_not_converge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def unconverged(
-        campaign: plant.Campaign, sections: object, reference: object, bias: object
-    ) -> list[plant.Row]:
+    def unconverged(campaign: plant.Campaign, *_: object) -> list[plant.Row]:
         campaign.states["a"] = _state("a", exit_status=3)
         return [plant.Row("boron", "critical boron", "ppm", 975.0, 975.0, 50.0, ("a",))]
 
@@ -180,7 +202,7 @@ def _write_reference(path: Path, *, boron: float = 975.0) -> None:
 def test_reference_rows_compare_powers_position_by_position(tmp_path: Path) -> None:
     campaign = _campaign(tmp_path)
     for name in plant.REFERENCE_CASES:
-        _write_uniform_run(campaign, name, 1.002)
+        _write_uniform_run(campaign, name, 1.001)
     _write_reference(tmp_path / "reference.h5")
     rows = plant.reference_rows(campaign, tmp_path / "reference.h5")
     k_eff, rms, largest, node = rows[:4]
@@ -188,8 +210,8 @@ def test_reference_rows_compare_powers_position_by_position(tmp_path: Path) -> N
     # The second case failed a check of its own, so it judges nothing.
     expected = "not judged: reference checks failed: octant symmetry p 0.001"
     assert {plant.verdict(row, campaign.states) for row in rows[4:]} == {expected}
-    assert k_eff.computed == pytest.approx(200.0)
-    assert k_eff.tolerance == pytest.approx(310.0)
+    assert k_eff.computed == pytest.approx(100.0)
+    assert k_eff.tolerance == pytest.approx(160.0)
     east = int(core.fuel_map()[:, 9:].sum())
     assert rms.computed == pytest.approx(100.0 * (1.0 - 1.0 / 1.01) * np.sqrt(east / 193))
     assert rms.tolerance == pytest.approx(2.2)
@@ -197,6 +219,26 @@ def test_reference_rows_compare_powers_position_by_position(tmp_path: Path) -> N
     assert largest.tolerance == pytest.approx(5.2)
     assert node.computed == pytest.approx(rms.computed)
     assert node.tolerance is None
+
+
+def test_only_the_named_problem_of_a_reference_is_accepted(tmp_path: Path) -> None:
+    campaign = _campaign(tmp_path)
+    for name in plant.REFERENCE_CASES:
+        _write_uniform_run(campaign, name, 1.0)
+    path = tmp_path / "reference.h5"
+    _write_reference(path)
+    problem = "octant symmetry p 0.001"
+    row = plant.reference_rows(campaign, path, [problem])[4]
+    assert plant.verdict(row, campaign.states) == "pass"
+    assert row.note == f"accepted: {problem}"
+    other = plant.reference_rows(campaign, path, ["octant symmetry p 0.002"])[4]
+    assert plant.verdict(other, campaign.states).endswith(problem)
+    with h5py.File(str(path), "a") as file:
+        file["cases/core-d-in"].attrs["problems"] = f"{problem}; seeds disagree"
+    both = plant.reference_rows(campaign, path, [problem])[4]
+    assert plant.verdict(both, campaign.states) == (
+        "not judged: reference checks failed: seeds disagree"
+    )
 
 
 def test_a_reference_of_smoke_runs_judges_nothing(tmp_path: Path) -> None:
