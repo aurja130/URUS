@@ -501,6 +501,12 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
 | `schedules/power` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with `power_control` `boron`, which in turn rejects `schedules/boron` |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the thermal power over that of the steady state; the first is 1 |
+| `schedules/heat_load` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a plant (§9a), as the next two |
+|  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the heat load of all steam generators over that of the steady state; the first is 1 |
+| `schedules/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1 |
+| `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `change` | float64 `[n]` | `Pa` | finite; the change of the system pressure against `system_pressure`; the first is 0 |
 
 `<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
@@ -514,7 +520,9 @@ optional; without it the core inlet is the one of §7, in a transient too. It ne
 units. **Elevations** are heights in m above the bottom of the core's heated length (§6), positive upwards.
 
 A steady run solves the loop around the converged core (TM §17.8): §7 still gives the core inlet, so the core's results are those without the
-plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). A transient (§8.1) with a plant is rejected.
+plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). In a transient (§8.1) the
+loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. The pumps turn as fast as the flow asks for. Without a schedule
+the heat load of the steady state stays. A transient that holds its power by boron (§8.1) with a plant is rejected.
 
 `/components/` holds one group per component. The group's name is the component's name, any text without a `.`; its string
 attribute `kind` is one of those below, and its members are those of its kind and no other. A quantity called *finite* may be
@@ -551,7 +559,7 @@ identical ones in parallel; its data are those of one.
 | | `inertia` | float64 | `kg m^2` | > 0: the rotor with its motor |
 | | `head_curve`, `torque_curve` | groups | — | the homologous curves, below |
 | `core` | — | | | the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
-| `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there. The pressure is `system_pressure` (§7) |
+| `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there, taken at most as that of saturated water. The pressure is `system_pressure` (§7) |
 
 **Homologous curves** (TM §17.4), with ν = flow over rated flow divided by speed over rated speed. Each curve holds three branches, float64 `[n][2]`,
 n ≥ 2, `units` = `1`, every value finite; a row is an argument and a value, linear between rows. The arguments rise strictly from the first to the
@@ -662,14 +670,14 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow` or `pressure` without a plant; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
     this cannot foresee, the boron after a search and a rodded composition with a shorter axis, is clamped and counted in the time
     step (output contract §5c).
 
-20. Plant (§9a): at the document's root, `feedback` 0 or a transient; the group names, kinds, members and values of the
+20. Plant (§9a): at the document's root, `feedback` 0 or `power_control` `boron`; the group names, kinds, members and values of the
     components; the lists of the connections, each end that names no component or no end of it as `index <n>`, unless the
     kind of a component is unknown. When all of that holds, the rules of the network: a component's own geometry and its ends
     at `/plant/components/<name>`, a connection at `/plant/connections` as `index <n>` with the first rule it breaks (its heights only when the
@@ -734,3 +742,4 @@ changes and of the problem input.
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.8 (milestone 3 plan §3 3.8): the fuel conductivity model `neacrp`. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.1 (milestone 4 plan §3 4.1): the optional document `plant` (§9a) and validation item 20. An input without it keeps its meaning and its result bit for bit; the diagnostic for a misplaced external link says "only the documents" where it said "only the four documents". The pressurizer, the metal and the mixing in the vessel follow in 4.5 and 4.6 as new kinds and optional members. |
 | 2026-12-29 | Text only, milestone 4 sub-milestone 4.2: a steady run solves the plant (§9a). |
+| 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): `schedules/heat_load`, `schedules/flow`, `schedules/pressure`; a transient with a plant is accepted, except with the power held by boron. |

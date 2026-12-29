@@ -244,6 +244,10 @@ class TransientCase:
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     boron_schedule: pi.KnobTable | None = None
     power_schedule: pi.KnobTable | None = None  # with moving xenon, whose power boron holds
+    # With a plant (contract §9).
+    heat_load_schedule: pi.KnobTable | None = None
+    flow_schedule: pi.KnobTable | None = None
+    pressure_schedule: pi.KnobTable | None = None
     feedback: bool = False
 
 
@@ -691,6 +695,9 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 rod_banks={index[name]: table for name, table in transient.bank_schedules.items()},
                 boron_change=transient.boron_schedule,
                 power_fraction=transient.power_schedule,
+                heat_load_fraction=transient.heat_load_schedule,
+                flow_fraction=transient.flow_schedule,
+                pressure_change_pa=transient.pressure_schedule,
             ),
         ),
     )
@@ -851,6 +858,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="S:PPM,...",
         help="change of the boron over time against the steady state, from 0",
     )
+    for name, values, text in (
+        ("heat-load", "FRACTION", "heat load of the steam generators, a fraction of the start's"),
+        ("flow", "FRACTION", "core flow, a fraction of the start's"),
+        ("pressure", "PA", "change of the system pressure, from 0"),
+    ):
+        parser.add_argument(
+            f"--{name}-schedule",
+            type=_schedule,
+            metavar=f"S:{values},...",
+            help=f"with --plant: {text}",
+        )
     parser.add_argument(
         "--plant", action="store_true", help="the made-up plant of two loops around the core"
     )
@@ -861,11 +879,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.bank_schedule
         or args.boron_schedule is not None
         or args.power_schedule is not None
+        or args.heat_load_schedule is not None
+        or args.flow_schedule is not None
+        or args.pressure_schedule is not None
         or args.transient_feedback
     ):
         parser.error(
-            "--bank-schedule, --boron-schedule, --power-schedule and --transient-feedback "
-            "require --transient"
+            "the schedules of the bank, the boron, the power, the heat load, the flow and the "
+            "pressure and --transient-feedback require --transient"
         )
     transient = None
     if args.transient is not None:
@@ -875,6 +896,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             bank_schedules=dict(args.bank_schedule),
             boron_schedule=args.boron_schedule,
             power_schedule=args.power_schedule,
+            heat_load_schedule=args.heat_load_schedule,
+            flow_schedule=args.flow_schedule,
+            pressure_schedule=args.pressure_schedule,
             feedback=args.transient_feedback,
         )
     options = Overrides(

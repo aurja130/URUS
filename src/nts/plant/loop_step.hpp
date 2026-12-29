@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// One time step of the primary loop with the core closed into it (TM §17.8). SI units.
+
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/network_equations.hpp"
+#include "nts/plant/steady_loop.hpp"
+
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nts::plant {
+
+// The knobs at the end of a step.
+struct LoopKnobs {
+    double system_pressure_pa = 0.0;
+    double heat_load_w = 0.0;             // >= 0, of all steam generators
+    double core_flow_kg_per_s = 0.0;      // > 0; imposed unless the speed is
+    std::optional<double> relative_speed; // of every pump; the flow then follows from the momentum
+};
+
+// What stays of one solve for the next of the same step: a start nearer to the solution, and the
+// derivatives of the core's answers, which may also be those of the step before. Empty at first.
+struct LoopStepMemory {
+    std::optional<LoopUnknowns> x;
+    std::optional<CoreDerivatives> derivatives;
+};
+
+// ε of the residuals of TM §17.8 over a time step: small enough that no balance of a step is off by
+// 1e-9.
+inline constexpr double loop_step_tolerance = 1.0e-10;
+
+struct LoopStep {
+    LoopTimeState end;
+    std::vector<std::vector<LoopCellState>> cells; // as SteadyLoop::cells
+    // What entered the core, and its answers, at the end of the step.
+    double core_inlet_flow_kg_per_s = 0.0;
+    double core_inlet_enthalpy_j_per_kg = 0.0;
+    CoreAnswer core;
+    double heat_load_w = 0.0;
+    double pump_power_w = 0.0;
+    double surge_flow_kg_per_s = 0.0; // out of the loop through the pressure boundary
+    double surge_enthalpy_w = 0.0;    // carried by it
+    // Over the step: change of the mass and the enthalpy of the loop outside the core less what
+    // came in, over the core flow and the heat scale times the step.
+    double mass_defect = 0.0;
+    double energy_defect = 0.0;
+    std::size_t iterations = 0;
+    std::size_t core_solves = 0;
+    LoopResiduals residuals;
+};
+
+// The loop and the core from `start` over `step_s`. `core` answers for the end of the step (TM
+// (17.11)) and is called last with the flow and enthalpy of the result. `memory` is read and
+// written. The error names what failed.
+[[nodiscard]] std::expected<LoopStep, std::string>
+advance_loop(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeState& start,
+             const LoopKnobs& knobs, double step_s, const CoreFunction& core,
+             LoopStepMemory& memory, double tolerance = loop_step_tolerance);
+
+// Σ V ρ and Σ V ρ h over the cells of the loop, the core not included, kg and J.
+[[nodiscard]] double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state);
+[[nodiscard]] double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state);
+// Σ V ρ c_p over the same cells, J/K.
+[[nodiscard]] double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& state);
+// Σ V of the same cells, m^3.
+[[nodiscard]] double loop_volume_m3(const LoopMesh& mesh);
+
+} // namespace nts::plant

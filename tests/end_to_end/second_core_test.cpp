@@ -742,11 +742,42 @@ TEST_F(SecondCoreEndToEnd, APlantIsSolvedAndLeavesTheCoreAsItIs) {
         EXPECT_LE(scalar_double(convergence, residual), scalar_double(convergence, "tolerance"));
     }
 
-    const RunResult transient = solve("verification_core", "transient",
-                                      options + " --plant --transient 1 0.5 --transient-feedback");
-    EXPECT_EQ(transient.status, status_rejected);
-    expect_no_output(transient, "transient.h5",
-                     "/plant: this engine version solves no transient with a plant");
+    const RunResult held =
+        solve("verification_core", "held",
+              options + " --plant --transient 7200 3600 --transient-feedback --xenon-samarium "
+                        "equilibrium --power-schedule 0:1,3600:0.5");
+    EXPECT_EQ(held.status, status_rejected);
+    expect_no_output(held, "held.h5", "/plant: a transient whose boron holds the power");
+}
+
+// The steam generators take less: the water comes back hotter and the power follows down.
+TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheHeatLoadOfItsPlant) {
+    const std::string options = "--kernel finite_difference --plant --transient-feedback "
+                                "--transient 30 1 --heat-load-schedule 0:1,5:0.9 "
+                                "--pressure-schedule 0:0,30:-1e4";
+    const RunResult result = solve("verification_core", "follow", options);
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "follow.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group history = file.openGroup("transient/history");
+    const auto of = [&history](const char* name) { return doubles(history, name); };
+    const std::vector<double> load = of("heat_load");
+    ASSERT_EQ(load.size(), 31U);
+    EXPECT_EQ(load.front(), scalar_double(file.openGroup("primary_loop"), "heat_load"));
+    EXPECT_NEAR(load.back() / load.front(), 0.9, 1e-9);
+    EXPECT_NEAR(of("system_pressure").back() - of("system_pressure").front(), -1.0e4, 1e-6);
+    EXPECT_EQ(of("core_flow").front(), of("core_flow").back());
+    EXPECT_GT(of("secondary_temperature").back(), of("secondary_temperature").front());
+    EXPECT_GT(of("core_inlet_enthalpy").back(), of("core_inlet_enthalpy").front());
+    EXPECT_LT(of("power").back(), of("power").front());
+    EXPECT_GT(of("surge_flow").at(5), 0.0);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : of(defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+    for (const double residual : of("loop_residual")) {
+        EXPECT_LE(residual, 1e-10);
+    }
 }
 
 // The generic four-loop plant, with four loops and with one merged loop, around a core of BEAVRS's

@@ -6,7 +6,9 @@
 
 // The steady state of the primary loop around a core whose inlet is imposed (TM §17.8). SI units.
 
+#include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/network_equations.hpp"
 
 #include <cstddef>
 #include <expected>
@@ -32,6 +34,14 @@ struct LoopCellState {
     double pressure_pa = 0.0;       // static and velocity head, at the middle of the cell
 };
 
+// The loop at one time: what a time step starts from.
+struct LoopTimeState {
+    LoopUnknowns x;
+    std::vector<double> density_kg_per_m3; // per cell, at the system pressure
+    double system_pressure_pa = 0.0;
+    double heat_scale_w = 0.0; // what residuals of energy are measured by, that of the steady state
+};
+
 struct SteadyLoop {
     // Per component of the network its cells in flow order; that of the core holds the state at its
     // outlet and the pressure at its inlet; none for the pressure boundary.
@@ -48,6 +58,7 @@ struct SteadyLoop {
     double mass_residual = 0.0;
     double energy_residual = 0.0;
     double momentum_residual = 0.0;
+    LoopTimeState state;
 };
 
 inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, production
@@ -63,5 +74,11 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
 [[nodiscard]] double secondary_temperature_k(std::span<const double> temperature_k,
                                              std::span<const double> conductance_w_per_k,
                                              double heat_w);
+
+// The cells of `at` by component, as SteadyLoop::cells, and the state a time step starts from.
+[[nodiscard]] std::vector<std::vector<LoopCellState>>
+cell_states(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& at);
+[[nodiscard]] LoopTimeState loop_time_state(const LoopIterate& at,
+                                            const LoopConditions& conditions);
 
 } // namespace nts::plant

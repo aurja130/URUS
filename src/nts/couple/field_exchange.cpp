@@ -548,6 +548,21 @@ double enthalpy_outflow_w(const th::CoreFlowStep& step, double inlet_enthalpy) {
 
 } // namespace
 
+double coolant_volume_m3(const CoreLayout& layout) {
+    const auto volume_of = [](const th::ChannelDescription& channel) {
+        double height = 0.0;
+        for (const double cell : channel.cell_heights_m) {
+            height += cell;
+        }
+        return height * channel.geometry.flow_area_m2;
+    };
+    double volume = layout.bypass ? volume_of(*layout.bypass) : 0.0;
+    for (const th::ChannelDescription& channel : layout.channels) {
+        volume += volume_of(channel);
+    }
+    return volume;
+}
+
 double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state) {
     double energy = 0.0;
     for (std::size_t c = 0; c < layout.channels.size(); ++c) {
@@ -568,12 +583,11 @@ ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& la
                             .ring_temperatures_k = steady.ring_temperatures_k};
 }
 
-std::expected<ThermalStep, ThermalHydraulicFailure>
-advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                           const CoreBoundary& boundary, const ThermalTimeState& start,
-                           const ThermalHydraulicState& previous,
-                           std::span<const double> mean_power_w, double step_s,
-                           bool advance_coolant, const Parallelism& parallelism) {
+std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
+    const Problem& problem, const CoreLayout& layout, const CoreBoundary& imposed,
+    const ThermalTimeState& start, const ThermalHydraulicState& previous,
+    std::span<const double> mean_power_w, double step_s, bool advance_coolant,
+    const Parallelism& parallelism, const CoreClosure& closure) {
     const ThermalHydraulicDescription& hydraulics = hydraulics_of(problem);
     const CouplingOptions& coupling = problem.input.coupling_options;
     std::expected<CellHeat, ThermalHydraulicFailure> cell_heat =
@@ -627,7 +641,8 @@ advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         solved.push_back(std::move(rods[h]->end));
     }
 
-    const th::CoreChannels core =
+    CoreBoundary boundary = imposed;
+    th::CoreChannels core =
         core_channels(problem, layout, std::move(cell_heat->channels), boundary);
     for (const th::ChannelHeat& heat : core.heat) {
         for (std::size_t cell = 0; cell < heat.wall_heat_w.size(); ++cell) {
@@ -636,14 +651,30 @@ advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
     }
     th::CoreFlowStep flow;
     if (advance_coolant) {
-        auto advanced =
-            th::advance_flow(core, start.flow, step_s, flow_options(coupling), parallelism);
-        if (!advanced.has_value()) {
-            return std::unexpected(ThermalHydraulicFailure{
-                .message = flow_failure_message(advanced.error().message, layout,
-                                                problem.input.reactor.nx())});
+        const CoreSolve solve =
+            [&](const CoreBoundary& at) -> std::expected<const th::CoreFlowStep*, std::string> {
+            core.core_mass_flow_kg_per_s = at.core_flow_kg_per_s;
+            core.inlet_enthalpy_j_per_kg = at.inlet_enthalpy_j_per_kg;
+            core.outlet_pressure_pa = at.system_pressure_pa;
+            auto advanced =
+                th::advance_flow(core, start.flow, step_s, flow_options(coupling), parallelism);
+            if (!advanced.has_value()) {
+                return std::unexpected(flow_failure_message(advanced.error().message, layout,
+                                                            problem.input.reactor.nx()));
+            }
+            flow = std::move(*advanced);
+            return &flow;
+        };
+        if (closure) {
+            std::expected<CoreBoundary, std::string> chosen = closure(solve);
+            if (!chosen) {
+                return std::unexpected(
+                    ThermalHydraulicFailure{.message = std::move(chosen.error())});
+            }
+            boundary = *chosen;
+        } else if (auto alone = solve(boundary); !alone) {
+            return std::unexpected(ThermalHydraulicFailure{.message = std::move(alone.error())});
         }
-        flow = std::move(*advanced);
     } else {
         flow = {.flow = previous.flow, .end = start.flow};
     }

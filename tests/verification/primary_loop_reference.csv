@@ -33,7 +33,7 @@ zion_merged,head_outlet,outlet_elevation,0,5.787599999999999
 zion_merged,head_outlet,cells,0,1
 zion_merged,head_outlet,count,0,1
 zion_merged,surge_line,kind,0,pipe
-zion_merged,surge_line,length,0,20.0
+zion_merged,surge_line,length,0,20.2
 zion_merged,surge_line,flow_area,0,0.0634252561734857
 zion_merged,surge_line,loss_coefficient,0,1.5
 zion_merged,surge_line,inlet_elevation,0,5.459

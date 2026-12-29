@@ -22,6 +22,7 @@ struct LoopCell {
     std::size_t component = 0;        // index into LoopNetwork::components
     double elevation_m = 0.0;         // where the pressure holds
     double conductance_w_per_k = 0.0; // to the secondary side, of all parallel ones; tubes only
+    double volume_m3 = 0.0; // of all parallel ones; 0 for the core and the pressure boundary
     // Set in a branch without flow at steady state: the cell it hangs on.
     std::optional<std::size_t> hangs_on;
 };
@@ -34,6 +35,7 @@ struct LoopJunction {
     // Half a cell of each side: the pressure lost is loss W |W| / density (TM (17.5)), 1/m^4.
     double from_loss = 0.0;
     double to_loss = 0.0;
+    double inertia_per_m = 0.0;      // length over flow area, half a cell of each side
     std::optional<std::size_t> pump; // the component whose outlet this is
 };
 

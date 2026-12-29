@@ -230,6 +230,15 @@ knowing the result. With UFSAR's vessel loss in the same loop the reference give
 Core solves are the cost: the number per pass is measured on BEAVRS and reported.
 **Acceptance.** §5 rows: null transient, transit, mixing, inertia, energy and mass, step refinement, long steps, repeated step, thread count, four loops in time.
 
+*Contract, frozen 2026-12-29* (TM §17.8; problem input contract §8.1, §9, §10; output contract §5c, §6):
+- Knobs of a transient with a plant: `schedules/heat_load` and `schedules/flow`, fractions of the steady heat load and of the operating state's core flow, and `schedules/pressure`, a change of the system pressure in Pa. All need a plant. A knob without a
+  schedule stays constant, so a transient with a plant and no schedule holds the steady heat load, not the core inlet.
+- The flow is imposed at the core's inlet; the pump speed follows without inertia until 4.4.
+- The core's thermal hydraulics still receive one border: with a plant the loop writes its inlet enthalpy, flow and pressure. Boron stays uniform until 4.7.
+- A run that holds its power by boron does not take a plant: its levels are steady states at the imposed inlet, in which the loop has no part. It is rejected with the reason.
+- The history gains what the loop did at every level: the knobs, inlet enthalpy, pump speed, pump power, secondary temperature, surge flow, stored energy, energy and mass defect, iterations and core solves.
+- The Zion plant's surge line moves to loop 4 with the length of §8.3.
+
 ### 4.4 Pumps and reversed flow
 
 **Builds.** Head and torque for forward and reversed flow, the rotor balance with its ratchet, the speed schedule and the trip, each pump by itself; natural circulation.
@@ -238,7 +247,7 @@ Core solves are the cost: the number per pass is measured on BEAVRS and reported
 ### 4.5 Vessel mixing and metal
 
 **Open, for the Captain** (2026-12-29): within the quarters, A, their average for every assembly; C, A with the water sorted by where it came from; or B, sectors that widen and narrow with the loops' flows. Measured at ROCOM (FLOMIX-R D10,
-§B.1.3, a 1:5 model of a four-loop vessel): with four equal loops each loop's water covers a sector of 90°, at most 94 % of it unmixed at the core inlet; with two pumps running, sectors of half the vessel. Until then 4.6 goes first.
+§B.1.3, a 1:5 model of a four-loop vessel): with four equal loops each loop's water covers a sector of 90°, at most 94 % of it unmixed at the core inlet; with two pumps running, sectors of half the vessel. She decides on the morning of 2026-12-30.
 **Builds.** The vessel quarters with their mixing fractions; inlet enthalpy per core channel; where the loops enter, as an input, since BEAVRS does not say; metal in every component; TM §17.1 and §17.2 changed.
 **Acceptance.** §5 rows: quarters, mixing fraction, metal, energy again.
 
@@ -473,4 +482,5 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | Proposal 8 decided by the Captain: the losses in the vessel from BEMUSE, part by part, in place of one coefficient in the downcomer. §8.3 to §8.5 and the Zion plant changed. The pump's rated density (§8.3) approved by her. |
 | 2026-12-29 | Derived values of §8.3 approved by the Captain. 4.2 started; its contract frozen (§3 4.2) with the theory manual's §17.1, §17.4 and §17.8. |
 | 2026-12-29 | §5, Zion check: 10 % in place of 5 %, decided by the Captain after the result was known (§3 4.2). |
-| 2026-12-29 | The Captain decides what 4.3 to 4.7 need: no pump friction, a pressurizer of two regions, the real steady spray with a constant heat loss of the pressurizer, and the data on heaters, metal, surge line and charging (§8.3), after a search for sources in place of our estimates. Open: 4.5, the water within the quarters. Sub-milestones 4.3 to 4.7 may run in one session, each closed and merged as usual; 4.8 waits for her. A check that is not met keeps its tolerance and is reported. |
+| 2026-12-29 | The Captain decides what 4.3 to 4.7 need: no pump friction, a pressurizer of two regions, the real steady spray with a constant heat loss of the pressurizer, and the data on heaters, metal, surge line and charging (§8.3), after a search for sources in place of our estimates. Open: 4.5, the water within the quarters. Sub-milestones 4.3 and 4.4 run in this session, each closed and merged as usual; then it stops for her decision on 4.5. A check that is not met keeps its tolerance and is reported. |
+| 2026-12-29 | 4.3 started; its contract frozen (§3 4.3) with the theory manual's §17.8. |

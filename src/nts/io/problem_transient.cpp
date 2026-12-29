@@ -49,10 +49,11 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 3> schedules_members{"rod_banks", "boron", "power"};
+constexpr std::array<std::string_view, 6> schedules_members{"rod_banks", "boron", "power",
+                                                            "heat_load", "flow",  "pressure"};
+constexpr std::array<std::string_view, 3> plant_schedules{"heat_load", "flow", "pressure"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
-constexpr std::array<std::string_view, 2> power_schedule_members{"time", "fraction"};
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
                                                                    DelayedFractions::physical};
 constexpr std::array<CouplingSequence, 2> coupling_sequence_choices{CouplingSequence::converged,
@@ -584,37 +585,41 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
     }
 }
 
-// The power schedule of `schedules` (§9): time and fraction, the first fraction 1.
-void read_power_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
-                         std::optional<KnobTable>& power) {
-    if (!schedules.nameExists("power")) {
+// The schedule `name` of `schedules` (§9) as time and a series `values_name`, whose values keep to
+// `rule` and start at `first`.
+void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
+                        const std::string& name, const std::string& values_name,
+                        std::string_view units, const FloatRule& rule, double first,
+                        std::optional<KnobTable>& knob) {
+    if (!schedules.nameExists(name)) {
         return;
     }
-    const std::string power_path = child_location(path, "power");
-    const std::optional<H5::Group> group = open_group(reporter, schedules, path, "power");
+    const std::string knob_path = child_location(path, name);
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, name);
     if (!group) {
         return;
     }
-    check_members(reporter, *group, power_path, power_schedule_members);
+    const std::array<std::string_view, 2> members{"time", values_name};
+    check_members(reporter, *group, knob_path, members);
     const std::optional<std::vector<double>> times =
-        read_series(reporter, *group, power_path, "time", unit_second, std::nullopt);
+        read_series(reporter, *group, knob_path, "time", unit_second, std::nullopt);
     if (!times) {
         return;
     }
-    const std::optional<std::vector<double>> fraction = read_series(
-        reporter, *group, power_path, "fraction", "1", std::optional<std::size_t>(times->size()));
-    if (!fraction) {
+    const std::optional<std::vector<double>> values = read_series(
+        reporter, *group, knob_path, values_name, units, std::optional<std::size_t>(times->size()));
+    if (!values) {
         return;
     }
-    const std::string location = child_location(power_path, "fraction");
-    bool ok = check_schedule_times(reporter, child_location(power_path, "time"), *times);
-    ok = check_elements(reporter, location, *fraction, non_negative_rule) && ok;
-    if (ok && fraction->front() != 1.0) {
-        reporter.add(location, std::format("the first value {} is not 1", fraction->front()));
+    const std::string location = child_location(knob_path, values_name);
+    bool ok = check_schedule_times(reporter, child_location(knob_path, "time"), *times);
+    ok = check_elements(reporter, location, *values, rule) && ok;
+    if (ok && values->front() != first) {
+        reporter.add(location, std::format("the first value {} is not {}", values->front(), first));
         ok = false;
     }
     if (ok) {
-        power = KnobTable{.time_s = *times, .value = *fraction};
+        knob = KnobTable{.time_s = *times, .value = *values};
     }
 }
 
@@ -841,7 +846,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 }
 
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             bool power_held, const ScheduleBanks& banks,
+                             bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions) {
     KnobSchedules schedules;
     if (!control.root || !control.root->nameExists("schedules")) {
@@ -861,7 +866,19 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
     check_members(reporter, *group, path, schedules_members);
     read_rod_schedules(reporter, *group, path, banks, rod_positions, schedules.rod_banks);
     read_boron_schedule(reporter, *group, path, schedules.boron_change_ppm);
-    read_power_schedule(reporter, *group, path, schedules.power_fraction);
+    read_knob_schedule(reporter, *group, path, "power", "fraction", "1", non_negative_rule, 1.0,
+                       schedules.power_fraction);
+    read_knob_schedule(reporter, *group, path, "heat_load", "fraction", "1", non_negative_rule, 1.0,
+                       schedules.heat_load_fraction);
+    read_knob_schedule(reporter, *group, path, "flow", "fraction", "1", positive_rule, 1.0,
+                       schedules.flow_fraction);
+    read_knob_schedule(reporter, *group, path, "pressure", "change", unit_pascal, finite_rule, 0.0,
+                       schedules.pressure_change_pa);
+    for (const std::string_view name : plant_schedules) {
+        if (!plant_present && group->nameExists(std::string(name))) {
+            reporter.add(child_location(path, name), "needs a plant");
+        }
+    }
     if (power_held && group->nameExists("boron")) {
         reporter.add(child_location(path, "boron"),
                      "rejected with the transient's power_control boron, which finds the boron");

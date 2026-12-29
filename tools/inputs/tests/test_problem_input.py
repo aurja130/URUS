@@ -1303,7 +1303,7 @@ def test_the_plant_document_holds_every_component_and_connection(tmp_path: Path)
     pi.write_document(pi.PlantDocument(plant), path)
     with h5py.File(str(path), "r") as file:
         assert _attr(file, "document") == "plant"
-        leg = _group(file, "components/hot_leg_1")
+        leg = _group(file, "components/hot_leg_4")
         assert _attr(leg, "kind") == "pipe"
         assert "side_position" in leg
         assert "side_position" not in _group(file, "components/hot_leg_2")
@@ -1567,6 +1567,11 @@ SCHEDULE_CASES: list[pi.Schedules] = [
     pi.Schedules(rod_banks={0: pi.KnobTable(time=(0.0, 3.0), value=(200.0, 150.0))}),
     pi.Schedules(boron_change=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -50.0))),
     pi.Schedules(power_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.5))),
+    pi.Schedules(
+        heat_load_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.0)),
+        flow_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.9)),
+        pressure_change_pa=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -1.0e5)),
+    ),
     _schedules(),
 ]
 

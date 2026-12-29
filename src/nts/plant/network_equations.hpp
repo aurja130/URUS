@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The balances of a loop network and Newton's method on them (TM §17.8), at steady state and over
+// a time step: the common part of steady_loop.hpp and loop_step.hpp. SI units.
+
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+
+#include <Eigen/SparseCore>
+
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nts::plant {
+
+inline constexpr double loop_gravity_m_per_s2 = 9.80665;
+
+// Liquid water at the system pressure, as the loop takes it.
+struct LoopWater {
+    double temperature_k = 0.0;
+    double density_kg_per_m3 = 0.0;
+    double temperature_by_enthalpy = 0.0; // 1 / c_p
+    double density_by_enthalpy = 0.0;
+};
+[[nodiscard]] std::expected<LoopWater, std::string> loop_water(double pressure_pa,
+                                                               double enthalpy_j_per_kg);
+
+// The state of a network: a value per cell or junction of its mesh.
+struct LoopUnknowns {
+    std::vector<double> enthalpy_j_per_kg;
+    std::vector<double> pressure_pa;
+    std::vector<double> flow_kg_per_s;
+    double relative_speed = 0.0;
+    double secondary_temperature_k = 0.0;
+};
+
+// What the core answers to the flow and the enthalpy that enter it (TM (17.11)).
+struct CoreAnswer {
+    double outlet_flow_kg_per_s = 0.0;
+    double outlet_enthalpy_j_per_kg = 0.0;
+    double pressure_drop_pa = 0.0; // from the lower to the upper plenum, weight included
+};
+using CoreFunction = std::function<std::expected<CoreAnswer, std::string>(
+    double inlet_flow_kg_per_s, double inlet_enthalpy_j_per_kg)>;
+
+// The derivatives of the core's answers by the flow and the enthalpy that enter it.
+struct CoreDerivatives {
+    CoreAnswer by_flow;
+    CoreAnswer by_enthalpy;
+};
+
+// Where a time step starts from.
+struct LoopStepStart {
+    const std::vector<double>* enthalpy_j_per_kg = nullptr;
+    const std::vector<double>* density_kg_per_m3 = nullptr;
+    const std::vector<double>* flow_kg_per_s = nullptr;
+    double system_pressure_pa = 0.0;
+    double step_s = 0.0;
+};
+
+// What the equations hold fixed. The flow into the core is imposed, or the relative speed of the
+// pumps when that is set; so is, at steady state, the enthalpy that enters the core, and over a
+// time step the heat load.
+struct LoopConditions {
+    double system_pressure_pa = 0.0;
+    double core_flow_kg_per_s = 0.0; // also what residuals of mass are measured by
+    std::optional<double> relative_speed;
+    double core_inlet_enthalpy_j_per_kg = 0.0; // steady state
+    double heat_load_w = 0.0;                  // time step
+    double insurge_enthalpy_j_per_kg = 0.0;    // time step: of water that comes in
+    std::optional<LoopStepStart> start;        // set over a time step
+    double heat_scale_w = 0.0;                 // what residuals of energy are measured by
+};
+
+struct LoopResiduals {
+    double mass = 0.0;
+    double energy = 0.0;
+    double momentum = 0.0;
+    [[nodiscard]] double largest() const { return std::max({mass, energy, momentum}); }
+};
+
+// The enthalpy of the water that enters at the pressure boundary: that of the input, at most that
+// of saturated water at the system pressure. The error is that of a pressure outside the water
+// properties.
+[[nodiscard]] std::expected<double, std::string>
+insurge_enthalpy_j_per_kg(const LoopNetwork& network, const LoopMesh& mesh, double pressure_pa);
+
+// The rated shaft power and the largest rated pressure rise of the pumps, W and Pa.
+[[nodiscard]] double rated_pump_power_w(const LoopNetwork& network);
+[[nodiscard]] double rated_pressure_rise_pa(const LoopNetwork& network);
+
+// A state with its equations.
+struct LoopIterate {
+    LoopUnknowns x;
+    CoreAnswer core; // at x
+    std::vector<LoopWater> water;
+    Eigen::VectorXd residual; // scaled
+    std::vector<Eigen::Triplet<double>> derivatives;
+    LoopResiduals largest;
+    double heat_load_w = 0.0;
+    double pump_power_w = 0.0;
+};
+
+class NetworkEquations {
+public:
+    // All four outlive the object.
+    NetworkEquations(const LoopNetwork& network, const LoopMesh& mesh,
+                     const LoopConditions& conditions, const CoreFunction& core);
+
+    // The equations at `x`. Over a time step the water at the pressure
+    // boundary is first set to what enters there, and the secondary temperature to the one that
+    // removes the heat load at these enthalpies. The error names the cell or is the core's.
+    [[nodiscard]] std::expected<LoopIterate, std::string>
+    evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) const;
+
+    // By differences of the core's answers about those of `at`: two solves of the core.
+    [[nodiscard]] std::expected<CoreDerivatives, std::string>
+    core_derivatives(const LoopIterate& at) const;
+
+    // Moves `now` by the longest Newton step, halved, that clearly lowers the largest residual or
+    // the step the same matrix asks for next (Deuflhard's natural test), or that meets `tolerance`.
+    // Each measure has its blind spot: over a long step a small residual may hide a large error of
+    // the loop's temperature; where a flow turns round, the matrix is that of the other side. The
+    // error says why there is no such step.
+    [[nodiscard]] std::expected<void, std::string>
+    newton_move(LoopIterate& now, const CoreDerivatives& derivatives, double tolerance) const;
+
+    // The flows and pressures with every loss linear about the last iterate, from those in `x`, at
+    // one density and one pressure drop of the core; returns the pressure rise of every pump over
+    // its rated one.
+    [[nodiscard]] std::expected<double, std::string>
+    linear_flows(double density_kg_per_m3, double core_pressure_drop_pa, LoopUnknowns& x) const;
+
+    // Solves of the core so far.
+    [[nodiscard]] std::size_t core_solves() const { return core_solves_; }
+
+private:
+    friend class LoopAssembly;
+
+    // Rows: mass per cell, energy per cell, momentum per junction, then what closes the system:
+    // the enthalpy into the core or the heat load, and the core flow. Columns: enthalpy and
+    // pressure per cell, flow per junction, secondary temperature, speed.
+    [[nodiscard]] std::size_t cells() const { return mesh_->cells.size(); }
+    [[nodiscard]] std::size_t junctions() const { return mesh_->junctions.size(); }
+    [[nodiscard]] std::size_t size() const { return (2 * cells()) + junctions() + 2; }
+    [[nodiscard]] std::size_t flow_of(std::size_t junction) const {
+        return (2 * cells()) + junction;
+    }
+    [[nodiscard]] std::size_t secondary() const { return size() - 2; }
+    [[nodiscard]] std::size_t speed() const { return size() - 1; }
+    // The unit of each unknown, so that all entries of the matrix are of like size.
+    [[nodiscard]] double unit(std::size_t column) const;
+    [[nodiscard]] double count_of(std::size_t component) const {
+        return static_cast<double>(network_->components[component].count);
+    }
+    [[nodiscard]] std::string name_of(std::size_t cell) const;
+    // From the middle of a cell up to a junction. In the core the weight is part of its pressure
+    // drop.
+    [[nodiscard]] double height_to(const LoopJunction& junction, std::size_t cell) const {
+        return cell == mesh_->core ? 0.0 : junction.elevation_m - mesh_->cells[cell].elevation_m;
+    }
+    // Whether the enthalpy of the cell is that of the cell it hangs on.
+    [[nodiscard]] std::optional<std::size_t> held_by(std::size_t cell) const {
+        return conditions_->start ? std::nullopt : mesh_->cells[cell].hangs_on;
+    }
+    [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
+                                     double part) const;
+    [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
+    [[nodiscard]] std::expected<CoreAnswer, std::string> answer(double flow, double enthalpy) const;
+
+    const LoopNetwork* network_;
+    const LoopMesh* mesh_;
+    const LoopConditions* conditions_;
+    const CoreFunction* core_;
+    double pressure_scale_ = 0.0;
+    mutable std::size_t core_solves_ = 0;
+};
+
+// Newton's method from `now` until the largest residual is at most `tolerance`; returns the steps
+// taken. With `renew`, the core's derivatives are taken anew when a step has lowered the residual
+// by less than a factor of 10.
+[[nodiscard]] std::expected<std::size_t, std::string>
+solve_network(const NetworkEquations& equations, double tolerance, bool renew,
+              CoreDerivatives& derivatives, LoopIterate& now);
+
+} // namespace nts::plant

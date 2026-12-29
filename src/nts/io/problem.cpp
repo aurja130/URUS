@@ -2638,9 +2638,9 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // Check 18 (§9, §10 item 18): the schedules, reported in the control signals document.
         Reporter schedule_reporter(control_file.string());
         const bool transient_present = settings.root && settings.root->nameExists("transient");
-        input.control_signals.schedules =
-            read_schedules(schedule_reporter, control_signals, transient_present, power_held,
-                           schedule_banks(rod_banks_present, rod_reading), bank_positions);
+        input.control_signals.schedules = read_schedules(
+            schedule_reporter, control_signals, transient_present, power_held,
+            plant.root.has_value(), schedule_banks(rod_banks_present, rod_reading), bank_positions);
         if (geometry.widths && geometry.map) {
             check_boron_schedule(schedule_reporter, control_signals, input, library, compositions);
         }
@@ -2649,7 +2649,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // Check 20 (§9a, §10 item 20): the plant document.
         Reporter plant_reporter(plant.file.string());
         input.loop_network =
-            read_plant(plant_reporter, plant, input.coupling_options.feedback, transient_present,
+            read_plant(plant_reporter, plant, input.coupling_options.feedback, power_held,
                        heated_length_m(input.reactor, input.thermal_hydraulics));
         reporter.append(plant_reporter.take());
 

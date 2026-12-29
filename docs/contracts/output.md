@@ -243,6 +243,17 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
 | `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
 | `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `history/heat_load`, `history/pump_power` | float64 `[S+1]` | `W` | heat to the secondary sides, and the shaft power of the pumps that goes into the water, of all loops; this and the rows down to `loop_core_solves` are present with a plant (TM §17.8) |
+| `history/core_flow` | float64 `[S+1]` | `kg s^-1` | into the core, bypass included |
+| `history/core_inlet_enthalpy`, `history/core_outlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the water that enters the core, and the mean of what leaves channels and bypass |
+| `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary |
+| `history/relative_pump_speed` | float64 `[S+1]` | `1` | over the rated speed |
+| `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |
+| `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary |
+| `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
+| `history/loop_energy_defect`, `history/loop_mass_defect` | float64 `[S+1]` | `1` | the change of the two over the step less what the flows, the pumps, the heat load and the change of the pressure account for; over the step times the steady heat of the core plus the rated power of the pumps, and over the step times the core flow |
+| `history/loop_residual` | float64 `[S+1]` | `1` | the largest scaled residual of the loop's equations at the end of the step (tolerance 1e-10) |
+| `history/loop_iterations`, `history/loop_core_solves` | integer `[S+1]` | — | Newton steps of the loop, and solves of the core's channels they took, over all passes of the step |
 | `history/iodine_density`, `history/xenon_density`, `history/promethium_density`, `history/samarium_density` | float64 `[S+1]` | `cm^-3` | volume mean of the density over the nodes with fission; with moving xenon |
 | `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
 | `fields/iodine_density`, `fields/xenon_density`, `fields/promethium_density`, `fields/samarium_density` | float64 `[M][nz][ny][nx]` | `cm^-3` | the densities, with moving xenon |
@@ -471,3 +482,4 @@ removed member) needs a new format version.
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |
 | 2026-12-29 | Additive, format version 3 kept, milestone 4 sub-milestone 4.1: `provenance/plant_file` and `plant_sha256`, present exactly with a plant document. The loop is not solved yet and has no results. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.2 (milestone 4 plan §3 4.2): the root group `primary_loop/` (§5d) and `run_record/loop_convergence/`; exit status 5 also when the loop has no steady state. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): the loop in `transient/history/` (§5c), present with a plant. |

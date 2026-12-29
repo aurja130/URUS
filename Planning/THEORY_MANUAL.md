@@ -2926,8 +2926,35 @@ flows of (17.5) with every loss linear in $W$ about the last iterate, all pumps 
 and the secondary temperature that then removes the core's heat and the rated power of the pumps. The residuals are taken relative to the core flow, to the core's heat plus the rated power of the pumps, and to the largest rated pressure rise of a pump; the largest must fall below the network tolerance (milestone 4 plan §2.2).
 A loop that turns water to steam leaves the liquid region and stops the run with the cell's name.
 
-**Over a time step (4.3).** Implicit Euler with donor states, as in the channels (§15.5): (17.1), (17.2) and (17.5) at the end of the step for the same cells and junctions, solved together in every pass of §18.3
-step 5.1. The core enters through its answers to inlet flow and enthalpy and their derivatives. Boron is linear and solved after the flows.
+**Over a time step (4.3).** Implicit Euler with donor states, as in the channels (§15.5), for the same cells and junctions. With $V_j$ the volume of cell j in all parallel components and $\rho_j=\rho(p_\text{sys}^n,h_j)$:
+
+$$
+\frac{V_j}{\Delta t}\left(\rho_j^n-\rho_j^{n-1}\right)=\sum_JW_J^n,\qquad
+\frac{V_j}{\Delta t}\left(\rho_j^nh_j^n-\rho_j^{n-1}h_j^{n-1}\right)=\sum_JW_J^nh_J^{\text{donor},n}+Q_j^n+V_j\frac{p_\text{sys}^n-p_\text{sys}^{n-1}}{\Delta t},
+\tag{17.10}
+$$
+
+and (17.5) with $dW/dt=(W^n-W^{n-1})/\Delta t$ and every other term at the end of the step. The pressure boundary has no mass balance; water that comes in there has the insurge enthalpy of the input, at most that of saturated water at $p_\text{sys}^n$ [OURS]: what is above would come as steam. Water at rest needs no rule in time.
+
+The core has no balance of its own here. It answers to the flow and the enthalpy that enter it with the outlet flow, the mixed outlet enthalpy and $\Delta p_\text{core}$ of (15.10) to (15.12), the heat of the step being that of the pass:
+
+$$
+\left(W_\text{out},h_\text{out},\Delta p_\text{core}\right)^n=\mathcal C\left(W_\text{in}^n,h_\text{in}^n;p_\text{sys}^n\right),\qquad
+h_\text{out}=\frac{\sum_iW_{\text{out},i}h_{\text{out},i}}{\sum_iW_{\text{out},i}}\quad\text{over the channels and the bypass.}
+\tag{17.11}
+$$
+
+Two conditions close the system: the heat load $\sum Q=-Q_\text{SG}(t_n)$, for $T_\text{sec}$, and with imposed flow $W_\text{in}=W_\text{core}(t_n)$, for the pump speed. Without a heat load no tube gives heat and $T_\text{sec}$ has no meaning; it is set to 623.15 K, above all water in the tubes. The pumps then turn as fast as that flow asks for [OURS]: they have no inertia before 4.4.
+
+*Solution.* Newton's method as at steady state. The residuals hold the core's true answers, one solve of all channels per iterate; the matrix holds their derivatives, by differences from two more solves, kept from step to step and renewed
+when an iteration lowers the residual by less than a factor of 10. The loop is so closed in every pass, at every step length. The iterates depend on what was kept from the last accepted step and on the step alone, so that a step taken again gives the same numbers.
+
+A step of the iteration, a fraction λ of it, is halved until the largest residual, or the step the same matrix asks for next, has shrunk by the factor $1-\lambda/2$ [OURS]. Each has its blind spot: over a long step the temperature level of the loop hangs only on its storage, and small residuals hide a large error of that level; where a flow turns round, as in the surge line, the matrix is that of the other side.
+Where the iteration finds no way from the start, the storage terms (17.10) are first taken over 10 s, then over four times as long and so on up to $\Delta t$, each solution starting the next.
+
+*Order in a pass.* Rods with the coolant of the pass before, as in §18.3; then loop and channels together with the heat the rods release. The sequence of PARCS (§18.3) advances them once, at the end of the step.
+
+*Balance.* Over a step the enthalpy content of the loop, $\sum_jV_j\rho_jh_j$ over all cells but the core's, changes by what the core gives it, plus the pump power, less the heat load and the surge flow with its enthalpy, plus $V\,\Delta p_\text{sys}$.
 
 The series cells of a pipe diffuse a front numerically, like the channel cells (§15.7); the
 number of cells per pipe is an input and its effect is shown by refinement.
@@ -3075,6 +3102,10 @@ core power is the one the pass was given. Summed over the nodes that solution gi
 The next power is A x with $c x^2+(b-c)x=\varepsilon$, a deficit that grows by $c=10^{-2}$ per relative power (it only sets the speed); Anderson's method over the last eight passes corrects ln A and the shape of the node powers together. In a pass rods and
 coolant are repeated until the node states belong to the powers alone. A step is long when ε < 10⁻³ in its first pass, about a minute or more. It is accepted when the powers tried next differ from those tried by the pass tolerance at most, the node states likewise, and
 |μ − 1| ≤ 10⁻⁸. In a short step μ = 1 exactly and the powers found are compared, as before.
+
+*With a plant [OURS] (4.3, 2026-12-30).* The heat load being given, power that exceeds what the loop gives away heats its water by $\Delta T=\theta\,\Delta t\,\Delta P/\sum_jV_j\rho_jc_{p,j}$: for BEAVRS some 90 K for each per cent over an hour. The passes use this. The first power tried is the predicted one if it heats or cools
+the water by less than 10 K, else the one that keeps its temperature, decay heat and pump power included; no later pass moves the power by more than 10 K's worth. The coefficient c grows by 10⁻⁴ per K of $\Delta T$ per relative power; the power of a pass is met closer than the pass tolerance by the factor $10^{-2}/c$; and the
+limit on |μ − 1| grows by 0.03 of the pass tolerance times what the plant adds to c. In short steps none of this acts.
 
 **Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources, residual, the node powers and the poison rates at the start of the next step are
 multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.

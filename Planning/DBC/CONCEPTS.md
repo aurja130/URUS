@@ -38,10 +38,11 @@ Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
-class PrimaryLoop implemented
+class PrimaryLoop partial
 class Parallelism,Tooling implemented
 class CoreThermalHydraulics implemented
-class NodalLibrary,Neutronics,Results implemented
+class NodalLibrary,Neutronics implemented
+class Results partial
 class ProblemInput implemented
 class Coupling,Knobs partial
 ```
@@ -53,9 +54,9 @@ class Coupling,Knobs partial
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved at steady state around the core (2026-12-29); in time next. | primary loop, heat load | implemented |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved at steady state around the core (2026-12-29); in time next. | primary loop, heat load | partial |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
-| `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
+| `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | partial |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
 | `Parallelism` | How the engine spreads independent work over the threads of one machine: the thread count of a run, the work blocks a loop is cut into, the thread pool that runs them and the deterministic reductions that combine them, so that every result is bit-for-bit identical for every thread count. | thread, execution layer, thread-count invariance | implemented |
 
@@ -97,7 +98,7 @@ KnobSchedule["Knob schedule"] -->|bank positions| RodKnob["Rod knob"]
 KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
-class FlowKnob,HeatLoadKnob planned
+class FlowKnob,HeatLoadKnob partial
 class RodKnob implemented
 class BoronKnob,KnobSchedule partial
 ```
@@ -107,8 +108,8 @@ class BoronKnob,KnobSchedule partial
 | `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
 | `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
-| `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | planned |
-| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | planned |
+| `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | partial |
+| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | partial |
 
 ### L2 · Nodal data (`NodalLibrary`)
 ```mermaid
@@ -590,7 +591,8 @@ Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each quarter| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork,Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure implemented
+class LoopNetwork,Plena,LoopLegs,SteamGenerator,Pump,SystemPressure implemented
+class LoopClosure partial
 class Pressurizer,VesselMixing,MetalHeat planned
 ```
 
@@ -601,7 +603,7 @@ class Pressurizer,VesselMixing,MetalHeat planned
 | `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | implemented |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | implemented |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | partial |
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray and relief valves. Added 2026-12-29 on the Captain's decision. | pressurizer, surge flow | planned |
 | `VesselMixing` | How far the water of the loops mixes below and above the core: the vessel in quarters, one per loop, and a mixing fraction, so that each part of the core can get its own inlet temperature and boron. Added 2026-12-29. | vessel quarter, mixing fraction | planned |
@@ -728,7 +730,8 @@ RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class RunRecord implemented
 class HistoryOutput implemented
-class BalanceChecks,FieldOutput implemented
+class FieldOutput implemented
+class BalanceChecks partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -736,7 +739,7 @@ class BalanceChecks,FieldOutput implemented
 | `FieldOutput` | Node and pin fields at the requested times: forward and adjoint fluxes, powers, node states, rod temperatures, densities, flows and boron. Changed 2026-12-06; was "… adjoint fluxes, powers, temperatures, densities, …". | solution field, adjoint flux, output | implemented |
 | `HistoryOutput` | Quantities over time: power, reactivity by cause, temperatures, flows, knob values. | time history, reactivity | implemented |
 | `RunRecord` | The record that makes a result a valid one: convergence state of every solve, table clamp counts, the methods used, the input, how the result was computed (engine build and thread count) and, with the critical boron search, the critical boron and the search history. A run whose converged state is clamped is not valid. Changed 2026-12-17; was without the critical boron search. Changed 2026-11-29; was "… table clamp counts, the methods used, and the input. …". | run record, convergence state, table clamp, exit status, thread count, search history | implemented |
-| `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check, core energy balance | implemented |
+| `BalanceChecks` | Neutron, energy and mass balances evaluated and reported, including the energy of the loop and the steam generator. | balance check, core energy balance | partial |
 
 ### L2 · Development tooling (`Tooling`)
 ```mermaid

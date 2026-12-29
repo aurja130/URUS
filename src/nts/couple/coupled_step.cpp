@@ -8,15 +8,19 @@
 #include "nts/common/parallel.hpp"
 #include "nts/couple/decay_heat.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_step.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -62,7 +66,7 @@ void set_largest_temperatures(const ThermalHydraulicState& state, kinetics::Ther
 
 ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layout,
                                  const ThermalHydraulicState& steady, std::vector<double> power_w,
-                                 const Parallelism& parallelism)
+                                 const Parallelism& parallelism, const plant::SteadyLoop* loop)
     : problem_(&problem), layout_(&layout), parallelism_(&parallelism),
       boundary_(steady_boundary(problem, steady)),
       start_(thermal_time_state(problem, layout, boundary_, steady)), committed_(steady),
@@ -97,12 +101,37 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
     level_.coolant_heat_w = steady.node_power_w;
     level_.coolant_outflow_w = steady.coolant_heat_w;
     set_largest_temperatures(steady, level_);
+    if (loop != nullptr) {
+        NTS_ASSERT(problem.input.loop_network.has_value(), "a loop has a network");
+        loop_.emplace(*problem.input.loop_network, *loop, boundary_);
+        level_.loop = loop_->level();
+    }
 }
 
-std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const double> power_w,
-                                                                 double step_s, double theta,
-                                                                 bool advance_coolant,
-                                                                 Decay& decay) const {
+void ThermalFeedback::start_step(const kinetics::PlantKnobs& knobs) {
+    if (loop_) {
+        loop_->start_step(knobs);
+    }
+}
+
+std::optional<kinetics::PlantHeatBalance> ThermalFeedback::plant_heat_balance(double step_s,
+                                                                              double theta) const {
+    if (!loop_) {
+        return std::nullopt;
+    }
+    // The heat of the step is linear in the powers at its end.
+    Decay decay;
+    const double without_w =
+        sum_of(mean_powers(std::vector<double>(power_w_.size(), 0.0), step_s, theta, decay));
+    const double at_start_w = sum_of(mean_powers(power_w_, step_s, theta, decay));
+    const double share = (at_start_w - without_w) / sum_of(power_w_);
+    return kinetics::PlantHeatBalance{.end_power_w = (loop_->heat_wanted_w() - without_w) / share,
+                                      .heating_k_per_w =
+                                          share * step_s / loop_->heat_capacity_j_per_k()};
+}
+
+std::vector<double> ThermalFeedback::mean_powers(std::span<const double> power_w, double step_s,
+                                                 double theta, Decay& decay) const {
     const std::size_t groups = decay_constant_.size();
     std::vector<double> mean_w(power_w.size());
     decay = {.energy_j = decay_j_, .change_j = 0.0, .fission_j = 0.0};
@@ -119,9 +148,21 @@ std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const
         decay.change_j += (fission_w - mean_w[node]) * step_s;
         decay.fission_j += fission_w * step_s;
     }
-    std::expected<ThermalStep, ThermalHydraulicFailure> step =
-        advance_thermal_hydraulics(*problem_, *layout_, boundary_, start_, last_, mean_w, step_s,
-                                   advance_coolant, *parallelism_);
+    return mean_w;
+}
+
+std::expected<ThermalStep, std::string>
+ThermalFeedback::advance(std::span<const double> power_w, double step_s, double theta,
+                         bool advance_coolant, double loop_tolerance, Decay& decay) {
+    const std::vector<double> mean_w = mean_powers(power_w, step_s, theta, decay);
+    std::expected<ThermalStep, ThermalHydraulicFailure> step = advance_thermal_hydraulics(
+        *problem_, *layout_, boundary_, start_, last_, mean_w, step_s, advance_coolant,
+        *parallelism_,
+        loop_ && advance_coolant
+            ? CoreClosure([this, step_s, loop_tolerance](const CoreSolve& solve) {
+                  return loop_->advance(solve, step_s, loop_tolerance);
+              })
+            : CoreClosure{});
     if (!step) {
         return std::unexpected(std::move(step.error().message));
     }
@@ -131,9 +172,13 @@ std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const
 std::expected<std::span<const NodeState>, std::string>
 ThermalFeedback::propose(std::span<const double> power_w, double step_s, double theta) {
     Decay decay;
+    // The powers of a pass are only as good as the tolerance of the passes; so may the loop be.
+    const double loop_tolerance = std::clamp(1.0e-2 * options_of(*problem_).coupled_tolerance,
+                                             plant::loop_step_tolerance, 1.0e-6);
     std::expected<ThermalStep, std::string> step =
         advance(power_w, step_s, theta,
-                options_of(*problem_).coupling_sequence == CouplingSequence::converged, decay);
+                options_of(*problem_).coupling_sequence == CouplingSequence::converged,
+                loop_tolerance, decay);
     if (!step) {
         return std::unexpected(std::move(step.error()));
     }
@@ -144,7 +189,8 @@ ThermalFeedback::propose(std::span<const double> power_w, double step_s, double 
 std::expected<void, std::string> ThermalFeedback::finish(std::span<const double> power_w,
                                                          double step_s, double theta) {
     Decay decay;
-    std::expected<ThermalStep, std::string> step = advance(power_w, step_s, theta, true, decay);
+    std::expected<ThermalStep, std::string> step =
+        advance(power_w, step_s, theta, true, plant::loop_step_tolerance, decay);
     if (!step) {
         return std::unexpected(std::move(step.error()));
     }
@@ -154,8 +200,16 @@ std::expected<void, std::string> ThermalFeedback::finish(std::span<const double>
     level_.fuel_energy_j += step->fuel_energy_change_j;
     level_.coolant_energy_j = coolant_energy_j(*layout_, step->end) - coolant_start_j_;
     level_.decay_energy_j += decay.change_j;
+    double compression_j = 0.0; // V dp of the coolant
+    if (loop_) {
+        loop_->commit();
+        level_.loop = loop_->level();
+        compression_j = coolant_volume_m3(*layout_) *
+                        (loop_->boundary().system_pressure_pa - boundary_.system_pressure_pa);
+        boundary_ = loop_->boundary();
+    }
     level_.energy_defect =
-        (decay.fission_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
+        (decay.fission_j + compression_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
          (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
         (steady_power_w_ * step_s);
     level_.thermal_power_w = 0.0;
@@ -176,6 +230,9 @@ std::expected<void, std::string> ThermalFeedback::finish(std::span<const double>
 
 void ThermalFeedback::reject() {
     last_ = committed_;
+    if (loop_) {
+        loop_->reject();
+    }
 }
 
 } // namespace nts::couple

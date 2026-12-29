@@ -428,7 +428,7 @@ void report_faults(Reporter& reporter, const std::string& root_path, const LoopN
 } // namespace
 
 std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
-                                      bool transient, std::optional<double> heated_length_m) {
+                                      bool power_held, std::optional<double> heated_length_m) {
     if (!plant.root) {
         return std::nullopt;
     }
@@ -437,10 +437,10 @@ std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
         reporter.add(root_object_path(plant.root_path),
                      "a plant needs feedback = 1; without it the core has no coolant");
     }
-    if (transient) {
+    if (power_held) {
         reporter.add(root_object_path(plant.root_path),
-                     "this engine version solves no transient with a plant; remove the plant or "
-                     "/settings/transient");
+                     "a transient whose boron holds the power (power_control boron) cannot have a "
+                     "plant: the power and the heat load would both be imposed");
     }
     const std::size_t before_network = reporter.count();
     std::optional<std::vector<Component>> components =

@@ -251,10 +251,10 @@ SUCTION_CELLS: Final = 3  # each of its two parts
 COLD_LEG_CELLS: Final = 4
 DOWNCOMER_CELLS: Final = 4
 TUBE_CELLS: Final = 20
-# [OURS] The surge line leaves the hot leg in its middle. Its length is not known (plan §8.5) and
-# does not matter while the pressure is imposed.
+# [OURS] The surge line leaves the hot leg in its middle. It is on loop 4
+# (SAIC 89/1532, the RCS interfaces); its length follows from BEMUSE Table A.26 (plan §8.3).
 SURGE_POSITION: Final = 0.5
-SURGE_LINE_LENGTH_M: Final = 20.0
+SURGE_LINE_LENGTH_M: Final = 20.2
 SURGE_LINE_LOSS: Final = 1.5
 # [OURS] The upper head's two paths are openings with the loss of a sharp entrance and an exit; the
 # inlet's area follows from its flow. Their lengths are only an inertia.
@@ -581,7 +581,7 @@ def plant(heated_length_m: float, *, merged: bool = False) -> loop.Plant:
         connections += loop.chain("=upper_plenum", *names, "=lower_plenum")
         connections.append((f"downcomer{suffix}.side", f"head_inlet{suffix}.inlet"))
         connections += loop.chain(f"head_inlet{suffix}", "=upper_head")
-    surge_leg = f"hot_leg{suffixes[0]}"
+    surge_leg = f"hot_leg{suffixes[-1]}"
     leg = components[surge_leg]
     assert isinstance(leg, loop.Pipe)
     components[surge_leg] = replace(leg, side_position=SURGE_POSITION)
