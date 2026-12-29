@@ -448,6 +448,7 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | `nodal_update_tolerance` | the largest relative change of a node's power from one nodal update of a step to the next | float64 | 0 < ε < 1 | 1e-5 | milestone 3 plan §2.1 |
 | `nodal_update_limit` | nodal updates of one step | integer | ≥ 1 | 50 | [OURS] |
 | `delayed_fractions` | — | string | `effective` or `physical` | `effective` | the Captain, 2026-12-27 (TM §9.3) |
+| `power_control` | what holds the power (TM §18.7): `boron`, the power follows the schedule `power` (§9) and every level finds its critical boron, a sequence of steady states with xenon in time; `none`, the core is free | string | `boron` needs moving xenon | `boron` with moving xenon, else `none` | the Captain, 2026-12-29 |
 
 - **Time levels.** Every `step_end_time`, `field_time` and schedule time (§9) up to the end is a time level. Between two such
   neighbours the steps are equal, as few as `step_size` allows.
@@ -495,6 +496,8 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `position` | float64 `[n]` | `1` | steps, the bounds of `rod_bank_position`; the first equals `rod_bank_position[b]` |
 | `schedules/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
+| `schedules/power` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with `power_control` `boron`, which in turn rejects `schedules/boron` |
+|  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the thermal power over that of the steady state; the first is 1 |
 
 `<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
@@ -640,3 +643,4 @@ changes and of the problem input.
 | 2026-12-27 | Changed before 3.2 was delivered: `nodal_updates_per_step` (default 1) is replaced by `nodal_update_tolerance` and `nodal_update_limit` (§8.1). A fixed number leaves the corrections behind the flux: with one update a boron jump in a small core left the power up to 2.2 % off. No delivered engine read the old name. `step_iteration_limit` counts for each solve of a step; without nodal updates a step has one, as before. |
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): a transient with `feedback` 1, no longer rejected; `coupled_tolerance`, `coupled_pass_limit`, `coupling_sequence`, `decay_heat`, `step_control`, `step_power_change_limit`, `step_halving_limit`, `step_easy_count` (§8.1). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): `transient/xenon_samarium`, `iodine_density` and `promethium_density`; `theta` per interval. **Changed rules** for earlier inputs: with `feedback` 1 the heat follows θ in every step with θ ≠ 1/2, those after a jump included (was: the mean of both ends); a step with θ = 1 takes the fission source linear (was: parabolic in equal steps); with `feedback` 1 the passes are searched differently, which moves results within `coupled_tolerance`. |
+| 2026-12-29 | Format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `transient/power_control` and `schedules/power`. A transient with moving xenon now holds its power by default. |

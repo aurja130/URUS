@@ -334,6 +334,20 @@ in every long step from the multiplier of TM §18.3 (what the core lacks to be c
 
 **Closed 2026-12-29**, gate on `ebd1837`. One reviewer: not approved at `5c68ef0` (one blocker: earlier inputs with θ ≠ 1/2 change, unsaid in the documents), approved after the correction. Left open: the power held in time by boron (above).
 
+### 3.7b Power held by boron
+
+Proposal 7, accepted by the Captain 2026-12-29: "build it the KOMODO way", with a switch that is on by default.
+
+**Contract, frozen 2026-12-29** (TM §18.7; input contract §8.1, §9; output contract §5c).
+- *Switch.* `transient/power_control`: `boron` or `none`. Default `boron` with moving xenon, `none` with frozen: a rod ejection must not hold its power. `none` is the transient as before.
+- *Held.* The power follows the new schedule `power`, relative to the steady state, 1 without one. At every time level the core is critical, at the eigenvalue of the start: a coupled steady solve with the critical boron search, the rods at their positions, and xenon, samarium and their parents after the exact step (10.5)–(10.8) with the rates
+  (1 − θ) r_start + θ r_end of the state being solved. Neutron kinetics, precursors and decay heat play no part. Power 0 is 1e-12 of the steady state.
+- *Refused.* A boron schedule with the power held; a power schedule without it.
+- *Output.* The history of the ordinary transient, `boron_change` being the found one; new for both kinds: the axial offset. No reactivity edits with the power held.
+- *Failure.* A level that does not converge, a search at the end of the boron range included, ends the transient with the levels before it.
+
+**Acceptance.** §5 rows below. The switch off gives the results of 3.7 bit for bit.
+
 ### 3.8 Benchmarks and milestone gate
 
 **Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.
@@ -391,6 +405,10 @@ from a prototype, before the engine's result is known.
 | Equilibrium from zero | 3.7 | (10.3) after long constant power | 1e-8 relative | (10.5)–(10.8) tend to it exactly |
 | Very long steps | 3.7 | Verification core, +2 ppm, steps of 1 h for 40 h, xenon frozen: the coupled steady solver at the power reached and the new boron must find the eigenvalue of the start | 1e-7 in k; last step within 1e-6 in power | Two solvers; ten times the pass tolerance over the power coefficient. Tolerance set at the freeze of the test, before its first run; the first run missed it by 1.1e-5 with the nodal updates at their default threshold, and meets it with an update in every step |
 | Null transient, moving xenon | 3.7 | Verification core, 100 steps of 0.1 s, then 10 of 1 h | 1e-5 relative in power and mean xenon | The steady state's tolerances times the growth of the steps |
+| Power held, steady | 3.7b | Verification core, equilibrium xenon, 10 steps of 1 h, nothing changed | boron within 0.01 ppm, power distribution within 1e-6 of the start | The boron test of the search, 1e-3 ppm in the test, with margin |
+| Power held, long after a change | 3.7b | Half power for 60 days in steps of 12 h: the steady solver at half power with equilibrium xenon | boron 0.05 ppm, mean xenon 1e-5, mean samarium 1e-4 | Two paths to one state; samarium needs weeks |
+| Power held, step refinement | 3.7b | Half power, then back, over 20 h: steps of 2, 1, 0.5, 0.25 h, mean xenon at the end | Order 2 ± 0.3 with θ = 1/2 | KOMODO's own check of the same scheme gives a factor of 4 |
+| Power held against the free transient | 3.7b | The boron history of a held run given to a free one as schedule, small core, 5 h | power within 1e-3 of the held one | Quasi-steady against kinetics; the difference is that of the precursors [INFERENCE] |
 | Shutdown in the core | 3.7 | From 600 s on, the chain at zero flux from the core's mean densities, 72 h | 1e-6 relative in mean xenon and samarium | The fission left is all that differs |
 | NEACRP rod ejections (PWR cases) | 3.8 | The reference results of the NEA report: peak power and its time, power at the end, Doppler and coolant temperatures, critical boron | Within the spread of the report's own solutions, stated per quantity (freeze) | The participants differ in method and water properties; ours are IAPWS-IF97 |
 | Reference transient run time (P8) | 3.8 | None | Recorded | P8 |

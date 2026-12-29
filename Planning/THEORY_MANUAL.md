@@ -3103,6 +3103,7 @@ no restart.
 The halves stay on the grid of the schedule's step: a step of size $\Delta t/2^k$ begins at a multiple of its size, so that a doubling never crosses a time level.
 The core power, relative to that at the start of the step, is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
 
+
 ### 18.6 Null transient
 
 A transient started from the converged steady state with constant knobs must hold power,
@@ -3110,6 +3111,13 @@ temperatures, flows and precursor densities to within the steady-state tolerance
 arbitrary number of steps. It is the first test of every transient capability, because it
 fails if any initial condition of §11.4, §12.1, §17.6 or any time-level assignment of §18.3
 is inconsistent.
+
+### 18.7 A transient whose power is held by boron [OURS, after KOMODO]
+
+For hours and days of operation (2026-12-29; KOMODO manual, `%XENO` `TRANSIENT`). The thermal power is given over time, as a fraction of the steady state's, and so are the rod positions. In such a run the neutronics is
+nearly steady at every moment, so at every time level the coupled steady state of §18.2 is solved at that power with the critical boron search of §6.3, its target the eigenvalue of the initial state. In place of the equilibrium (10.3), the poison
+update of the pass sets the densities to (10.5)–(10.8) over the step, from those at its start, with the rates $(1-\theta)r^{n-1}+\theta r^n$; $r^n$ are those of the flux of the pass, so that the converged level solves the step implicitly, without KOMODO's
+predictor and corrector. The step after a jump of the power or a rod takes θ = 1. Decay heat, precursors and the time derivative of the flux are left out: the power given is the power the coolant receives. A power of 0 is taken as $10^{-12}$ of the steady one, so that the flux has a shape.
 
 ## 19. Verification, validation and data
 
