@@ -283,7 +283,7 @@ TEST_F(ThermalHydraulicsTest, RejectsModelDependentMembersOfTheWrongModel) {
     const Diagnostics diagnostics = rejected();
     EXPECT_TRUE(has_diagnostic(diagnostics,
                                "/reactor/thermal_hydraulics/assembly_types/0/fuel_density",
-                               "rejected unless fuel_conductivity_model = fink"));
+                               "rejected unless fuel_conductivity_model = fink or neacrp"));
     EXPECT_TRUE(has_diagnostic(diagnostics,
                                "/reactor/thermal_hydraulics/assembly_types/0/fuel_conductivity",
                                "required when fuel_conductivity_model = constant"));
@@ -539,7 +539,7 @@ TEST_F(ThermalHydraulicsTest, RejectsEachInvalidThermalHydraulicMember) {
                  assembly_type("0").datasets["fuel_conductivity_model"] = string_scalar("finkk");
              },
          .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_conductivity_model",
-         .message = "unknown fuel conductivity model 'finkk'; expected fink or constant"},
+         .message = "unknown fuel conductivity model 'finkk'; expected fink, neacrp or constant"},
         {.name = "UnknownCladConductivityModel",
          .edit =
              [this] {
@@ -570,7 +570,7 @@ TEST_F(ThermalHydraulicsTest, RejectsEachInvalidThermalHydraulicMember) {
         {.name = "FuelDensityRequiredWithFink",
          .edit = [this] { assembly_type("0").datasets.erase("fuel_density"); },
          .location = "/reactor/thermal_hydraulics/assembly_types/0/fuel_density",
-         .message = "dataset is required when fuel_conductivity_model = fink"},
+         .message = "dataset is required when fuel_conductivity_model = fink or neacrp"},
         {.name = "FuelConductivityRejectedWithFink",
          .edit =
              [this] {

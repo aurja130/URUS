@@ -52,6 +52,15 @@ constexpr double uo2_k3 = 8.745e7;                // J kg⁻¹
 constexpr double uo2_einstein_k = 535.285;        // K
 constexpr double uo2_defect_k = 1.577e5 / 8.3143; // E_D / R, K
 
+// NEACRP-L-335 (Rev. 1) §2.7, UO₂: k = 1.05 + 2150/(T − 73.15) and c_p, a cubic.
+constexpr double neacrp_k0 = 1.05;
+constexpr double neacrp_k1 = 2150.0;
+constexpr double neacrp_k2 = 73.15;
+constexpr double neacrp_c0 = 162.3;
+constexpr double neacrp_c1 = 0.3038;
+constexpr double neacrp_c2 = -2.391e-4;
+constexpr double neacrp_c3 = 6.404e-8;
+
 // Kolev §17.5.1.1: ρ c_p = 1.673e6 + 721.6 T, J m⁻³ K⁻¹.
 constexpr double zircaloy_heat_0 = 1.673e6;
 constexpr double zircaloy_heat_1 = 721.6;
@@ -138,6 +147,14 @@ std::expected<double, FuelRodError> porosity_from_density(double pellet_density_
     return 1.0 - (pellet_density_kg_per_m3 / theoretical);
 }
 
+ConductivityResult neacrp_uo2_conductivity(double temperature_k) {
+    NTS_ASSERT(finite_positive(temperature_k), "UO2 temperature must be finite and positive");
+    const double t = std::clamp(temperature_k, uo2_heat_capacity_min_temperature_k,
+                                uo2_heat_capacity_max_temperature_k);
+    return ConductivityResult{.conductivity_w_per_m_k = neacrp_k0 + (neacrp_k1 / (t - neacrp_k2)),
+                              .clamped = t != temperature_k};
+}
+
 ConductivityResult zircaloy_conductivity(double temperature_k) {
     NTS_ASSERT(finite_positive(temperature_k), "Zircaloy temperature must be finite and positive");
     const bool clamped = (temperature_k < zircaloy_min_temperature_k) ||
@@ -164,6 +181,25 @@ HeatCapacityResult uo2_heat_capacity(double temperature_k, double porosity) {
                                  (uo2_k2 * t) + (uo2_k3 * uo2_defect_k * defects / (t * t));
     const double enthalpy =
         (uo2_k1 * uo2_einstein_k * occupation) + (0.5 * uo2_k2 * t * t) + (uo2_k3 * defects);
+    return HeatCapacityResult{
+        .heat_capacity_j_per_m3_k = density * specific_heat,
+        .enthalpy_j_per_m3 = density * (enthalpy + (specific_heat * (temperature_k - t))),
+        .clamped = t != temperature_k,
+    };
+}
+
+HeatCapacityResult neacrp_uo2_heat_capacity(double temperature_k, double porosity) {
+    NTS_ASSERT(finite_positive(temperature_k), "UO2 temperature must be finite and positive");
+    NTS_ASSERT((porosity >= 0.0) && (porosity < uo2_max_porosity),
+               "UO2 porosity must be in its range");
+    const double t = std::clamp(temperature_k, uo2_heat_capacity_min_temperature_k,
+                                uo2_heat_capacity_max_temperature_k);
+    const double density = (1.0 - porosity) * uo2_theoretical_density_kg_per_m3();
+    const double specific_heat =
+        neacrp_c0 + (t * (neacrp_c1 + (t * (neacrp_c2 + (t * neacrp_c3)))));
+    const double enthalpy =
+        t *
+        (neacrp_c0 + (t * ((neacrp_c1 / 2.0) + (t * ((neacrp_c2 / 3.0) + (t * neacrp_c3 / 4.0))))));
     return HeatCapacityResult{
         .heat_capacity_j_per_m3_k = density * specific_heat,
         .enthalpy_j_per_m3 = density * (enthalpy + (specific_heat * (temperature_k - t))),

@@ -67,6 +67,23 @@ TEST(FuelMaterialsTest, UO2RejectsPorosityOutsideItsRange) {
     }
 }
 
+// NEACRP-L-335 §2.7 at 573.15 K, by hand: 1.05 + 2150/500 = 5.35; c_p = 162.3 + 174.12297 -
+// 78.5450 + 12.0573. The enthalpy is the integral of the heat capacity.
+TEST(FuelMaterialsTest, NeacrpUO2FollowsItsFormulas) {
+    EXPECT_NEAR(neacrp_uo2_conductivity(573.15).conductivity_w_per_m_k, 5.35, 1e-12);
+    EXPECT_TRUE(neacrp_uo2_conductivity(299.0).clamped);
+    EXPECT_FALSE(neacrp_uo2_conductivity(3000.0).clamped);
+    const double density = uo2_theoretical_density_kg_per_m3();
+    EXPECT_NEAR(neacrp_uo2_heat_capacity(573.15, 0.0).heat_capacity_j_per_m3_k / density, 269.9359,
+                1e-3);
+    for (const double t : {500.0, 1500.0, 2900.0}) {
+        const double rise = neacrp_uo2_heat_capacity(t + 0.5, 0.05).enthalpy_j_per_m3 -
+                            neacrp_uo2_heat_capacity(t - 0.5, 0.05).enthalpy_j_per_m3;
+        const double capacity = neacrp_uo2_heat_capacity(t, 0.05).heat_capacity_j_per_m3_k;
+        EXPECT_NEAR(rise / capacity, 1.0, 1e-6) << t;
+    }
+}
+
 TEST(FuelMaterialsTest, ZircaloyFlagsBothBoundsAndHoldsTheNearestValue) {
     const ConductivityResult below = zircaloy_conductivity(299.5);
     const ConductivityResult lower = zircaloy_conductivity(zircaloy_min_temperature_k);

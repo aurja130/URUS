@@ -103,6 +103,7 @@ class FuelConductivityModel(StrEnum):
     """Fuel thermal conductivity model of an assembly type (contract §6)."""
 
     FINK = "fink"
+    NEACRP = "neacrp"  # the NEACRP benchmark's own
     CONSTANT = "constant"
 
 
