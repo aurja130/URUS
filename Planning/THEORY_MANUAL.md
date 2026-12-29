@@ -2831,6 +2831,15 @@ rise (17.6) does: $\tau_\text{hyd}=\tau_R\,(\rho/\rho_R)\,(N/N_R)^2f_\tau(\nu)$,
 torque are input. $W_p$ and $\rho$ are the flow at the pump's outlet and the density of its cell. The power $\tau_\text{hyd}\,\omega$ of each pump heats the water of its cell (2026-12-29): the losses
 of the whole loop turn the head back into heat, and enthalpy carries the pressure's work, so the shaft power is what the coolant gains.
 
+*Over a time step* (4.4, 2026-12-30) a pump's relative speed $a=\omega/\omega_R$ is imposed while its motor runs. After a trip $\tau_\text{motor}=0$, no friction is assumed (milestone 4 plan, Proposal 7), and the ratchet lets the rotor stand but not turn backwards:
+
+$$
+a^n=\max\!\left(0,\;a^{n-1}-\frac{\Delta t\,\tau_\text{hyd}^n}{I_p\,\omega_R}\right),\qquad \tau_\text{hyd}^n\ \text{at}\ W_p^n,\rho^n,a^n .
+\tag{17.6a}
+$$
+
+The balance is part of Newton's system, one equation and one unknown per pump. A negative hydraulic torque, water that drives the pump, turns the rotor; so a coastdown ends with a rotor turned slowly by the flow. A pump whose speed is scheduled to 0 stands whatever the water does.
+
 **The flow knob.** `VISION.md` §3 names the primary coolant flow rate. Two readings are
 supported and O3 chooses the default:
 
@@ -2944,7 +2953,7 @@ h_\text{out}=\frac{\sum_iW_{\text{out},i}h_{\text{out},i}}{\sum_iW_{\text{out},i
 \tag{17.11}
 $$
 
-Two conditions close the system: the heat load $\sum Q=-Q_\text{SG}(t_n)$, for $T_\text{sec}$, and with imposed flow $W_\text{in}=W_\text{core}(t_n)$, for the pump speed. Without a heat load no tube gives heat and $T_\text{sec}$ has no meaning; it is set to 623.15 K, above all water in the tubes. The pumps then turn as fast as that flow asks for [OURS]: they have no inertia before 4.4.
+Two conditions close the system: the heat load $\sum Q=-Q_\text{SG}(t_n)$, for $T_\text{sec}$, and one per pump for its speed. With imposed flow all pumps have the same relative speed, the one at which $W_\text{in}=W_\text{core}(t_n)$; else each speed is imposed or follows (17.6a), and the flow through the core from (17.5). Without a heat load no tube gives heat and $T_\text{sec}$ has no meaning; it is set to 623.15 K, above all water in the tubes. With imposed flow the pumps turn as fast as it asks for [OURS], without inertia.
 
 *Solution.* Newton's method as at steady state. The residuals hold the core's true answers, one solve of all channels per iterate; the matrix holds their derivatives, by differences from two more solves, kept from step to step and renewed
 when an iteration lowers the residual by less than a factor of 10. The loop is so closed in every pass, at every step length. The iterates depend on what was kept from the last accepted step and on the step alone, so that a step taken again gives the same numbers.

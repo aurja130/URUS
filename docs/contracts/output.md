@@ -247,7 +247,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/core_flow` | float64 `[S+1]` | `kg s^-1` | into the core, bypass included |
 | `history/core_inlet_enthalpy`, `history/core_outlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the water that enters the core, and the mean of what leaves channels and bypass |
 | `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary |
-| `history/relative_pump_speed` | float64 `[S+1]` | `1` | over the rated speed |
+| `history/pumps/<name>/relative_speed`, `history/pumps/<name>/flow` | float64 `[S+1]` | `1`, `kg s^-1` | per pump of the plant: its speed over the rated one, and the flow through it, of all it stands for, negative when it runs backwards |
 | `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |
 | `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary |
 | `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
@@ -483,3 +483,4 @@ removed member) needs a new format version.
 | 2026-12-29 | Additive, format version 3 kept, milestone 4 sub-milestone 4.1: `provenance/plant_file` and `plant_sha256`, present exactly with a plant document. The loop is not solved yet and has no results. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.2 (milestone 4 plan §3 4.2): the root group `primary_loop/` (§5d) and `run_record/loop_convergence/`; exit status 5 also when the loop has no steady state. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): the loop in `transient/history/` (§5c), present with a plant. |
+| 2026-12-30 | Format version 3 kept, milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `transient/history/pumps/` replaces `history/relative_pump_speed` of 4.3, which no release had. |
