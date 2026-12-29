@@ -13,6 +13,7 @@ add_executable(nts_unit_tests
     common/parallel_test.cpp
     common/sha256_test.cpp
     common/units_test.cpp
+    kinetics/axial_offset_test.cpp
     kinetics/knob_schedule_test.cpp
     kinetics/time_integration_test.cpp
     couple/couple_fixture.cpp

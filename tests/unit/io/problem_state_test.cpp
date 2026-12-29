@@ -782,6 +782,18 @@ TEST_F(BoronSearchTest, RequiresABoronAxisAmongTheBoundCompositionSets) {
                "critical boron search needs one");
 }
 
+// A transient whose power boron holds searches too, without the setting.
+TEST_F(BoronSearchTest, APowerHeldByBoronNeedsTheBoronAxisToo) {
+    bind_compositions({set_without_boron("first"), set_without_boron("second")},
+                      {"first", "second"});
+    FixtureGroup& transient = settings().groups["transient"];
+    transient.datasets["xenon_samarium"] = string_scalar("transient");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/settings/transient/power_control",
+                               "no boron axis among the composition sets"));
+    transient.datasets["power_control"] = string_scalar("none");
+    EXPECT_FALSE(all_text(rejected()).contains("no boron axis"));
+}
+
 TEST_F(BoronSearchTest, RejectsAnEmptyBoronRangeAcrossDisjointSets) {
     bind_compositions({named_set("low", {0.0, 500.0}), named_set("high", {1000.0, 2000.0})},
                       {"low", "high"});

@@ -319,6 +319,37 @@ TEST_F(TransientTest, ThePowerIsHeldByDefaultWithMovingXenonOnly) {
     EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
     power_schedule({0.0, 4.0}, {1.0, -0.1});
     EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
+
+    // Another error of the transient says nothing false about the schedule.
+    power_schedule({0.0, 4.0}, {1.0, 0.0});
+    set("theta", setting({0.4}));
+    EXPECT_FALSE(has_location(rejected(), "/control_signals/schedules/power"));
+}
+
+// What the search for the critical boron needs is checked before the solve.
+TEST_F(TransientTest, APowerHeldByBoronNeedsWhatTheSearchNeeds) {
+    transient({10.0}, {0.1});
+    settings().datasets["xenon_samarium"] = string_scalar("equilibrium");
+    set("xenon_samarium", string_scalar("transient"));
+    set("step_control", integer_scalar(1));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/step_control"));
+    set("step_control", integer_scalar(0));
+    const Problem loaded = accepted();
+    EXPECT_FALSE(loaded.input.transient.has_value() && loaded.input.transient->decay_heat);
+
+    const FixtureDataset boron = operating_state().datasets["boron"];
+    operating_state().datasets["boron"] = float64_scalar(1.0e5, "ppm");
+    settings().datasets["allow_table_clamps"] = integer_scalar(1);
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/boron"));
+    set("power_control", string_scalar("none"));
+    static_cast<void>(accepted());
+    set("power_control", string_scalar("boron"));
+    const std::size_t nodes =
+        loaded.input.reactor.nx() * loaded.input.reactor.ny() * loaded.input.reactor.nz();
+    operating_state().datasets["boron"] = float64_array(
+        std::vector<double>(nodes, 1.0),
+        {loaded.input.reactor.nz(), loaded.input.reactor.ny(), loaded.input.reactor.nx()}, "ppm");
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/boron"));
 }
 
 TEST_F(TransientTest, TheDelayedFractionRatioIsTheMeanOverTheValidStates) {

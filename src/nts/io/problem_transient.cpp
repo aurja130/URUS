@@ -513,7 +513,8 @@ bool read_decay_heat(Reporter& reporter, const H5::Group& group, const std::stri
         return true;
     }
     if (!given) {
-        options.decay_heat = input.coupling_options.feedback && library->decay_heat &&
+        options.decay_heat = input.coupling_options.feedback && !options.power_held &&
+                             library->decay_heat &&
                              set_without_decay_heat(input, *library, *compositions) == nullptr;
         return true;
     }
@@ -749,6 +750,12 @@ void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::
                       poison_motion_name, "'frozen' or 'transient'", moving);
 }
 
+void read_power_control(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        bool& held) {
+    read_named_choice(reporter, group, path, "power_control", std::array{false, true},
+                      power_control_name, "'boron' or 'none'", held);
+}
+
 std::optional<TransientOptions>
 read_transient(Reporter& reporter, const Document& settings, const ProblemInput& input,
                const std::optional<NodalLibrary>& library,
@@ -797,17 +804,24 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
              ok;
     }
     ok = read_feedback_settings(reporter, *group, path, options) && ok;
+    read_moving_poisons(reporter, *group, path, options.moving_poisons);
+    options.power_held = options.moving_poisons;
+    read_power_control(reporter, *group, path, options.power_held);
     ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
     ok = read_step_control(reporter, *group, path, options) && ok;
-    read_moving_poisons(reporter, *group, path, options.moving_poisons);
+    for (const auto& [name, on] : {std::pair{"decay_heat", options.decay_heat},
+                                   std::pair{"step_control", options.step_control}}) {
+        if (options.power_held && on) {
+            reporter.add(child_location(path, name),
+                         "1 is rejected with power_control boron, which has neither");
+            ok = false;
+        }
+    }
     if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
         reporter.add(child_location(path, "xenon_samarium"),
                      "transient needs the setting xenon_samarium equilibrium or input");
         ok = false;
     }
-    options.power_held = options.moving_poisons;
-    read_named_choice(reporter, *group, path, "power_control", std::array{false, true},
-                      power_control_name, "'boron' or 'none'", options.power_held);
     if (options.power_held && !options.moving_poisons) {
         reporter.add(child_location(path, "power_control"),
                      "boron needs the transient's xenon_samarium transient");

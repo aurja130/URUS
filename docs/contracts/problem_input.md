@@ -462,6 +462,8 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
   change after `nodal_update_limit` updates is not accepted. With `finite_difference` these settings have no effect.
 - **Xenon and samarium** follow the setting `xenon_samarium` of this group (string): `frozen` (default) keeps the densities of the steady state, `transient` moves them in time (TM §10.3) and
   needs `xenon_samarium` `equilibrium` or `input` in §8. Every step is then iterated as with feedback, also with `feedback` 0, and the change of N_Xe takes part in `coupled_tolerance`.
+- **Power held by boron** (`power_control` `boron`). Every level is a steady solve: §7 and §8 with their tolerances and limits hold (`field_tolerance`, `outer_iteration_limit`, `boron_tolerance` and so on), and of this group the times, `theta`,
+  `field_time` and `xenon_samarium`. The other members are checked but have no effect. `decay_heat` is 0 by default, and 1 is rejected, as is `step_control` 1.
 - **Feedback.** With `feedback` 1 every step is iterated between neutronics and thermal hydraulics (TM §18.3), from the coupled steady state. Core flow, inlet
   temperature and system pressure stay those of §7. These settings act with `feedback` 1 only, the first two also with moving xenon, and are checked whatever its value:
 
@@ -557,8 +559,8 @@ not listed. The rules checked, in this order, all of them on every run:
     composition, the input composition. Skipped when the library, the map or that field is
     unusable; the rodded compositions are skipped when the rod banks or their positions are;
     `boron` is skipped when `critical_boron_search` is 1 (item 14 checks it).
-14. Critical boron search (§7), when `critical_boron_search` is 1: at
-    `/settings/critical_boron_search` no `boron` axis among
+14. Critical boron search (§7), when `critical_boron_search` is 1 or a transient holds its power by boron (§8.1; then at
+    `/settings/transient/power_control`, and `boron` is a scalar): at `/settings/critical_boron_search` no `boron` axis among
     the sets the input compositions bind, or C_lo > C_hi, naming both; at
     `/operating_state/boron` a start outside [C_lo, C_hi], naming the side and the end. Skipped
     when the library or an input composition does not resolve; the start is checked only when
@@ -578,7 +580,7 @@ not listed. The rules checked, in this order, all of them on every run:
     library or an input composition does not resolve, or the map is unusable.
 
 17. Transient (§8.1): the members of the group, `step_size` of another length than `step_end_time`; at `/settings/transient/decay_heat`,
-    1 without the library's data; at `/settings/transient/delayed_fractions`, with `effective`, each
+    1 without the library's data; 1 for it or `step_control` with the power held; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than

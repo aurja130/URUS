@@ -770,6 +770,7 @@ TEST_F(CoupledTransient, AHeldPowerKeepsTheSteadyState) {
 
     // At the stated node states, without feedback.
     Problem stated = problem;
+    stated.input.coupling_options.feedback = false;
     stated.input.operating_state.node_states = from.steady.thermal_hydraulics.node_states;
     const couple::StatedSteadyState start =
         couple::solve_stated_with_updates(stated, Parallelism(worker_threads));
@@ -905,6 +906,8 @@ TEST_F(CoupledTransient, AHeldPowerOfZeroLeavesTheDecayOfXenon) {
     EXPECT_FALSE(failed.converged);
     EXPECT_EQ(failed.failed_step, 1);
     EXPECT_EQ(failed.history.size(), 1U);
+    EXPECT_NE(failed.failure.find("did not converge in 1 outer"), std::string::npos)
+        << failed.failure;
 }
 
 } // namespace

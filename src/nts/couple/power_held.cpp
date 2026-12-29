@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -92,30 +93,61 @@ public:
             step_.theta = theta_of(before, level);
             set_level(level.time_s);
             std::expected<LevelState, std::string> solved = solve();
-            if (!solved || !solved->steady.convergence.converged) {
+            const std::string failure = solved ? failure_of(*solved) : std::move(solved.error());
+            if (!failure.empty()) {
                 result_.failed_step = static_cast<std::int64_t>(n);
                 result_.failed_time_s = level.time_s;
-                result_.failure = solved ? "" : std::move(solved.error());
+                result_.failure = failure;
                 return std::move(result_);
             }
             keep(std::move(*solved));
             const ConvergenceState& convergence = last_.steady.convergence;
-            record(level, TransientLevel{.step_s = step_.step_s,
-                                         .theta = step_.theta,
-                                         .residual = convergence.residual,
-                                         .linear_iterations = convergence.inner_iterations,
-                                         .nodal_updates = convergence.nodal_updates,
-                                         .rod_bank_position = {},
-                                         .coupled_passes = convergence.coupled_passes,
-                                         .thermal = {},
-                                         .poisons = {},
-                                         .edits = {}});
+            result_.skipped_face_updates += convergence.skipped_face_updates;
+            result_.largest_coupling_correction_ratio =
+                std::max(result_.largest_coupling_correction_ratio,
+                         convergence.largest_coupling_correction_ratio);
+            if (last_power_w_ <= kinetics::source_level * steady_power_w_) {
+                ++result_.source_level_steps;
+            }
+            record(level,
+                   TransientLevel{.step_s = step_.step_s,
+                                  .theta = step_.theta,
+                                  .residual = convergence.residual,
+                                  .linear_iterations = convergence.inner_iterations,
+                                  .nodal_updates = convergence.nodal_updates,
+                                  .rod_bank_position = {},
+                                  .coupled_passes = convergence.coupled_passes,
+                                  .pass_power_change = convergence.fission_source_linf_change,
+                                  .pass_state_change =
+                                      std::max({convergence.moderator_density_change,
+                                                convergence.doppler_temperature_change,
+                                                convergence.poison_update.xenon_density_change}),
+                                  .thermal = {},
+                                  .poisons = {},
+                                  .edits = {}});
         }
         result_.converged = true;
         return std::move(result_);
     }
 
 private:
+    // Why the solve of a level is not accepted; empty when it is.
+    [[nodiscard]] std::string failure_of(const LevelState& level) const {
+        const ConvergenceState& state = level.steady.convergence;
+        if (state.boron_range_end_stop) {
+            return std::format("critical boron outside the library boron range, stopped at {} ppm",
+                               state.boron_step.boron_ppm);
+        }
+        if (!state.converged) {
+            return std::format("the eigenvalue solve did not converge in {} outer iterations",
+                               state.outer_iterations);
+        }
+        if (state.non_positive_flux_entries > 0) {
+            return std::format("{} flux entries are not positive", state.non_positive_flux_entries);
+        }
+        return {};
+    }
+
     // θ of the step from `before` to `level`.
     [[nodiscard]] double theta_of(const TimeLevel& before, const TimeLevel& level) const {
         if (before.jump) {

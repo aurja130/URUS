@@ -344,6 +344,7 @@ Proposal 7, accepted by the Captain 2026-12-29: "build it the KOMODO way", with 
   (1 − θ) r_start + θ r_end of the state being solved. Neutron kinetics, precursors and decay heat play no part. Power 0 is 1e-12 of the steady state.
 - *Refused.* A boron schedule with the power held; a power schedule without it.
 - *Output.* The history of the ordinary transient, `boron_change` being the found one; new for both kinds: the axial offset. No reactivity edits with the power held.
+- *Added after the review, 2026-12-29:* the boron must be a scalar inside the library's range, as for the search; `decay_heat` 1 and `step_control` 1 are refused with the power held; a failed level says why.
 - *Failure.* A level that does not converge, a search at the end of the boron range included, ends the transient with the levels before it.
 
 **Acceptance.** §5 rows below. The switch off gives the results of 3.7 bit for bit.

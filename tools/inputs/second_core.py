@@ -21,7 +21,7 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
 [--target-eigenvalue K] [--xenon-samarium none|equilibrium]
 [--transient END_S STEP_S [--transient-feedback] [--bank-schedule NAME=S:STEP,...]...
-[--boron-schedule S:PPM,...]]`
+[--boron-schedule S:PPM,...] [--power-schedule S:FRACTION,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
 values. `--transient` makes the case a transient with physical delayed fractions (this library has
 no effective ones), without `--transient-feedback` at `feedback` 0 and the node states TRANSIENT_*.
@@ -242,6 +242,7 @@ class TransientCase:
     step_s: float
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     boron_schedule: pi.KnobTable | None = None
+    power_schedule: pi.KnobTable | None = None  # with moving xenon, whose power boron holds
     feedback: bool = False
 
 
@@ -677,6 +678,9 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 step_end_time_s=(transient.end_s,),
                 step_size_s=(transient.step_s,),
                 field_time_s=(transient.end_s,),
+                xenon_samarium=(
+                    pi.PoisonMotion.TRANSIENT if transient.power_schedule is not None else None
+                ),
                 delayed_fractions=pi.DelayedFractions.PHYSICAL,
             ),
         ),
@@ -685,6 +689,7 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
             schedules=pi.Schedules(
                 rod_banks={index[name]: table for name, table in transient.bank_schedules.items()},
                 boron_change=transient.boron_schedule,
+                power_fraction=transient.power_schedule,
             ),
         ),
     )
@@ -826,6 +831,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="positions of a rod bank over time, repeatable; the first is its --bank-position",
     )
     parser.add_argument(
+        "--power-schedule",
+        type=_schedule,
+        metavar="S:FRACTION,...",
+        help="moving xenon with the power, as a fraction of the start's, held by boron",
+    )
+    parser.add_argument(
         "--boron-schedule",
         type=_schedule,
         metavar="S:PPM,...",
@@ -835,10 +846,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
     if args.transient is None and (
-        args.bank_schedule or args.boron_schedule is not None or args.transient_feedback
+        args.bank_schedule
+        or args.boron_schedule is not None
+        or args.power_schedule is not None
+        or args.transient_feedback
     ):
         parser.error(
-            "--bank-schedule, --boron-schedule and --transient-feedback require --transient"
+            "--bank-schedule, --boron-schedule, --power-schedule and --transient-feedback "
+            "require --transient"
         )
     transient = None
     if args.transient is not None:
@@ -847,6 +862,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             step_s=args.transient[1],
             bank_schedules=dict(args.bank_schedule),
             boron_schedule=args.boron_schedule,
+            power_schedule=args.power_schedule,
             feedback=args.transient_feedback,
         )
     options = Overrides(

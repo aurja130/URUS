@@ -202,7 +202,9 @@ eigenvalue deviation on standard output after the eigenvalue.
 `/transient/`, present exactly when the settings hold the group `transient` (problem input contract §8.1) and the steady state
 converged. Everything else in this file describes that steady state, time 0. S is the number of accepted time steps; entry 0 of a history is
 the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump. The groups `reactivity` and
-`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged.
+`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged, and not with the power held by boron.
+With the power held (problem input contract §8.1) every level is a steady solve: `residual`, `linear_iterations`, `nodal_updates` and `coupled_passes` are those of its eigenvalue solve, `pass_power_change` is δ_L∞ of its
+last outer iteration, `pass_state_change` as below; the heats are those of the level, and the stored energies and `energy_defect` are 0. Levels at power 0 count as `source_level_steps`; `failure` says why a level was not accepted.
 
 | Dataset | Type and shape | Units | Value |
 |---|---|---|---|
