@@ -208,9 +208,9 @@ average fuel rod of every assembly of that type (TM §14.1, §15.2).
 | `grid_elevation` | float64 `[G]`, G ≥ 0 | `m` | each finite and within the heated length, z_b ≤ z ≤ z_t |
 | `grid_loss_coefficient` | float64 `[G]` | `1` | each finite, ≥ 0; the same length as `grid_elevation` |
 | `inlet_loss_coefficient`, `outlet_loss_coefficient` | float64 scalars | `1` | finite, ≥ 0 |
-| `fuel_conductivity_model` | string scalar | — | `fink` (Kolev Eq. (17.2.34) with the porosity factor, TM §14.7) or `constant` |
-| `fuel_conductivity` | float64 scalar | `W m^-1 K^-1` | finite, > 0; required with `constant`, rejected with `fink` |
-| `fuel_density` | float64 scalar | `kg m^-3` | finite, in (0.6 ρ_TD, ρ_TD] with ρ_TD = 10 971.14 kg m⁻³ (TM §14.7); the porosity is 1 − ρ/ρ_TD; required with `fink`, rejected with `constant` |
+| `fuel_conductivity_model` | string scalar | — | `fink` (Kolev Eq. (17.2.34) with the porosity factor, TM §14.7), `neacrp` (the NEACRP benchmark's, TM §14.7) or `constant` |
+| `fuel_conductivity` | float64 scalar | `W m^-1 K^-1` | finite, > 0; required with `constant`, rejected otherwise |
+| `fuel_density` | float64 scalar | `kg m^-3` | finite, in (0.6 ρ_TD, ρ_TD] with ρ_TD = 10 971.14 kg m⁻³ (TM §14.7); the porosity is 1 − ρ/ρ_TD; required with `fink` and `neacrp`, rejected with `constant` |
 | `clad_conductivity_model` | string scalar | — | `matpro` (MATPRO-11 Eq. (B-2.1), TM §14.7) or `constant` |
 | `clad_conductivity` | float64 scalar | `W m^-1 K^-1` | finite, > 0; required with `constant`, rejected with `matpro` |
 | `gap_model` | string scalar | — | `constant` or `gas` (TM §14.8) |
@@ -646,3 +646,4 @@ changes and of the problem input.
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): a transient with `feedback` 1, no longer rejected; `coupled_tolerance`, `coupled_pass_limit`, `coupling_sequence`, `decay_heat`, `step_control`, `step_power_change_limit`, `step_halving_limit`, `step_easy_count` (§8.1). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): `transient/xenon_samarium`, `iodine_density` and `promethium_density`; `theta` per interval. **Changed rules** for earlier inputs: with `feedback` 1 the heat follows θ in every step with θ ≠ 1/2, those after a jump included (was: the mean of both ends); a step with θ = 1 takes the fission source linear (was: parabolic in equal steps); with `feedback` 1 the passes are searched differently, which moves results within `coupled_tolerance`. |
 | 2026-12-29 | Format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `transient/power_control` and `schedules/power`. A transient with moving xenon now holds its power by default. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.8 (milestone 3 plan §3 3.8): the fuel conductivity model `neacrp`. |
