@@ -1334,6 +1334,30 @@ result of DM1.6 or DM2; every run is a code-path exercise.
 
       Bank D's worth 750 pcm against 764. What is left has one shape in all three cores: too little power in the centre, 2 to 4 % too much in the edge assemblies on the flat side. Only the other loading judges the face factor on an unseen edge.
       One radial slice at one state: no burnup, no axial shape, no other temperature or boron.
+    - **Finished library, 2026-12-29** (`libraries/beavrs.h5`, submodule `db6ff98`, `dm1_sizing/finish_library.py`; first written from `e0c35e2`, whose file lacked the record of the reflector runs). The lattice set with the neighbour correction, the reflector set, the factors at the reflector, and D1, D2 times the ratio of the
+      in-scatter value from fine-group tallies to the two-group average, now at every density, temperature and boron: from the fuel nodes of 864 reflector runs, all 216 states beside both fuels. Fast 1.265 to 1.332, thermal 1.142 to 1.297; largest spread of the two runs
+      of a fuel and state 0.3 %. In place of one number for the fast coefficient and none for the thermal. The two libraries without it are in `libraries/superseded/`. On the three slices it repeats the exam: −2, −42, +13 pcm; rms 1.30, 1.20, 1.45 %.
+      The four factors at the reflector stand in the tool as numbers; the scripts that made them (`build/interim/quarteredge.py`, `edgerule.py`) are not in the repository.
+    - **Full core in 3D against Monte Carlo, 2026-12-29** (DM2 `reference.h5`, uniform state, 2 × 2, engine `cab135e`; both runs converged):
+
+      | Core | k (pcm) | Assembly power rms | Largest | Node power rms (σ of the reference) |
+      |---|---|---|---|---|
+      | All rods out | +2 | 1.17 % | 3.16 % | 2.50 % (0.73 %) |
+      | Bank D in | +11 | 1.37 % | −3.72 % | 2.49 % (0.71 %) |
+
+      Within every proposed tolerance, but the tool judges none: the reference misses its own statistics target (assembly power σ 0.49 and 0.51 % against 0.30 %), a point of DM2 for the Captain.
+    - **Plant, 2026-12-29** (`tools/comparisons/beavrs_plant.py`, 26 runs, all converged, no clamp; not yet a validation: the burnup bias is missing and the library unreviewed): 16 of 18 rows pass.
+      Critical boron +7, +20, +17, +6, −2 ppm (tolerance 50); worths of D −10, C 0, B +129, A **−146 (fails, 100)**, SE **−114 (fails, 100)**, SD +1, SC −12, all seven −151 pcm; temperature coefficients −0.45, −0.69, −0.11 pcm/F; full power boron +30 ppm.
+      B too large and A too small by nearly the same amount: the four banks to A together are 27 pcm low. SE stays low alone. Cause open. Not the mesh (4 × 4: A +2, SE +2 pcm) and not the rodded coefficients of the neighbour correction (the unrodded ones in their place: A +3, SE +2); without the correction A is 290 and SE 270 pcm, so both follow the power shape (`build/interim/worths.py`). No tolerance or datum is touched for it. Proposal to the Captain: the radial slice with D, C, B in, then A, then SE, by Monte Carlo; it separates the engine from the measurement.
+    - **Banks A and SE in other codes, 2026-12-29** (each with the banks before it in, pcm): the measurement stands, the engine is low.
+
+      | Bank | Measured | Eight Monte Carlo codes (Forget, IAEA event 302) | VERA | Polaris-PARCS (OSTI 2583839) | PARCS, 238 groups (NUREG/IA-0529) | urus |
+      |---|---|---|---|---|---|---|
+      | B | 1171 | 1148 to 1230 | — | 1213 | 1302 | 1300 |
+      | A | 548 | 496 to 578 | 579 | 615 | 374 | 402 |
+      | SE | 461 | 473 to 544 | 488 | 526 | 342 | 347 |
+
+      One published nodal solution has our pattern almost exactly, another does not. **The Captain, 2026-12-29:** Monte Carlo slices with D, C, B in, then A, then SE, are approved, on banyan after the burnup runs. The 0.5 % statistics of the full-core reference suffice: its rows may be judged.
     - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's
       setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
       within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.

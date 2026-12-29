@@ -173,3 +173,4 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 | 2026-12-25 | First draft, for the Captain's approval. |
 | 2026-12-25 | Approved by the Captain; the optional `reference-grids` campaign stays open. |
 | 2026-12-25 | The Captain approves `reference-grids` as well: 24 runs. |
+| 2026-12-29 | The Captain accepts the reached statistics of the assembly power, σ 0.49 and 0.51 % (target 0.30 %), as good enough for limits of 2 and 5 %. |
