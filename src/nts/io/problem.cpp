@@ -6,6 +6,7 @@
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/invariant.hpp"
+#include "nts/common/units.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem_reading.hpp"
@@ -205,8 +206,8 @@ constexpr std::int64_t max_nodes_per_assembly = 8; // m of §3: an integer 1 to 
 constexpr std::size_t node_field_count = 4;        // doppler, density, temperature, boron
 
 constexpr std::array<std::string_view, input_document_count> document_names{
-    "reactor", "operating_state", "control_signals", "settings"};
-constexpr std::array<bool, input_document_count> document_required{true, true, false, false};
+    "reactor", "operating_state", "control_signals", "settings", "plant"};
+constexpr std::array<bool, input_document_count> document_required{true, true, false, false, false};
 constexpr std::array<std::string_view, 6> reactor_members{
     "geometry",     "boundary_conditions", "library",
     "compositions", "thermal_hydraulics",  "rod_banks"};
@@ -262,9 +263,11 @@ constexpr std::array<std::string_view, 2> control_signals_members{"rod_bank_posi
 constexpr std::array<std::string_view, 8> rod_bank_members{
     "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
     "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
+constexpr std::array<std::string_view, 2> plant_members{"components", "connections"};
 // The members each document may hold (§2).
 constexpr std::array<std::span<const std::string_view>, input_document_count> document_members{
-    reactor_members, operating_state_members, control_signals_members, settings_members};
+    reactor_members, operating_state_members, control_signals_members, settings_members,
+    plant_members};
 constexpr std::int64_t minimum_iteration_count = 1;
 
 constexpr std::size_t index_of(InputDocument document) {
@@ -1293,9 +1296,7 @@ std::vector<std::size_t> bank_group_indices(Reporter& reporter, const H5::Group&
     for (const std::string& name : names) {
         const std::string location = child_location(path, name);
         if (detail::is_external_link(groups, name)) {
-            reporter.add(location,
-                         "an external link; only the four documents of the problem input may be "
-                         "linked");
+            reporter.add(location, std::string(external_link_message));
             continue;
         }
         const std::optional<std::size_t> index = bank_index_of(name);
@@ -2380,6 +2381,21 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
         poison_option_name, "none, equilibrium or input", poison);
 }
 
+// The heated length of the core, from the same sum as its channels; nullopt without a usable
+// description.
+std::optional<double>
+heated_length_m(const ReactorDescription& reactor,
+                const std::optional<ThermalHydraulicDescription>& hydraulics) {
+    if (!hydraulics) {
+        return std::nullopt;
+    }
+    double length = 0.0;
+    for (std::size_t k = hydraulics->first_heated_layer; k <= hydraulics->last_heated_layer; ++k) {
+        length += units::metres_from_centimetres(reactor.width_z_cm[k]);
+    }
+    return length;
+}
+
 // The positions of the `count` rod banks, or nullopt when one is unusable or the count unknown (0).
 std::optional<std::vector<double>>
 all_positions(const std::vector<std::optional<double>>& bank_positions, std::size_t count) {
@@ -2471,7 +2487,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
             return std::unexpected(reporter.take());
         }
 
-        // Check 3: the root members, then the four documents (§2).
+        // Check 3: the root members, then the documents (§2).
         check_members(reporter, root, "", document_names, true);
         std::array<std::optional<H5::H5File>, input_document_count> linked_files;
         const Document reactor =
@@ -2482,6 +2498,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
             open_document(reporter, root, file, InputDocument::control_signals, linked_files);
         const Document settings =
             open_document(reporter, root, file, InputDocument::settings, linked_files);
+        const Document plant =
+            open_document(reporter, root, file, InputDocument::plant, linked_files);
 
         // Checks 3 to 7: the reactor document, reported in its own file.
         Reporter reactor_reporter(reactor.file.string());
@@ -2628,10 +2646,18 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         }
         reporter.append(schedule_reporter.take());
 
+        // Check 20 (§9a, §10 item 20): the plant document.
+        Reporter plant_reporter(plant.file.string());
+        input.loop_network =
+            read_plant(plant_reporter, plant, input.coupling_options.feedback, transient_present,
+                       heated_length_m(input.reactor, input.thermal_hydraulics));
+        reporter.append(plant_reporter.take());
+
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());
         }
-        input.document_files = {reactor.file, operating.file, control_signals.file, settings.file};
+        input.document_files = {reactor.file, operating.file, control_signals.file, settings.file,
+                                plant.file};
         NTS_ASSERT(library && compositions,
                    "a problem without diagnostics lacks its library or compositions");
         std::vector<double> ratios;

@@ -3,10 +3,10 @@
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 """Problem input files, format version 3 (docs/contracts/problem_input.md).
 
-A problem input holds four documents (`DocumentKind`): the reactor, the operating state, the
-control signals and the settings. Each document is written in place in the problem input, or
-in a document file of its own that the problem input links to, so that one reactor can serve
-many operating states and settings.
+A problem input holds up to five documents (`DocumentKind`): the reactor, the operating state,
+the control signals, the settings and the plant. Each document is written in place in the problem
+input, or in a document file of its own that the problem input links to, so that one reactor can
+serve many operating states and settings.
 
 - `write_problem_input` writes a whole problem input; `document_files` names the documents to
   write to their own files.
@@ -28,7 +28,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Protocol, cast, runtime_checkable
@@ -36,6 +36,8 @@ from typing import ClassVar, Protocol, cast, runtime_checkable
 import h5py
 import numpy as np
 from numpy.typing import NDArray
+
+from tools.inputs import plant as loop
 
 FORMAT_VERSION = 3  # contract §2
 OPERATING_STATE_SOURCE = "stated"  # contract §7
@@ -50,6 +52,7 @@ class DocumentKind(StrEnum):
     OPERATING_STATE = "operating_state"
     CONTROL_SIGNALS = "control_signals"
     SETTINGS = "settings"
+    PLANT = "plant"
 
 
 class BoundaryKind(StrEnum):
@@ -448,7 +451,21 @@ class SettingsDocument:
     transient: TransientOptions | None = None  # the transient group (contract §8.1)
 
 
-type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
+@dataclass(frozen=True)
+class PlantDocument:
+    """The plant document: the primary loop (contract §9a)."""
+
+    kind: ClassVar[DocumentKind] = DocumentKind.PLANT
+    plant: loop.Plant
+
+
+type Document = (
+    ReactorDocument
+    | OperatingStateDocument
+    | ControlSignalsDocument
+    | SettingsDocument
+    | PlantDocument
+)
 
 
 @dataclass(frozen=True)
@@ -459,6 +476,7 @@ class ProblemInput:
     operating_state: OperatingStateDocument
     control_signals: ControlSignalsDocument | None = None
     settings: SettingsDocument | None = None
+    plant: PlantDocument | None = None
 
 
 class _Attrs(Protocol):
@@ -508,6 +526,15 @@ class _ExternalLink(Protocol):
 
 # B009: attribute access would fail basedpyright, since the stubs lack `ExternalLink`.
 _EXTERNAL_LINK = cast(Callable[[str, str], object], getattr(h5py, "ExternalLink"))  # noqa: B009
+
+
+def heated_length_m(reactor: ReactorDocument) -> float:
+    """The heated length of the core, where a plant puts the core's outlet (contract §9a)."""
+    thermal = reactor.thermal_hydraulics
+    if thermal is None:
+        raise ValueError("the reactor has no thermal-hydraulic description")
+    heated = slice(thermal.first_heated_layer, thermal.last_heated_layer + 1)
+    return sum(reactor.reactor.width_z_cm[heated]) / 100.0
 
 
 def write_problem_input(
@@ -575,6 +602,7 @@ def read_problem_input(path: Path) -> ProblemInput:
         operating_state = _open_required(root, path, DocumentKind.OPERATING_STATE, files)
         control_signals = _open_document(root, path, DocumentKind.CONTROL_SIGNALS, files)
         settings = _open_document(root, path, DocumentKind.SETTINGS, files)
+        plant = _open_document(root, path, DocumentKind.PLANT, files)
         return ProblemInput(
             reactor=_read_reactor_document(reactor),
             operating_state=OperatingStateDocument(
@@ -584,12 +612,19 @@ def read_problem_input(path: Path) -> ProblemInput:
                 None if control_signals is None else _read_control_signals(control_signals)
             ),
             settings=None if settings is None else _read_settings(settings),
+            plant=None if plant is None else PlantDocument(_read_plant(plant)),
         )
 
 
 def _present_documents(problem: ProblemInput) -> dict[DocumentKind, Document]:
     """The documents `problem` has, in the order of the problem input's root."""
-    parts = (problem.reactor, problem.operating_state, problem.control_signals, problem.settings)
+    parts = (
+        problem.reactor,
+        problem.operating_state,
+        problem.control_signals,
+        problem.settings,
+        problem.plant,
+    )
     documents: dict[DocumentKind, Document] = {
         document.kind: document for document in parts if document is not None
     }
@@ -649,6 +684,33 @@ def _fill_document(root: _Group, document: Document) -> None:
                 )
             if document.schedules is not None:
                 _write_schedules(root.create_group("schedules"), document.schedules)
+        case PlantDocument():
+            _write_plant(root, document.plant)
+
+
+def _write_plant(root: _Group, plant: loop.Plant) -> None:
+    components = root.create_group("components")
+    for name, component in plant.components.items():
+        group = components.create_group(name)
+        group.attrs["kind"] = component.KIND
+        for stored in fields(component):
+            dataset = cast(str, stored.metadata[loop.DATASET])
+            units = cast("str | None", stored.metadata[loop.UNITS])
+            value = cast(object, getattr(component, stored.name))
+            if isinstance(value, loop.HomologousCurve):
+                curve = group.create_group(dataset)
+                for branch in fields(value):
+                    points = np.asarray(getattr(value, branch.name), dtype=np.float64)
+                    _put(curve, branch.name, points, units=units)
+            elif units is None:
+                if stored.name != "count" or value != 1:
+                    _put(group, dataset, np.asarray(value, dtype=np.int64))
+            elif value is not None:
+                _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
+    connections = root.create_group("connections")
+    for position, name in enumerate(("from", "to")):
+        ends = [connection[position] for connection in plant.connections]
+        _put(connections, name, np.asarray(ends, dtype=object), dtype=h5py.string_dtype())
 
 
 def _put(
@@ -1304,6 +1366,41 @@ def _read_control_signals(group: _Group) -> ControlSignalsDocument:
         ),
         schedules=(_read_schedules(_group(group, "schedules")) if "schedules" in group else None),
     )
+
+
+def _read_plant(root: _Group) -> loop.Plant:
+    group = _group(root, "components")
+    connections = _group(root, "connections")
+    return loop.Plant(
+        components={name: _read_component(_group(group, name)) for name in sorted(group.keys())},
+        connections=tuple(zip(_texts(connections, "from"), _texts(connections, "to"), strict=True)),
+    )
+
+
+def _read_component(group: _Group) -> loop.Component:
+    kind = loop.COMPONENT_KINDS[_text(group.attrs["kind"])]
+    values: dict[str, object] = {}
+    for stored in fields(kind):
+        dataset = cast(str, stored.metadata[loop.DATASET])
+        if dataset not in group:
+            continue
+        if stored.metadata[loop.UNITS] is None:
+            values[stored.name] = _int_scalar(group, dataset)
+        elif dataset.endswith("_curve"):
+            curve = _group(group, dataset)
+            values[stored.name] = loop.HomologousCurve(
+                by_speed=_points(curve, "by_speed"),
+                by_forward_flow=_points(curve, "by_forward_flow"),
+                by_reversed_flow=_points(curve, "by_reversed_flow"),
+            )
+        else:
+            values[stored.name] = _float_scalar(group, dataset)
+    return cast(Callable[..., loop.Component], kind)(**values)
+
+
+def _points(group: _Group, name: str) -> tuple[loop.Point, ...]:
+    values = np.asarray(_dataset(group, name)[()], dtype=np.float64)
+    return tuple((float(argument), float(value)) for argument, value in values)
 
 
 def _read_schedules(group: _Group) -> Schedules:

@@ -134,7 +134,8 @@ start_coupled_steady_state(const Problem& problem, const Parallelism& parallelis
     std::vector<double> node_power_w =
         initial_node_power(problem, layout, problem.input.coupling_options.initial_power_shape);
     std::expected<ThermalHydraulicState, ThermalHydraulicFailure> thermal =
-        solve_thermal_hydraulics(problem, layout, node_power_w, nullptr, parallelism);
+        solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem), node_power_w,
+                                 nullptr, parallelism);
     if (!thermal.has_value()) {
         return std::unexpected(std::move(thermal.error()));
     }
@@ -195,6 +196,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     const double omega = coupling_options.power_relaxation;
     const double field_tolerance = coupling_options.field_tolerance;
 
+    const CoreBoundary boundary = imposed_core_boundary(problem);
     CoreLayout layout = std::move(start.layout);
     std::vector<double> node_power_w = std::move(start.node_power_w);
     ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
@@ -250,7 +252,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         }
         // TM §18.2 step 2: the thermal-hydraulic solve from the previous state.
         std::expected<ThermalHydraulicState, ThermalHydraulicFailure> next =
-            solve_thermal_hydraulics(problem, layout, node_power_w, &thermal, parallelism);
+            solve_thermal_hydraulics(problem, layout, boundary, node_power_w, &thermal,
+                                     parallelism);
         if (!next.has_value()) {
             failure = std::move(next.error());
             update.stop = true;

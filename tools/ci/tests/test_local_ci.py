@@ -22,6 +22,7 @@ from tools.ci import local_ci as lc
 EXPECTED_STEPS = [
     "toolchain",
     "license-headers",
+    "module-borders",
     "clang-format",
     "ruff check",
     "ruff format",
@@ -133,6 +134,7 @@ def test_jobs_below_one_or_not_a_number_is_a_usage_error(
     [
         ("toolchain", ("python3", "-m", "tools.toolchain.check_toolchain")),
         ("license-headers", ("python3", "-m", "tools.ci.license_headers")),
+        ("module-borders", ("python3", "-m", "tools.ci.module_borders")),
         ("ruff check", ("ruff", "check")),
         ("ruff format", ("ruff", "format", "--check")),
         ("basedpyright", ("basedpyright",)),
@@ -378,7 +380,7 @@ def test_main_passes_when_every_step_passes(
     assert last_line.startswith("local CI passed (1 steps,")
 
 
-ALWAYS = {"toolchain", "license-headers", "dbc"}
+ALWAYS = {"toolchain", "license-headers", "module-borders", "dbc"}
 PYTHON = {"ruff check", "ruff format", "basedpyright", "pytest"}
 CPP = {"clang-format", *PRESET_STEPS, "clang-tidy"}
 NONE: set[str] = set()

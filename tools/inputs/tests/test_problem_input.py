@@ -18,6 +18,7 @@ from numpy.testing import assert_array_equal
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
+from tools.inputs import zion_plant
 
 # B009: attribute access would fail basedpyright, since the stubs lack `ExternalLink`.
 _EXTERNAL_LINK = cast(Callable[[str, str], object], getattr(h5py, "ExternalLink"))  # noqa: B009
@@ -124,7 +125,8 @@ CRITICAL_BORON_KEYS = {
     "boron_step_limit",
     "boron_tolerance",
 }
-# Every subset of the four documents may be linked; the rest are written in place.
+PLANT = pi.PlantDocument(zion_plant.plant(3.6576, 1.08e5, merged=True))
+# Every subset of the documents may be linked; the rest are written in place.
 LINKED_CASES: list[tuple[pi.DocumentKind, ...]] = [
     subset
     for size in range(len(pi.DocumentKind) + 1)
@@ -333,6 +335,7 @@ def _full_problem() -> pi.ProblemInput:
             ),
             allow_table_clamps=True,
         ),
+        plant=PLANT,
     )
 
 
@@ -346,6 +349,7 @@ def _coupled_problem() -> pi.ProblemInput:
         operating_state=pi.OperatingStateDocument(_feedback_state()),
         control_signals=pi.ControlSignalsDocument(),
         settings=pi.SettingsDocument(coupling_options=_coupling_options()),
+        plant=PLANT,
     )
 
 
@@ -436,6 +440,7 @@ def _assert_same(actual: pi.ProblemInput, expected: pi.ProblemInput) -> None:
     assert state.core_flow_kg_s == want_state.core_flow_kg_s
     assert actual.control_signals == expected.control_signals
     assert actual.settings == expected.settings
+    assert actual.plant == expected.plant
 
 
 def _group(parent: h5py.Group, name: str) -> h5py.Group:
@@ -897,7 +902,7 @@ def test_raw_layout_matches_format_version_3(tmp_path: Path) -> None:
     pi.write_problem_input(_full_problem(), path)
     with h5py.File(str(path), "r") as file:
         assert _attr(file, "format_version") == 3
-        assert set(file.keys()) == {"reactor", "operating_state", "control_signals", "settings"}
+        assert set(file.keys()) == {kind.value for kind in pi.DocumentKind}
 
         reactor = _group(file, "reactor")
         assert _attr(reactor, "document") == "reactor"
@@ -1292,6 +1297,21 @@ def test_one_reactor_document_serves_two_problem_inputs(tmp_path: Path) -> None:
         )
 
 
+def test_the_plant_document_holds_every_component_and_connection(tmp_path: Path) -> None:
+    plant = zion_plant.plant(3.6576, 1.08e5)
+    path = tmp_path / "plant.h5"
+    pi.write_document(pi.PlantDocument(plant), path)
+    with h5py.File(str(path), "r") as file:
+        assert _attr(file, "document") == "plant"
+        leg = _group(file, "components/hot_leg_1")
+        assert _attr(leg, "kind") == "pipe"
+        assert "side_position" in leg
+        assert "side_position" not in _group(file, "components/hot_leg_2")
+        assert "count" not in leg
+        assert len(_group(file, "components")) == len(plant.components)
+        assert len(_group(file, "components/core")) == 0
+
+
 def test_write_document_writes_the_document_at_the_file_root(tmp_path: Path) -> None:
     path = tmp_path / "operating_state.h5"
     pi.write_document(_full_problem().operating_state, path)
@@ -1512,6 +1532,7 @@ def _transient_problem(
     return dataclasses.replace(
         base,
         control_signals=pi.ControlSignalsDocument(schedules=schedules),
+        plant=PLANT,
     )
 
 

@@ -28,6 +28,7 @@
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace nts::test {
@@ -688,6 +689,101 @@ pi.write_problem_input(updated, target)
                       flux_relative_tolerance * std::abs(flux[node]))
                 << "node " << node;
         }
+    }
+}
+
+// Milestone 4 plan §3 4.1: a plant is read and checked, and the run says that it is not solved yet;
+// every result is that of the run without it, bit for bit.
+TEST_F(SecondCoreEndToEnd, APlantIsCheckedAndLeavesTheResultAsItIs) {
+    const std::string options = "--kernel finite_difference";
+    const RunResult without = solve("verification_core", "without", options);
+    const RunResult with = solve("verification_core", "with", options + " --plant");
+    ASSERT_EQ(without.status, status_ok) << without.err;
+    ASSERT_EQ(with.status, status_ok) << with.err;
+    EXPECT_FALSE(without.out.contains("plant"));
+    EXPECT_TRUE(with.out.contains(
+        "plant: 16 components and 17 connections checked; the loop is not solved"))
+        << with.out;
+
+    const H5::H5File a((root_ / "without.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File b((root_ / "with.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_EQ(doubles(a.openGroup("eigenvalue"), "k_eff"),
+              doubles(b.openGroup("eigenvalue"), "k_eff"));
+    for (const char* field : {"flux", "power", "moderator_density", "doppler_temperature"}) {
+        const std::vector<double> x = doubles(a.openGroup("fields"), field);
+        const std::vector<double> y = doubles(b.openGroup("fields"), field);
+        ASSERT_EQ(x.size(), y.size()) << field;
+        for (std::size_t n = 0; n < x.size(); ++n) {
+            EXPECT_TRUE(x[n] == y[n] || (std::isnan(x[n]) && std::isnan(y[n]))) << field << n;
+        }
+    }
+    EXPECT_FALSE(a.openGroup("run_record/provenance").nameExists("plant_file"));
+    EXPECT_TRUE(b.openGroup("run_record/provenance").nameExists("plant_file"));
+
+    const RunResult transient = solve("verification_core", "transient",
+                                      options + " --plant --transient 1 0.5 --transient-feedback");
+    EXPECT_EQ(transient.status, status_rejected);
+    expect_no_output(transient, "transient.h5",
+                     "/plant: this engine version solves no transient with a plant");
+}
+
+// The generic four-loop plant, with four loops and with one merged loop, around a core of BEAVRS's
+// heated length: the second core with its layers stretched from 3 m to 3.6576 m. One outer
+// iteration is enough, since the input is what is judged.
+TEST_F(SecondCoreEndToEnd, TheGenericFourLoopPlantIsAccepted) {
+    const std::string source = write_case("second_core", "source", "--kernel finite_difference");
+    const fs::path script = root_ / "zion.py";
+    {
+        std::ofstream out(script);
+        out << R"PY(import dataclasses
+import sys
+from pathlib import Path
+
+from tools.inputs import problem_input as pi
+from tools.inputs import zion_plant
+
+source, target, merged = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "merged"
+problem = pi.read_problem_input(source)
+assert problem.settings is not None
+geometry = problem.reactor.reactor
+stretched = dataclasses.replace(
+    geometry, width_z_cm=tuple(1.2192 * width for width in geometry.width_z_cm)
+)
+reactor = dataclasses.replace(problem.reactor, reactor=stretched)
+options = dataclasses.replace(problem.settings.solver_options, outer_iteration_limit=1)
+target.parent.mkdir(parents=True, exist_ok=True)
+pi.write_problem_input(
+    dataclasses.replace(
+        problem,
+        reactor=reactor,
+        settings=dataclasses.replace(problem.settings, solver_options=options),
+        plant=pi.PlantDocument(
+            zion_plant.plant(pi.heated_length_m(reactor), 1.08e5, merged=merged)
+        ),
+    ),
+    target,
+)
+)PY";
+    }
+    const std::vector<std::pair<std::string, std::string>> plants{
+        {"four", "plant: 39 components and 46 connections checked"},
+        {"merged", "plant: 15 components and 16 connections checked"}};
+    for (const auto& [name, message] : plants) {
+        const std::string python =
+            std::format("PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
+                        shell_quote(NTS_PYTHON_EXECUTABLE), shell_quote(script.string()),
+                        shell_quote((root_ / source).string()),
+                        shell_quote((root_ / name / problem_file).string()), name);
+        const RunResult written = run_shell(python, "write_" + name);
+        ASSERT_EQ(written.status, status_ok) << written.err;
+        const RunResult run =
+            run_urus(std::format("{} -o {}.h5 --threads {}",
+                                 shell_quote(name + "/" + std::string(problem_file)), name,
+                                 NTS_TEST_THREADS),
+                     name);
+        EXPECT_EQ(run.status, 3) << run.err; // one outer iteration: not converged
+        EXPECT_TRUE(run.err.empty()) << run.err;
+        EXPECT_TRUE(run.out.contains(message)) << run.out;
     }
 }
 

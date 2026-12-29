@@ -28,6 +28,7 @@ add_executable(nts_unit_tests
     io/problem_binding_test.cpp
     io/problem_document_test.cpp
     io/problem_geometry_test.cpp
+    io/problem_plant_test.cpp
     io/problem_position_test.cpp
     io/problem_rods_test.cpp
     io/problem_state_test.cpp
@@ -37,6 +38,7 @@ add_executable(nts_unit_tests
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp
+    plant/loop_network_test.cpp
     solve/adjoint_test.cpp
     solve/bilu3d_test.cpp
     solve/core_fixture.cpp

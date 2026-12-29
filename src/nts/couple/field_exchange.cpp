@@ -350,28 +350,19 @@ split_node_powers(const Problem& problem, const CoreLayout& layout,
         .channels = std::move(heat), .heated = std::move(heated), .splits = std::move(splits)};
 }
 
-// The channels and the bypass with their heat, at the core conditions.
+// The channels and the bypass with their heat, at the core boundary.
 th::CoreChannels core_channels(const Problem& problem, const CoreLayout& layout,
-                               std::vector<th::ChannelHeat> heat, double inlet_enthalpy) {
-    const CoreConditions& cc = core_conditions_of(problem);
+                               std::vector<th::ChannelHeat> heat, const CoreBoundary& boundary) {
     return th::CoreChannels{
         .channels = layout.channels,
         .heat = std::move(heat),
         .bypass = layout.bypass,
         .bypass_heat = {},
         .bypass_fraction = hydraulics_of(problem).bypass_fraction,
-        .core_mass_flow_kg_per_s = cc.core_flow_kg_per_s,
-        .inlet_enthalpy_j_per_kg = inlet_enthalpy,
-        .outlet_pressure_pa = cc.system_pressure_pa,
+        .core_mass_flow_kg_per_s = boundary.core_flow_kg_per_s,
+        .inlet_enthalpy_j_per_kg = boundary.inlet_enthalpy_j_per_kg,
+        .outlet_pressure_pa = boundary.system_pressure_pa,
     };
-}
-
-// The inlet enthalpy h(p, T_in), IAPWS-IF97 region 1 (TM §16.1).
-double inlet_enthalpy_of(const Problem& problem) {
-    const CoreConditions& cc = core_conditions_of(problem);
-    const auto inlet = th::water_state_pt(cc.system_pressure_pa, cc.inlet_temperature_k);
-    NTS_ASSERT(inlet.has_value(), "the reader validated the inlet state");
-    return inlet->properties.enthalpy_j_per_kg;
 }
 
 ThermalHydraulicFailure rod_failure(const Problem& problem, std::size_t node,
@@ -387,9 +378,9 @@ ThermalHydraulicFailure rod_failure(const Problem& problem, std::size_t node,
 std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
 thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistributionSolution flow,
               std::span<const th::FuelRodSolution> rods, std::span<const double> node_power_w,
-              double h_in) {
+              const CoreBoundary& boundary) {
     const ReactorDescription& reactor = problem.input.reactor;
-    const CoreConditions& cc = core_conditions_of(problem);
+    const double h_in = boundary.inlet_enthalpy_j_per_kg;
     const std::size_t nx = reactor.nx();
     const std::size_t plane = nx * reactor.ny();
     const std::size_t node_count = reactor.node_count();
@@ -408,7 +399,7 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
     for (std::size_t n = 0; n < node_count; ++n) {
         const NodePlace& place = layout.nodes[n];
         NodeState& node = state.node_states[n];
-        node.boron_ppm = cc.boron_ppm;
+        node.boron_ppm = boundary.inlet_boron_ppm;
         if (place.role == NodeRole::heated) {
             const th::FuelRodSolution& rod = rods[next_heated++];
             const th::ChannelCell& cell = state.flow.channels[place.channel].cells[place.cell];
@@ -427,7 +418,8 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
             state.uo2_clamped_rings += rod.uo2_clamped_rings;
             state.zircaloy_clamped_rings += rod.zircaloy_clamped_rings;
         } else {
-            const auto outside = outside_state(place, state.flow, cc.system_pressure_pa, h_in);
+            const auto outside =
+                outside_state(place, state.flow, boundary.system_pressure_pa, h_in);
             if (!outside.has_value()) {
                 const Coordinates at = coordinates_of(reactor.node_positions[n], nx, plane);
                 return std::unexpected(ThermalHydraulicFailure{
@@ -447,9 +439,19 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
 
 } // namespace
 
+CoreBoundary imposed_core_boundary(const Problem& problem) {
+    const CoreConditions& cc = core_conditions_of(problem);
+    const auto inlet = th::water_state_pt(cc.system_pressure_pa, cc.inlet_temperature_k);
+    NTS_ASSERT(inlet.has_value(), "the reader validated the inlet state");
+    return CoreBoundary{.system_pressure_pa = cc.system_pressure_pa,
+                        .core_flow_kg_per_s = cc.core_flow_kg_per_s,
+                        .inlet_enthalpy_j_per_kg = inlet->properties.enthalpy_j_per_kg,
+                        .inlet_boron_ppm = cc.boron_ppm};
+}
+
 std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
 solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                         std::span<const double> node_power_w,
+                         const CoreBoundary& boundary, std::span<const double> node_power_w,
                          const ThermalHydraulicState* previous, const Parallelism& parallelism) {
     const ReactorDescription& reactor = problem.input.reactor;
     const CouplingOptions& coupling = problem.input.coupling_options;
@@ -464,7 +466,6 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
                    "a reflector node carries power");
     }
 
-    const double h_in = inlet_enthalpy_of(problem);
     std::expected<CellHeat, ThermalHydraulicFailure> cell_heat =
         split_node_powers(problem, layout, node_power_w);
     if (!cell_heat.has_value()) {
@@ -475,7 +476,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
 
     // The flow distribution of the channels and the bypass (TM §15.8, Eq. (15.15)).
     const th::CoreChannels core =
-        core_channels(problem, layout, std::move(cell_heat->channels), h_in);
+        core_channels(problem, layout, std::move(cell_heat->channels), boundary);
     auto flow = th::distribute_flow(core, flow_options(coupling), parallelism);
     if (!flow.has_value()) {
         return std::unexpected(ThermalHydraulicFailure{
@@ -490,7 +491,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
             const std::size_t n = heated[h];
             const NodePlace& place = layout.nodes[n];
             const th::ChannelCell& cell = flow->channels[place.channel].cells[place.cell];
-            const th::FuelRodBoundary boundary{
+            const th::FuelRodBoundary coolant{
                 .linear_power_w_per_m = splits[h].linear_power_w_per_m,
                 .bulk_temperature_k = cell.temperature_k,
                 .wall_htc_w_per_m2_k = cell.wall.effective_coefficient_w_per_m2_k,
@@ -503,7 +504,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
                     previous != nullptr ? previous->ring_temperatures_k[n] : std::vector<double>{},
             };
             rods[h] = th::solve_fuel_rod(layout.fuel_rods[layout.channel_types[place.channel]],
-                                         boundary, options);
+                                         coolant, options);
         }
     });
     std::vector<th::FuelRodSolution> solved;
@@ -514,7 +515,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         }
         solved.push_back(std::move(*rods[h]));
     }
-    return thermal_state(problem, layout, std::move(*flow), solved, node_power_w, h_in);
+    return thermal_state(problem, layout, std::move(*flow), solved, node_power_w, boundary);
 }
 
 namespace {
@@ -559,22 +560,22 @@ double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state)
 }
 
 ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& layout,
+                                    const CoreBoundary& boundary,
                                     const ThermalHydraulicState& steady) {
-    const th::CoreChannels core =
-        core_channels(problem, layout, std::vector<th::ChannelHeat>(layout.channels.size()),
-                      steady.inlet_enthalpy_j_per_kg);
+    const th::CoreChannels core = core_channels(
+        problem, layout, std::vector<th::ChannelHeat>(layout.channels.size()), boundary);
     return ThermalTimeState{.flow = th::core_flow_state(core, steady.flow),
                             .ring_temperatures_k = steady.ring_temperatures_k};
 }
 
 std::expected<ThermalStep, ThermalHydraulicFailure>
 advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                           const ThermalTimeState& start, const ThermalHydraulicState& previous,
+                           const CoreBoundary& boundary, const ThermalTimeState& start,
+                           const ThermalHydraulicState& previous,
                            std::span<const double> mean_power_w, double step_s,
                            bool advance_coolant, const Parallelism& parallelism) {
     const ThermalHydraulicDescription& hydraulics = hydraulics_of(problem);
     const CouplingOptions& coupling = problem.input.coupling_options;
-    const double h_in = previous.inlet_enthalpy_j_per_kg;
     std::expected<CellHeat, ThermalHydraulicFailure> cell_heat =
         split_node_powers(problem, layout, mean_power_w);
     if (!cell_heat.has_value()) {
@@ -627,7 +628,7 @@ advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
     }
 
     const th::CoreChannels core =
-        core_channels(problem, layout, std::move(cell_heat->channels), h_in);
+        core_channels(problem, layout, std::move(cell_heat->channels), boundary);
     for (const th::ChannelHeat& heat : core.heat) {
         for (std::size_t cell = 0; cell < heat.wall_heat_w.size(); ++cell) {
             step.heat_to_coolant_w += heat.wall_heat_w[cell] + heat.direct_heat_w[cell];
@@ -646,8 +647,9 @@ advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
     } else {
         flow = {.flow = previous.flow, .end = start.flow};
     }
-    step.outflow_w = enthalpy_outflow_w(flow, h_in);
-    auto state = thermal_state(problem, layout, std::move(flow.flow), solved, mean_power_w, h_in);
+    step.outflow_w = enthalpy_outflow_w(flow, boundary.inlet_enthalpy_j_per_kg);
+    auto state =
+        thermal_state(problem, layout, std::move(flow.flow), solved, mean_power_w, boundary);
     if (!state.has_value()) {
         return std::unexpected(std::move(state.error()));
     }

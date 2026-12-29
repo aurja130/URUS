@@ -20,7 +20,8 @@ test that starts worker threads counts them against the jobs (its CTest PROCESSO
 ``--changed-since REV`` lists the files that differ between commit REV and the working tree
 (committed, uncommitted and untracked; inside each submodule, the files that differ from the
 submodule commit REV pins) and runs the steps they concern (``steps_for_path`` and
-``steps_for_submodule_path``): the toolchain, license-header and DBC steps always, the Python
+``steps_for_submodule_path``): the toolchain, license-header, module-border
+and DBC steps always, the Python
 steps for Python files and everything under ``tests/``, the clang-format, preset and clang-tidy
 steps for C++ and CMake files and the input tools the engine tests run, and every step for the
 local CI runner itself and for a file no rule names. It prints how many files changed and each
@@ -193,6 +194,7 @@ def build_steps(jobs: int | None = None) -> list[Step]:
     return [
         Step("toolchain", in_order(("python3", "-m", "tools.toolchain.check_toolchain"))),
         Step("license-headers", in_order(("python3", "-m", "tools.ci.license_headers"))),
+        Step("module-borders", in_order(("python3", "-m", "tools.ci.module_borders"))),
         Step("clang-format", clang_format_check),
         Step("ruff check", in_order(("ruff", "check"))),
         Step("ruff format", in_order(("ruff", "format", "--check"))),
@@ -209,7 +211,7 @@ def build_steps(jobs: int | None = None) -> list[Step]:
 
 STEPS: list[Step] = build_steps()
 
-ALWAYS_STEPS = frozenset({"toolchain", "license-headers", "dbc"})
+ALWAYS_STEPS = frozenset({"toolchain", "license-headers", "module-borders", "dbc"})
 PYTHON_STEPS = frozenset({"ruff check", "ruff format", "basedpyright", "pytest"})
 CPP_STEPS = frozenset(
     {"clang-format", *(preset_step_name(preset) for preset in PRESETS), "clang-tidy"}

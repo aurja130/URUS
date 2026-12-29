@@ -62,7 +62,7 @@ private:
     const Problem* problem_;
     const CoreLayout* layout_;
     const Parallelism* parallelism_;
-    double boron_ppm_;
+    CoreBoundary boundary_; // the imposed inlet, constant, with the boron of the steady state
     std::span<const double> decay_constant_; // per group; empty with decay heat off
     std::vector<double> decay_fraction_;     // [node][group]
     // Committed: the start of the step.

@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The loop network: the components of the primary loop with their data and the coolant connections
+// between them (docs/contracts/problem_input.md §9a), and the rules a network meets before it can
+// be solved. SI units. Elevations are measured upwards from the bottom of the core's heated length.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace nts::plant {
+
+// A pipe divided into equal cells: hot leg, suction leg, cold leg, downcomer, surge line.
+struct Pipe {
+    double length_m = 0.0;
+    double flow_area_m2 = 0.0;
+    double loss_coefficient = 0.0; // on its own flow area
+    double inlet_elevation_m = 0.0;
+    double outlet_elevation_m = 0.0;
+    std::size_t cells = 1;
+    // Where the side end sits, as a fraction of the length from the inlet; set exactly when a
+    // connection uses the side end.
+    std::optional<double> side_position;
+};
+
+// A mixed volume. A connection may sit at any height between its bottom and its top.
+struct Plenum {
+    double volume_m3 = 0.0;
+    double bottom_elevation_m = 0.0;
+    double top_elevation_m = 0.0;
+};
+
+// The primary side: inlet plenum, U-tubes in cells, outlet plenum.
+struct SteamGenerator {
+    std::size_t tube_count = 0;
+    double tube_inner_diameter_m = 0.0;
+    double tube_length_m = 0.0; // of the mean tube, both legs
+    std::size_t tube_cells = 2; // even: as many up as down
+    double inlet_plenum_volume_m3 = 0.0;
+    double outlet_plenum_volume_m3 = 0.0;
+    double loss_coefficient = 0.0; // of the whole steam generator, on the tubes' flow area
+    double conductance_w_per_k = 0.0;
+    double nozzle_elevation_m = 0.0;     // of the inlet and the outlet
+    double tube_sheet_elevation_m = 0.0; // where the tubes begin and end
+    double tube_top_elevation_m = 0.0;
+};
+
+// One point of a homologous curve.
+using CurvePoint = std::array<double, 2>; // argument, value
+
+// A pump's head or torque for a rotor that turns forward or stands still, with v = flow / rated
+// flow and a = speed / rated speed (TM §17.4). Each branch ends where the next begins, so the
+// curve covers every flow at every speed a >= 0.
+struct HomologousCurve {
+    std::vector<CurvePoint> by_speed;         // v / a from -1 to 1; value over a^2
+    std::vector<CurvePoint> by_forward_flow;  // a / v from 0 to 1; value over v^2
+    std::vector<CurvePoint> by_reversed_flow; // a / v from -1 to 0; value over v^2
+};
+
+struct Pump {
+    double elevation_m = 0.0; // of the inlet and the outlet
+    double volume_m3 = 0.0;
+    double rated_head_m = 0.0;
+    double rated_flow_m3_per_s = 0.0;
+    double rated_speed_rad_per_s = 0.0;
+    double rated_torque_n_m = 0.0;
+    double inertia_kg_m2 = 0.0;
+    HomologousCurve head;   // over the rated head
+    HomologousCurve torque; // over the rated torque
+};
+
+// The channels and the bypass of the reactor, whose data the reactor document holds.
+struct Core {
+    // The heated length; not set when the reactor's description is unusable.
+    std::optional<double> outlet_elevation_m;
+};
+
+// Where the system pressure is imposed and the water that no longer fits leaves the loop.
+struct PressureBoundary {
+    double insurge_enthalpy_j_per_kg = 0.0; // of the water that comes in when the loop shrinks
+};
+
+using ComponentData = std::variant<Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary>;
+
+struct Component {
+    std::string name;
+    std::size_t count = 1; // identical ones in parallel; the data are those of one
+    ComponentData data;
+};
+
+// Where a connection takes hold of a component. Pipe: inlet, outlet, side; steam generator, pump
+// and core: inlet, outlet; plenum and pressure boundary: volume.
+enum class EndKind : std::uint8_t { inlet, outlet, side, volume };
+
+struct ComponentEnd {
+    std::size_t component = 0; // index into LoopNetwork::components
+    EndKind kind = EndKind::volume;
+};
+
+// A coolant connection; positive flow goes from `from` to `to`.
+struct Connection {
+    ComponentEnd from;
+    ComponentEnd to;
+};
+
+struct LoopNetwork {
+    std::vector<Component> components;
+    std::vector<Connection> connections;
+};
+
+// Two heights closer than this are the same height.
+inline constexpr double elevation_tolerance_m = 1.0e-6;
+
+// The end that `text` names: `<component>` for a plenum or a pressure boundary, else
+// `<component>.<end>` with inlet, outlet or side. An error says what is wrong with the text.
+[[nodiscard]] std::expected<ComponentEnd, std::string>
+find_end(std::span<const Component> components, std::string_view text);
+
+// What is wrong with the network, and where: at a component, at a connection, or, with neither, in
+// the network as a whole.
+struct NetworkFault {
+    std::optional<std::size_t> component;
+    std::optional<std::size_t> connection;
+    std::string message;
+};
+
+// The rules of contract §9a that concern the geometry of a component, the numbers of each kind,
+// the ends, the heights and the paths. Every broken rule gives one fault. The paths are followed
+// only through a network whose ends are all in order. Preconditions: each connection names existing
+// components with ends of their kind; the data meet the rules on single values.
+[[nodiscard]] std::vector<NetworkFault> check_network(const LoopNetwork& network);
+
+} // namespace nts::plant

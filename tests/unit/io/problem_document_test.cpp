@@ -156,7 +156,7 @@ protected:
 
 // ----- Equivalence and linking --------------------------------------------------------------
 
-// The same problem with all four documents in place and with all four linked: every field equal,
+// The same problem with these four documents in place and with all four linked: every field equal,
 // only the file holding each document differs.
 TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
     operating_state().datasets["boron"] =
@@ -175,8 +175,10 @@ TEST_F(DocumentTest, LinkedDocumentsLoadAsTheInPlaceDocumentsDo) {
     }
     const Problem linked = accepted();
 
-    for (std::size_t d = 0; d < nts::input_document_count; ++d) {
-        const std::string name(nts::input_document_name(static_cast<InputDocument>(d)));
+    for (const InputDocument document : {InputDocument::reactor, InputDocument::operating_state,
+                                         InputDocument::control_signals, InputDocument::settings}) {
+        const auto d = static_cast<std::size_t>(document);
+        const std::string name(nts::input_document_name(document));
         EXPECT_EQ(in_place.input.document_files.at(d), problem_file()) << name;
         EXPECT_EQ(linked.input.document_files.at(d), directory() / (name + ".h5")) << name;
     }
@@ -367,8 +369,9 @@ TEST_F(DocumentTest, RootDatasetIsNotADocument) {
     EXPECT_TRUE(has_diagnostic(rejected(), "/operating_state", "not a group or an external link"));
 }
 
-// Each of the four documents: wrong kind, unsupported version, a link to a missing file, a link
-// to a file that is not HDF5. Optional documents are created first so that each is present.
+// Each document but the plant, whose tests are in problem_plant_test.cpp: wrong kind, unsupported
+// version, a link to a missing file, a link to a file that is not HDF5. Optional documents are
+// created first so that each is present.
 class EveryDocument : public DocumentTest, public testing::WithParamInterface<InputDocument> {
 protected:
     static std::string name() { return std::string(nts::input_document_name(GetParam())); }
@@ -437,7 +440,7 @@ TEST_F(DocumentTest, ExternalLinksElsewhereAreRejected) {
     link("reactor", "reactor.h5");
     const auto diagnostics = rejected();
     constexpr std::string_view message =
-        "an external link; only the four documents of the problem input may be linked";
+        "an external link; only the documents of the problem input may be linked";
     EXPECT_TRUE(has_diagnostic(diagnostics, "/outside", message)) << all_text(diagnostics);
     EXPECT_TRUE(has_in_file(diagnostics, directory() / "reactor.h5", "/extra", message))
         << all_text(diagnostics);
@@ -729,9 +732,9 @@ TEST_F(DocumentTest, ExternalLinkAtANamedDatasetIsNotFollowed) {
     geometry().external_links["width_x"] = FixtureExternalLink{.file = "library.h5"};
     const auto diagnostics = rejected();
     EXPECT_EQ(count_at(diagnostics, "/reactor/geometry/width_x"), 1) << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(
-        diagnostics, "/reactor/geometry/width_x",
-        "an external link; only the four documents of the problem input may be linked"))
+    EXPECT_TRUE(
+        has_diagnostic(diagnostics, "/reactor/geometry/width_x",
+                       "an external link; only the documents of the problem input may be linked"))
         << all_text(diagnostics);
 }
 
@@ -741,9 +744,9 @@ TEST_F(DocumentTest, ExternalLinkAtANamedGroupIsNotFollowed) {
     reactor().external_links["geometry"] = FixtureExternalLink{.file = "library.h5"};
     const auto diagnostics = rejected();
     EXPECT_EQ(count_at(diagnostics, "/reactor/geometry"), 1) << all_text(diagnostics);
-    EXPECT_TRUE(has_diagnostic(
-        diagnostics, "/reactor/geometry",
-        "an external link; only the four documents of the problem input may be linked"))
+    EXPECT_TRUE(
+        has_diagnostic(diagnostics, "/reactor/geometry",
+                       "an external link; only the documents of the problem input may be linked"))
         << all_text(diagnostics);
     EXPECT_TRUE(std::ranges::none_of(diagnostics, [](const auto& diagnostic) {
         return diagnostic.location.starts_with("/reactor/geometry/");

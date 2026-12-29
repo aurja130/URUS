@@ -643,7 +643,7 @@ TEST_F(RodTest, RejectsAnExternalLinkAsABankMember) {
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
     expect_at(rejected(), "/reactor/rod_banks/0/extra",
-              "an external link; only the four documents of the problem input may be linked");
+              "an external link; only the documents of the problem input may be linked");
 }
 
 TEST_F(RodTest, RejectsRodBankPositionsThatAreNotFloat64BeforeTheirShape) {
@@ -830,7 +830,7 @@ TEST_F(RodTest, RejectsARodBankGroupThatIsAnExternalLink) {
     control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
 
     expect_at(rejected(), "/reactor/rod_banks/0",
-              "an external link; only the four documents of the problem input may be linked");
+              "an external link; only the documents of the problem input may be linked");
 }
 
 TEST_F(RodTest, RejectsADatasetNamedAsABankGroup) {

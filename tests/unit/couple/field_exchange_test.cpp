@@ -191,7 +191,8 @@ TEST_F(FieldExchangeTest, ZeroPowerGivesTheInletEnthalpyAtTheCellPressure) {
     const Problem problem = make_problem(directory_.path());
     const CoreLayout layout = make_core_layout(problem);
     const std::vector<double> zero(problem.input.reactor.node_count(), 0.0);
-    const auto result = solve_thermal_hydraulics(problem, layout, zero, nullptr, Parallelism(4));
+    const auto result = solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem),
+                                                 zero, nullptr, Parallelism(4));
     ASSERT_TRUE(result.has_value());
     const ThermalHydraulicState& state = checked(result);
 
@@ -222,7 +223,8 @@ TEST_F(FieldExchangeTest, CoolantHeatMatchesNodePowerAndEdgesCarryTheirStates) {
     const Problem problem = make_problem(directory_.path());
     const CoreLayout layout = make_core_layout(problem);
     const auto powers = initial_node_power(problem, layout, InitialPowerShape::cosine);
-    const auto result = solve_thermal_hydraulics(problem, layout, powers, nullptr, Parallelism(1));
+    const auto result = solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem),
+                                                 powers, nullptr, Parallelism(1));
     ASSERT_TRUE(result.has_value());
     const ThermalHydraulicState& state = checked(result);
 
@@ -258,12 +260,12 @@ TEST_F(FieldExchangeTest, RestartFromPreviousRingsReturnsTheSameStates) {
     const Problem problem = make_problem(directory_.path());
     const CoreLayout layout = make_core_layout(problem);
     const auto powers = initial_node_power(problem, layout, InitialPowerShape::cosine);
-    const auto first_result =
-        solve_thermal_hydraulics(problem, layout, powers, nullptr, Parallelism(1));
+    const auto first_result = solve_thermal_hydraulics(
+        problem, layout, imposed_core_boundary(problem), powers, nullptr, Parallelism(1));
     ASSERT_TRUE(first_result.has_value());
     const ThermalHydraulicState& first = checked(first_result);
-    const auto second_result =
-        solve_thermal_hydraulics(problem, layout, powers, &first, Parallelism(1));
+    const auto second_result = solve_thermal_hydraulics(
+        problem, layout, imposed_core_boundary(problem), powers, &first, Parallelism(1));
     ASSERT_TRUE(second_result.has_value());
     const ThermalHydraulicState& second = checked(second_result);
 
@@ -284,9 +286,10 @@ TEST_F(FieldExchangeTest, ThreadCountDoesNotChangeTheStates) {
     const Problem problem = make_problem(directory_.path());
     const CoreLayout layout = make_core_layout(problem);
     const auto powers = initial_node_power(problem, layout, InitialPowerShape::cosine);
-    const auto serial = solve_thermal_hydraulics(problem, layout, powers, nullptr, Parallelism(1));
-    const auto threaded =
-        solve_thermal_hydraulics(problem, layout, powers, nullptr, Parallelism(4));
+    const auto serial = solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem),
+                                                 powers, nullptr, Parallelism(1));
+    const auto threaded = solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem),
+                                                   powers, nullptr, Parallelism(4));
     ASSERT_TRUE(serial.has_value());
     ASSERT_TRUE(threaded.has_value());
     const ThermalHydraulicState& a = checked(serial);
@@ -316,7 +319,8 @@ TEST_F(FieldExchangeTest, DryoutNamesTheChannelPosition) {
             powers[n] = 1e10;
         }
     }
-    const auto result = solve_thermal_hydraulics(problem, layout, powers, nullptr, Parallelism(1));
+    const auto result = solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem),
+                                                 powers, nullptr, Parallelism(1));
     ASSERT_FALSE(result.has_value());
     const std::string& message = result.error().message;
     EXPECT_TRUE(message.contains("thermal hydraulics: flow distribution:"));

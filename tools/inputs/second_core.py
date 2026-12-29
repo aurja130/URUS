@@ -19,7 +19,7 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
-[--target-eigenvalue K] [--xenon-samarium none|equilibrium]
+[--target-eigenvalue K] [--xenon-samarium none|equilibrium] [--plant]
 [--transient END_S STEP_S [--transient-feedback] [--bank-schedule NAME=S:STEP,...]...
 [--boron-schedule S:PPM,...] [--power-schedule S:FRACTION,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
@@ -39,6 +39,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
+from tools.inputs import second_plant
 
 type Position = tuple[int, int]  # (i, j): x and y index, zero-based (contract §1)
 
@@ -701,10 +702,13 @@ def write_case(
     library: Path,
     options: Overrides = NO_OVERRIDES,
     transient: TransientCase | None = None,
+    *,
+    plant: bool = False,
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
-    The library path is written resolved (absolute).
+    The library path is written resolved (absolute). With `plant` the case has the two loops of
+    `second_plant`.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -726,6 +730,11 @@ def write_case(
         operating_state=pi.OperatingStateDocument(operating_state=documents.state),
         settings=documents.settings,
         control_signals=documents.control_signals,
+        plant=(
+            pi.PlantDocument(second_plant.plant(pi.heated_length_m(documents.reactor)))
+            if plant
+            else None
+        ),
     )
     pi.write_problem_input(problem, problem_path)
     return problem_path
@@ -842,6 +851,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="S:PPM,...",
         help="change of the boron over time against the steady state, from 0",
     )
+    parser.add_argument(
+        "--plant", action="store_true", help="the made-up plant of two loops around the core"
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -881,7 +893,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         xenon_samarium=args.xenon_samarium,
     )
     try:
-        print(write_case(args.case, args.output_dir, args.library, options, transient))
+        print(
+            write_case(
+                args.case, args.output_dir, args.library, options, transient, plant=args.plant
+            )
+        )
     except ValueError as error:
         parser.error(str(error))
     return 0
