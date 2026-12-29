@@ -176,21 +176,24 @@ eight-group data with two groups of zero abundance (P7).
 
 ### Milestone 4 · Primary loop
 
-**Outcome.** The closed loop sets the core inlet temperature, flow and boron, so all four
+**Outcome.** The closed loop sets the core inlet temperature, flow, pressure and boron, so all four
 knobs act where they act in a plant: load change through the heat load, pump speed changes
 and coastdown, boron injection with its transport delay, rod moves with loop feedback.
 Nothing in PARCS or SIMULATE-5 to compare with; the evidence is balances, refinement and
 limiting cases.
 
 **Scope.**
-1. Plena, hot and cold legs with transport delay, steam generator primary side with the
-   conductance-weighted heat load (O14), imposed system pressure (O4) (TM §17.1–§17.5).
+1. Loop components joined by connections, solved by a general solver (the Captain, 2026-12-29): plena,
+   hot and cold legs with transport delay, steam generator primary side with the
+   conductance-weighted heat load (O14) (TM §17.1–§17.5).
 2. Loop steady state and its initialization from the core (TM §17.6).
-3. Loop time integration and loop closure inside each coupled pass (TM §17.8).
+3. Loop time integration and loop closure inside each coupled pass (TM §17.8, its method replaced).
 4. Flow knob: imposed flow first, then pump speed with the homologous curves (O3).
 5. Boron knob: uniform first, then injection with transport in channels and loop (O6;
    TM §15.7, §17.7).
-6. Heat load knob.
+6. Heat load knob; a secondary side replaces it later (the Captain, 2026-12-29).
+7. Pressurizer with heaters, spray and relief valves, making the system pressure a result (the
+   Captain, 2026-12-29; was the imposed pressure of O4).
 
 **Closes on.** Primary loop checks (TM §17.9, including natural circulation); null transient
 with the loop; coupled transients with the loop (step refinement, energy, mass and boron
@@ -491,3 +494,4 @@ each one is due.
 | 2026-12-29 | Milestones 2 and 3 closed. The Captain: the Zenodo record waits for the second production library, DM3, so DM1 is done without it. The known weaknesses go to `CLEANUP_LIST.md`, to be worked through when the main engine is mostly done; results of other codes and the basis of the limits to `CODE_COMPARISONS.md`. |
 | 2026-12-29 | DM2 closed: the Captain accepts the statistics of all three cases. The agent workspace `.omp/` leaves the repository and stays on her machine, on her word. |
 | 2026-12-29 | The Captain decides for milestone 4: Zion as the generic four-loop plant, SI units for plant data, and a loop of components with a general solver in place of one fixed ring (TM §17.8). The [milestone 4 plan](MILESTONE_4/MILESTONE_4_PLAN.md) drafted. |
+| 2026-12-29 | The Captain adds the pressurizer to milestone 4 (part 1 of P10; replaces O4), keeps the heat load a knob until a secondary side replaces it, and leaves local pressure differences out of the loop's densities for now. Separate loops, so that one pump can trip (part 3 of P10), are proposed for milestone 4 in its second draft. |

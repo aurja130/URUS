@@ -586,19 +586,25 @@ SteamGenerator -->|cooled coolant| Pump["Pump"]
 Pump -->|loop flow| Plena
 LoopNetwork["Loop network"] -->|components and connections| LoopClosure["Loop closure"]
 LoopClosure -.->|flows, pressures, enthalpies| Plena
-SystemPressure["System pressure"] -.->|fixes pressure| LoopClosure
-class Plena,LoopLegs,SteamGenerator,Pump,LoopNetwork,LoopClosure,SystemPressure planned
+Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
+SystemPressure -.->|fixes pressure| LoopClosure
+Plena -->|water of each quarter| VesselMixing["Vessel mixing"]
+MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
+class Plena,LoopLegs,SteamGenerator,Pump,LoopNetwork,LoopClosure,SystemPressure,Pressurizer,VesselMixing,MetalHeat planned
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `Plena` | Lower and upper plenum: mixing volumes between the loop and the core channels. | plenum | planned |
+| `Plena` | Lower and upper plenum and the upper head: mixing volumes between the loops and the core channels. Changed 2026-12-29; was without the upper head. | plenum, upper head | planned |
 | `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | planned |
 | `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | planned |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | planned |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by coolant connections and heat connections, all listed in the plant document. The core is one of the components. Added 2026-12-29 on the Captain's decision. | loop component, coolant connection, heat connection, loop network, plant document | planned |
 | `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | planned |
-| `SystemPressure` | The primary pressure, imposed rather than modelled with a pressurizer. | system pressure | planned |
+| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | planned |
+| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray and relief valves. Added 2026-12-29 on the Captain's decision. | pressurizer, surge flow | planned |
+| `VesselMixing` | How far the water of the loops mixes below and above the core: the vessel in quarters, one per loop, and a mixing fraction, so that each part of the core can get its own inlet temperature and boron. Added 2026-12-29. | vessel quarter, mixing fraction | planned |
+| `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal | planned |
 
 ### L2 · Coupled solution (`Coupling`)
 ```mermaid

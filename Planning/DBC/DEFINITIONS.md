@@ -174,7 +174,13 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
 | plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. **Open:** its layout, frozen in sub-milestone 4.1. | Milestone 4 plan §3 4.1 |
 | generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. **Open:** the values await the Captain's approval. | O12; the Captain, 2026-12-29; milestone 4 plan §8 |
-| surge flow | The coolant that leaves or enters the loop at the place where the system pressure is imposed, as the water expands or shrinks. | TM §17.3 |
+| surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
+| pressurizer | The vessel, partly water and partly steam, joined to one hot leg, that takes up the expansion of the loop's water and holds the pressure: heaters raise it, spray and relief valves lower it. | The Captain, 2026-12-29; milestone 4 plan §1.1, Proposal 6 |
+| upper head | The water above the upper plenum, under the vessel's lid, through which little coolant flows. | Milestone 4 plan, Proposal 2 |
+| vessel quarter | One of four equal sectors of downcomer, lower and upper plenum, each belonging to one loop. **Open:** approved with the milestone 4 plan. | Milestone 4 plan, Proposal 4 |
+| mixing fraction | The part of the temperature or boron difference between the vessel quarters that a plenum evens out: 0 none, 1 perfect mixing. **Open:** the values. | Milestone 4 plan, Proposal 4, §8.3 |
+| heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. **Open:** approved with the milestone 4 plan; TM §17.2 neglects it. | Milestone 4 plan, Proposal 5 |
+| reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. | Milestone 4 plan, Proposal 3 |
 | natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped. | TM §17.4, §17.9 |
 | coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
@@ -188,7 +194,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
 | loop closure | Making loop and core agree inside each coupled pass, at every step length; done by the network solver. Changed 2026-12-29; was "The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass." | The Captain, 2026-12-29; milestone 4 plan §2.1; replaces the method of TM §17.8 |
-| system pressure | The primary pressure, imposed; no pressurizer model. | O4; TM §17.3 |
+| system pressure | The primary pressure: given by the pressurizer, or imposed by the input. Changed 2026-12-29; was "The primary pressure, imposed; no pressurizer model." | O4, replaced by the Captain's decision of 2026-12-29; TM §17.3 |
 
 ## Coupling and results
 

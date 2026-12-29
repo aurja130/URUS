@@ -7,6 +7,7 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 | Priority | Paper | What it must settle | Where |
 |---|---|---|---|
 | 2 | A paper on cross sections of an unrodded assembly beside rodded ones in a nodal code | Whether our neighbour correction lacks a term with several banks in; only if the Monte Carlo slices point there | no title yet; first read `jne-06-00014.pdf` in `Resources/` |
+| 2 | Measurements of how the coolant loops mix in a Westinghouse reactor vessel, with all pumps running and with one stopped | The mixing fractions of the milestone 4 plan (Proposal 4), now taken from tests at a Babcock & Wilcox plant | no title yet |
 
 ## Read
 
