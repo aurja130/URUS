@@ -335,8 +335,10 @@ def write_library(path: Path) -> None:
             member = group.create_group(quantity)
             member.attrs["units"] = units
             value = np.stack([table[quantity][0] for table in tables])
-            member.create_dataset("value", data=value)
-            spread = member.create_dataset("std_dev", data=np.zeros_like(value))
+            member.create_dataset("value", data=value, compression="gzip", shuffle=True)
+            spread = member.create_dataset(
+                "std_dev", data=np.zeros_like(value), compression="gzip", shuffle=True
+            )
             spread.attrs["method"] = "first-order propagation without correlations"
 
 
