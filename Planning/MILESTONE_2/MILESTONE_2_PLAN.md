@@ -1351,11 +1351,11 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       B too large and A too small by nearly the same amount: the four banks to A together are 27 pcm low. SE stays low alone. Cause open. Not the mesh (4 × 4: A +2, SE +2 pcm) and not the rodded coefficients of the neighbour correction (the unrodded ones in their place: A +3, SE +2); without the correction A is 290 and SE 270 pcm, so both follow the power shape (`build/interim/worths.py`). No tolerance or datum is touched for it. Proposal to the Captain: the radial slice with D, C, B in, then A, then SE, by Monte Carlo; it separates the engine from the measurement.
     - **Banks A and SE in other codes, 2026-12-29** (each with the banks before it in, pcm): the measurement stands, the engine is low.
 
-      | Bank | Measured | Eight Monte Carlo codes (Forget, IAEA event 302) | VERA | Polaris-PARCS (OSTI 2583839) | PARCS, 238 groups (NUREG/IA-0529) | urus |
-      |---|---|---|---|---|---|---|
-      | B | 1171 | 1148 to 1230 | — | 1213 | 1302 | 1300 |
-      | A | 548 | 496 to 578 | 579 | 615 | 374 | 402 |
-      | SE | 461 | 473 to 544 | 488 | 526 | 342 | 347 |
+      | Bank | Measured | Eight Monte Carlo codes (Forget, IAEA event 302) | nTRACER (Ryu 2015) | VERA | Polaris-PARCS (OSTI 2583839) | PARCS, 238 groups (NUREG/IA-0529) | urus |
+      |---|---|---|---|---|---|---|---|
+      | B | 1171 | 1148 to 1230 | 1230 | — | 1213 | 1302 | 1300 |
+      | A | 548 | 496 to 578 | 535 | 579 | 615 | 374 | 402 |
+      | SE | 461 | 473 to 544 | 455 | 488 | 526 | 342 | 347 |
 
       One published nodal solution has our pattern almost exactly, another does not. **The Captain, 2026-12-29:** Monte Carlo slices with D, C, B in, then A, then SE, are approved, on banyan after the burnup runs. The 0.5 % statistics of the full-core reference suffice: its rows may be judged.
     - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's

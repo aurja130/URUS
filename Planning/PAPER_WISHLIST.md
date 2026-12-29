@@ -6,19 +6,23 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 | Priority | Paper | What it must settle | Where |
 |---|---|---|---|
-| 1 | "PWR transient xenon modeling and analysis using studsvik CMS" | How a production code holds the power in a xenon transient: boron search per step, rods, order of the updates | ResearchGate 266071212 |
-| 2 | "Nonlinear stability and limit cycles in xenon-induced reactor oscillations" | When the total power itself is unstable with xenon, at which power coefficient. Largely answered on 2026-12-29 by Oka §6.3 and the Chalmers paper: possible, close to the edge in a real PWR; this one would give the limit as a formula | ScienceDirect S0149197019300885 |
-| 1 | "Solution of the BEAVRS benchmark using the nTRACER direct whole core calculation code" (2015) | Bank worths and power shapes with banks in, against OpenMC: where our banks A and SE go wrong | doi 10.1080/00223131.2015.1038664 |
-| 2 | "Spatial instability analysis in pressurized water reactors" | Stability of each xenon mode with its feedback; a check for the axial swing | ScienceDirect S0306454910003841 |
-| 2 | A code manual with the input and output of a xenon transient at constant power (SIMULATE-3 or a newer PARCS than our 2009 draft) | The options users expect | the Captain's sources |
-| 3 | A paper on cross sections of an unrodded assembly beside rodded ones in a nodal code | Whether our neighbour correction lacks a term with several banks in | no title yet; first read `jne-06-00014.pdf` in `Resources/` |
+| 2 | A paper on cross sections of an unrodded assembly beside rodded ones in a nodal code | Whether our neighbour correction lacks a term with several banks in; only if the Monte Carlo slices point there | no title yet; first read `jne-06-00014.pdf` in `Resources/` |
 
-## Free, to be fetched and read by the Deputy
+## Read
+
+| Paper | Read | What it settled |
+|---|---|---|
+| Ryu et al. 2015, nTRACER on BEAVRS (from the Captain) | 2026-12-29 | Table 4: banks B, A, SE at 1230, 535, 455 pcm; the measurement stands, urus is low in A and SE. It lists SE measured as 471, the specification 461 |
+| Kastin et al. 2019, "Nonlinear stability and limit cycles in xenon-induced reactor oscillations" (from the Captain) | 2026-12-29 | With the power free the fastest growing mode is the uniform one, the total power; the power feedback coefficient decides |
+| Obaidurrahman and Doshi 2011, "Spatial instability analysis in pressurized water reactors" (from the Captain) | 2026-12-29, in part | Spatial modes; without feedback unstable beyond a size of 50 migration lengths |
+| Kruners et al. 2010, "PWR transient xenon modeling and analysis using studsvik CMS" (from the Captain) | 2026-12-29 | Says nothing of how the power is held. Measured load follows of Ringhals 2: a possible validation, without the core data |
+| Oka and Suzuki, §6.3 | 2026-12-29 | The one-point reactor with xenon can be unstable; slow, the operator corrects it |
+| Modal model of Ringhals (Chalmers 554246) | 2026-12-29 | Free total power decays by 0.001 per hour only; axial offset −0.05 per hour, period 28 h |
+| KOMODO manual, `%XENO` (imronuke.github.io/KOMODO/xeno) | 2026-12-29 | How a nodal code holds the power: power level and rod positions are given over time, and every step of 1 to 2 h finds the critical boron, or reports k. The same exact chains as ours, rates at the mean of both ends |
+| VERA (OSTI 1658018), Polaris-PARCS (OSTI 2583839), Forget (IAEA event 302), NUREG/IA-0529 | 2026-12-29 | Bank worths, milestone 2 plan |
+
+## Free, still to be read
 
 | Paper | For |
 |---|---|
 | WCAP-7964, "Axial Xenon Transient Tests at the Rochester Gas and Electric Reactor" (NRC ML22325A280) | Measured period and damping of the axial swing: a validation case |
-| "Development of a modal reduced-order model of xenon oscillations in PWRs" (Chalmers 554246) | Read 2026-12-29: the total power of Ringhals decays by 0.001 per hour only, axial offset −0.05 per hour with a period of 28 h |
-| "Simulation of the BEAVRS Benchmark using VERA" (OSTI 1658018) | Bank worths, looked up 2026-12-29 |
-| "Benchmark Calculation for BEAVRS Cycles 1 and 2 Using the SCALE 6.3/Polaris-PARCS v3.4.2" (OSTI 2583839) | The same, looked up 2026-12-29 |
-| B. Forget, "Lessons Learned from the BEAVRS Benchmark", IAEA event 302 | Bank worths of eight Monte Carlo codes, looked up 2026-12-29 |
