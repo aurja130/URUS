@@ -1,0 +1,325 @@
+# Milestone 4 Plan · Primary loop
+
+**Status.** Draft of 2026-12-29, for the Captain's approval. Hers already: Zion as the generic four-loop plant, SI units
+for all plant data, loop components with a general solver (2026-12-29, §1.1). For her decision: the data set (§8) and the
+proposals of §1.2. Each sub-milestone's contract freezes when its session starts (§4).
+
+**Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow and boron, so that all four knobs act
+where they act in a plant: load changes, pump speed changes and coastdown, boron injection with its delay, rod moves with
+the loop's answer. The loop is built from loop components joined by connections that the input lists, so that a component's model can be
+replaced, and another arrangement of the same components run, without touching the rest of the code.
+
+**Closes on** (Project plan §2, §3, made precise in §5). The checks of TM §17.9, natural circulation included; the null
+transient with the loop; coupled transients with the loop (step refinement; energy, mass and boron balances); four loops
+equal to one merged loop; one scenario per knob against a hand estimate. Every capability also runs on the second core with
+another loop. Neither PARCS nor SIMULATE-5 has a loop to compare with, and no plant transient is compared: the evidence is
+balances, refinement, limiting cases and closed forms.
+
+**Sub-milestones** (§3 gives each one's scope and acceptance):
+
+| Sub-milestone | The Captain can then | Concept nodes it builds |
+|---|---|---|
+| 4.1 Module borders and plant data | Describe a loop in the input as components and connections, in SI units, and have it checked | `LoopNetwork`; `ReactorDescription`, `InputValidation`, `InputWriter`, `OperatingState` change |
+| 4.2 Components and the steady loop | See a whole plant at steady state: temperatures, pressures and flow around the loop, the pump speed and heat load it needs | `Plena`, `LoopLegs`, `SteamGenerator`, `SystemPressure`, `LoopClosure`, `ScLoopInit`, `Pump` (steady part) |
+| 4.3 Loop in time | Change the heat load or the imposed flow and watch the reactor follow | `HeatLoadKnob`, `FlowKnob` (imposed flow), `LoopClosure` (in time), `TsSetKnobs`, `TsAdvanceThermal`, `KnobSchedule`; `BalanceChecks` changes |
+| 4.4 Pump | Change the pump speed, trip the pumps, and see natural circulation take over | `Pump`, `FlowKnob` |
+| 4.5 Boron through the loop | Inject boron or clean water and see it reach the core after its delay | `BoronKnob`; `CoreThermalHydraulics` changes |
+| 4.6 Scenarios and milestone gate | Run one scenario per knob on BEAVRS with the Zion loop | `PrimaryLoop`; every node above `implemented` |
+
+```mermaid
+flowchart LR
+    A["4.1 Module borders, plant data"] --> B["4.2 Steady loop"]
+    B --> C["4.3 Loop in time"]
+    C --> D["4.4 Pump"]
+    C --> E["4.5 Boron"]
+    D --> F["4.6 Scenarios, gate"]
+    E --> F
+```
+
+4.4 and 4.5 can be done in either order.
+
+## 1. Decisions and prerequisites
+
+### 1.1 Decided at the start, 2026-12-29
+
+| Item | Decision | Consequence |
+|---|---|---|
+| Plant | Zion, a four-loop Westinghouse plant of 3250 MW, is the generic four-loop plant (loop part of O12) | §8 |
+| Units | Plant data enter the repository and the input in SI units; the value a source prints is kept only in its source note | §2, §8. The neutronics keeps cm |
+| Structure | Loop components and a general solver, not one fixed ring | §2.1 replaces the solution method of TM §17.8 |
+
+Decided earlier and used here: D1 (every step converged), O3 (the flow knob is the pump speed, imposed flow first), O4 (system
+pressure imposed), O6 (boron injection, uniform boron first), O14 (heat load shared by conductance).
+
+### 1.2 Proposed in this plan
+
+| Item | Proposal | Alternative | Due |
+|---|---|---|---|
+| Proposal 1: how many loops | The input decides. BEAVRS runs use one merged loop, each of its components standing for four identical ones; the test of §5 runs four separate loops | Four loops always: the same answer at some four times the loop's unknowns | Approval |
+| Proposal 2: water that stands still | Leave out the 42.5 m³ of vessel water outside the flow path (upper head, behind the baffle), 12 % of the system volume. It exchanges little: 22 kg/s through the upper head in the Zion benchmark (Table A.5), so its water is renewed in some 20 minutes or more [INFERENCE]. The error: over times longer than that, temperature and boron change some 13 % too fast, since the loop holds that much less water | A side volume with a small flow: another component, cheap once the network exists, but its flow path is not in our sources | Start of 4.2 |
+| Proposal 3: flow direction | Forward flow only; a flow that turns stops the run with a message naming the place, as in the core channels. Enough for every scenario here | Reversed flow, needed when one of several pumps trips. It belongs with separate loops as a capability (Project plan P10); nothing built here stands in its way | Approval |
+| Proposal 4: density at the system pressure | Loop densities at the imposed system pressure and the local enthalpy, not at the local pressure. The pump's 0.63 MPa changes the density by 0.15 % at the inlet and 0.33 % at the outlet temperature (computed, IAPWS-IF97). No sound waves, so no limit on the time step. The core channels keep their own pressures | Local pressure, as TM (17.1) writes it: every volume's mass then depends on the pressure field, for a difference of at most 0.3 % | Start of 4.2 |
+| Proposal 5: pump friction | No friction torque beyond the hydraulic one, since no source gives it; the NEA steam line break benchmark also takes 0. The end of a coastdown is then a rotor turned slowly by the flow. A friction torque can be given in the input | A made-up value | Start of 4.4 |
+| Proposal 6: loss coefficients of the vessel | Zion's estimated drop over the vessel is 359 kPa; the engine computes 108 kPa of it in the BEAVRS core channels. The rest is put into the downcomer and lower plenum as one loss coefficient, fixed at Zion's flow [OURS] | Coefficients of each part: no source found | Start of 4.2 |
+
+### 1.3 Prerequisites
+
+| Category | Item | Due | State |
+|---|---|---|---|
+| Obtain | Sources for a generic four-loop plant | Start | Done 2026-12-29 (§8.1) |
+| Approve data | The Zion data set (§8.2, §8.3) | With this plan | For the Captain |
+| Obtain | The page images of the Zion safety report and of NUREG/CR-2401. The NRC site refused the direct download here; the text of both was read through a converter that detaches values from their labels. Opening the two links of §8.1 in a browser and saving them to `Resources/th/` is enough | Close of 4.1 | Open. Until then §8 rests on extracted text and the cross-checks of §8.4 |
+
+## 2. Engineering baseline (all sub-milestones)
+
+As milestone 3 plan §2. Additions:
+
+- **Layout.** `src/nts/plant/`: components, connections, the network and its solver.
+- **Module borders.** `plant` may use `th` and `common`; `th` uses `common` alone, as today; only `couple`, `io` and the program use `plant`.
+  A step of the local CI checks these include rules and fails on a new wrong edge. `plant` and `th` become library targets of their own.
+  The neutronics keeps its present structure: changing it gains this milestone nothing.
+- **Units.** SI in every name, input dataset and report of the plant. A conversion appears only in the source notes of the data file.
+- **No plugin system.** Component kinds are a closed list in the code; the input chooses among them. A new kind is a new class, its tests and one input reader.
+- **Runs without a loop stay as they are**, bit for bit, new datasets aside; checked at every close.
+- **References.** `tools/references/primary_loop.py`, which shares no code with the engine.
+
+### 2.1 The method (replaces the solution method of TM §17.8; the theory manual is rewritten at the freeze of 4.2)
+
+**Components.** Each has its own data, state, equations and tests:
+
+| Component | State | Equations |
+|---|---|---|
+| Pipe (legs, downcomer), in N cells | enthalpy and boron per cell | TM (17.1)–(17.3) |
+| Plenum, one mixed volume | enthalpy and boron | the same |
+| Steam generator, primary side: inlet plenum, tube cells, outlet plenum | the same, and the secondary temperature | (17.7) |
+| Pump | speed | (17.6) and the rotor balance; its heat goes to its own water |
+| Core | that of the channels, bypass and rods | the present core thermal-hydraulics, unchanged |
+
+A component may stand for n identical ones in parallel.
+
+**Connections.** A *coolant connection* joins an outlet to an inlet and carries flow, pressure, enthalpy and boron. A *heat
+connection* carries heat out of the tube cells; in this milestone the heat load sits at its other end. A secondary side would attach there.
+Boiling and steam on that side will probably need the connections extended [INFERENCE]; that is not designed now.
+
+**Equations of the network** at the end of a step, implicit Euler, upstream values carried by the flow:
+- mass and energy in every cell, density from the system pressure and the cell's enthalpy (Proposal 4);
+- momentum along every coolant connection:
+$$\frac{L}{A}\frac{dW}{dt}=p_i-p_j+\Delta p_\text{pump}-K\frac{W|W|}{2\rho A^2}-\rho g\,\Delta z ;$$
+- the pressure is given at one place, where the surge flow enters or leaves; everywhere else it is an unknown that makes the masses balance;
+- rotor speeds and secondary temperatures as above.
+
+Summed around a single ring they give TM (17.4) and (17.5) exactly. With parallel loops they also divide the flow.
+
+**Solution.** Newton's method on all unknowns together with a sparse direct solver. The core enters through its answers: outlet enthalpy, outlet flow and
+pressure drop as functions of its inlet flow and enthalpy, with their derivatives from repeated core solves, renewed only when
+convergence slows. The loop is thereby closed in every coupled pass and at every step length, which was the purpose of the ring iteration of TM §17.8
+(critique T-2). Boron is linear and solved after the flows. The stop test is on the equations' residuals, not on changes between iterations.
+
+**Starting point.** The input gives the core inlet temperature and flow, as today. The steady solve finds the heat load from TM (17.8), the pump
+speed that gives this flow, and the state of every component.
+
+### 2.2 Tolerances (proposed)
+
+| Set | Network residual, relative to the core's flow, power and pump head | Used for |
+|---|---|---|
+| Production | 1e-8 | Solver default |
+| Verification | 1e-12 | Every verification case of §5 |
+
+The network is small, and Newton's method gains these digits in one or two more iterations; the production value stays far below the coupled pass tolerance of 1e-5.
+
+## 3. Sub-milestones
+
+### 4.1 Module borders and plant data
+
+**Builds.**
+- *Core border.* Core flow, inlet enthalpy, inlet boron and system pressure become arguments of the core thermal-hydraulics; today it reads them
+  from the problem, constant in time. Runs stay bit-identical.
+- *Module borders* of §2, with the CI step.
+- *Input.* An optional plant document: a list of components, each with its kind, name and data, and a list of connections by name. Without it a run is as today.
+  Checks: every end connected once, one core, one pressure connection, every component on a closed path through the core, heights that add up to zero around every closed path.
+- *Data.* `tools/inputs/zion_plant.py`: the approved values of §8 with source, printed value and conversion; a small second plant for the second core, made up.
+**Acceptance.** §5 rows: unchanged runs, module borders, plant input, heights. No loop is solved yet.
+
+### 4.2 Components and the steady loop
+
+**Builds.** The components at steady state, the network, its solver, the steady start; the theory manual's §17.1, §17.4, §17.8 and §18.2 rewritten; the loop's part of the output:
+flow, pressure, enthalpy, temperature and boron per cell, secondary temperature, pump speed, heat load, residuals.
+**Acceptance.** §5 rows: steady loop, pump curve, steam generator, four loops, Zion check, second core.
+
+### 4.3 Loop in time
+
+**Builds.** The network over a time step inside every coupled pass; schedules for heat load, imposed flow and system pressure; the surge flow; the balances with the loop.
+Core solves are the cost: the number per pass is measured on BEAVRS and reported.
+**Acceptance.** §5 rows: null transient, transit, mixing, inertia, energy and mass, step refinement, long steps, repeated step, thread count, four loops in time.
+
+### 4.4 Pump
+
+**Builds.** Head and torque in two branches, the rotor balance, the speed schedule and the trip; natural circulation.
+**Acceptance.** §5 rows: rotor coastdown, stopped pump, natural circulation.
+
+### 4.5 Boron through the loop
+
+**Builds.** TM (15.14) in the core channels and (17.3) in the loop; charging and letdown of TM §17.7; boron per node in the cross sections.
+Uniform boron stays available. The boron of a run that holds the power by boron stays uniform.
+**Acceptance.** §5 rows: boron front, boron mass, dilution, uniform boron unchanged.
+
+### 4.6 Scenarios and milestone gate
+
+**Builds.** The four scenarios of §5.1 on BEAVRS with the Zion loop, and each knob on the second core with its own loop; run times; the gate.
+**Acceptance.** §5.1 and §6.
+
+## 4. Contract freeze and status flips
+
+As milestone 2 plan §4. The plant document and the output are additive in format version 3 if they can be; otherwise a new version. This milestone finishes
+`Knobs`, `KnobSchedule`, `Coupling` and the loop part of `BalanceChecks`. `CoreThermalHydraulics` stays open for two-phase flow (milestone 5).
+
+## 5. Benchmarks, references and tolerances (proposed)
+
+Verification cases run at the verification tolerance. A tolerance marked (freeze) is fixed at its sub-milestone's freeze, from the reference script, before the engine's result is known.
+
+| Case | Sub | Reference | Tolerance | Justification |
+|---|---|---|---|---|
+| Runs without a loop | each | The engine at the milestone's start | Bit-identical but for new datasets | §2 |
+| Module borders | 4.1 | A wrong include added in a test tree | The CI step fails and names it | §2 |
+| Plant input | 4.1 | Each rule of the plant document broken once | One diagnostic naming the place | Coding standards §4 |
+| Steady loop | 4.2 | `primary_loop.py`: the ring solved as TM §17.8 writes it, by another method | 1e-9 relative in every temperature, flow and pressure | Two solutions of one set of equations, each to 1e-12 |
+| Pump curve | 4.2, 4.4 | Rated point; the two branches where they meet; tabled points | Exact at the points; no jump at the meeting point | Linear interpolation |
+| Steam generator | 4.2 | (17.7) by bisection, with a cell cut off at low load | 1e-10 relative; the heat removed equals the heat load to round-off | One monotone equation |
+| Four loops as one | 4.2, 4.3 | Four equal loops against one merged loop, steady and through a load change | 1e-9 relative | The same equations, four times |
+| Zion check | 4.2 | Zion's own flow, temperatures and power (§8.2) with a plain heated channel as its core | Pump speed within 5 % of the rated speed | The report's estimated losses are 4 % above the pump's rated head (§8.4) |
+| Null transient | 4.3 | The steady plant after 1,000 steps, verification core and second core | 1e-9 relative in power, inlet temperature and flow | As milestone 3 plan §5 |
+| Transit through a pipe | 4.3 | A step of the inlet temperature: ρV/W | Mean delay 1e-3 relative; spread that of N mixed cells in series; order 1 ± 0.2 in cells | TM §17.9; small step, so that the density is nearly constant |
+| Mixing in a plenum | 4.3 | An exponential with ρV/W | Order 1 ± 0.1 in the step | Closed form |
+| Fluid inertia | 4.3 | Pump head removed, one loss coefficient, constant density: W₀/(1 + t/t_h), TM §17.9 | Order 1 ± 0.1 in the step | Closed form |
+| Loop energy and mass | 4.3 | TM §17.9: heat in and out, surge flow, change of the content | 1e-9 relative, each step and over the run | Sums that telescope |
+| Step refinement | 4.3 | Second core, load change, steps halved four times | Order 1 ± 0.2 | Implicit Euler |
+| Long steps | 4.3 | Steps of 1 h, some 300 loop transits | Converged, in at most twice the Newton iterations of a 1 s step | The failure of critique T-2 |
+| Repeated step; thread count | 4.3 | A step rejected and taken again; 1, 2, 4 and 8 threads | Bit-identical | Milestone 3 plan §2 |
+| Rotor coastdown | 4.4 | Hydraulic torque proportional to speed squared, no fluid inertia: N₀/(1 + t/τ) | Order 1 ± 0.1 in the step | Closed form |
+| Stopped pump | 4.4 | Speed to zero at a given flow | Head continuous, limit −0.96 of the rated head at rated flow (Table A.41) | TM §17.4, critique T-7 |
+| Natural circulation | 4.4 | `primary_loop.py`: gravity head against losses at 2, 3 and 5 % of full power, pumps stopped | 1e-8 relative; the flow rises as the cube root of the power within 5 % | The balance; the cube root holds when losses go with the flow squared and densities change little |
+| Boron front | 4.5 | A step of boron through a pipe and a channel | As the transit row | TM §15.7 |
+| Boron mass | 4.5 | Injected less removed less the change of the content | 1e-10 relative | Linear sums |
+| Dilution | 4.5 | A well mixed loop: C₀ exp(−W_ch t/M) | 2 % after one tenth of M/W_ch (freeze) | The loop turns over some 370 times in that time |
+
+### 5.1 Scenarios and their hand estimates
+
+BEAVRS core, hot full power, 3411 MW, 17,083 kg/s, Zion loop. The engine must show the stated sign; a number must agree within 30 % unless the plan is amended
+before the run. The estimates use the data of §8 and the masses of §8.4.
+
+| Knob | Scenario | Estimate |
+|---|---|---|
+| Heat load | +10 % in 10 s, rods still | At first 341 MW are missing from a loop that stores 1106 MJ/K: the mean coolant temperature falls by 0.31 K/s if the power stays. The core sees the cold front after about 5 s (from the tubes' outlet). The power then rises until it equals the load, with no rod moved, at a lower temperature |
+| Pump speed | All pumps tripped, reactor scrammed | The rotor holds the flow: Iω₀/T₀ = 12.0 s, so half the flow after about 12 s; the water's own inertia is worth 0.6 s only. At 3 % decay heat the end is natural circulation: 960 kg/s, 5.6 % of full flow, 20 K rise over the core |
+| Boron | Clean water at 4.7 kg/s into the cold leg | M/W_ch = 11.5 h; at 900 ppm the boron falls by 1.3 ppm per minute. First sign at the core after about 3 s |
+| Rods | Bank D partly inserted, heat load constant | The power dips and returns to the load; the coolant settles colder by the rods' reactivity over the temperature coefficient. With the inlet held, as today, the power stays low |
+
+The charging flow of 4.7 kg/s (75 US gallons per minute) is a typical value from general knowledge, not from our sources: a scenario input, not plant data.
+
+## 6. Gate
+
+As milestone 3 plan §6. No row rests on a comparison with a plant; the record says so.
+
+## 7. Risks
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| Core solves dominate the time | Slow transients | Derivatives reused; cost measured in 4.3 before 4.4 starts |
+| The core's answers make Newton's method stall near boiling or at low flow | Steps not converged | Damping; step halving (TM §18.5); reported, never accepted in silence |
+| Natural circulation at low flow leaves the friction correlation's range | Flow off by some per cent | Counted and reported, as everywhere; most of the loss is form loss |
+| The general solver grows beyond what the loop needs | Late milestone | §2: closed list of components, forward flow, one pressure connection |
+| Values read from extracted text are wrong | Wrong plant | §1.3: page images before 4.1 closes; §8.4 |
+| Xenon swing (C18) changes with the loop | An old finding is revised | Repeated after 4.3, recorded in the clean-up list |
+
+## 8. The Zion data set (for approval)
+
+Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured from the bottom of the heated fuel. "Per loop" values are for one of four.
+
+### 8.1 Sources
+
+| Short name | Document |
+|---|---|
+| UFSAR | Zion Station, Updated Final Safety Analysis Report, volume 3: <https://www.nrc.gov/docs/ML0813/ML081370016.pdf> |
+| BEMUSE | NEA/CSNI/R(2008)6/VOL2, large-break benchmark on Zion: <https://www.oecd-nea.org/upload/docs/application/pdf/2021-03/csni-r2008-6vol2.pdf> (`Resources/th/`) |
+| FLECHT | NUREG/CR-2401, Tables 4-1 to 4-3: a Westinghouse four-loop plant of the 3411 to 3425 MW class, not Zion itself: <https://www.nrc.gov/docs/ML0707/ML070750043.pdf> |
+| MSLB | NEA/NSC/DOC(99)8, a Babcock & Wilcox plant; used for comparison only (`Resources/th/`) |
+
+### 8.2 Values
+
+| Quantity | SI value | Printed value | Source |
+|---|---|---|---|
+| Thermal power | 3250 MW | 3250 MW | BEMUSE A.1 |
+| Total coolant flow | 17,010 kg/s | 135.0e6 lb/h | UFSAR 5.1-1 |
+| Vessel inlet, outlet temperature | 549.93 K, 585.48 K | 530.2, 594.2 °F | UFSAR 5.1-1 |
+| **Pipes, per loop** | | | |
+| Hot leg inner diameter, length | 0.7366 m, 6.86 m | 29 in; 6.86 m | UFSAR 5.4-13; FLECHT 4-3 |
+| Pump suction leg | 0.7874 m, 11.3 m | 31 in; 11.3 m | same |
+| Cold leg | 0.6985 m, 8.39 m | 27.5 in; 7.47 m once, 8.69 m three times, the mean | same |
+| **Heights** | | | |
+| Hot and cold leg centre | 5.224 m | 5.224 m | FLECHT 4-3 |
+| Lowest point of the suction leg, centre | 2.024 m | 2.024 m | same |
+| Bottom of the steam generator plena; of the tube sheet | 5.694 m; 7.291 m | same | same |
+| **Steam generator, each** | | | |
+| Tubes; outer, inner diameter | 3388; 22.23 mm, 19.69 mm | 0.875 in, wall 0.050 in | UFSAR 5.4-2 |
+| Heat transfer area, outside | 4784.5 m² | 51,500 ft² | same |
+| Primary volume | 30.58 m³ | 1080 ft³ | same |
+| Heat removed | 812.4 MW | 2772e6 Btu/h | same |
+| Steam temperature | 536.65 K | 506.3 °F | same |
+| **Pump, each** | | | |
+| Rated head, flow | 81.38 m, 5.520 m³/s | 267 ft, 87,500 gal/min | UFSAR 5.4-1 |
+| Rated speed | 124.62 rad/s | 1190 rpm | same |
+| Inertia of pump and motor | 3455 kg m² | 82,000 lb ft² | same |
+| Water volume | 1.586 m³ | 56 ft³ | same |
+| Head and torque curves | dimensionless | Tables A.41, A.42, octants 1 and 2 | BEMUSE, from RELAP5's Westinghouse pump |
+| **Vessel** | | | |
+| Water below the core (lower plenum) | 29.73 m³ | 1050 ft³ | UFSAR 5.3-1 |
+| Water in the active core (check only; the engine has its own core) | 18.83 m³ | 665 ft³ | same |
+| Total water in the vessel | 140.0 m³ | 4945 ft³ | same |
+| Downcomer flow area | 4.84 m² | 4.84 m² | FLECHT 4-2 |
+| Upper plenum flow area, length | 11.10 m², 2.13 m | same | FLECHT 4-2, 4-3 |
+| **Pressure drops at full flow** (the report calls them estimated) | | | |
+| Hot leg; steam generator; suction leg; pump discharge leg; vessel | 20.7; 207.5; 17.9; 26.2; 358.5 kPa | 3.0; 30.1; 2.6; 3.8; 52.0 psi | UFSAR 5.3-2 |
+| **System volume** with pressurizer (check only) | 359.9 m³ | 12,710 ft³ | UFSAR 5.1-1 |
+
+### 8.3 Derived by us [OURS]
+
+| Quantity | Value | How |
+|---|---|---|
+| Mean tube length | 20.23 m | Heat transfer area over tubes and outer circumference. FLECHT prints a mean of 17.6 m and a longest tube of 20.2 m for its plant, whose steam generator is another model; Zion's area decides |
+| Tube flow area; tube water | 1.0311 m²; 20.85 m³ | Tubes and inner diameter; times the length |
+| Inlet and outlet plenum, each | 4.86 m³ | Half of the primary volume left after the tubes |
+| Top of the tubes | 17.4 m | Tube sheet plus half the mean length; the bend counted as straight, so somewhat too high |
+| Steam generator conductance UA | 29.8 MW/K each | Heat removed over the logarithmic mean of 27.3 K. It shapes the heat along the tubes and sets the reported secondary temperature, not the total heat |
+| Rated pump torque | 35.9 kN m | The motor's nameplate, 6000 hp (4474 kW), at rated speed. No source prints the torque. The pump's efficiency then is 0.75; the MSLB pump has 0.76 |
+| Loss coefficients on each part's own area | hot leg 0.29; steam generator 17.9 on the tube area; suction leg 0.36; cold leg 0.33 | The pressure drops above. FLECHT prints 0.308 for its hot leg |
+| Downcomer volume | 25.3 m³ | Flow area times the height from the fuel's bottom to the legs |
+| Upper plenum volume | 23.6 m³ | Flow area times length |
+| Vessel water left out | 42.5 m³ | The rest (Proposal 2) |
+
+### 8.4 Checks of the set against itself
+
+| Check | Result |
+|---|---|
+| Heat from UFSAR's flow and temperatures, against the power | 3244 MW against 3250, −0.2 % |
+| Heat of four steam generators, against the power | 3249.6 MW against 3250 |
+| Four pumps at their rating, against the coolant flow | 16,999 kg/s against 17,010, −0.1 % |
+| Sum of the five pressure drops, against the printed total | 91.5 psi (630.9 kPa), equal |
+| That total, against the rated head at the pump's temperature | 630.9 against 607.6 kPa, +4 %: the losses are the designers' estimates |
+| Tubes per steam generator in UFSAR and in BEMUSE | 3388 in both |
+| Steam generators, pumps, piping (43.75 m³), vessel and pressurizer (50.97 m³), against the system volume | 363.4 against 359.9 m³, +1.0 % |
+| Our legs (UFSAR diameters, FLECHT lengths), against UFSAR's piping volume | 46.6 against 43.7 m³, +6 %, the surge line being in the smaller number: FLECHT's plant has somewhat longer pipes. 0.8 % of the system volume |
+
+With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core), 194 t of water, one turn in 11.3 s at full flow, heat capacity 1106 MJ/K. BEAVRS needs
+17,083 kg/s of water at 566.5 K, 4.6 % more volume per pump than rated and 636 kPa; by the pump curve that is 1.04 times the rated speed.
+
+### 8.5 What the set does not give
+
+- A plant at BEAVRS's own power and temperatures: Zion's pumps and steam generators are run 5 % above their power, with an inlet 16.6 K hotter.
+- Pressurizer and surge line (O4), the secondary side, metal heat capacity and heat losses.
+- Pump friction torque (Proposal 5) and flow resistance by vessel part (Proposal 6).
+
+## 9. Changes
+
+| Date | Change |
+|---|---|
+| 2026-12-29 | First draft. |

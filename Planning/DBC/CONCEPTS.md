@@ -584,9 +584,10 @@ Plena["Plena"] -->|mixed core outlet| LoopLegs["Hot and cold legs"]
 LoopLegs -->|hot-leg coolant| SteamGenerator["Steam generator"]
 SteamGenerator -->|cooled coolant| Pump["Pump"]
 Pump -->|loop flow| Plena
-LoopClosure["Loop closure"] -.->|iterates core inlet enthalpy| Plena
-SystemPressure["System pressure"] -.->|fixes pressure| SteamGenerator
-class Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure planned
+LoopNetwork["Loop network"] -->|components and connections| LoopClosure["Loop closure"]
+LoopClosure -.->|flows, pressures, enthalpies| Plena
+SystemPressure["System pressure"] -.->|fixes pressure| LoopClosure
+class Plena,LoopLegs,SteamGenerator,Pump,LoopNetwork,LoopClosure,SystemPressure planned
 ```
 
 | Node | Meaning | Terms | Status |
@@ -595,7 +596,8 @@ class Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure planned
 | `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | planned |
 | `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | planned |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | planned |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the core inlet enthalpy is iterated until the loop returns the same value. | loop closure, enthalpy | planned |
+| `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by coolant connections and heat connections, all listed in the plant document. The core is one of the components. Added 2026-12-29 on the Captain's decision. | loop component, coolant connection, heat connection, loop network, plant document | planned |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | planned |
 | `SystemPressure` | The primary pressure, imposed rather than modelled with a pressurizer. | system pressure | planned |
 
 ### L2 · Coupled solution (`Coupling`)

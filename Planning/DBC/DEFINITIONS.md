@@ -165,7 +165,18 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | critical power ratio | The BWR thermal margin: the assembly power at which dryout would begin, over the actual power; plays the role the DNB ratio plays for a PWR. | Project plan §6 P9, 2026-11-26 |
 | void history | The void fraction a BWR node's fuel was depleted at; a library axis beside the instantaneous void. | Project plan §6 P9, 2026-11-26 |
 | boron transport | Boron carried with the coolant through channels and loop, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
-| primary loop | The coolant path outside the core in one equivalent loop: plena, hot leg, steam generator, pump, cold leg. Not in PARCS or SIMULATE-5. | Vision §2.2; TM §17 |
+| primary loop | The coolant path outside the core: plena, hot leg, steam generator, pump, cold leg, as one merged loop or several, as the input lists them. Not in PARCS or SIMULATE-5. Changed 2026-12-29; was "… in one equivalent loop: …". | Vision §2.2; TM §17; the Captain, 2026-12-29 |
+| loop component | One part of the primary loop with its own data, state, equations and tests: pipe, plenum, steam generator, pump, core. It may stand for several identical ones in parallel. Its model can be replaced without changing the others. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| coolant connection | The link from the outlet of one loop component to the inlet of the next; it carries flow, pressure, enthalpy and boron. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| heat connection | The link through which heat leaves a loop component without coolant; at the steam generator the heat load is at its other end, later a secondary side. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| loop network | The loop components of a run and the connections between them. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| network solver | The solution of the mass, energy and momentum balances of a whole loop network together, by Newton's method. **Open:** the method is approved with the milestone 4 plan. | Milestone 4 plan §2.1 |
+| merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
+| plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. **Open:** its layout, frozen in sub-milestone 4.1. | Milestone 4 plan §3 4.1 |
+| generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. **Open:** the values await the Captain's approval. | O12; the Captain, 2026-12-29; milestone 4 plan §8 |
+| surge flow | The coolant that leaves or enters the loop at the place where the system pressure is imposed, as the water expands or shrinks. | TM §17.3 |
+| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped. | TM §17.4, §17.9 |
+| coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
 | hot leg | The pipe from the upper plenum to the steam generator. | TM §17.1 |
 | cold leg | The pipe from the pump to the lower plenum. | TM §17.1 |
@@ -173,10 +184,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | steam generator | The heat exchanger to the secondary side; only its primary side is modelled. | TM §17.5 |
 | heat load | The total heat the steam generator removes from the primary coolant, imposed as a knob and shared among the tube cells by conductance. | Vision §3; O14; TM §17.5 |
 | secondary temperature | The single secondary-side temperature solved so that the tube cells remove exactly the heat load. | TM §17.5 |
-| pump | The reactor coolant pump of the equivalent loop. | TM §17.4 |
+| pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
-| loop closure | The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass. | TM §17.8 |
+| loop closure | Making loop and core agree inside each coupled pass, at every step length; done by the network solver. Changed 2026-12-29; was "The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass." | The Captain, 2026-12-29; milestone 4 plan §2.1; replaces the method of TM §17.8 |
 | system pressure | The primary pressure, imposed; no pressurizer model. | O4; TM §17.3 |
 
 ## Coupling and results
