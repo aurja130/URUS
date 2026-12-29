@@ -173,6 +173,23 @@ Downward flow in the core belongs to a large break of a cold leg, that is, to ac
   A transient with a plant is rejected until 4.3, since its result would be wrong in silence.
 - The checks add to the list above: at least one steam generator and one pump; components in different numbers in parallel meet only at a plenum or a side; a connection has a pipe, a steam generator or the core on at least one side.
 
+*Result, 2026-12-29.* Built as frozen. Eleven problems without a plant are bit-identical with the engine at the milestone's start (`d5c07c9`), every dataset outside the provenance and
+the printed lines alike: BEAVRS at hot zero and hot full power, with finite differences, at the uniform state and in the reference transient (steps of 0.5 s); the second core steady, without bypass,
+with the boron search and poisons, in time with and without feedback, and with its power held by boron. The Zion plant is accepted with four loops (39 components, 46 connections) and
+merged (15, 16), the second plant with 16 and 17. Not solved, so no number of a loop exists yet.
+
+| Id | Rule | Finding | Correction and test | State |
+|---|---|---|---|---|
+| E1 | Plant input, one diagnostic | A plenum with its heights swapped also gave a fault at each of its connections | Heights are compared only between components whose own geometry is in order; three cases in `loop_network_test.cpp` | Closed |
+| E2 | Module borders | The neutronics see the loop network through the problem input, without an include | The step also refuses the names `plant::` and `loop_network` there. A `using namespace` would still pass; accepted | Closed |
+| E3 | Core border | No test passed a border unlike the operating state | `TheBoundaryDecidesNotTheOperatingState` | Closed |
+| D1 | Frozen contract | It did not say how the vessel's quarters can be added | Said in the contract above; the reviewer finds it additive | Closed |
+| D2 | Frozen contract | The pump torque had no density to refer to | Required member `rated_density`; equation in TM §17.4 | Closed |
+| D3 | Frozen contract | Heights along a pipe and along the tubes were not defined | Problem input contract §9a | Closed |
+| D4, D5 | DBC | `reactor description` and `LoopNetwork` said more than was built | Reworded | Closed |
+
+One reviewer did not approve `67c45e6` for E1; both approved `939154a`.
+
 ### 4.2 Components and the steady loop
 
 **Builds.** The components at steady state, four loops and the upper head among them, the network, its solver, the steady start; the theory manual's §17.1, §17.4, §17.8 and §18.2 rewritten; the loop's part of the output:

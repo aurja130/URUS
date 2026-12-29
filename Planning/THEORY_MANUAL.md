@@ -2829,7 +2829,9 @@ $\Delta p_\text{pump}=\rho gH_R(\dot V/\dot V_R)^2g_H(1/\nu)$. The limit $g_H(0)
 locked-rotor loss coefficient, and the hand-over to a stopped pump is continuous. The speed
 is either prescribed or follows from the angular momentum balance of the rotor with inertia
 $I_p$, $I_p\,d\omega/dt=\tau_\text{motor}-\tau_\text{hyd}-\tau_\text{fr}$, with the
-hydraulic torque in the same two-branch homologous form. Pump curves, inertia and friction
+hydraulic torque in the same two-branch homologous form; it goes with the density, as the pressure
+rise (17.6) does: $\tau_\text{hyd}=\tau_R\,(\rho/\rho_R)\,(N/N_R)^2f_\tau(\nu)$, with $\rho_R$ the density at the rated torque $\tau_R$
+(added 2026-12-29; the form of RELAP5, whose curves the Zion data use). Pump curves, inertia and friction
 torque are input; none of the resource documents provides them.
 
 **The flow knob.** `VISION.md` §3 names the primary coolant flow rate. Two readings are
