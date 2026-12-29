@@ -389,6 +389,8 @@ Outside, all at full power and by little: power at 5 s of A2 (+0.13, tolerance 0
 peak of B2 106.611, 106.567 (inside), 106.612, 106.613. So three are differences of the models or of the unrefined reference, and B2 is on the edge. On the benchmark's own layers of up to 30 cm the peaks of A2 and C2 are 0.3 higher and outside: the smeared tip.
 *Review, 2026-12-29:* data, reference numbers, tolerances and fuel model found correct; asked for the refinement of every judged number, one set of defaults (now 10 cm and 5 ms in both tools), both readings of the worth printed, the reasoning marked as an inference, and tests against the specification: done.
 
+**Closed 2026-12-29**, milestone gate on `a20e603`: physics suite 59 of 59, full local CI 14 of 14. The reference transient takes 28.2 s with 16 threads. Milestone 3 is closed with 2.8 open (§6): no BEAVRS transient is validated.
+
 ## 4. Contract freeze and status flips
 
 As milestone 2 plan §4. This milestone finishes `XenonSamarium`, `AdjointEdits`, `Kinetics` and `DecayHeat`. Parts stay open in `ControlRods` (cusping, milestone 5),
