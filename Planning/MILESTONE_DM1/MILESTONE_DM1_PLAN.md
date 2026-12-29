@@ -586,7 +586,6 @@ and records it here; at its close, the nodes go to `implemented`.
     - C3: 0 of 22,680 entries invalid.
     - Orientation check: largest eight-fold symmetric rms, side strips 1.27 (A16-AIC), corners 1.02;
       bounds 1.59 and 1.28. C31-06 1.23 and 0.99; C31-15 1.14 and 1.06. Passes.
-  - Left for the close: the DBC statuses and the gate.
   - **Done 2026-12-29:** every item of the acceptance below holds (runs, C1–C3, grid, orientation check); the nodes
     `implemented` with the milestone 2 gate, whose CI covers the reader and the submodule's record.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
@@ -987,7 +986,7 @@ and records it here; at its close, the nodes go to `implemented`.
 - **Done 2026-12-29.** The two failed runs were repeated with 240 inactive batches and pass (`reflector-repeat`, 2 of 2, largest
   batch deviation 2.8 sd); the final library uses them in place of the failed ones. C4 on every entry, C1: DM1.7. *Full-core radial check, reported*
   (eight runs at the state of the DM2 references, against the flat-face and inner-corner models at that state with fuel at 900 instead
-  of 600 K; `build/interim/fullcheck.py`, the check's own functions, since its command takes the nominal state only). Model minus full core, rms over the positions:
+  of 600 K; `DM1_production/fullcore/fullcore_radial_reference_s1` to `s8` against `reflector-final/{face,corner}_{A16,C31}_refl_tm550_rho0.8_b975`; `check_fullcore` of `dm1_sizing/reflector_check.py`, submodule `6648382`, called on each run, the eight differences averaged; its command takes the nominal state only, so the call is a one-off, not kept in git). Model minus full core, rms over the positions:
 
   | Positions | Fast D | Thermal D | Thermal absorption | Σ12 | Fuel-face current, fast and thermal (per fast face flux) |
   |---|---|---|---|---|---|

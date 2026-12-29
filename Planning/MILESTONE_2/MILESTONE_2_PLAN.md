@@ -1555,7 +1555,7 @@ the three thread counts; 56 outer iterations, 19 coupled passes, dk 3.2e-9, dL�
 *DM1:* the closing checks C1 to C4 hold on `beavrs.h5` (DM1 plan, DM1.7); only the Zenodo record is open, the
 Captain's. She ordered 2.8 closed on 2026-12-29 knowing the bank-worth result; 2.8 does not wait for that record.
 
-**State.** Closing since 2026-12-29 on the final library `beavrs.h5`; results above. The Captain, 2026-12-26: it
+**State.** Done 2026-12-29 on `milestone-3`, with the milestone 2 gate on snapshot `240c29c`; results above, gate record in `CURRENT_PROJECT_STATE.md` §3. The Captain, 2026-12-26: it
 closes on the corrected DM1 library, without waiting for the second production library (DM3, Project
 plan §4). A §5 row that still fails goes to her as an exception with its cause shown; no tolerance is
 loosened.
@@ -1757,6 +1757,7 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-25 | The second-core xenon consistency test, a full-core solve at the verification tolerances, gets the `physics` label it lacked since 2.7: it took 558 s of the 749 s of `dev-gcc` in the local CI and up to 725 s under the sanitizers. |
 | 2026-12-28 | §5, DM2 node references: the limits frozen by the Captain for the exam before any exam result, k 150 pcm, assembly power rms 2 % and largest 5 %, each widened by 2σ; taken for the DM2 cases as well on 2026-12-29 (proposed until then: 300 pcm). |
 | 2026-12-29 | §5, bank worths: each at the mean of the critical borons before and after the bank, no longer at 975 ppm; decided by the Captain after the result at 975 ppm (16 of 18 rows) was known; tolerances unchanged. The statistics of the full-core reference (σ 0.49 and 0.51 %, target 0.30 %) accepted by her the same day. 2.8 closes with DM1 open on its Zenodo record only. |
+| 2026-12-29 | 2.8 closed and the milestone 2 gate passed on `240c29c`: physics suite 59 of 59, full local CI 14 of 14, gate reviewer approved. The work of 2.8 and of milestone 3 share the branch `milestone-3`, which merges into `main` for both. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 
