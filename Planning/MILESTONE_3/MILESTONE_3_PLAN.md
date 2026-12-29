@@ -331,6 +331,8 @@ core, whose moderator feedback is weaker. The size hangs on the power coefficien
 
 θ = 1/2 rings by 2 % without end in long steps, and converges doing so. The transform makes no difference there and stays on by default. Pass tolerance 1e-5, no decay heat.
 
+**Closed 2026-12-29**, gate on `ebd1837`. One reviewer: not approved at `5c68ef0` (one blocker: earlier inputs with θ ≠ 1/2 change, unsaid in the documents), approved after the correction. Left open: the power held in time by boron (above).
+
 ### 3.8 Benchmarks and milestone gate
 
 **Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.

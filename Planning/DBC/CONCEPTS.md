@@ -194,7 +194,7 @@ class PinPower planned
 class DecayHeat implemented
 class Kinetics,EigenvalueSolve,AdjointEdits,NeighbourCorrection partial
 class NodalKernels,CmfdSolve,CriticalBoron,CrossSectionModel,ControlRods implemented
-class XenonSamarium partial
+class XenonSamarium implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -207,7 +207,7 @@ class XenonSamarium partial
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | partial |
 | `CriticalBoron` | The search for the uniform boron concentration that makes the core critical: one secant step per nodal-update point, kept in the library's boron range, with or without feedback. Changed 2026-12-17; was without the second clause. | critical boron, boron, boron search range, boron step | implemented |
 | `AdjointEdits` | The adjoint flux, the dynamic reactivity split by cause, and the point-kinetics parameters, used as edits and for point-kinetics checks. | adjoint flux, reactivity, point kinetics | partial |
-| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | partial |
+| `XenonSamarium` | Iodine, xenon, promethium and samarium densities per node: equilibrium and their exact change over a time step. | xenon, samarium | implemented |
 | `Kinetics` | Time-dependent neutronics: the theta method with exponential transform and second-order precursor integration, turning each time step into a fixed-source problem. | theta method, exponential transform, delayed-neutron precursor | partial |
 | `DecayHeat` | Heat released by fission products after fission, carried as decay-heat groups with the power linear over a step. | decay heat, decay-heat group | implemented |
 | `PinPower` | The power of each pin, reconstructed from the nodal solution and the form functions. | pin power, form function | planned |
@@ -329,7 +329,7 @@ XsKeep --> XsData
 XsEquilibrium --> XsData
 XsAbsorption -->|"in a transient"| XsStep["Exact change of the densities over a time step"]
 class XsOption,XsNone,XsInput,XsData,XsAbsorption,XsFlux,XsFissile,XsZero,XsDefined,XsKeep,XsEquilibrium implemented
-class XsStep partial
+class XsStep implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -345,7 +345,7 @@ class XsStep partial
 | `XsDefined` | Asks whether both group fluxes are positive and finite and samarium absorbs at the node, so that the equilibrium is defined. | skipped poison node | implemented |
 | `XsKeep` | Where the equilibrium is undefined the node keeps its densities and is counted; the eigenvalue solve ends converged only just after an update with no such node. | skipped poison node | implemented |
 | `XsEquilibrium` | The densities at which production equals loss at that flux; the largest relative change of the xenon density is recorded, not tested. | equilibrium xenon and samarium, xenon density change | implemented |
-| `XsStep` | The exact change of the four densities over a time step with the fission rate and absorption held at the values the step's weighting gives its two ends (2026-12-29; was: always the middle). | xenon, samarium, time step | partial |
+| `XsStep` | The exact change of the four densities over a time step with the fission rate and absorption held at the values the step's weighting gives its two ends (2026-12-29; was: always the middle). | xenon, samarium, time step | implemented |
 
 #### L3 · Control rods (`ControlRods`)
 ```mermaid
@@ -685,7 +685,8 @@ TsConverged -->|no| TsNextPowers["Choose the powers to try next"]
 TsNextPowers --> TsAdvanceThermal
 TsConverged -->|yes| TsCommit["Commit the step"]
 class TsPredict,TsTimeData,TsCrossSections,TsSolveNeutronics,TsConverged implemented
-class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit,TsNextPowers partial
+class TsUpdate,TsCommit,TsNextPowers implemented
+class TsSetKnobs,TsAdvanceThermal partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -696,10 +697,10 @@ class TsSetKnobs,TsAdvanceThermal,TsUpdate,TsCommit,TsNextPowers partial
 | `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | partial |
 | `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | implemented |
 | `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | implemented |
-| `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | partial |
+| `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | implemented |
 | `TsConverged` | Asks whether node power, Doppler temperature, moderator density, moving xenon and the residual all changed less than their tolerances. | convergence state, tolerance | implemented |
-| `TsNextPowers` | The core power and the shape of the node powers to try in the next pass, from how far the core was from holding the power tried in the last ones. | long step, node power | partial |
-| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end; a core that has nearly died out is held at its source level (added 2026-12-29). | delayed-neutron precursor, decay-heat group | partial |
+| `TsNextPowers` | The core power and the shape of the node powers to try in the next pass, from how far the core was from holding the power tried in the last ones. | long step, node power | implemented |
+| `TsCommit` | Precursors, decay-heat groups, stored sources and poison densities become the state at the step end; a core that has nearly died out is held at its source level (added 2026-12-29). | delayed-neutron precursor, decay-heat group | implemented |
 
 ### L2 · Results (`Results`)
 ```mermaid
