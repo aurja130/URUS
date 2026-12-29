@@ -279,7 +279,7 @@ depends on the setting `feedback` (§8):
 | Dataset | Symbol (TM §2) | Shape | Units | Rule | `feedback` 0 | `feedback` 1 |
 |---|---|---|---|---|---|---|
 | `thermal_power` | P_th (TM §3.3) | scalar | `W` | finite, > 0 | required | required |
-| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1 or `critical_boron_search` 1 | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
+| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1, `critical_boron_search` 1 or the power held by boron (§8.1) | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
 | `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
 | `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
 | `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
@@ -558,7 +558,7 @@ not listed. The rules checked, in this order, all of them on every run:
     sets, naming the node position, the axis, the side, the end point and, for a rodded
     composition, the input composition. Skipped when the library, the map or that field is
     unusable; the rodded compositions are skipped when the rod banks or their positions are;
-    `boron` is skipped when `critical_boron_search` is 1 (item 14 checks it).
+    `boron` is skipped when `critical_boron_search` is 1 or boron holds the power (item 14 checks it).
 14. Critical boron search (§7), when `critical_boron_search` is 1 or a transient holds its power by boron (§8.1; then at
     `/settings/transient/power_control`, and `boron` is a scalar): at `/settings/critical_boron_search` no `boron` axis among
     the sets the input compositions bind, or C_lo > C_hi, naming both; at

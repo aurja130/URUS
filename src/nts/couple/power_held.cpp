@@ -132,11 +132,16 @@ public:
 
 private:
     // Why the solve of a level is not accepted; empty when it is.
-    [[nodiscard]] std::string failure_of(const LevelState& level) const {
+    [[nodiscard]] static std::string failure_of(const LevelState& level) {
         const ConvergenceState& state = level.steady.convergence;
         if (state.boron_range_end_stop) {
             return std::format("critical boron outside the library boron range, stopped at {} ppm",
                                state.boron_step.boron_ppm);
+        }
+        if (state.fission_source_not_positive || state.eigenvalue_not_positive) {
+            return std::format("{} not positive at outer iteration {}",
+                               state.fission_source_not_positive ? "fission source" : "eigenvalue",
+                               state.outer_iterations);
         }
         if (!state.converged) {
             return std::format("the eigenvalue solve did not converge in {} outer iterations",

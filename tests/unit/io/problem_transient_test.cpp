@@ -322,7 +322,7 @@ TEST_F(TransientTest, ThePowerIsHeldByDefaultWithMovingXenonOnly) {
 
     // Another error of the transient says nothing false about the schedule.
     power_schedule({0.0, 4.0}, {1.0, 0.0});
-    set("theta", setting({0.4}));
+    set("theta", setting(0.4));
     EXPECT_FALSE(has_location(rejected(), "/control_signals/schedules/power"));
 }
 
@@ -335,7 +335,11 @@ TEST_F(TransientTest, APowerHeldByBoronNeedsWhatTheSearchNeeds) {
     EXPECT_TRUE(has_location(rejected(), "/settings/transient/step_control"));
     set("step_control", integer_scalar(0));
     const Problem loaded = accepted();
+    ASSERT_TRUE(loaded.input.transient.has_value());
     EXPECT_FALSE(loaded.input.transient.has_value() && loaded.input.transient->decay_heat);
+    set("decay_heat", integer_scalar(1));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/decay_heat"));
+    set("decay_heat", integer_scalar(0));
 
     const FixtureDataset boron = operating_state().datasets["boron"];
     operating_state().datasets["boron"] = float64_scalar(1.0e5, "ppm");

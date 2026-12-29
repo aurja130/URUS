@@ -4,6 +4,7 @@
 
 // The axial offset of a transient's history (output contract §5c).
 
+#include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
 

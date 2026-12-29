@@ -802,8 +802,7 @@ TEST_F(SecondCoreEndToEnd, CoupledTransientFollowsARodWithdrawalAtPower) {
     }
 }
 
-// The power held by boron over ten hours with a drop to half power; then a drop to a boron below
-// the library's range.
+// The power held by boron over ten hours at half power.
 TEST_F(SecondCoreEndToEnd, PowerHeldByBoronFollowsItsSchedule) {
     const RunResult run =
         solve("second_core", "power_held",

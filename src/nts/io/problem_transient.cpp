@@ -742,6 +742,31 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
     return axis == set.axes.end() ? nullptr : &*axis;
 }
 
+// What moving poisons and a power held by boron (§8.1) need and exclude.
+bool check_poison_motion(Reporter& reporter, const std::string& path, const ProblemInput& input,
+                         const TransientOptions& options) {
+    bool ok = true;
+    for (const auto& [name, on] : {std::pair{"decay_heat", options.decay_heat},
+                                   std::pair{"step_control", options.step_control}}) {
+        if (options.power_held && on) {
+            reporter.add(child_location(path, name),
+                         "1 is rejected with power_control boron, which has neither");
+            ok = false;
+        }
+    }
+    if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
+        reporter.add(child_location(path, "xenon_samarium"),
+                     "transient needs the setting xenon_samarium equilibrium or input");
+        ok = false;
+    }
+    if (options.power_held && !options.moving_poisons) {
+        reporter.add(child_location(path, "power_control"),
+                     "boron needs the transient's xenon_samarium transient");
+        ok = false;
+    }
+    return ok;
+}
+
 } // namespace
 
 void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
@@ -809,24 +834,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
     read_power_control(reporter, *group, path, options.power_held);
     ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
     ok = read_step_control(reporter, *group, path, options) && ok;
-    for (const auto& [name, on] : {std::pair{"decay_heat", options.decay_heat},
-                                   std::pair{"step_control", options.step_control}}) {
-        if (options.power_held && on) {
-            reporter.add(child_location(path, name),
-                         "1 is rejected with power_control boron, which has neither");
-            ok = false;
-        }
-    }
-    if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
-        reporter.add(child_location(path, "xenon_samarium"),
-                     "transient needs the setting xenon_samarium equilibrium or input");
-        ok = false;
-    }
-    if (options.power_held && !options.moving_poisons) {
-        reporter.add(child_location(path, "power_control"),
-                     "boron needs the transient's xenon_samarium transient");
-        ok = false;
-    }
+    ok = check_poison_motion(reporter, path, input, options) && ok;
     if (!ok) {
         return std::nullopt;
     }
