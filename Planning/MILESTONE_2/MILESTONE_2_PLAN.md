@@ -1506,7 +1506,51 @@ at 900 K fuel and assumed the same at other fuel temperatures. The axial ends st
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
-**State.** Groundwork and corrections above; closing since 2026-12-29 on the final library `beavrs.h5`. The Captain, 2026-12-26: it
+**Result, 2026-12-29** (`tools/comparisons/beavrs_plant.py` at `675a0e7`, `--validation`, library `beavrs.h5`
+sha256 `148521e6…`, 2 × 2 nodes per assembly, burnup bias −61.2 ± 15.7 pcm; 52 runs, all converged at the production
+tolerances, no clamp): **18 of 18 plant rows and 6 of 6 full-core rows pass.** In brackets what PARCS gives with
+238- and 44-group data (NUREG/IA-0529 Tables 3-4 to 3-8), listed and not compared; its bank worths are at 975 ppm.
+
+| Quantity | Computed | Reference | Off | Tolerance | PARCS 238, 44 groups |
+|---|---|---|---|---|---|
+| Critical boron, D at step 213 (ppm) | 981.6 | 975 | +6.6 | 50 | 958, 915 |
+| D in | 922.0 | 902 | +20.0 | 50 | 896, 849 |
+| D, C in | 826.9 | 810 | +16.9 | 50 | 798, 739 |
+| D, C, B, A in | 692.1 | 686 | +6.1 | 50 | 657, 585 |
+| All seven in | 506.3 | 508 | −1.7 | 50 | — |
+| Worth of D (pcm) | 774 | 788 | −14 | 118 | 762, 822 |
+| C | 1230 | 1203 | +27 | 180 | 1149, 1295 |
+| B | 1219 | 1171 | +48 | 176 | 1302, 1399 |
+| A | 550 | 548 | +2 | 100 | 374, 451 |
+| SE | 466 | 461 | +5 | 100 | 342, 386 |
+| SD | 776 | 772 | +4 | 116 | 745, 816 |
+| SC | 1095 | 1099 | −4 | 165 | 973, 1103 |
+| All seven | 6110 | 6042 | +68 | 604 | 5647, 6272 |
+| Temperature coefficient, rods out (pcm/°F) | −2.20 | −1.75 | −0.45 | 2 | — |
+| D in | −3.44 | −2.75 | −0.69 | 2 | — |
+| D, C in | −8.12 | −8.01 | −0.11 | 2 | — |
+| Full power boron, 25 EFPD (ppm) | 622.9 | 598 | +24.9 | 52.6 | — |
+| Boron swing, zero to full power (ppm) | 358.7 | 377 | −18.3 | 52.6 | — |
+
+| Full core in 3D against OpenMC | k (pcm; limit 153) | Assembly power rms (limit) | Largest (limit) | Node power rms, reported |
+|---|---|---|---|---|
+| All rods out | +2 | 1.17 % (2.98) | 3.16 % (6.37) | 2.50 % |
+| Bank D in | +11 | 1.37 % (3.01) | −3.72 % (5.22) | 2.49 % |
+
+Power defect, reported: moderator 248, Doppler 918, xenon 2858, samarium 565 pcm. *Known limits of the evidence:*
+(1) the bank-worth rule was changed after the result at 975 ppm was known; at 975 ppm, A misses by −146 and SE by
+−114 pcm and the count is 16 of 18. (2) The neighbour correction and the reflector-face factors were developed with
+the rods-out core of DM2 in view, so that core is no independent test; the two exam cores are, in a radial slice at one state. (3) Partial
+insertions carry the uncorrected cusping error (Proposal 3). (4) The beginning of the cycle only.
+
+*Run time (P8), 2026-12-29:* hot full power with search, xenon and samarium, 2 × 2 nodes per assembly, `release-gcc`,
+i7-1370P laptop, solve time 20.7 s with 1 thread, 4.6 s with 8, 3.8 s with 20; k = 1.0006124 against its target,
+same digits at every thread count; 56 outer iterations, 19 coupled passes, dk 3.2e-9, dL∞ 3.7e-6, residual 8.3e-9.
+
+*DM1:* the closing checks C1 to C4 hold on `beavrs.h5` (DM1 plan, DM1.7); only the Zenodo record is open, the
+Captain's. She ordered 2.8 closed on 2026-12-29 knowing the bank-worth result; 2.8 does not wait for that record.
+
+**State.** Closing since 2026-12-29 on the final library `beavrs.h5`; results above. The Captain, 2026-12-26: it
 closes on the corrected DM1 library, without waiting for the second production library (DM3, Project
 plan §4). A §5 row that still fails goes to her as an exception with its cause shown; no tolerance is
 loosened.

@@ -1070,6 +1070,11 @@ converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
   provenance and CURRENT_PROJECT_STATE; the DBC current; the gate of §8.
+- **State, 2026-12-29.** C1–C4 hold on the final library `beavrs.h5`: C1, the engine reads it and solves the 52 runs of
+  the milestone 2 comparison; C2, its assembly data differ from `production.h5` (C2 passed, DM1.5) only in D1 and D2,
+  which the infinite-medium eigenvalue does not contain; C3, 0 of 22,680 entries invalid (reflectors 0 of 2,376); C4,
+  its reflector set is that of `reflectors.h5` bit for bit, and the writer refuses a set above 1e-10. **Open, the
+  Captain's:** the Zenodo record, and with it the gate of §8.
 
 ## 7. Checks, references and tolerances
 

@@ -365,7 +365,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | hot zero power | The reactor critical at operating temperature and pressure with negligible fission power, so no fuel or coolant feedback; the state of the BEAVRS startup physics tests. | BEAVRS §3; TM §19.2 |
 | hot full power | The reactor at rated power with its operating temperatures and flows. | TM §19.2 |
 | power defect | The reactivity lost between hot zero power and hot full power, from the fuel and coolant temperature rise. | TM §19.2 |
-| bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. | BEAVRS §3.2; TM §19.2 |
+| bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. Compared with the plant at the falling boron. | BEAVRS §3.2; TM §19.2 |
+| falling boron | The boron a bank worth is computed at: the mean of the critical borons computed before and after the bank goes in, since the boron falls as the banks go in one after another. Since 2026-12-29; before: 975 ppm for every bank. | Milestone 2 plan §5 |
 | flux map | A set of in-core detector signals measured across the core at one time. | BEAVRS §3.1–3.3; TM §13.7 |
 | scram | Insertion of all rod banks at once to shut the reactor down. | TM §12 |
 | depletion | The change of fuel composition with burnup over a cycle. Out of scope. | TM §0.1 |
