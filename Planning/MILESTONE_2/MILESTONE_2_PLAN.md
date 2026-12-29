@@ -1349,6 +1349,8 @@ result of DM1.6 or DM2; every run is a code-path exercise.
     - **Plant, 2026-12-29** (`tools/comparisons/beavrs_plant.py`, 26 runs, all converged, no clamp; not yet a validation: the burnup bias is missing and the library unreviewed): 16 of 18 rows pass.
       Critical boron +7, +20, +17, +6, −2 ppm (tolerance 50); worths of D −10, C 0, B +129, A **−146 (fails, 100)**, SE **−114 (fails, 100)**, SD +1, SC −12, all seven −151 pcm; temperature coefficients −0.45, −0.69, −0.11 pcm/F; full power boron +30 ppm.
       B too large and A too small by nearly the same amount: the four banks to A together are 27 pcm low. SE stays low alone. Cause open. Not the mesh (4 × 4: A +2, SE +2 pcm) and not the rodded coefficients of the neighbour correction (the unrodded ones in their place: A +3, SE +2); without the correction A is 290 and SE 270 pcm, so both follow the power shape (`build/interim/worths.py`). No tolerance or datum is touched for it. Proposal to the Captain: the radial slice with D, C, B in, then A, then SE, by Monte Carlo; it separates the engine from the measurement.
+    - **Burnup bias, 2026-12-29** (`dm1_sizing/burnup_bias.py`, all 19 depletion runs complete): core average −61.2 ± 15.7 pcm at 25 EFPD, about 6 ppm; from −767 pcm (2.4 %, no absorber rods) to +885 pcm (2.4 %, 16 absorber rods). Zones per pin instead of per ring in C31-20: −32 ± 36 pcm.
+    - **Plant with the finished library and the bias, 2026-12-29** (`beavrs.h5`, 26 runs, all converged, no clamp): 16 of 18 rows pass. Full power boron +24.9 ppm (tolerance 52.6), boron swing −18.3 ppm (52.6). Banks A (−146 pcm) and SE (−114 pcm) fail as before; every other row within 0.5 ppm or pcm of the first run.
     - **Banks A and SE in other codes, 2026-12-29** (each with the banks before it in, pcm): the measurement stands, the engine is low.
 
       | Bank | Measured | Eight Monte Carlo codes (Forget, IAEA event 302) | nTRACER (Ryu 2015) | VERA | Polaris-PARCS (OSTI 2583839) | PARCS, 238 groups (NUREG/IA-0529) | urus |
@@ -1358,6 +1360,20 @@ result of DM1.6 or DM2; every run is a code-path exercise.
       | SE | 461 | 473 to 544 | 455 | 488 | 526 | 342 | 347 |
 
       One published nodal solution has our pattern almost exactly, another does not. **The Captain, 2026-12-29:** Monte Carlo slices with D, C, B in, then A, then SE, are approved, on banyan after the burnup runs. The 0.5 % statistics of the full-core reference suffice: its rows may be judged.
+    - **Cause of the misses of A and SE found, 2026-12-29: the boron of the comparison, not the engine.** `beavrs_plant.py` takes every bank at 975 ppm, as NUREG/IA-0529 does (its Table 3-8 says so, and misses the same two banks). In the plant boron falls from 975 to 508 ppm as the banks go in (BEAVRS Table 22). In 3D at hot zero power, each bank at the mean of the engine's critical borons before and after it (one-off, `build/interim/worthdil.py`; every run converged):
+
+      | Bank | Measured (pcm) | At 975 ppm | At the mean critical boron | Off | At the boron before, after |
+      |---|---|---|---|---|---|
+      | D | 788 | 778 | 774 | −14 | 779, 770 |
+      | C | 1203 | 1203 | 1230 | +27 | 1217, 1243 |
+      | B | 1171 | 1300 | 1219 | +48 | 1240, 1197 |
+      | A | 548 | 402 | 550 | +2 | 538, 563 |
+      | SE | 461 | 347 | 466 | +5 | 458, 474 |
+      | SD | 772 | 773 | 776 | +4 | 776, 775 |
+      | SC | 1099 | 1087 | 1095 | −4 | 1098, 1092 |
+
+      All seven 6110 against 6042 pcm. That the plant measured by dilution is an [INFERENCE] from Table 22; the specification does not say how. **Open, the Captain's:** the comparison takes the mean critical boron from now on; found after the result, tolerances unchanged. Until then the verdict stays 16 of 18.
+    - **Monte Carlo slices with the banks in, 2026-12-29** (campaign `banks`, one of two seeds each; 600 K, 550 K, 0.8 g/cm³, 975 ppm; `build/interim/banks.py`): worths of C, B, A, SE 1014, 1311, 205, 177 (± 6) pcm, engine 1029, 1325, 197, 193; k within 25 pcm, assembly power rms 1.0 to 1.1 %, largest 3.6 %. The rodded data and the neighbour correction hold with four and five banks in. A and SE depend strongly on the state: in the engine A goes from 197 to 407 pcm between 0.80 and 0.74 g/cm³, and to 524 at 750 ppm.
     - **Contract of the correction, second part, frozen 2026-12-28.** TM §7.7; library: the optional dataset `reflector_face_factor` of a lattice set, `[2, 2]` (outward corner, other; fast, thermal), with the neighbour correction's
       setting switching both. *Acceptance of the build:* the classes of the BEAVRS outline (16 outward corners, 44 other faces in a layer) and of a layout with every kind of end, against a list by hand; the slice above reproduced
       within 1 pcm and 0.02 %; bit-identical without the dataset; a face between fuel nodes, the axial faces and the inner faces of a divided assembly unchanged.
