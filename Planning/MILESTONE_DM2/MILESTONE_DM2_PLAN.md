@@ -1,7 +1,7 @@
 # Data milestone DM2 Plan · Full-core references
 
-**Status.** Approved by the Captain, 2026-12-25, with the run list (§2.2, all 24 runs) and
-the statistics targets (§2.3). The runs start on banyan after DM1.6.
+**Status.** **Done 2026-12-29** (§5 DM2.2). Approved by the Captain, 2026-12-25, with the run list
+(§2.2, all 24 runs) and the statistics targets (§2.3).
 
 **Outcome** (Project plan §4). Full-core OpenMC solutions of BEAVRS at uniform library states,
 with node and pin fission-rate tallies and their standard deviations, in a reference file the
@@ -139,10 +139,25 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
   follow the reflector grid (DM1 plan §12.4), but the threads stood idle: started 2026-12-26 beside the
   `reference` runs at nice 19, below the grid's 18.
 
-- **Runs of `reference-grids` done, 2026-12-28.** All 8 done on banyan, none failed (paused beside the reflector grid from 2026-12-27). Mean k 0.99911 ± 0.00002 against
-  0.99977 ± 0.00001 without the spacer grids, all rods out: **the grids cost 66 ± 2 pcm** (statistics only). Still to do: the checks and the reference file with this case; its power shape.
+- **Results of `reference-grids`, 2026-12-28 and 2026-12-29.** All 8 runs done on banyan, none failed (paused beside the
+  reflector grid from 2026-12-27). Reference file `~/Programming/OpenMC_inputs/DM2/reference_grids.h5`.
+
+  | Quantity | All rods out, spacer grids | Target |
+  |---|---|---|
+  | k_eff | 0.999112 ± 0.000018 | 0.00005 |
+  | Assembly power, σ rms | 0.58 % | 0.3 % **missed**, accepted by the Captain 2026-12-29 |
+  | Node power, σ rms | 0.72 % | 1 % |
+  | Pin power, σ rms | 2.1 % | 3 % |
+  | Entropy and axial drift, t | −1.16, −0.93 | 5 |
+  | Octant symmetry, p | 0.16 | ≥ 0.01 |
+
+  **What the grids do** (`core-aro-grids` against `core-aro`, every other input the same): they cost 66 ± 2 pcm, and they move
+  power inwards. The central assembly gains 3.1 ± 0.2 %; the 21 assemblies within 2.5 pitches of the centre gain 2.8 % in
+  the mean, the 56 beyond 6.5 pitches lose 1.2 %. Averaged over the octants the change is 1.4 % rms, −1.5 to +3.1 %. Along z
+  the layer from 36.7 to 41.8 cm loses 12.2 ± 0.6 %, every other layer changes by at most 1.7 %. The cause of the inward shift
+  is not studied. The uncertainties are those of the two means, from the spread of eight runs each.
 - **Results of `reference`, 2026-12-27.** All 16 runs done, 588 to 730 minutes each, none failed. Reference file
-  `~/Programming/OpenMC_inputs/DM2/reference.h5` (not final).
+  `~/Programming/OpenMC_inputs/DM2/reference.h5`.
 
   | Quantity | All rods out | Bank D in | Target |
   |---|---|---|---|
@@ -153,10 +168,12 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
   | Entropy and axial drift, t | 0.44, −0.66 | 0.48, −0.15 | 5 |
   | Octant symmetry, p | 0.56 | 0.94 | ≥ 0.01 |
 
-  Bank D is worth 751 ± 2 pcm. Every other check passes. **Open, the Captain's:** the missed target. Batches are
-  correlated over the core's slow tilt, which the smoke runs could not show. Reaching 0.3 % takes 2.7 to 2.9 times the
-  runs: 14 to 15 more seeds per case, about a day of the whole machine. Recommended: accept 0.5 %, small against
-  the proposed 2 % tolerance and carried in it.
+  Bank D is worth 751 ± 2 pcm. Every other check passes. Batches are correlated over the core's slow tilt, which the smoke
+  runs could not show. Reaching 0.3 % takes 2.7 to 2.9 times the runs: 14 to 15 more seeds per case, about a day of the whole
+  machine. **Decided by the Captain, 2026-12-29:** 0.49 and 0.51 % accepted, small against the 2 % tolerance and carried in it.
+- **Closed 2026-12-29.** Every check of §4 passes on the three cases but the assembly power's σ, accepted by the Captain on
+  each; SHA-256 and size of both files are recorded in the submodule (`dm1_sizing/README.md`). Gate:
+  `CURRENT_PROJECT_STATE.md` §3.
 
 ## 6. Risks
 
@@ -174,3 +191,4 @@ A failed check is recorded in the file and goes to the Captain; the runs are kep
 | 2026-12-25 | Approved by the Captain; the optional `reference-grids` campaign stays open. |
 | 2026-12-25 | The Captain approves `reference-grids` as well: 24 runs. |
 | 2026-12-29 | The Captain accepts the reached statistics of the assembly power, σ 0.49 and 0.51 % (target 0.30 %), as good enough for limits of 2 and 5 %. |
+| 2026-12-29 | The Captain accepts σ 0.58 % of the assembly power in the spacer-grid case as well, and closes DM2. |

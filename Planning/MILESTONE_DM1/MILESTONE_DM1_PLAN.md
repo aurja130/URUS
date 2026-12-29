@@ -1184,7 +1184,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 
 | ID | Hole | Evidence and size | Fix |
 |---|---|---|---|
-| H8 | No spacer grids over the active fuel | Unknown; the DM2 case `reference-grids` measures it | Smeared or explicit grids in the lattice model, if the case shows it matters |
+| H8 | No spacer grids over the active fuel | **Measured 2026-12-29 (DM2 plan §5):** 66 ± 2 pcm in k, rods out; power moves inwards, +3.1 ± 0.2 % at the central assembly, −1.2 % in the outermost ones. Before: unknown | Smeared or explicit grids in the lattice model |
 | H9 | No instrument tubes (58 in BEAVRS) | Unknown | A composition with the tube, or a correction |
 | H10 | Withdrawn rods missing from the top reflector; their tips missing from the top 1.87 cm of fuel in 53 assemblies | Unknown; the DM2 references hold them | A top reflector model with the withdrawn rod |
 | H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | **2026-12-27:** 0 to 25 % barrel steel by position against 0 (flat) and 17 % (corner) in the models; OpenMC's reflector flux differs by up to 17 % (milestone 2 plan §3 2.8, Bayesian adjustment) | The full-core radial run: data for each reflector position |
@@ -1198,7 +1198,7 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H14 | A diffusion coefficient was never checked against a flux gradient before 16,200 runs were spent | Test each quantity against an independent calculation, and run the whole chain to BEAVRS on a coarse library, before the campaign |
 | H15 | β_eff per delayed group has 2–8 % noise per state | Accepted 2026-12-01 (A7); reconsider for kinetics (milestone 3) |
 | H16 | Library uncertainties of some quantities are upper bounds, since tallies are correlated | Accepted (B6); reconsider if uncertainties are propagated |
-| H18 | DM2 assembly powers are known to 0.49–0.51 % rms, target 0.3 % | Accepted for now 2026-12-27; 14 to 15 more seeds per case reach it, about a day of banyan |
+| H18 | DM2 assembly powers are known to 0.49–0.51 % rms, with the spacer grids 0.58 %, target 0.3 % | Accepted by the Captain, 2026-12-27 and 2026-12-29; 14 to 15 more seeds per case reach it (about 22 for the grid case), about a day of banyan for the first two |
 | H17 | No leakage correction of the assembly spectrum: every lattice is infinite with its own k | **2026-12-27: the same effect as H7. Computed from the 16 fine-group runs: Σ12 falls 0.23 per unit of fast leakage per removal; in its critical spectrum C31 has Σ12 4.5 % lower (milestone 2 plan §3 2.8).** Before: Lattice codes commonly use a critical spectrum [from general knowledge, not checked in `Resources/`]. Compare one state before the campaign |
 | H19 | Six delayed groups, not eight: ENDF/B-VII.1 has six, with decay constants that differ by nuclide, so the library's are averages over the fissions; groups 7 and 8 are empty | Logged on the Captain's instruction, 2026-12-27. No effect on steady states. On transients not measured; expected in slow ones and long after a scram [INFERENCE] | True eight-group data with the common half-lives (Spriggs and Campbell): from a nuclear data library that has them, such as JEFF-4.0, or a conversion of the six groups |
 
