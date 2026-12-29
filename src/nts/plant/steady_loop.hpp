@@ -53,7 +53,7 @@ struct SteadyLoop {
 inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, production
 
 // Precondition: check_network finds no fault. The error says why the loop has no steady state or
-// was not found: water outside the liquid region, a branch with a closed path, no convergence.
+// was not found: water outside the liquid region, a branch at rest that cannot be, no convergence.
 [[nodiscard]] std::expected<SteadyLoop, std::string>
 solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
                   double tolerance = network_tolerance);

@@ -22,7 +22,6 @@
 #include <sstream>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace {
@@ -308,9 +307,29 @@ TEST(PrimaryLoop, FourLoopsAreTheMergedOne) {
                              one.cells[c][k].temperature_k, what);
                 expect_close(many.cells[next][k].pressure_pa, one.cells[c][k].pressure_pa,
                              one.cells[c][k].pressure_pa, what);
+                expect_close(many.cells[next][k].density_kg_per_m3,
+                             one.cells[c][k].density_kg_per_m3, one.cells[c][k].density_kg_per_m3,
+                             what);
             }
         }
     }
+    // Each loop carries its share of the merged flow.
+    next = 0;
+    const std::vector<double> flow = reference.numbers("result/connections", "flow");
+    for (std::size_t n = 0; n < merged.connections.size(); ++n) {
+        const Connection& connection = merged.connections[n];
+        const std::size_t from = merged.components[connection.from.component].count;
+        const std::size_t to = merged.components[connection.to.component].count;
+        const bool surge = connection.from.kind == EndKind::side && from > to;
+        const std::size_t copies = surge ? 1 : std::max(from, to);
+        for (std::size_t copy = 0; copy < copies; ++copy, ++next) {
+            const double share = one.connection_flow_kg_per_s[n] / static_cast<double>(copies);
+            expect_close(many.connection_flow_kg_per_s[next], share,
+                         flow[n] == 0.0 ? reference.core().flow_kg_per_s : share,
+                         std::format("flow {} {}", n, copy));
+        }
+    }
+    EXPECT_EQ(next, four.connections.size());
 }
 
 } // namespace

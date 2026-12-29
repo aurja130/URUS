@@ -43,6 +43,9 @@ def test_the_check_sees_a_wrong_result() -> None:
     assert reference.residuals(case, replace(solution, enthalpy=enthalpy))["energy"] > 1e-7
     flow = [value * (1.0 + 1e-6 * (n == 6)) for n, value in enumerate(solution.flow)]
     assert reference.residuals(case, replace(solution, flow=flow))["mass"] > 1e-7
+    # Another core flow than the imposed one, everywhere alike.
+    flow = [value * (1.0 + 1e-6) for value in solution.flow]
+    assert reference.residuals(case, replace(solution, flow=flow))["mass"] > 1e-7
 
 
 def test_committed_file_is_current_and_balances(tmp_path: Path) -> None:

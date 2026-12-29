@@ -2761,13 +2761,12 @@ V_j\frac{d(\rho_jC_j)}{dt}=W_{j-1/2}C_{j-1}-W_{j+1/2}C_j-\delta_{js}W_\text{surg
 $$
 
 $Q_j$ is the heat added to the volume: negative in the steam generator tubes (§17.5), the
-pump heat in the pump volume, zero elsewhere. The pump heat is the part of the shaft power
-dissipated in the fluid, an input; it is what (15.5) and (17.2) leave out by neglecting
-dissipation. Heat capacity of the metal structures and heat losses are neglected. $S_{B,j}$
+pump heat in the pump volume, zero elsewhere. The pump heat is the shaft power (§17.4); its
+dissipation along the loop is what (15.5) and (17.2) leave out. Heat capacity of the metal structures and heat losses are neglected. $S_{B,j}$
 is the boron source of §17.7. The surge term acts only in the volume `s` where the pressure
 boundary is attached.
 
-The core is the pair of volumes "channels" and "bypass" of this ring. The upper plenum
+The core stands for the channels and the bypass. The upper plenum
 receives the sum of the channel outflows with their enthalpies and boron concentrations and
 the bypass flow; the lower plenum state is the inlet state of every channel. A non-uniform
 inlet temperature or boron distribution is outside the model.
@@ -2920,7 +2919,7 @@ The core gives its answers from the converged coupled solve: $h_\text{core,out}=
 act back on it, and one solve after the coupled iteration is enough.
 
 *Water at rest.* A branch that joins the rest at one place only, such as the surge line, carries no flow at steady state, and (17.9) leaves its enthalpy open. Its cells take the enthalpy and the boron of the
-cell they hang on [OURS]: the water that left the loop last. Such a branch must not contain a closed path of its own; it would have no temperature level, and the run stops and names it.
+cell they hang on [OURS]: the water that left the loop last. Such a branch must not contain a closed path of its own, which would have no temperature level, nor a pump or a steam generator, whose heat would change the standing water without end; the run stops and names it.
 
 *Solution.* Newton's method on all unknowns, with a sparse direct solver, donors by the sign of the current flow, and steps halved while the residual does not fall. The start: the
 flows of (17.5) with every loss linear in $W$ about the last iterate, all pumps giving one relative pressure rise, repeated until they settle; $h_\text{in}$ in every cell but the core's,

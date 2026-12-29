@@ -697,6 +697,14 @@ def residuals(case: Case, solution: Solution) -> dict[str, float]:
                 excess = max(t - solution.secondary_temperature, 0.0)
                 energy[(name, k)] -= share * excess
     energy[("core", 0)] = 0.0  # its heat is given; its enthalpy is not a result
+    # The two imposed values: what enters the core, and how much.
+    into_core = next(
+        n for n, (_, target) in enumerate(case.plant.connections) if target == "core.inlet"
+    )
+    before = case.plant.connections[into_core][0].partition(".")[0]
+    missing = core.flow_kg_s * (enthalpy[before][-1] - core.inlet_enthalpy)
+    energy[("core inlet", 0)] = missing
+    mass[("core inlet", 0)] = solution.flow[into_core] - core.flow_kg_s
     return {
         "mass": max(map(abs, mass.values())) / core.flow_kg_s,
         "energy": max(map(abs, energy.values())) / core.heat_w,

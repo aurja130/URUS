@@ -408,7 +408,7 @@ int run_urus(int argc, char** argv) {
             .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
     }
     std::optional<nts::LoopOutput> loop_output;
-    if (forward->loop) {
+    if (forward->loop && problem.input.loop_network) {
         loop_output.emplace(nts::LoopOutput{.network = *problem.input.loop_network,
                                             .loop = *forward->loop,
                                             .boron_ppm = node_states.front().boron_ppm});

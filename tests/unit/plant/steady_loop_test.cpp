@@ -12,14 +12,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -258,6 +255,31 @@ TEST(SteadyLoop, ABranchWithAClosedPathIsNamed) {
     ASSERT_FALSE(loop.has_value());
     EXPECT_TRUE(loop.error().contains("neck") && loop.error().contains("closed path"))
         << loop.error();
+}
+
+// A pump or a steam generator without flow has no steady temperature.
+TEST(SteadyLoop, APumpOrASteamGeneratorOnABranchAtRestIsNamed) {
+    for (const std::string own : {"pump", "boiler"}) {
+        LoopNetwork network = small_network();
+        const auto copy = network.components[index_of(network, own)].data;
+        const double height = own == "pump" ? 4.0 : 4.5;
+        network.components.push_back(Component{.name = "way", .data = pipe(2.0, height, height)});
+        network.components.push_back(Component{.name = "spare", .data = copy});
+        network.components.push_back(Component{.name = "stub", .data = pipe(2.0, height, height)});
+        network.components.push_back(Component{
+            .name = "dead",
+            .data = Plenum{.volume_m3 = 1.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0}});
+        connect(network, "top", "way.inlet");
+        connect(network, "way.outlet", "spare.inlet");
+        connect(network, "spare.outlet", "stub.inlet");
+        connect(network, "stub.outlet", "dead");
+        ASSERT_TRUE(nts::plant::check_network(network).empty());
+        const auto loop = solve_steady_loop(network, small_core());
+        ASSERT_FALSE(loop.has_value()) << own;
+        EXPECT_TRUE(loop.error().starts_with(own == "pump" ? "pump spare lies on a branch"
+                                                           : "steam generator spare lies on"))
+            << loop.error();
+    }
 }
 
 // TM (17.7) against its own definition by bisection, at loads that leave all cells, some and one

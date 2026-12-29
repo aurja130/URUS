@@ -641,6 +641,7 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         const auto write = [&](const std::string& name, double plant::LoopCellState::* member,
                                std::string_view units) {
             std::vector<double> values;
+            values.reserve(cells.size());
             for (const plant::LoopCellState& cell : cells) {
                 values.push_back(cell.*member);
             }

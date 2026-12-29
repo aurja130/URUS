@@ -215,6 +215,15 @@ the pumps, secondary temperature 552.1 K, in 4 Newton steps with residuals of 1e
 **The Zion check is not met**: at Zion's own flow and power, with BEMUSE's losses in the core, the pumps need 0.9408 of their rated speed, 5.9 % below, where the plan allows 5 %. The tolerance was set when the vessel's losses came from
 UFSAR (+4 % against the pump's head); with BEMUSE's smaller ones, decided afterwards (Proposal 8), 0.95 was already expected by hand (§8.4). At rated speed the loop would carry about 6 % more flow than UFSAR's. For the Captain to decide.
 
+| Id | Rule | Finding | Correction and test | State |
+|---|---|---|---|---|
+| S1 (both reviewers) | TM §17.8, output contract §5d | A pump or steam generator on a branch without flow still gave or took heat there; the run counted as solved, with a heat load that did not add up | Such a branch has no steady state and stops the run by name; `APumpOrASteamGeneratorOnABranchAtRestIsNamed` | Closed |
+| S2 | Residual test | A loop solved in the 50th and last Newton step was reported as not found | The residual decides first | Closed |
+| S3 | Reason named | A plant whose only pump or steam generator is on such a branch failed without a reason | As S1 | Closed |
+| Q1 | §5, four loops as one | The test compared neither densities nor flows | Compared | Closed |
+| Q2 | Reference | Its own check left out the imposed flow and enthalpy | Added | Closed |
+| Q3 | Texts | TM §17.2 and `PrimaryLoop` were behind | Corrected | Closed |
+
 ### 4.3 Loop in time
 
 **Builds.** The network over a time step inside every coupled pass; schedules for heat load, imposed flow and system pressure; the surge flow; the balances with the loop.

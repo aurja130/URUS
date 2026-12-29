@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <iterator>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -244,6 +245,18 @@ std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopM
                 "the part of the loop behind component {} joins the rest at one place and "
                 "contains a closed path of its own, which has no steady temperature",
                 network.components[mesh.cells[inner].component].name));
+        }
+    }
+    // Water that stands in a running pump or beside a colder secondary side changes its temperature
+    // without end.
+    for (const LoopCell& cell : mesh.cells) {
+        const Component& component = network.components[cell.component];
+        const bool pump = std::holds_alternative<Pump>(component.data);
+        if (cell.hangs_on && (pump || std::holds_alternative<SteamGenerator>(component.data))) {
+            return std::unexpected(std::format(
+                "{} {} lies on a branch that joins the rest at one place, so no water flows "
+                "through it at steady state and its temperature would not settle",
+                pump ? "pump" : "steam generator", component.name));
         }
     }
     return {};

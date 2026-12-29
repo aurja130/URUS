@@ -49,7 +49,7 @@ struct LoopMesh {
 };
 
 // Precondition: check_network finds no fault. The error names a branch that joins the rest at one
-// place and contains a closed path (TM §17.8, water at rest).
+// place and contains a closed path, a pump or a steam generator (TM §17.8, water at rest).
 [[nodiscard]] std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network);
 
 } // namespace nts::plant

@@ -19,8 +19,10 @@
 #include <expected>
 #include <format>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -57,7 +59,7 @@ std::expected<Water, std::string> water_at(double pressure_pa, double enthalpy) 
     if (state->phase != th::WaterPhase::liquid) {
         return std::unexpected(std::format("steam at enthalpy {} J/kg", enthalpy));
     }
-    const th::if97::ThermodynamicState& p = state->properties;
+    const auto& p = state->properties;
     // c_p - c_v = T (drho/dT)_p^2 / (rho^2 (drho/dp)_T); water expands on heating.
     const double by_temperature =
         -p.density_kg_per_m3 *
@@ -136,8 +138,16 @@ private:
         if (column < 2 * cells()) {
             return pressure_scale_;
         }
-        return column < secondary() ? core_.flow_kg_per_s : (column == secondary() ? 100.0 : 1.0);
+        if (column < secondary()) {
+            return core_.flow_kg_per_s;
+        }
+        return column == secondary() ? 100.0 : 1.0; // K, and the relative speed
     }
+
+    // The flows and pressures with every loss linear about the last iterate, from those in `x`, at
+    // one density; returns the pressure rise of every pump over its rated one.
+    [[nodiscard]] std::expected<double, std::string> linear_flows(double density,
+                                                                  Unknowns& x) const;
 
     [[nodiscard]] double count_of(std::size_t component) const {
         return static_cast<double>(network_.components[component].count);
@@ -179,8 +189,8 @@ public:
         }
         for (std::size_t cell = 0; cell < eq_.cells(); ++cell) {
             add_secondary_heat(cell);
-            if (eq_.mesh_.cells[cell].hangs_on) {
-                hold_enthalpy(cell);
+            if (const std::optional<std::size_t> from = eq_.mesh_.cells[cell].hangs_on) {
+                hold_enthalpy(cell, *from);
             }
         }
         close();
@@ -189,10 +199,10 @@ public:
     }
 
 private:
-    [[nodiscard]] std::size_t mass_row(std::size_t cell) const { return cell; }
+    [[nodiscard]] static std::size_t mass_row(std::size_t cell) { return cell; }
     [[nodiscard]] std::size_t energy_row(std::size_t cell) const { return eq_.cells() + cell; }
     [[nodiscard]] std::size_t momentum_row(std::size_t j) const { return eq_.flow_of(j); }
-    [[nodiscard]] std::size_t enthalpy(std::size_t cell) const { return cell; }
+    [[nodiscard]] static std::size_t enthalpy(std::size_t cell) { return cell; }
     [[nodiscard]] std::size_t pressure(std::size_t cell) const { return eq_.cells() + cell; }
 
     void add(std::size_t row, double value) { out_.residual[index(row)] += value; }
@@ -308,8 +318,7 @@ private:
     }
 
     // Water at rest has the enthalpy of the cell it hangs on.
-    void hold_enthalpy(std::size_t cell) {
-        const std::size_t from = *eq_.mesh_.cells[cell].hangs_on;
+    void hold_enthalpy(std::size_t cell, std::size_t from) {
         const double flow = eq_.core_.flow_kg_per_s; // makes it a residual of energy
         add(energy_row(cell), flow * (x_.enthalpy[from] - x_.enthalpy[cell]));
         derive(energy_row(cell), enthalpy(from), flow);
@@ -341,24 +350,25 @@ private:
     }
 
     void scale() {
-        const std::size_t cells = eq_.cells();
-        const auto row_scale = [this, cells](std::size_t row) {
-            if (row < cells || row == eq_.size() - 1) {
-                return 1.0 / eq_.core_.flow_kg_per_s;
-            }
-            return row < 2 * cells || row == eq_.size() - 2 ? 1.0 / eq_.heat_scale_
-                                                            : 1.0 / eq_.pressure_scale_;
-        };
+        std::vector<double> factors(eq_.size());
         for (std::size_t row = 0; row < eq_.size(); ++row) {
+            // By what the row balances: its unit, and the largest residual of its kind.
+            double unit = eq_.pressure_scale_;
+            double* largest = &out_.largest.momentum;
+            if (row < eq_.cells() || row == eq_.size() - 1) {
+                unit = eq_.core_.flow_kg_per_s;
+                largest = &out_.largest.mass;
+            } else if (row < 2 * eq_.cells() || row == eq_.size() - 2) {
+                unit = eq_.heat_scale_;
+                largest = &out_.largest.energy;
+            }
+            factors[row] = 1.0 / unit;
             double& value = out_.residual[index(row)];
-            value *= row_scale(row);
-            double& largest = row < cells || row == eq_.size() - 1       ? out_.largest.mass
-                              : row < 2 * cells || row == eq_.size() - 2 ? out_.largest.energy
-                                                                         : out_.largest.momentum;
-            largest = std::max(largest, std::abs(value));
+            value *= factors[row];
+            *largest = std::max(*largest, std::abs(value));
         }
         for (Eigen::Triplet<double>& entry : out_.derivatives) {
-            const double scaled = entry.value() * row_scale(static_cast<std::size_t>(entry.row())) *
+            const double scaled = entry.value() * factors[static_cast<std::size_t>(entry.row())] *
                                   eq_.unit(static_cast<std::size_t>(entry.col()));
             entry = Eigen::Triplet<double>(entry.row(), entry.col(), scaled);
         }
@@ -435,23 +445,9 @@ double speed_for(const Pump& pump, double relative_flow, double head) {
     return 0.5 * (low + high);
 }
 
-std::expected<Unknowns, std::string> SteadyEquations::start() const {
-    const double outlet = core_.inlet_enthalpy_j_per_kg + (core_.heat_w / core_.flow_kg_per_s);
-    Unknowns x;
-    x.enthalpy.assign(cells(), core_.inlet_enthalpy_j_per_kg);
-    x.enthalpy[mesh_.core] = outlet;
-    x.pressure.assign(cells(), core_.system_pressure_pa);
-    x.flow.assign(junctions(), core_.flow_kg_per_s);
-    const std::expected<Water, std::string> inlet =
-        water_at(core_.system_pressure_pa, core_.inlet_enthalpy_j_per_kg);
-    const std::expected<Water, std::string> hot = water_at(core_.system_pressure_pa, outlet);
-    if (!inlet || !hot) {
-        return std::unexpected(std::format("the core's {}: {}", inlet ? "outlet" : "inlet",
-                                           inlet ? hot.error() : inlet.error()));
-    }
-
-    // The flows with every loss linear about the last iterate. Unknown: pressures over the pressure
-    // scale, flows over the core flow, and the pressure rise of the pumps over the rated one.
+std::expected<double, std::string> SteadyEquations::linear_flows(double density,
+                                                                 Unknowns& x) const {
+    // Unknown: pressures over the pressure scale, flows over the core flow, and the pumps' rise.
     const std::size_t count = cells() + junctions() + 1;
     double rise = 0.0;
     for (std::size_t iteration = 0; iteration < start_limit; ++iteration) {
@@ -466,11 +462,11 @@ std::expected<Unknowns, std::string> SteadyEquations::start() const {
             put(row, junction.from, 1.0);
             put(row, junction.to, -1.0);
             const double loss = (junction.from_loss + junction.to_loss) * std::abs(x.flow[j]) *
-                                core_.flow_kg_per_s / (inlet->density * pressure_scale_);
+                                core_.flow_kg_per_s / (density * pressure_scale_);
             // A little resistance everywhere: junctions without loss would leave the split open.
             put(row, row, -(loss + 1.0e-6));
             right[index(row)] =
-                inlet->density * gravity_m_per_s2 *
+                density * gravity_m_per_s2 *
                 (height_to(junction, junction.from) - height_to(junction, junction.to)) /
                 pressure_scale_;
             if (j == mesh_.core_outlet) {
@@ -479,7 +475,7 @@ std::expected<Unknowns, std::string> SteadyEquations::start() const {
             if (junction.pump) {
                 const Pump& pump = std::get<Pump>(network_.components[*junction.pump].data);
                 put(row, count - 1,
-                    inlet->density * gravity_m_per_s2 * pump.rated_head_m / pressure_scale_);
+                    density * gravity_m_per_s2 * pump.rated_head_m / pressure_scale_);
             }
             if (junction.from != mesh_.boundary) {
                 put(junction.from, row, -1.0);
@@ -510,19 +506,38 @@ std::expected<Unknowns, std::string> SteadyEquations::start() const {
             break;
         }
     }
-    const LoopJunction* pumped = nullptr;
-    double pump_flow = 0.0;
+    return rise;
+}
+
+std::expected<Unknowns, std::string> SteadyEquations::start() const {
+    const double outlet = core_.inlet_enthalpy_j_per_kg + (core_.heat_w / core_.flow_kg_per_s);
+    Unknowns x;
+    x.enthalpy.assign(cells(), core_.inlet_enthalpy_j_per_kg);
+    x.enthalpy[mesh_.core] = outlet;
+    x.pressure.assign(cells(), core_.system_pressure_pa);
+    x.flow.assign(junctions(), core_.flow_kg_per_s);
+    const std::expected<Water, std::string> inlet =
+        water_at(core_.system_pressure_pa, core_.inlet_enthalpy_j_per_kg);
+    const std::expected<Water, std::string> hot = water_at(core_.system_pressure_pa, outlet);
+    if (!inlet || !hot) {
+        return std::unexpected(std::format("the core's {}: {}", inlet ? "outlet" : "inlet",
+                                           inlet ? hot.error() : inlet.error()));
+    }
+
+    const std::expected<double, std::string> rise = linear_flows(inlet->density, x);
+    if (!rise) {
+        return std::unexpected(rise.error());
+    }
+    // Any of the pumps gives the speed that raises the pressure so far.
     for (std::size_t j = 0; j < junctions(); ++j) {
-        if (mesh_.junctions[j].pump) {
-            pumped = &mesh_.junctions[j];
-            pump_flow = x.flow[j];
+        if (const std::optional<std::size_t> component = mesh_.junctions[j].pump) {
+            const Pump& pump = std::get<Pump>(network_.components[*component].data);
+            const double flow_unit =
+                inlet->density * count_of(*component) * pump.rated_flow_m3_per_s;
+            x.relative_speed = speed_for(pump, x.flow[j] / flow_unit, *rise);
+            break;
         }
     }
-    NTS_ASSERT(pumped != nullptr, "a loop network has a pump");
-    const Pump& pump = std::get<Pump>(network_.components[*pumped->pump].data);
-    x.relative_speed = speed_for(
-        pump, pump_flow / (inlet->density * count_of(*pumped->pump) * pump.rated_flow_m3_per_s),
-        rise);
 
     std::vector<double> conductance;
     for (const LoopCell& cell : mesh_.cells) {
@@ -535,6 +550,60 @@ std::expected<Unknowns, std::string> SteadyEquations::start() const {
     return x;
 }
 
+// A state with its equations.
+struct Iterate {
+    Unknowns x;
+    Linearization at;
+};
+
+// Moves `now` by the longest step, halved, that lowers its largest residual; the error says why
+// there is none.
+std::expected<void, std::string> newton_move(const SteadyEquations& equations, Iterate& now) {
+    const std::expected<Eigen::VectorXd, std::string> step = equations.newton_step(now.at);
+    if (!step) {
+        return std::unexpected(step.error());
+    }
+    std::string refused = "no step lowers the residual";
+    double part = 1.0;
+    for (int halving = 0; halving <= halving_limit; ++halving, part *= 0.5) {
+        Unknowns next = equations.moved(now.x, *step, part);
+        std::expected<Linearization, std::string> there = equations.evaluate(next);
+        if (!there) {
+            refused = std::move(there.error());
+        } else if (there->largest.largest() < now.at.largest.largest()) {
+            now = Iterate{.x = std::move(next), .at = std::move(*there)};
+            return {};
+        }
+    }
+    return std::unexpected(std::move(refused));
+}
+
+SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const Iterate& last,
+                     std::size_t iterations) {
+    const auto& [x, at] = last;
+    SteadyLoop loop{.cells = std::vector<std::vector<LoopCellState>>(network.components.size()),
+                    .connection_flow_kg_per_s = x.flow,
+                    .relative_speed = x.relative_speed,
+                    .secondary_temperature_k = x.secondary_temperature,
+                    .heat_load_w = at.heat_load,
+                    .pump_power_w = at.pump_power,
+                    .iterations = iterations,
+                    .mass_residual = at.largest.mass,
+                    .energy_residual = at.largest.energy,
+                    .momentum_residual = at.largest.momentum};
+    loop.connection_flow_kg_per_s.resize(network.connections.size()); // the connections come first
+    for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+        if (cell != mesh.boundary) {
+            loop.cells[mesh.cells[cell].component].push_back(
+                LoopCellState{.enthalpy_j_per_kg = x.enthalpy[cell],
+                              .temperature_k = at.water[cell].temperature_k,
+                              .density_kg_per_m3 = at.water[cell].density,
+                              .pressure_pa = x.pressure[cell]});
+        }
+    }
+    return loop;
+}
+
 } // namespace
 
 double secondary_temperature_k(std::span<const double> temperature_k,
@@ -543,7 +612,7 @@ double secondary_temperature_k(std::span<const double> temperature_k,
                    heat_w > 0.0,
                "the secondary temperature needs cells and a heat load");
     std::vector<std::size_t> hottest_first(temperature_k.size());
-    std::iota(hottest_first.begin(), hottest_first.end(), 0U);
+    std::ranges::iota(hottest_first, std::size_t{0});
     std::ranges::sort(hottest_first, [&](std::size_t a, std::size_t b) {
         return temperature_k[a] > temperature_k[b];
     });
@@ -571,67 +640,30 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
         return std::unexpected(mesh.error());
     }
     const SteadyEquations equations(network, *mesh, core);
-    std::expected<Unknowns, std::string> x = equations.start();
-    if (!x) {
-        return std::unexpected(std::move(x.error()));
+    std::expected<Unknowns, std::string> start = equations.start();
+    if (!start) {
+        return std::unexpected(std::move(start.error()));
     }
-    std::expected<Linearization, std::string> at = equations.evaluate(*x);
-    if (!at) {
-        return std::unexpected(std::move(at.error()));
+    std::expected<Linearization, std::string> first = equations.evaluate(*start);
+    if (!first) {
+        return std::unexpected(std::move(first.error()));
     }
+    Iterate now{.x = std::move(*start), .at = std::move(*first)};
     std::size_t iterations = 0;
-    while (at->largest.largest() > tolerance) {
-        const std::expected<Eigen::VectorXd, std::string> step = equations.newton_step(*at);
-        if (!step) {
-            return std::unexpected(step.error());
-        }
-        // The longest step, halved, that lowers the residual.
-        std::string refused = "no step lowers the residual";
-        bool moved = false;
-        double part = 1.0;
-        for (int halving = 0; halving <= halving_limit && !moved; ++halving, part *= 0.5) {
-            Unknowns next = equations.moved(*x, *step, part);
-            std::expected<Linearization, std::string> there = equations.evaluate(next);
-            if (!there) {
-                refused = std::move(there.error());
-            } else if (there->largest.largest() < at->largest.largest()) {
-                x = std::move(next);
-                at = std::move(there);
-                moved = true;
-            }
+    while (now.at.largest.largest() > tolerance) {
+        const std::expected<void, std::string> moved =
+            iterations < newton_limit ? newton_move(equations, now)
+                                      : std::unexpected(std::string("the limit is reached"));
+        if (!moved) {
+            const Residuals& left = now.at.largest;
+            return std::unexpected(std::format(
+                "no steady state found after {} Newton steps, {}; residuals: mass {:.3e}, energy "
+                "{:.3e}, momentum {:.3e}",
+                iterations, moved.error(), left.mass, left.energy, left.momentum));
         }
         ++iterations;
-        if (!moved || iterations == newton_limit) {
-            return std::unexpected(std::format(
-                "no steady state found after {} Newton steps, residuals: mass {:.3e}, energy "
-                "{:.3e}, momentum {:.3e}{}{}",
-                iterations, at->largest.mass, at->largest.energy, at->largest.momentum,
-                moved ? "" : "; ", moved ? "" : refused));
-        }
     }
-
-    SteadyLoop loop{.cells = std::vector<std::vector<LoopCellState>>(network.components.size()),
-                    .connection_flow_kg_per_s = {},
-                    .relative_speed = x->relative_speed,
-                    .secondary_temperature_k = x->secondary_temperature,
-                    .heat_load_w = at->heat_load,
-                    .pump_power_w = at->pump_power,
-                    .iterations = iterations,
-                    .mass_residual = at->largest.mass,
-                    .energy_residual = at->largest.energy,
-                    .momentum_residual = at->largest.momentum};
-    for (std::size_t cell = 0; cell < mesh->cells.size(); ++cell) {
-        if (cell != mesh->boundary) {
-            loop.cells[mesh->cells[cell].component].push_back(
-                LoopCellState{.enthalpy_j_per_kg = x->enthalpy[cell],
-                              .temperature_k = at->water[cell].temperature_k,
-                              .density_kg_per_m3 = at->water[cell].density,
-                              .pressure_pa = x->pressure[cell]});
-        }
-    }
-    x->flow.resize(network.connections.size());
-    loop.connection_flow_kg_per_s = std::move(x->flow);
-    return loop;
+    return result_of(network, *mesh, now, iterations);
 }
 
 } // namespace nts::plant
