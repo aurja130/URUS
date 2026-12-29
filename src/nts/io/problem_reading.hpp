@@ -389,6 +389,11 @@ struct ScheduleBanks {
 void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
                          bool& moving);
 
+// The setting power_control (§8.1): whether boron holds the power. `held` keeps its value without
+// the setting.
+void read_power_control(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        bool& held);
+
 // Check 17 (§8.1, §10 items 17 and 18), in problem_transient.cpp: the transient group of the
 // settings document, or nullopt when it is absent or unusable (diagnosed). A feedback 1 is
 // rejected at /settings/transient. With effective delayed
@@ -405,7 +410,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 // rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
 // bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             const ScheduleBanks& banks,
+                             bool power_held, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when

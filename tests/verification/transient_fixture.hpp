@@ -221,7 +221,8 @@ inline Problem moving_core(double fraction_scale = 1.0) {
     options_of(problem).step_size_s = {0.05, 0.25};
     problem.input.control_signals.schedules = KnobSchedules{
         .rod_banks = {KnobTable{.time_s = {0.0, 1.0}, .value = {45.0, 55.0}}},
-        .boron_change_ppm = KnobTable{.time_s = {0.0, 0.7, 0.7}, .value = {0.0, 0.0, 60.0}}};
+        .boron_change_ppm = KnobTable{.time_s = {0.0, 0.7, 0.7}, .value = {0.0, 0.0, 60.0}},
+        .power_fraction = std::nullopt};
     return problem;
 }
 

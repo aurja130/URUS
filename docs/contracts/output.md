@@ -202,7 +202,9 @@ eigenvalue deviation on standard output after the eigenvalue.
 `/transient/`, present exactly when the settings hold the group `transient` (problem input contract §8.1) and the steady state
 converged. Everything else in this file describes that steady state, time 0. S is the number of accepted time steps; entry 0 of a history is
 the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump. The groups `reactivity` and
-`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged.
+`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged, and not with the power held by boron.
+With the power held (problem input contract §8.1) every level is a steady solve: `residual`, `linear_iterations`, `nodal_updates` and `coupled_passes` are those of its eigenvalue solve, `pass_power_change` is δ_L∞ of its
+last outer iteration, `pass_state_change` as below; the heats are those of the level, and the stored energies and `energy_defect` are 0. Levels at power 0 count as `source_level_steps`; `failure` says why a level was not accepted.
 
 | Dataset | Type and shape | Units | Value |
 |---|---|---|---|
@@ -214,7 +216,8 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step, over all its passes |
 | `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7), over all its passes; 0 with `finite_difference` |
 | `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
-| `history/boron_change` | float64 `[S+1]` | `ppm` | the boron knob, against the steady state |
+| `history/axial_offset` | float64 `[S+1]` | `1` | fission power of the upper half less that of the lower over their sum; the halves of the height between the lowest and the highest node with fission, a node across the middle shared by length |
+| `history/boron_change` | float64 `[S+1]` | `ppm` | the boron against the steady state: the knob, or with the power held the critical one found |
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
 | `history/reactivity/total` | float64 `[S+1]` | `1` | ρ of TM Eq. (9.2), weighted with the steady state's adjoint flux |
 | `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
@@ -443,3 +446,4 @@ removed member) needs a new format version.
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): the histories and fields of a transient with `feedback` 1 (§5c); in `run_record/transient_convergence/` `decay_heat` (0 or 1, whether it was on), `rejected_steps`, `smallest_step`, and `failure`, the message of the sub-solve that ended the transient, present only then. |
 | 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |

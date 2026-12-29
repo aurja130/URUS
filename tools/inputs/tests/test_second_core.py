@@ -590,6 +590,7 @@ def test_transient_feedback_keeps_the_coupled_case(tmp_path: Path) -> None:
     "options",
     [
         ("--boron-schedule", "0:0"),
+        ("--power-schedule", "0:1"),
         ("--transient", "1", "0.1", "--bank-schedule", "D=0:200"),
         ("--transient", "1", "0.1", "--boron-schedule", "0:0:0"),
         ("--transient-feedback",),

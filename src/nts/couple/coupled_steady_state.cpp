@@ -59,7 +59,10 @@ CoupledPassRecord pass_record(std::span<const NodeState> before, std::span<const
 
 // TM §10.2: the poison densities at the start, zero with equilibrium, the input densities with
 // input (held with no update), none without poisons.
-std::optional<PoisonDensities> starting_poisons(const Problem& problem) {
+std::optional<PoisonDensities> starting_poisons(const Problem& problem, const PoisonStep* step) {
+    if (step != nullptr) {
+        return step->start;
+    }
     switch (problem.input.xenon_samarium) {
     case PoisonOption::equilibrium:
         return zero_poison_densities(problem.input.reactor.node_count());
@@ -77,7 +80,7 @@ std::optional<PoisonDensities> starting_poisons(const Problem& problem) {
 PoisonUpdateRecord scaled_poison_update(const Problem& problem,
                                         std::span<const NodeCrossSections> cross_sections,
                                         std::span<const double> flux, double scale, bool applied,
-                                        PoisonDensities& poisons) {
+                                        const PoisonStep* step, PoisonDensities& poisons) {
     NTS_ASSERT(problem.library.decay_chains.has_value(),
                "the equilibrium poison update needs the library's decay chains");
     std::vector<double> absolute_flux(flux.size());
@@ -85,12 +88,12 @@ PoisonUpdateRecord scaled_poison_update(const Problem& problem,
         absolute_flux[i] = scale * flux[i];
     }
     if (applied) {
-        return equilibrium_poison_update(cross_sections, absolute_flux,
-                                         *problem.library.decay_chains, poisons);
+        return poison_update(cross_sections, absolute_flux, *problem.library.decay_chains, step,
+                             poisons);
     }
     PoisonDensities discarded = poisons;
-    return equilibrium_poison_update(cross_sections, absolute_flux, *problem.library.decay_chains,
-                                     discarded);
+    return poison_update(cross_sections, absolute_flux, *problem.library.decay_chains, step,
+                         discarded);
 }
 
 // Sets the boron of every state in `states` to `boron_ppm`, in place.
@@ -184,7 +187,7 @@ Diagnostics check_reflector_fission(const Problem& problem, const CoreLayout& la
 
 std::expected<CoupledSteadyState, ThermalHydraulicFailure>
 solve_coupled_steady_state(const Problem& problem, CoupledStart start,
-                           const Parallelism& parallelism) {
+                           const Parallelism& parallelism, const PoisonStep* step) {
     const ReactorDescription& reactor = problem.input.reactor;
     const SolverOptions& options = problem.input.solver_options;
     const CouplingOptions& coupling_options = problem.input.coupling_options;
@@ -196,8 +199,9 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     std::vector<double> node_power_w = std::move(start.node_power_w);
     ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
     CrossSectionField cross_sections = std::move(start.cross_sections);
-    const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
-    std::optional<PoisonDensities> poisons = starting_poisons(problem);
+    const bool poison_updates =
+        step != nullptr || problem.input.xenon_samarium == PoisonOption::equilibrium;
+    std::optional<PoisonDensities> poisons = starting_poisons(problem, step);
     const NodalMesh mesh(reactor);
     // The solve nodes: the expanded cross sections (§3), kept in `expanded` and refreshed with
     // `cross_sections`.
@@ -274,13 +278,13 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         // it is evaluated on a copy, recorded and not applied, so that the densities stay those of
         // the final cross sections (output contract §5).
         std::optional<PoisonUpdateRecord> poison_record;
-        if (equilibrium) {
+        if (poison_updates) {
             // §3: the poison update works per coarse node, on the flux averaged over its solve
             // nodes.
             const std::vector<double> coarse_flux = mesh.average_flux(flux);
             poison_record =
                 scaled_poison_update(problem, cross_sections.nodes, coarse_flux, powers.scale,
-                                     /*applied=*/!range_end_stop, *poisons);
+                                     /*applied=*/!range_end_stop, step, *poisons);
             update.poison_update = poison_record;
         }
         if (range_end_stop) {

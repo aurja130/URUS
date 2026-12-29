@@ -802,6 +802,36 @@ TEST_F(SecondCoreEndToEnd, CoupledTransientFollowsARodWithdrawalAtPower) {
     }
 }
 
+// The power held by boron over ten hours at half power.
+TEST_F(SecondCoreEndToEnd, PowerHeldByBoronFollowsItsSchedule) {
+    const RunResult run =
+        solve("second_core", "power_held",
+              "--critical-boron --xenon-samarium equilibrium --transient 36000 3600 "
+              "--transient-feedback --power-schedule 0:1,0:0.5");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    EXPECT_NE(run.out.find("transient converged = true, steps = 10"), std::string::npos) << run.out;
+    const H5::H5File file((root_ / "power_held.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group history = root.openGroup("transient").openGroup("history");
+    const std::vector<double> power = doubles(history, "power");
+    EXPECT_NEAR(power.front(), thermal_power_w, 1e-9 * thermal_power_w);
+    EXPECT_NEAR(power.back(), 0.5 * thermal_power_w, 1e-9 * thermal_power_w);
+    EXPECT_EQ(doubles(history, "boron_change").front(), 0.0);
+    EXPECT_NE(doubles(history, "boron_change").back(), 0.0);
+    EXPECT_GT(doubles(history, "xenon_density")[3], doubles(history, "xenon_density").front());
+    EXPECT_LT(std::abs(doubles(history, "axial_offset").front()), 1.0);
+    EXPECT_FALSE(history.nameExists("reactivity"));
+    const H5::Group record = root.openGroup("run_record");
+    const H5::Group convergence = record.openGroup("transient_convergence");
+    EXPECT_EQ(scalar_int(convergence, "decay_heat"), 0);
+    EXPECT_GT(scalar_double(convergence, "largest_coupling_correction_ratio"), 0.0);
+    H5std_string control;
+    const H5::DataSet dataset =
+        record.openGroup("options").openGroup("transient").openDataSet("power_control");
+    dataset.read(control, dataset.getStrType());
+    EXPECT_EQ(control, "boron");
+}
+
 TEST_F(SecondCoreEndToEnd, TransientWithFiniteDifferencesMakesNoNodalUpdates) {
     const RunResult run = solve("second_core", "transient_fd",
                                 "--kernel finite_difference --transient 1 0.1 "

@@ -1491,6 +1491,7 @@ def _transient_options() -> pi.TransientOptions:
         step_halving_limit=0,
         step_easy_count=2,
         xenon_samarium=pi.PoisonMotion.TRANSIENT,
+        power_control=pi.PowerControl.NONE,
     )
 
 
@@ -1544,6 +1545,7 @@ TRANSIENT_OPTION_CASES: list[tuple[str, object]] = [
 SCHEDULE_CASES: list[pi.Schedules] = [
     pi.Schedules(rod_banks={0: pi.KnobTable(time=(0.0, 3.0), value=(200.0, 150.0))}),
     pi.Schedules(boron_change=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -50.0))),
+    pi.Schedules(power_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.5))),
     _schedules(),
 ]
 

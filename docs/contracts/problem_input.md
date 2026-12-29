@@ -279,7 +279,7 @@ depends on the setting `feedback` (§8):
 | Dataset | Symbol (TM §2) | Shape | Units | Rule | `feedback` 0 | `feedback` 1 |
 |---|---|---|---|---|---|---|
 | `thermal_power` | P_th (TM §3.3) | scalar | `W` | finite, > 0 | required | required |
-| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1 or `critical_boron_search` 1 | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
+| `boron` | C_B | scalar or `[nz][ny][nx]`; scalar with `feedback` 1, `critical_boron_search` 1 or the power held by boron (§8.1) | `ppm` | finite, ≥ 0 | required | required: the inlet boron |
 | `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
 | `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
 | `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
@@ -448,6 +448,7 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
 | `nodal_update_tolerance` | the largest relative change of a node's power from one nodal update of a step to the next | float64 | 0 < ε < 1 | 1e-5 | milestone 3 plan §2.1 |
 | `nodal_update_limit` | nodal updates of one step | integer | ≥ 1 | 50 | [OURS] |
 | `delayed_fractions` | — | string | `effective` or `physical` | `effective` | the Captain, 2026-12-27 (TM §9.3) |
+| `power_control` | what holds the power (TM §18.7): `boron`, the power follows the schedule `power` (§9) and every level finds its critical boron, a sequence of steady states with xenon in time; `none`, the core is free | string | `boron` needs moving xenon | `boron` with moving xenon, else `none` | the Captain, 2026-12-29 |
 
 - **Time levels.** Every `step_end_time`, `field_time` and schedule time (§9) up to the end is a time level. Between two such
   neighbours the steps are equal, as few as `step_size` allows.
@@ -461,6 +462,8 @@ time 0 the engine advances the core in time (TM §11). It holds, times in s and,
   change after `nodal_update_limit` updates is not accepted. With `finite_difference` these settings have no effect.
 - **Xenon and samarium** follow the setting `xenon_samarium` of this group (string): `frozen` (default) keeps the densities of the steady state, `transient` moves them in time (TM §10.3) and
   needs `xenon_samarium` `equilibrium` or `input` in §8. Every step is then iterated as with feedback, also with `feedback` 0, and the change of N_Xe takes part in `coupled_tolerance`.
+- **Power held by boron** (`power_control` `boron`). Every level is a steady solve: §7 and §8 with their tolerances and limits hold (`field_tolerance`, `outer_iteration_limit`, `boron_tolerance` and so on), and of this group the times, `theta`,
+  `field_time` and `xenon_samarium`. The other members are checked but have no effect. `decay_heat` is 0 by default, and 1 is rejected, as is `step_control` 1.
 - **Feedback.** With `feedback` 1 every step is iterated between neutronics and thermal hydraulics (TM §18.3), from the coupled steady state. Core flow, inlet
   temperature and system pressure stay those of §7. These settings act with `feedback` 1 only, the first two also with moving xenon, and are checked whatever its value:
 
@@ -495,6 +498,8 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `position` | float64 `[n]` | `1` | steps, the bounds of `rod_bank_position`; the first equals `rod_bank_position[b]` |
 | `schedules/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
+| `schedules/power` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with `power_control` `boron`, which in turn rejects `schedules/boron` |
+|  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the thermal power over that of the steady state; the first is 1 |
 
 `<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
@@ -553,9 +558,9 @@ not listed. The rules checked, in this order, all of them on every run:
     sets, naming the node position, the axis, the side, the end point and, for a rodded
     composition, the input composition. Skipped when the library, the map or that field is
     unusable; the rodded compositions are skipped when the rod banks or their positions are;
-    `boron` is skipped when `critical_boron_search` is 1 (item 14 checks it).
-14. Critical boron search (§7), when `critical_boron_search` is 1: at
-    `/settings/critical_boron_search` no `boron` axis among
+    `boron` is skipped when `critical_boron_search` is 1 or boron holds the power (item 14 checks it).
+14. Critical boron search (§7), when `critical_boron_search` is 1 or a transient holds its power by boron (§8.1; then at
+    `/settings/transient/power_control`, and `boron` is a scalar): at `/settings/critical_boron_search` no `boron` axis among
     the sets the input compositions bind, or C_lo > C_hi, naming both; at
     `/operating_state/boron` a start outside [C_lo, C_hi], naming the side and the end. Skipped
     when the library or an input composition does not resolve; the start is checked only when
@@ -575,7 +580,7 @@ not listed. The rules checked, in this order, all of them on every run:
     library or an input composition does not resolve, or the map is unusable.
 
 17. Transient (§8.1): the members of the group, `step_size` of another length than `step_end_time`; at `/settings/transient/decay_heat`,
-    1 without the library's data; at `/settings/transient/delayed_fractions`, with `effective`, each
+    1 without the library's data; 1 for it or `step_control` with the power held; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
@@ -640,3 +645,4 @@ changes and of the problem input.
 | 2026-12-27 | Changed before 3.2 was delivered: `nodal_updates_per_step` (default 1) is replaced by `nodal_update_tolerance` and `nodal_update_limit` (§8.1). A fixed number leaves the corrections behind the flux: with one update a boron jump in a small core left the power up to 2.2 % off. No delivered engine read the old name. `step_iteration_limit` counts for each solve of a step; without nodal updates a step has one, as before. |
 | 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): a transient with `feedback` 1, no longer rejected; `coupled_tolerance`, `coupled_pass_limit`, `coupling_sequence`, `decay_heat`, `step_control`, `step_power_change_limit`, `step_halving_limit`, `step_easy_count` (§8.1). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): `transient/xenon_samarium`, `iodine_density` and `promethium_density`; `theta` per interval. **Changed rules** for earlier inputs: with `feedback` 1 the heat follows θ in every step with θ ≠ 1/2, those after a jump included (was: the mean of both ends); a step with θ = 1 takes the fission source linear (was: parabolic in equal steps); with `feedback` 1 the passes are searched differently, which moves results within `coupled_tolerance`. |
+| 2026-12-29 | Format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `transient/power_control` and `schedules/power`. A transient with moving xenon now holds its power by default. |

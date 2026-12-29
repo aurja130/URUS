@@ -181,6 +181,7 @@ struct KnobSchedules {
     // value is the bank's rod_bank_position.
     std::vector<std::optional<KnobTable>> rod_banks;
     std::optional<KnobTable> boron_change_ppm; // against the steady state; the first value is 0
+    std::optional<KnobTable> power_fraction;   // of the steady state's; the first value is 1
 };
 
 struct ControlSignals {
@@ -287,6 +288,8 @@ struct TransientOptions {
     std::int64_t step_halving_limit = 10; // 0 to 30
     std::int64_t step_easy_count = 3;     // steps before a doubling
     bool moving_poisons = false;          // `xenon_samarium` transient (TM §10.3), else frozen
+    bool power_held = false; // `power_control` boron (TM §18.7); the reader's default is on with
+                             // moving poisons
 };
 
 // The poison option (§8, TM §10.5): no xenon and samarium, equilibrium (TM Eq. (10.3)) at every

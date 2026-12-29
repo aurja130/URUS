@@ -32,6 +32,9 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
     if (schedules.boron_change_ppm) {
         visit(*schedules.boron_change_ppm);
     }
+    if (schedules.power_fraction) {
+        visit(*schedules.power_fraction);
+    }
 }
 
 // Whether `table` has two different values at `time_s`, one of its times.

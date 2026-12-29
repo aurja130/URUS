@@ -35,16 +35,17 @@ void set_boron(std::span<NodeState> states, double boron_ppm) {
     }
 }
 
-// The equilibrium poison update at a nodal-update point (TM §10.2). The flux is scaled to the
-// thermal power with the cross sections of the update (TM Eq. (3.10)) to give the absolute flux.
-// Not `applied` (at a range-end stop), it runs on a copy and leaves `poisons` as they are; its
-// record is returned either way.
-PoisonUpdateRecord equilibrium_update(const NodalMesh& mesh, const DecayChains& chains,
-                                      std::span<const NodeCrossSections> solve_nodes,
-                                      std::span<const NodeCrossSections> nodes,
-                                      std::span<const double> solve_flux, double thermal_power_w,
-                                      const Parallelism& parallelism, bool applied,
-                                      PoisonDensities& poisons) {
+// The poison update at a nodal-update point (TM §10.2; with `step`, TM §18.7). The flux is scaled
+// to the thermal power with the cross sections of the update (TM Eq. (3.10)) to give the absolute
+// flux. Not `applied` (at a range-end stop), it runs on a copy and leaves `poisons` as they are;
+// its record is returned either way.
+PoisonUpdateRecord poison_update_at_power(const NodalMesh& mesh, const DecayChains& chains,
+                                          std::span<const NodeCrossSections> solve_nodes,
+                                          std::span<const NodeCrossSections> nodes,
+                                          std::span<const double> solve_flux,
+                                          double thermal_power_w, const Parallelism& parallelism,
+                                          bool applied, const PoisonStep* step,
+                                          PoisonDensities& poisons) {
     const double scale =
         node_powers(mesh.solve(), solve_nodes, solve_flux, thermal_power_w, parallelism).scale;
     // §3: the poison update works per coarse node, on the flux averaged over its solve nodes.
@@ -53,10 +54,10 @@ PoisonUpdateRecord equilibrium_update(const NodalMesh& mesh, const DecayChains& 
         value *= scale;
     }
     if (applied) {
-        return equilibrium_poison_update(nodes, absolute_flux, chains, poisons);
+        return poison_update(nodes, absolute_flux, chains, step, poisons);
     }
     PoisonDensities discarded = poisons;
-    return equilibrium_poison_update(nodes, absolute_flux, chains, discarded);
+    return poison_update(nodes, absolute_flux, chains, step, discarded);
 }
 
 // The cross sections at the current neighbour states and densities (TM §7.4 steps 3 and 4): the
@@ -78,21 +79,40 @@ struct RangeEndStop {
     BoronStepRecord boron_step;
 };
 
+// The densities a solve starts with: those at the start of `step` when it is given, zero with
+// `equilibrium` and the input densities, held without an update, with `input` (TM §10.5).
+std::optional<PoisonDensities> starting_poisons(const Problem& problem, const PoisonStep* step) {
+    if (step != nullptr) {
+        return step->start;
+    }
+    switch (problem.input.xenon_samarium) {
+    case PoisonOption::equilibrium:
+        return zero_poison_densities(problem.input.reactor.node_count());
+    case PoisonOption::input:
+        return input_poison_densities(problem.input.operating_state);
+    case PoisonOption::none:
+        break;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
-StatedSteadyState solve_stated_with_updates(const Problem& problem,
-                                            const Parallelism& parallelism) {
+StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parallelism& parallelism,
+                                            const PoisonStep* step) {
     const ReactorDescription& reactor = problem.input.reactor;
     const SolverOptions& options = problem.input.solver_options;
     const OperatingState& operating = problem.input.operating_state;
     const double thermal_power_w = operating.thermal_power_w;
     const std::vector<NodeState>& stated = operating.node_states;
-    const bool equilibrium = problem.input.xenon_samarium == PoisonOption::equilibrium;
+    const bool poison_updates =
+        step != nullptr || problem.input.xenon_samarium == PoisonOption::equilibrium;
     NTS_ASSERT(stated.size() == reactor.node_count(), "one node state is needed per node");
-    NTS_ASSERT(problem.input.critical_boron.search || equilibrium || options.neighbour_correction,
+    NTS_ASSERT(problem.input.critical_boron.search || poison_updates ||
+                   options.neighbour_correction,
                "the stated solve with updates needs something to update");
-    NTS_ASSERT(!equilibrium || problem.library.decay_chains.has_value(),
-               "the equilibrium poison update needs the decay chains");
+    NTS_ASSERT(!poison_updates || problem.library.decay_chains.has_value(),
+               "the poison update needs the decay chains");
 
     std::optional<CriticalBoronSearch> search;
     if (problem.input.critical_boron.search) {
@@ -103,14 +123,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
                        stated.front().boron_ppm);
     }
 
-    // The densities start at zero with equilibrium and are the input densities with input (TM
-    // §10.5); the input densities are held, with no update.
-    std::optional<PoisonDensities> poisons;
-    if (equilibrium) {
-        poisons = zero_poison_densities(reactor.node_count());
-    } else if (problem.input.xenon_samarium == PoisonOption::input) {
-        poisons = input_poison_densities(operating);
-    }
+    std::optional<PoisonDensities> poisons = starting_poisons(problem, step);
 
     std::vector<NodeState> node_states = stated;
     if (search.has_value()) {
@@ -165,10 +178,10 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem,
         // At a range-end stop the poison update is recorded and not applied, so that the
         // densities stay those of the final cross sections (output contract §5).
         std::optional<PoisonUpdateRecord> poison_record;
-        if (equilibrium) {
-            poison_record = equilibrium_update(mesh, *problem.library.decay_chains, solve_nodes,
-                                               cross_sections.nodes, flux, thermal_power_w,
-                                               parallelism, /*applied=*/!range_end_stop, *poisons);
+        if (poison_updates) {
+            poison_record = poison_update_at_power(
+                mesh, *problem.library.decay_chains, solve_nodes, cross_sections.nodes, flux,
+                thermal_power_w, parallelism, /*applied=*/!range_end_stop, step, *poisons);
             update.poison_update = poison_record;
         }
         if (range_end_stop) {

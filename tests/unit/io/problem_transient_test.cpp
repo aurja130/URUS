@@ -280,6 +280,82 @@ TEST_F(TransientTest, MovingPoisonsNeedDensitiesToStartFrom) {
     EXPECT_TRUE(has_location(rejected(), "/operating_state/iodine_density"));
 }
 
+TEST_F(TransientTest, ThePowerIsHeldByDefaultWithMovingXenonOnly) {
+    const auto power_schedule = [this](const std::vector<double>& times,
+                                       const std::vector<double>& fraction) {
+        FixtureGroup& power = control_signals().groups["schedules"].groups["power"];
+        power.datasets["time"] = float64_array(times, {times.size()}, "s");
+        power.datasets["fraction"] = float64_array(fraction, {fraction.size()}, "1");
+    };
+    transient({10.0}, {0.1});
+    const auto held = [this] {
+        const Problem loaded = accepted();
+        return loaded.input.transient.has_value() && loaded.input.transient->power_held;
+    };
+    EXPECT_FALSE(held());
+    set("power_control", string_scalar("boron"));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/power_control"));
+
+    settings().datasets["xenon_samarium"] = string_scalar("equilibrium");
+    set("xenon_samarium", string_scalar("transient"));
+    EXPECT_TRUE(held());
+    set("power_control", string_scalar("none"));
+    EXPECT_FALSE(held());
+
+    // Each of the two knobs belongs to one of the two kinds.
+    power_schedule({0.0, 4.0}, {1.0, 0.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power"));
+    set("power_control", string_scalar("boron"));
+    const Problem loaded = accepted();
+    const std::optional<KnobTable>& power = loaded.input.control_signals.schedules.power_fraction;
+    if (!power) {
+        FAIL() << "the power schedule was not read";
+    }
+    EXPECT_EQ(power->value, (std::vector<double>{1.0, 0.0}));
+    boron_schedule({0.0, 4.0}, {0.0, -50.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/boron"));
+    control_signals().groups["schedules"].groups.erase("boron");
+    power_schedule({0.0, 4.0}, {0.9, 1.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
+    power_schedule({0.0, 4.0}, {1.0, -0.1});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
+
+    // Another error of the transient says nothing false about the schedule.
+    power_schedule({0.0, 4.0}, {1.0, 0.0});
+    set("theta", setting(0.4));
+    EXPECT_FALSE(has_location(rejected(), "/control_signals/schedules/power"));
+}
+
+// What the search for the critical boron needs is checked before the solve.
+TEST_F(TransientTest, APowerHeldByBoronNeedsWhatTheSearchNeeds) {
+    transient({10.0}, {0.1});
+    settings().datasets["xenon_samarium"] = string_scalar("equilibrium");
+    set("xenon_samarium", string_scalar("transient"));
+    set("step_control", integer_scalar(1));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/step_control"));
+    set("step_control", integer_scalar(0));
+    const Problem loaded = accepted();
+    ASSERT_TRUE(loaded.input.transient.has_value());
+    EXPECT_FALSE(loaded.input.transient.has_value() && loaded.input.transient->decay_heat);
+    set("decay_heat", integer_scalar(1));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/decay_heat"));
+    set("decay_heat", integer_scalar(0));
+
+    const FixtureDataset boron = operating_state().datasets["boron"];
+    operating_state().datasets["boron"] = float64_scalar(1.0e5, "ppm");
+    settings().datasets["allow_table_clamps"] = integer_scalar(1);
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/boron"));
+    set("power_control", string_scalar("none"));
+    static_cast<void>(accepted());
+    set("power_control", string_scalar("boron"));
+    const std::size_t nodes =
+        loaded.input.reactor.nx() * loaded.input.reactor.ny() * loaded.input.reactor.nz();
+    operating_state().datasets["boron"] = float64_array(
+        std::vector<double>(nodes, 1.0),
+        {loaded.input.reactor.nz(), loaded.input.reactor.ny(), loaded.input.reactor.nx()}, "ppm");
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/boron"));
+}
+
 TEST_F(TransientTest, TheDelayedFractionRatioIsTheMeanOverTheValidStates) {
     library() = nts::test::make_valid_v2_fixture(3);
     nts::test::FixtureSet& tables = library().sets[0];

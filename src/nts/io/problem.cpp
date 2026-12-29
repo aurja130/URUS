@@ -1817,6 +1817,24 @@ bool asks_moving_poisons(const Document& settings) {
     return moving;
 }
 
+// Whether the settings hold a transient whose power is held by boron (§8.1), which searches for it
+// at every time level; its own reader reports what is wrong with it.
+bool asks_held_power(const Document& settings) {
+    if (!settings.root || !settings.root->nameExists("transient")) {
+        return false;
+    }
+    Reporter silent("");
+    const std::optional<H5::Group> group =
+        open_group(silent, *settings.root, settings.root_path, "transient");
+    if (!group) {
+        return false;
+    }
+    bool held = false;
+    read_moving_poisons(silent, *group, "", held);
+    read_power_control(silent, *group, "", held);
+    return held;
+}
+
 // Check 10 (§7): the operating state document. Its `source` and its thermal power are read here.
 // With feedback 0 the node-state fields are returned in node order, each nullopt when it is
 // unusable; the node states are filled when all four are usable. With feedback 1 the core
@@ -2126,11 +2144,12 @@ void check_library_albedo(Reporter& reporter, const Document& document, bool map
     }
 }
 
-// Check 14 (§7, §10 item 14), when the critical boron search is on: the search range (§7) needs a
+// Check 14 (§7, §10 item 14), when the critical boron search is on, or a transient holds its power
+// by boron; `setting` is the one that asks for the search: the search range (§7) needs a
 // boron axis among the composition sets the input compositions bind, and C_lo <= C_hi; a scalar
 // start boron lies within it. Nothing is checked when the library or an input composition does not
 // resolve; the start is checked only when the boron is usable.
-void check_critical_boron_search(Reporter& settings_reporter, const Document& settings,
+void check_critical_boron_search(Reporter& settings_reporter, const std::string& setting,
                                  Reporter& state_reporter, const Document& state,
                                  std::optional<double> start_boron,
                                  const std::optional<NodalLibrary>& library,
@@ -2139,9 +2158,8 @@ void check_critical_boron_search(Reporter& settings_reporter, const Document& se
         return;
     }
     const std::optional<std::array<double, 2>> range = boron_search_range(*library, *compositions);
-    const std::string range_location = child_location(settings.root_path, "critical_boron_search");
     if (!range) {
-        settings_reporter.add(range_location,
+        settings_reporter.add(setting,
                               "no boron axis among the composition sets the input compositions "
                               "bind; the critical boron search needs one");
         return;
@@ -2149,7 +2167,7 @@ void check_critical_boron_search(Reporter& settings_reporter, const Document& se
     const auto [lower, upper] = *range;
     if (lower > upper) {
         settings_reporter.add(
-            range_location,
+            setting,
             std::format("C_lo {} {} is above C_hi {} {}: the boron axes of the composition sets "
                         "leave no range",
                         lower, unit_ppm, upper, unit_ppm));
@@ -2525,9 +2543,11 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         // Check 11 (§7): the operating state document.
         Reporter state_reporter(operating.file.string());
         std::optional<double> start_boron;
+        const bool power_held = asks_held_power(settings);
+        const bool boron_searched = input.critical_boron.search || power_held;
         const NodeValues node_values = read_operating_state(
             state_reporter, operating, geometry, input.reactor, input.coupling_options.feedback,
-            input.critical_boron.search, input.xenon_samarium, asks_moving_poisons(settings),
+            boron_searched, input.xenon_samarium, asks_moving_poisons(settings),
             input.operating_state, start_boron);
         reporter.append(state_reporter.take());
 
@@ -2554,7 +2574,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         }
         Reporter coverage_reporter(operating.file.string());
         check_library_coverage(coverage_reporter, operating, node_values, input.allow_table_clamps,
-                               input.critical_boron.search, library, bound, input.reactor, rods);
+                               boron_searched, library, bound, input.reactor, rods);
         reporter.append(coverage_reporter.take());
 
         // Check 14 (§7, §10 item 14): the critical boron search, reported in the settings and the
@@ -2562,8 +2582,11 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         std::optional<std::vector<BoundComposition>> compositions = resolved_compositions(bound);
         Reporter range_reporter(settings.file.string());
         Reporter start_reporter(operating.file.string());
-        if (input.critical_boron.search) {
-            check_critical_boron_search(range_reporter, settings, start_reporter, operating,
+        if (boron_searched) {
+            const std::string setting = child_location(
+                settings.root_path,
+                input.critical_boron.search ? "critical_boron_search" : "transient/power_control");
+            check_critical_boron_search(range_reporter, setting, start_reporter, operating,
                                         start_boron, library, compositions);
         }
         reporter.append(range_reporter.take());
@@ -2598,7 +2621,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         Reporter schedule_reporter(control_file.string());
         const bool transient_present = settings.root && settings.root->nameExists("transient");
         input.control_signals.schedules =
-            read_schedules(schedule_reporter, control_signals, transient_present,
+            read_schedules(schedule_reporter, control_signals, transient_present, power_held,
                            schedule_banks(rod_banks_present, rod_reading), bank_positions);
         if (geometry.widths && geometry.map) {
             check_boron_schedule(schedule_reporter, control_signals, input, library, compositions);

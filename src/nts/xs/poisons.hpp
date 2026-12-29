@@ -84,6 +84,23 @@ poison_rates(std::span<const NodeCrossSections> cross_sections,
                                               std::span<const PoisonRates> after, double theta,
                                               double step_s, const DecayChains& decay_chains);
 
+// A time step of the poisons inside a steady solve (TM §18.7): from the densities and rates at its
+// start.
+struct PoisonStep {
+    PoisonDensities start;
+    std::vector<PoisonRates> rates_start;
+    double theta = 1.0;
+    double step_s = 0.0;
+};
+
+// The poison update of a steady solve: with `step` the densities after it with the rates of
+// `absolute_flux` at its end, else the equilibrium of equilibrium_poison_update. A node with
+// fission whose flux entries are not both positive and finite keeps its densities and is counted.
+[[nodiscard]] PoisonUpdateRecord poison_update(std::span<const NodeCrossSections> cross_sections,
+                                               std::span<const double> absolute_flux,
+                                               const DecayChains& decay_chains,
+                                               const PoisonStep* step, PoisonDensities& densities);
+
 // TM Eq. (10.9), in place: Σ_ag ← Σ_ag + σ^Xe_ag N_Xe + σ^Sm_ag N_Sm, summed left to right, then
 // the removal formed again from the new Σ_a as the cross-section model forms it (Σ_r1 = Σ_a1 +
 // Σ_12, Σ_r2 = Σ_a2; TM §7.4 step 3). Call once on poison-free cross sections.

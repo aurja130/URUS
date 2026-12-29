@@ -26,7 +26,7 @@
 namespace nts::problem_detail {
 namespace {
 
-constexpr std::array<std::string_view, 22> transient_members{"step_end_time",
+constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_size",
                                                              "field_time",
                                                              "theta",
@@ -47,10 +47,12 @@ constexpr std::array<std::string_view, 22> transient_members{"step_end_time",
                                                              "step_power_change_limit",
                                                              "step_halving_limit",
                                                              "step_easy_count",
-                                                             "xenon_samarium"};
-constexpr std::array<std::string_view, 2> schedules_members{"rod_banks", "boron"};
+                                                             "xenon_samarium",
+                                                             "power_control"};
+constexpr std::array<std::string_view, 3> schedules_members{"rod_banks", "boron", "power"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
+constexpr std::array<std::string_view, 2> power_schedule_members{"time", "fraction"};
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
                                                                    DelayedFractions::physical};
 constexpr std::array<CouplingSequence, 2> coupling_sequence_choices{CouplingSequence::converged,
@@ -434,6 +436,10 @@ std::string_view poison_motion_name(bool moving) {
     return moving ? "transient" : "frozen";
 }
 
+std::string_view power_control_name(bool held) {
+    return held ? "boron" : "none";
+}
+
 // θ (§8.1): one for all steps, or one per interval.
 bool read_theta(Reporter& reporter, const H5::Group& group, const std::string& path,
                 TransientOptions& options) {
@@ -507,7 +513,8 @@ bool read_decay_heat(Reporter& reporter, const H5::Group& group, const std::stri
         return true;
     }
     if (!given) {
-        options.decay_heat = input.coupling_options.feedback && library->decay_heat &&
+        options.decay_heat = input.coupling_options.feedback && !options.power_held &&
+                             library->decay_heat &&
                              set_without_decay_heat(input, *library, *compositions) == nullptr;
         return true;
     }
@@ -574,6 +581,40 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
     ok = check_changes(reporter, child_location(boron_path, "change"), *change) && ok;
     if (ok) {
         boron = KnobTable{.time_s = *times, .value = *change};
+    }
+}
+
+// The power schedule of `schedules` (§9): time and fraction, the first fraction 1.
+void read_power_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
+                         std::optional<KnobTable>& power) {
+    if (!schedules.nameExists("power")) {
+        return;
+    }
+    const std::string power_path = child_location(path, "power");
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, "power");
+    if (!group) {
+        return;
+    }
+    check_members(reporter, *group, power_path, power_schedule_members);
+    const std::optional<std::vector<double>> times =
+        read_series(reporter, *group, power_path, "time", unit_second, std::nullopt);
+    if (!times) {
+        return;
+    }
+    const std::optional<std::vector<double>> fraction = read_series(
+        reporter, *group, power_path, "fraction", "1", std::optional<std::size_t>(times->size()));
+    if (!fraction) {
+        return;
+    }
+    const std::string location = child_location(power_path, "fraction");
+    bool ok = check_schedule_times(reporter, child_location(power_path, "time"), *times);
+    ok = check_elements(reporter, location, *fraction, non_negative_rule) && ok;
+    if (ok && fraction->front() != 1.0) {
+        reporter.add(location, std::format("the first value {} is not 1", fraction->front()));
+        ok = false;
+    }
+    if (ok) {
+        power = KnobTable{.time_s = *times, .value = *fraction};
     }
 }
 
@@ -701,12 +742,43 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
     return axis == set.axes.end() ? nullptr : &*axis;
 }
 
+// What moving poisons and a power held by boron (§8.1) need and exclude.
+bool check_poison_motion(Reporter& reporter, const std::string& path, const ProblemInput& input,
+                         const TransientOptions& options) {
+    bool ok = true;
+    for (const auto& [name, on] : {std::pair{"decay_heat", options.decay_heat},
+                                   std::pair{"step_control", options.step_control}}) {
+        if (options.power_held && on) {
+            reporter.add(child_location(path, name),
+                         "1 is rejected with power_control boron, which has neither");
+            ok = false;
+        }
+    }
+    if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
+        reporter.add(child_location(path, "xenon_samarium"),
+                     "transient needs the setting xenon_samarium equilibrium or input");
+        ok = false;
+    }
+    if (options.power_held && !options.moving_poisons) {
+        reporter.add(child_location(path, "power_control"),
+                     "boron needs the transient's xenon_samarium transient");
+        ok = false;
+    }
+    return ok;
+}
+
 } // namespace
 
 void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
                          bool& moving) {
     read_named_choice(reporter, group, path, "xenon_samarium", std::array{false, true},
                       poison_motion_name, "'frozen' or 'transient'", moving);
+}
+
+void read_power_control(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        bool& held) {
+    read_named_choice(reporter, group, path, "power_control", std::array{false, true},
+                      power_control_name, "'boron' or 'none'", held);
 }
 
 std::optional<TransientOptions>
@@ -757,14 +829,12 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
              ok;
     }
     ok = read_feedback_settings(reporter, *group, path, options) && ok;
+    read_moving_poisons(reporter, *group, path, options.moving_poisons);
+    options.power_held = options.moving_poisons;
+    read_power_control(reporter, *group, path, options.power_held);
     ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
     ok = read_step_control(reporter, *group, path, options) && ok;
-    read_moving_poisons(reporter, *group, path, options.moving_poisons);
-    if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
-        reporter.add(child_location(path, "xenon_samarium"),
-                     "transient needs the setting xenon_samarium equilibrium or input");
-        ok = false;
-    }
+    ok = check_poison_motion(reporter, path, input, options) && ok;
     if (!ok) {
         return std::nullopt;
     }
@@ -772,7 +842,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 }
 
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             const ScheduleBanks& banks,
+                             bool power_held, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions) {
     KnobSchedules schedules;
     if (!control.root || !control.root->nameExists("schedules")) {
@@ -792,6 +862,14 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
     check_members(reporter, *group, path, schedules_members);
     read_rod_schedules(reporter, *group, path, banks, rod_positions, schedules.rod_banks);
     read_boron_schedule(reporter, *group, path, schedules.boron_change_ppm);
+    read_power_schedule(reporter, *group, path, schedules.power_fraction);
+    if (power_held && group->nameExists("boron")) {
+        reporter.add(child_location(path, "boron"),
+                     "rejected with the transient's power_control boron, which finds the boron");
+    }
+    if (!power_held && group->nameExists("power")) {
+        reporter.add(child_location(path, "power"), "needs the transient's power_control boron");
+    }
     return schedules;
 }
 

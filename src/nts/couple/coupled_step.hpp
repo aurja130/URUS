@@ -18,6 +18,9 @@
 
 namespace nts::couple {
 
+// Sets the largest fuel temperatures of the core.
+void set_largest_temperatures(const ThermalHydraulicState& state, kinetics::ThermalLevel& level);
+
 // Fuel rods, channels and decay heat from the coupled steady state `steady`, whose nodes had the
 // fission powers `power_w`. With decay heat on, the energy fractions of a node are those of its
 // composition in the map at its steady state, for the whole transient, and the decay heat starts in

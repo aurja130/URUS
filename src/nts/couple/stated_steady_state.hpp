@@ -45,9 +45,12 @@ struct StatedSteadyState {
 // at the stated boron (uniform by problem input contract §10 items 11 and 14). A range-end stop
 // ends the solve not converged with convergence.boron_range_end_stop set; the stopping point's
 // boron step and poison update are recorded. Bit-for-bit the same for every thread count.
-// Preconditions: load_problem passed with feedback 0, and critical_boron.search or the poison
+// With `step` the poisons are those after a time step (TM §18.7) from step->start, whatever the
+// poison option.
+// Preconditions: load_problem passed with feedback 0; critical_boron.search, `step` or the poison
 // option `equilibrium`; check_solvable empty for the cross sections at the stated node states.
 [[nodiscard]] StatedSteadyState solve_stated_with_updates(const Problem& problem,
-                                                          const Parallelism& parallelism);
+                                                          const Parallelism& parallelism,
+                                                          const PoisonStep* step = nullptr);
 
 } // namespace nts::couple

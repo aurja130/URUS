@@ -190,8 +190,8 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 Since 2026-12-07 the zero-power, consistency, iteration-independence and second-core symmetry cases are physics tests and run in the physics suite; the thread-count and reflector-state cases run in the local CI.
 
 ## Coupled transients
-**Concepts:** `TransientStep`, `TimeStepControl`, `BalanceChecks`
-**Comments:** 2026-11-16, orchestrator: from TM §19.2. Includes the PARCS-sequence option against the converged iteration (D1). 2026-12-28, orchestrator: run in sub-milestone 3.6 as `tests/verification/coupled_transient_test.cpp`, with invented decay-heat groups; results in milestone 3 plan §3 3.6. No BEAVRS transient counts before 2.8 closes.
+**Concepts:** `TransientStep`, `TimeStepControl`, `PowerHeld`, `BalanceChecks`
+**Comments:** 2026-11-16, orchestrator: from TM §19.2. Includes the PARCS-sequence option against the converged iteration (D1). 2026-12-28, orchestrator: run in sub-milestone 3.6 as `tests/verification/coupled_transient_test.cpp`, with invented decay-heat groups; results in milestone 3 plan §3 3.6. No BEAVRS transient counts before 2.8 closes. 2026-12-29, orchestrator: with the power held by boron (sub-milestone 3.7b), against the steady solver at the end, the free transient given its boron, and step refinement; same test file, results in milestone 3 plan §3 3.7b.
 **Reference:** Time-step and mesh refinement; energy balance; published PARCS and SIMULATE results for BEAVRS (Vision §6) as they become available.
 **Tolerance:** Observed order matching the scheme; energy balance to round-off. Code-to-code: **Open:** set when the published results are obtained.
 

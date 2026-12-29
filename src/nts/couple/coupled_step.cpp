@@ -33,8 +33,14 @@ double sum_of(std::span<const double> values) {
     return sum;
 }
 
-// Sets the largest temperatures of the core.
-void set_largest(const ThermalHydraulicState& state, kinetics::ThermalLevel& level) {
+const TransientOptions& options_of(const Problem& problem) {
+    NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
+    return *problem.input.transient;
+}
+
+} // namespace
+
+void set_largest_temperatures(const ThermalHydraulicState& state, kinetics::ThermalLevel& level) {
     level.doppler_temperature_k = 0.0;
     level.fuel_centre_temperature_k = 0.0;
     for (std::size_t node = 0; node < state.node_states.size(); ++node) {
@@ -46,13 +52,6 @@ void set_largest(const ThermalHydraulicState& state, kinetics::ThermalLevel& lev
         }
     }
 }
-
-const TransientOptions& options_of(const Problem& problem) {
-    NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
-    return *problem.input.transient;
-}
-
-} // namespace
 
 ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layout,
                                  const ThermalHydraulicState& steady, std::vector<double> power_w,
@@ -90,7 +89,7 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
     level_.thermal_power_w = steady_power_w_;
     level_.coolant_heat_w = steady.node_power_w;
     level_.coolant_outflow_w = steady.coolant_heat_w;
-    set_largest(steady, level_);
+    set_largest_temperatures(steady, level_);
 }
 
 std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const double> power_w,
@@ -161,7 +160,7 @@ std::expected<void, std::string> ThermalFeedback::finish(std::span<const double>
             std::span(decay_fraction_).subspan(node * groups, groups), decay_constant_,
             std::span(decay.energy_j).subspan(node * groups, groups), power_w[node]);
     }
-    set_largest(step->state, level_);
+    set_largest_temperatures(step->state, level_);
     start_ = std::move(step->end);
     committed_ = std::move(step->state);
     last_ = committed_;
