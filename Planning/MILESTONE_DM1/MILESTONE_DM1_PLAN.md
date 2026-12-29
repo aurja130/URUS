@@ -587,6 +587,8 @@ and records it here; at its close, the nodes go to `implemented`.
     - Orientation check: largest eight-fold symmetric rms, side strips 1.27 (A16-AIC), corners 1.02;
       bounds 1.59 and 1.28. C31-06 1.23 and 0.99; C31-15 1.14 and 1.06. Passes.
   - Left for the close: the DBC statuses and the gate.
+  - **Done 2026-12-29:** every item of the acceptance below holds (runs, C1–C3, grid, orientation check); the nodes
+    `implemented` with the milestone 2 gate, whose CI covers the reader and the submodule's record.
 - **Campaign.** The pinned campaign `production`: the 15 run compositions (§2.1) on the
   branch grid (§2.2) at the §2.3 statistics (100,000 particles, 40 inactive and 100 active
   batches, library tallies, iterated fission probability, one seed per run identifier), run
@@ -982,6 +984,21 @@ and records it here; at its close, the nodes go to `implemented`.
    Whether the matrix should also absorb the fuel side's error (the paper's normalization) is decided
    after item 8, because the wrong coefficient hides it.
 
+- **Done 2026-12-29.** The two failed runs were repeated with 240 inactive batches and pass (`reflector-repeat`, 2 of 2, largest
+  batch deviation 2.8 sd); the final library uses them in place of the failed ones. C4 on every entry, C1: DM1.7. *Full-core radial check, reported*
+  (eight runs at the state of the DM2 references, against the flat-face and inner-corner models at that state with fuel at 900 instead
+  of 600 K; `build/interim/fullcheck.py`, the check's own functions, since its command takes the nominal state only). Model minus full core, rms over the positions:
+
+  | Positions | Fast D | Thermal D | Thermal absorption | Σ12 | Fuel-face current, fast and thermal (per fast face flux) |
+  |---|---|---|---|---|---|
+  | Flat (36 solves) | 2.0 % | 1.1 % | 5.6 % | 6.4 % | 0.0013, 0.0002 |
+  | Inner corner (16) | 2.4 % | 2.0 % | 13 % | 6.5 % | 0.0079, 0.0012 |
+  | Diagonal corner (8) | 0.1 % | 0.2 % | 3.0 % | 0.0 % | 0.0025, 0.0003 |
+  | Fuel at a corner only (32) | 9.5 % | 8.7 % | 50 % | 42 % | — |
+
+  In per cent of the flat-face model's value. The positions with fuel at a corner only hold other steel than the flat-face model that stands in for them; they touch no fuel face. The effect of all
+  this on the core is inside the DM2 comparison of milestone 2 plan 2.8.
+
 ### DM1.6-x1 Rodded assembly study
 
 **State.** Contract, run list and the 2 % tolerance approved by the Captain 2026-12-26. Model and campaign
@@ -1070,9 +1087,9 @@ converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
 
 - **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
   provenance and CURRENT_PROJECT_STATE; the DBC current; the gate of §8.
-- **State, 2026-12-29.** C1–C4 hold on the final library `beavrs.h5`: C1, the engine reads it and solves the 52 runs of
-  the milestone 2 comparison; C2, its assembly data differ from `production.h5` (C2 passed, DM1.5) only in D1 and D2,
-  which the infinite-medium eigenvalue does not contain; C3, 0 of 22,680 entries invalid (reflectors 0 of 2,376); C4,
+- **State, 2026-12-29.** C1–C4 hold on the final library `beavrs.h5`: C1, the engine reads it and solves the 50 runs of
+  the milestone 2 comparison; C2, of the assembly data in `production.h5` (C2 passed, DM1.5) only D1 and D2 are
+  changed, and flux slope, leakage and reflector-face coefficients are added; none enters the infinite-medium eigenvalue; C3, 0 of 22,680 entries invalid (reflectors 0 of 2,376); C4,
   its reflector set is that of `reflectors.h5` bit for bit, and the writer refuses a set above 1e-10. **Open, the
   Captain's:** the Zenodo record, and with it the gate of §8.
 

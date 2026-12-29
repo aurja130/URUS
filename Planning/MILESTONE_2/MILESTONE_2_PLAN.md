@@ -1506,10 +1506,12 @@ at 900 K fuel and assumed the same at other fuel temperatures. The axial ends st
 
 ### 2.8 BEAVRS at the beginning of cycle 1, milestone gate
 
-**Result, 2026-12-29** (`tools/comparisons/beavrs_plant.py` at `675a0e7`, `--validation`, library `beavrs.h5`
-sha256 `148521e6…`, 2 × 2 nodes per assembly, burnup bias −61.2 ± 15.7 pcm; 52 runs, all converged at the production
-tolerances, no clamp): **18 of 18 plant rows and 6 of 6 full-core rows pass.** In brackets what PARCS gives with
-238- and 44-group data (NUREG/IA-0529 Tables 3-4 to 3-8), listed and not compared; its bank worths are at 975 ppm.
+**Result, 2026-12-29** (`tools/comparisons/beavrs_plant.py` and engine at `cb73d90`, clean, `--validation`, library `beavrs.h5`
+sha256 `148521e6…`, 2 × 2 nodes per assembly, burnup bias −61.2 ± 15.7 pcm; 50 runs, all converged at the production
+tolerances, no clamp): **18 of 18 plant rows and 6 of 6 full-core rows pass**, the
+six on a reference whose failed statistics check the Captain accepted (assembly power σ 0.49 and 0.51 %, target 0.30 %).
+Last column: PARCS with 238- and 44-group data (NUREG/IA-0529 Tables 3-4, 3-6 to 3-8), listed and not compared; its bank
+worths are at 975 ppm, and their total is our sum of its table.
 
 | Quantity | Computed | Reference | Off | Tolerance | PARCS 238, 44 groups |
 |---|---|---|---|---|---|
@@ -1517,7 +1519,7 @@ tolerances, no clamp): **18 of 18 plant rows and 6 of 6 full-core rows pass.** I
 | D in | 922.0 | 902 | +20.0 | 50 | 896, 849 |
 | D, C in | 826.9 | 810 | +16.9 | 50 | 798, 739 |
 | D, C, B, A in | 692.1 | 686 | +6.1 | 50 | 657, 585 |
-| All seven in | 506.3 | 508 | −1.7 | 50 | — |
+| All seven in | 506.3 | 508 | −1.7 | 50 | 472, 379 |
 | Worth of D (pcm) | 774 | 788 | −14 | 118 | 762, 822 |
 | C | 1230 | 1203 | +27 | 180 | 1149, 1295 |
 | B | 1219 | 1171 | +48 | 176 | 1302, 1399 |
@@ -1541,11 +1543,14 @@ Power defect, reported: moderator 248, Doppler 918, xenon 2858, samarium 565 pcm
 (1) the bank-worth rule was changed after the result at 975 ppm was known; at 975 ppm, A misses by −146 and SE by
 −114 pcm and the count is 16 of 18. (2) The neighbour correction and the reflector-face factors were developed with
 the rods-out core of DM2 in view, so that core is no independent test; the two exam cores are, in a radial slice at one state. (3) Partial
-insertions carry the uncorrected cusping error (Proposal 3). (4) The beginning of the cycle only.
+insertions carry the uncorrected cusping error (Proposal 3). (4) The beginning of the cycle only. (5) The full-core
+reference misses its own statistics target, as above; its σ widens the limits. (6) The full-core cases are at one uniform
+state, without spacer grids.
 
 *Run time (P8), 2026-12-29:* hot full power with search, xenon and samarium, 2 × 2 nodes per assembly, `release-gcc`,
-i7-1370P laptop, solve time 20.7 s with 1 thread, 4.6 s with 8, 3.8 s with 20; k = 1.0006124 against its target,
-same digits at every thread count; 56 outer iterations, 19 coupled passes, dk 3.2e-9, dL∞ 3.7e-6, residual 8.3e-9.
+i7-1370P laptop, engine `cb73d90`, one run at a time, two of each (`build/interim/p8/`): solve time 20.8 s with 1 thread,
+4.5 s with 8, 3.8 s with 20 (5.6 s in the campaign, two runs side by side); k = 1.0006124, equal in every printed digit at
+the three thread counts; 56 outer iterations, 19 coupled passes, dk 3.2e-9, dL∞ 3.7e-6, residual 8.3e-9.
 
 *DM1:* the closing checks C1 to C4 hold on `beavrs.h5` (DM1 plan, DM1.7); only the Zenodo record is open, the
 Captain's. She ordered 2.8 closed on 2026-12-29 knowing the bank-worth result; 2.8 does not wait for that record.
@@ -1750,6 +1755,8 @@ about 4.5e5 at full flow, 15.5 MPa.
 | 2026-12-25 | The Captain adopts Proposal 1 with the computed burnup bias and extends its depletion runs to the end of cycle 1, the early step of Project plan §6 P11 (§1.2, §1.3, §8). |
 | 2026-12-25 | The Captain defers Project plan §6 P11, the extension of the depletion runs to the end of cycle 1 included, until the core simulator is finished; the runs to about 30 EFPD stay in this plan and give the computed bias (§1.2, §1.3, §5, §8). She uses no paywalled documents: the acceptance criteria come from NRC startup reports in place of ANSI/ANS-19.6.1, their values unchanged (§1.3, §5). Correction: the smallest bank worth of BEAVRS Table 22 is 461 pcm, not 788 (§5). |
 | 2026-12-25 | The second-core xenon consistency test, a full-core solve at the verification tolerances, gets the `physics` label it lacked since 2.7: it took 558 s of the 749 s of `dev-gcc` in the local CI and up to 725 s under the sanitizers. |
+| 2026-12-28 | §5, DM2 node references: the limits frozen by the Captain for the exam before any exam result, k 150 pcm, assembly power rms 2 % and largest 5 %, each widened by 2σ; taken for the DM2 cases as well on 2026-12-29 (proposed until then: 300 pcm). |
+| 2026-12-29 | §5, bank worths: each at the mean of the critical borons before and after the bank, no longer at 975 ppm; decided by the Captain after the result at 975 ppm (16 of 18 rows) was known; tolerances unchanged. The statistics of the full-core reference (σ 0.49 and 0.51 %, target 0.30 %) accepted by her the same day. 2.8 closes with DM1 open on its Zenodo record only. |
 
 **2.1 review ledger** (first review all new; re-review notes new, R2-a recurring from the R2 fix; none a scope expansion).
 

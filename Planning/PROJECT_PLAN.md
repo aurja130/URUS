@@ -141,7 +141,7 @@ OpenMC reference at library states (node powers and eigenvalue against DM2). Ful
 bank worths against BEAVRS §3.2 and NUREG §3.3.1.
 
 **Prerequisites.** §5.4. Also DM1.3 before scope items 6 and 7 close (boron axis, xenon data);
-DM1 closed (reflectors, the production library with its corrections) and the DM2 node references before
+DM1 closed (reflectors, the production library with its corrections), but for its Zenodo record (the Captain's order to close, 2026-12-29), and the DM2 node references before
 the BEAVRS comparisons and close; not DM3 (the Captain, 2026-12-26). Changed 2026-12-17 (milestone 2 plan Proposal 2); was "DM1 closed before
 scope item 6 (boron axis, xenon data, reflectors, rodded compositions) and the DM2 node
 references before close."
