@@ -58,7 +58,7 @@ constexpr std::array<double, nx> width_x_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, ny> width_y_cm{10.0, 10.0, 10.0};
 constexpr std::array<double, nz> width_z_cm{15.0, 15.0};
 constexpr double thermal_power_w = 1.0e8;
-constexpr std::size_t input_documents = 4; // reactor, initial_state, control_signals, settings
+constexpr std::size_t input_documents = 4; // reactor, operating_state, control_signals, settings
 constexpr std::size_t clamp_axes = 4;      // fuel_temperature, density, temperature, boron
 constexpr std::size_t clamp_sides = 2;     // below the first point, above the last
 constexpr std::string_view problem_file = "problem.h5";
@@ -215,17 +215,20 @@ protected:
         static_cast<void>(fs::remove_all(root_, ignored));
     }
 
-    // Writes case `name` into root_/<name> with tools/inputs/cases.py, against the library.
+    // Writes case `name` into root_/<name> with tools/inputs/cases.py, against `library`.
     // Returns the problem input's path relative to root_.
-    std::string write_case(const std::string& name) {
+    std::string write_case_against(const std::string& name, const fs::path& library) {
         const std::string command =
             std::format("cd {} && {} -m tools.inputs.cases {} {} --library {}",
                         shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE), name,
-                        shell_quote((root_ / name).string()), shell_quote(library_.string()));
+                        shell_quote((root_ / name).string()), shell_quote(library.string()));
         const RunResult written = run_shell(command, "write_" + name);
         EXPECT_EQ(written.status, status_ok) << written.err;
         return name + "/" + std::string(problem_file);
     }
+
+    // Writes case `name` against the default library.
+    std::string write_case(const std::string& name) { return write_case_against(name, library_); }
 
     // Runs urus from root_, the working directory, with `arguments` as given.
     RunResult run_urus(const std::string& arguments, const std::string& tag) {
@@ -263,7 +266,7 @@ protected:
 
     // The solution members of docs/contracts/output.md §3-§5 for the 3 x 3 x 2 grid.
     static void expect_solution(const H5::Group& root) {
-        EXPECT_EQ(int_attribute(root, "format_version"), 2);
+        EXPECT_EQ(int_attribute(root, "format_version"), 3);
         const double k_eff = scalar_double(root.openGroup("eigenvalue"), "k_eff");
         EXPECT_TRUE(std::isfinite(k_eff));
         EXPECT_GT(k_eff, 0.0);
@@ -395,7 +398,7 @@ protected:
 
     // Exit status 2 writes nothing: a previous output stays as it was. The diagnostic must
     // start with the prefix from diagnostic_prefix (the file and location check_solvable names,
-    // problem input contract §9).
+    // problem input contract §10).
     void expect_rejected(const std::string& case_name, const std::string& diagnostic) {
         const std::string input = write_case(case_name);
         const std::string output_name = case_name + ".h5";
@@ -506,7 +509,7 @@ TEST_F(UrusEndToEnd, LinkedCaseReadsItsDocumentFilesAndRecordsThem) {
     const fs::path directory = root_ / "linked";
     expect_provenance(
         root.openGroup("run_record"), root_ / input,
-        {root_ / input, directory / "initial_state.h5", fs::path{}, directory / "settings.h5"});
+        {root_ / input, directory / "operating_state.h5", fs::path{}, directory / "settings.h5"});
 }
 
 TEST_F(UrusEndToEnd, DefaultKernelConvergesWithQuadraticTransverseLeakage) {
@@ -554,6 +557,51 @@ TEST_F(UrusEndToEnd, NodalLineWithTheDefaultHybridKernelConvergesWithoutSkips) {
     EXPECT_EQ(scalar_int(convergence, "skipped_face_updates"), 0);
 }
 
+// Writes nodes_per_assembly = `value` into the geometry group of the problem file at `path`.
+void set_nodes_per_assembly(const fs::path& path, std::int64_t value) {
+    const H5::H5File file(path.string(), H5F_ACC_RDWR);
+    const H5::Group geometry = file.openGroup("reactor/geometry");
+    const H5::DataSet dataset = geometry.createDataSet(
+        "nodes_per_assembly", H5::PredType::NATIVE_INT64, H5::DataSpace(H5S_SCALAR));
+    dataset.write(&value, H5::PredType::NATIVE_INT64);
+}
+
+// Problem input §3 with two parts per coarse node: the solve runs on the divided mesh, the output
+// keeps the coarse shape of the input, and the run record names the division.
+TEST_F(UrusEndToEnd, DividedNodesSolveAndKeepTheCoarseOutputShape) {
+    const std::string input = write_case("valid");
+    set_nodes_per_assembly(root_ / input, 2);
+    const RunResult run = run_urus(std::format("{} -o divided.h5", shell_quote(input)), "divided");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "divided.h5"));
+
+    const H5::H5File file((root_ / "divided.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    expect_solution(root);
+    EXPECT_EQ(scalar_int(root.openGroup("run_record").openGroup("methods"), "nodes_per_assembly"),
+              2);
+}
+
+// nodes_per_assembly 1 is the coarse mesh itself: the eigenvalue and the flux are bit for bit those
+// of the input without the dataset.
+TEST_F(UrusEndToEnd, SinglePartDivisionIsTheCoarseMeshBitForBit) {
+    const std::string input = write_case("valid");
+    const RunResult plain = run_urus(std::format("{} -o plain.h5", shell_quote(input)), "plain");
+    ASSERT_EQ(plain.status, status_ok) << plain.err;
+    set_nodes_per_assembly(root_ / input, 1);
+    const RunResult single = run_urus(std::format("{} -o single.h5", shell_quote(input)), "single");
+    ASSERT_EQ(single.status, status_ok) << single.err;
+
+    const H5::H5File plain_file((root_ / "plain.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File single_file((root_ / "single.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group plain_root = plain_file.openGroup("/");
+    const H5::Group single_root = single_file.openGroup("/");
+    EXPECT_EQ(scalar_double(plain_root.openGroup("eigenvalue"), "k_eff"),
+              scalar_double(single_root.openGroup("eigenvalue"), "k_eff"));
+    EXPECT_EQ(doubles(plain_root.openGroup("fields"), "flux"),
+              doubles(single_root.openGroup("fields"), "flux"));
+}
+
 TEST_F(UrusEndToEnd, AdjointSolvesTheTransposedSystemAndWritesItsMembers) {
     const std::string input = write_case("adjoint");
     const RunResult run = run_urus(std::format("{} -o adjoint.h5", shell_quote(input)), "adjoint");
@@ -589,6 +637,44 @@ TEST_F(UrusEndToEnd, AdjointFluxIsNaNExactlyAtTheExcludedPositions) {
     const auto excluded = static_cast<std::size_t>(
         std::ranges::count_if(adjoint_flux, [](double value) { return std::isnan(value); }));
     EXPECT_EQ(excluded, std::size_t{2} * 8 * 2);
+}
+
+TEST_F(UrusEndToEnd, CriticalBoronWithoutFeedbackRecordsTheFoundBoron) {
+    // Output contract §5 and §5b: the search (no feedback) ends converged inside the boron axis at
+    // the target eigenvalue, and the boron field holds the found boron at every node (NaN exactly
+    // where the flux is NaN). The library's boron dependence is in Sigma_a2 only.
+    const fs::path boron_library = root_ / "boron_library.h5";
+    write_fixture(make_boron_absorption_fixture(), boron_library);
+    const std::string input = write_case_against("critical_boron", boron_library);
+    const RunResult run = run_urus(
+        std::format("{} -o critical_boron.h5 --threads {}", shell_quote(input), NTS_TEST_THREADS),
+        "critical_boron");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    ASSERT_TRUE(fs::exists(root_ / "critical_boron.h5"));
+
+    const H5::H5File file((root_ / "critical_boron.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group root = file.openGroup("/");
+    const H5::Group critical = root.openGroup("critical_boron");
+    const double boron = scalar_double(critical, "boron");
+    EXPECT_EQ(scalar_int(critical, "boron_converged"), 1);
+    EXPECT_EQ(scalar_int(critical, "stopped_at_range_end"), 0);
+    EXPECT_GT(boron, 0.0);
+    EXPECT_LT(boron, 1000.0);
+    EXPECT_LE(std::abs(scalar_double(root.openGroup("eigenvalue"), "k_eff") -
+                       scalar_double(critical, "target_eigenvalue")),
+              1e-10);
+
+    // fields/flux is [2][nz][ny][nx]: its first block, group 1, has the node layout of the boron.
+    const H5::Group fields = root.openGroup("fields");
+    const std::vector<double> flux = doubles(fields, "flux");
+    const std::vector<double> field = doubles(fields, "boron");
+    ASSERT_EQ(flux.size(), std::size_t{2} * field.size());
+    for (std::size_t node = 0; node < field.size(); ++node) {
+        EXPECT_EQ(std::isnan(field[node]), std::isnan(flux[node])) << "node " << node;
+        if (!std::isnan(field[node])) {
+            EXPECT_EQ(field[node], boron) << "node " << node;
+        }
+    }
 }
 
 TEST_F(UrusEndToEnd, LinkedWielandtShiftIsRejectedNamingTheLinkedSettingsFile) {

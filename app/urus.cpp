@@ -9,12 +9,21 @@
 #include "nts/common/floating_point.hpp"
 #include "nts/common/parallel.hpp"
 #include "nts/common/sha256.hpp"
+#include "nts/couple/coupled_steady_state.hpp"
+#include "nts/couple/coupled_step.hpp"
+#include "nts/couple/critical_boron.hpp"
+#include "nts/couple/field_exchange.hpp"
+#include "nts/couple/power_held.hpp"
+#include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -24,12 +33,15 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <print>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -44,6 +56,7 @@ void print_bracket(std::string_view label, const nts::ConvergenceState& converge
 
 constexpr int exit_usage = 1;
 constexpr int exit_rejected = 2;
+constexpr int exit_thermal_hydraulic_failure = 5;
 
 constexpr std::size_t max_threads = 4096;
 
@@ -138,6 +151,144 @@ std::expected<void, std::string> record_inputs(const nts::Problem& problem,
     return {};
 }
 
+// The forward solve of a run and what the output records of it. With feedback 1 the layout and
+// the thermal-hydraulic results of the last coupled pass.
+struct Forward {
+    nts::SteadyState state;
+    nts::ClampCounts clamp_counts;
+    nts::couple::CoreLayout layout = {};
+    std::optional<nts::couple::ThermalHydraulicState> thermal_hydraulics = std::nullopt;
+    // The critical boron search (output contract §5b) and, with feedback 0, the node states at
+    // its boron, which the output records in place of the stated ones.
+    std::optional<nts::couple::CriticalBoronResult> boron_search = std::nullopt;
+    std::optional<std::vector<nts::NodeState>> boron_node_states = std::nullopt;
+    // The poison densities (TM §10.2), present exactly when the poison option is not none.
+    std::optional<nts::PoisonDensities> poisons = std::nullopt;
+};
+
+// The forward solve (output contract §5, §6): the steady state with the stated node states, or
+// with feedback 1 the coupled solve. A rejected input is printed and gives its exit status.
+std::expected<Forward, int> solve_forward(const nts::Problem& problem,
+                                          const nts::Parallelism& parallelism) {
+    const nts::SolverOptions& options = problem.input.solver_options;
+    if (!problem.input.coupling_options.feedback) {
+        nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
+        std::optional<nts::PoisonDensities> poisons;
+        if (problem.input.xenon_samarium == nts::PoisonOption::input) {
+            poisons = nts::input_poison_densities(problem.input.operating_state);
+            nts::apply_poison_absorption(field.nodes, *poisons);
+        }
+        const nts::Diagnostics solvable = nts::check_solvable(problem.input, options, field.nodes);
+        if (!solvable.empty()) {
+            print_diagnostics(solvable);
+            return std::unexpected(exit_rejected);
+        }
+        // The critical boron search, the equilibrium poison update and the neighbour correction run
+        // at each nodal-update point (TM §6.3, §7.6, §10.2); otherwise the steady state is solved
+        // at the stated node states.
+        if (problem.input.critical_boron.search ||
+            problem.input.xenon_samarium == nts::PoisonOption::equilibrium ||
+            options.neighbour_correction) {
+            nts::couple::StatedSteadyState stated =
+                nts::couple::solve_stated_with_updates(problem, parallelism);
+            return Forward{.state = std::move(stated.steady),
+                           .clamp_counts = stated.cross_sections.clamp_counts,
+                           .boron_search = std::move(stated.search),
+                           .boron_node_states = std::move(stated.node_states),
+                           .poisons = std::move(stated.poisons)};
+        }
+        return Forward{.state = nts::solve_steady_state(
+                           problem.input.reactor, field.nodes, options,
+                           problem.input.operating_state.thermal_power_w, parallelism),
+                       .clamp_counts = field.clamp_counts,
+                       .poisons = std::move(poisons)};
+    }
+
+    std::expected<nts::couple::CoupledStart, nts::couple::ThermalHydraulicFailure> start =
+        nts::couple::start_coupled_steady_state(problem, parallelism);
+    if (!start) {
+        std::println(stderr, "urus: thermal-hydraulic failure: {}", start.error().message);
+        return std::unexpected(exit_thermal_hydraulic_failure);
+    }
+    const nts::Diagnostics solvable =
+        nts::check_solvable(problem.input, options, start->cross_sections.nodes);
+    if (!solvable.empty()) {
+        print_diagnostics(solvable);
+        return std::unexpected(exit_rejected);
+    }
+    const nts::Diagnostics reflector =
+        nts::couple::check_reflector_fission(problem, start->layout, start->cross_sections.nodes);
+    if (!reflector.empty()) {
+        print_diagnostics(reflector);
+        return std::unexpected(exit_rejected);
+    }
+    // The solve consumes the start, so the layout the output names its channels by is copied.
+    nts::couple::CoreLayout layout = start->layout;
+    std::expected<nts::couple::CoupledSteadyState, nts::couple::ThermalHydraulicFailure> coupled =
+        nts::couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+    if (!coupled) {
+        std::println(stderr, "urus: thermal-hydraulic failure: {}", coupled.error().message);
+        return std::unexpected(exit_thermal_hydraulic_failure);
+    }
+    return Forward{.state = std::move(coupled->steady),
+                   .clamp_counts = coupled->cross_sections.clamp_counts,
+                   .layout = std::move(layout),
+                   .thermal_hydraulics = std::move(coupled->thermal_hydraulics),
+                   .boron_search = std::move(coupled->boron_search),
+                   .poisons = std::move(coupled->poisons)};
+}
+
+// The node states the output records and a transient starts from (output contract §5): those of
+// the coupled solve, those at the found boron, or the stated ones.
+std::span<const nts::NodeState> recorded_node_states(const nts::Problem& problem,
+                                                     const Forward& forward) {
+    if (forward.thermal_hydraulics) {
+        return forward.thermal_hydraulics->node_states;
+    }
+    if (forward.boron_node_states) {
+        return *forward.boron_node_states;
+    }
+    return problem.input.operating_state.node_states;
+}
+
+// The transient of the input from the converged steady state, with feedback when that has it.
+std::optional<nts::kinetics::Transient>
+solve_transient_of(const nts::Problem& problem, const Forward& forward,
+                   std::span<const nts::NodeState> node_states,
+                   const nts::Parallelism& parallelism) {
+    if (!problem.input.transient || !forward.state.convergence.converged) {
+        return std::nullopt;
+    }
+    if (problem.input.transient->power_held) {
+        const nts::couple::HeldStart start{
+            .steady = &forward.state,
+            .poisons = forward.poisons ? &*forward.poisons : nullptr,
+            .node_states = node_states,
+            .thermal = forward.thermal_hydraulics ? &*forward.thermal_hydraulics : nullptr};
+        return nts::couple::solve_power_held(problem, start, parallelism);
+    }
+    std::optional<nts::couple::ThermalFeedback> feedback;
+    if (forward.thermal_hydraulics) {
+        feedback.emplace(problem, forward.layout, *forward.thermal_hydraulics,
+                         forward.state.power_w, parallelism);
+    }
+    return nts::kinetics::solve_transient(problem, forward.state, node_states, forward.poisons,
+                                          parallelism, feedback ? &*feedback : nullptr);
+}
+
+void print_transient(const nts::kinetics::Transient& transient, bool decay_heat) {
+    const nts::kinetics::TransientLevel& last = transient.history.back();
+    const double largest_residual =
+        std::ranges::max(transient.history, {}, &nts::kinetics::TransientLevel::residual).residual;
+    std::println("transient converged = {}, steps = {}, end time = {:.6e} s, power = {:.6e} W, "
+                 "largest residual = {:.3e}",
+                 transient.converged, transient.history.size() - 1, last.time_s, last.power_w,
+                 largest_residual);
+    if (last.thermal && !decay_heat) {
+        std::println("decay heat off: the thermal power is the fission power");
+    }
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -164,48 +315,109 @@ int run_urus(int argc, char** argv) {
         return exit_rejected;
     }
 
-    const nts::CrossSectionField field = nts::evaluate_cross_sections(problem);
-    const nts::Diagnostics solvable = nts::check_solvable(problem.input, options, field.nodes);
-    if (!solvable.empty()) {
-        print_diagnostics(solvable);
-        return exit_rejected;
+    const std::chrono::steady_clock::time_point solve_start = std::chrono::steady_clock::now();
+    const std::expected<Forward, int> forward = solve_forward(problem, parallelism);
+    if (!forward) {
+        return forward.error();
     }
-
-    const nts::SteadyState state =
-        nts::solve_steady_state(problem.input.reactor, field.nodes, options,
-                                problem.input.operating_state.thermal_power_w, parallelism);
+    // The transient (output contract §5c) starts from the steady state at the node states the
+    // output records; it is solved only when the steady state converged.
+    const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
+    const std::optional<nts::kinetics::Transient> transient =
+        solve_transient_of(problem, *forward, node_states, parallelism);
+    const double solve_wall_time_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
     std::optional<nts::ConvergenceState> adjoint_convergence;
-    if (state.adjoint) {
-        adjoint_convergence = state.adjoint->convergence;
+    if (forward->state.adjoint) {
+        adjoint_convergence = forward->state.adjoint->convergence;
     }
-    record.classification = nts::classify_run(state.convergence, adjoint_convergence,
-                                              options.outer_iteration_limit, field.clamp_counts);
-    record.convergence = state.convergence;
+    record.classification = nts::classify_run_with_transient(
+        nts::classify_run(forward->state.convergence, adjoint_convergence,
+                          options.outer_iteration_limit, forward->clamp_counts),
+        transient);
+    record.convergence = forward->state.convergence;
     record.adjoint_convergence = adjoint_convergence;
-    record.clamp_counts = field.clamp_counts;
+    record.clamp_counts = forward->clamp_counts;
     record.options = options;
     record.allow_table_clamps = problem.input.allow_table_clamps;
+    record.coupling_options = problem.input.coupling_options;
+    record.critical_boron = problem.input.critical_boron;
+    record.xenon_samarium = problem.input.xenon_samarium;
+    record.transient = problem.input.transient;
     record.threads = parallelism.thread_count();
     record.build = nts::build_info();
     record.wall_time_s = wall_time_s;
+    record.solve_wall_time_s = solve_wall_time_s;
 
-    const std::expected<void, std::string> written =
-        nts::write_output(output_file, problem.input.reactor, state, record);
+    const nts::SteadyState& state = forward->state;
+    std::optional<nts::ThermalHydraulicOutput> thermal_output;
+    if (forward->thermal_hydraulics) {
+        thermal_output.emplace(nts::ThermalHydraulicOutput{.layout = forward->layout,
+                                                           .state = *forward->thermal_hydraulics});
+    }
+    // The rod weights of the run's rod banks at the control positions (output contract §5a).
+    std::optional<nts::RodWeights> rod_weights_value;
+    std::optional<nts::RodOutput> rods;
+    if (!problem.input.rod_banks.empty()) {
+        rod_weights_value = nts::rod_weights(problem.input.reactor, problem.input.rod_banks,
+                                             problem.input.control_signals.rod_bank_position);
+        rods.emplace(nts::RodOutput{.banks = problem.input.rod_banks,
+                                    .positions = problem.input.control_signals.rod_bank_position,
+                                    .weights = *rod_weights_value});
+    }
+    std::optional<nts::TransientOutput> transient_output;
+    if (transient) {
+        transient_output.emplace(nts::TransientOutput{
+            .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
+    }
+    const std::expected<void, std::string> written = nts::write_output(
+        output_file, problem.input.reactor, state, node_states, record, thermal_output, rods,
+        forward->boron_search, forward->poisons, transient_output);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
     }
 
     std::println("k_eff = {:.10f}", state.k_eff);
+    if (forward->boron_search) {
+        const nts::couple::CriticalBoronResult& search = *forward->boron_search;
+        double boron_change = std::numeric_limits<double>::quiet_NaN();
+        double eigenvalue_deviation = std::numeric_limits<double>::quiet_NaN();
+        if (!search.history.empty()) {
+            const nts::couple::BoronSearchStep& last = search.history.back();
+            boron_change = last.next_boron_ppm - last.boron_ppm;
+            eigenvalue_deviation = last.k_eff - search.target_eigenvalue;
+        }
+        std::println("critical boron: {} ppm, steps = {}, boron change = {:.3e} ppm, "
+                     "eigenvalue deviation = {:.3e}",
+                     search.boron_ppm, search.history.size(), boron_change, eigenvalue_deviation);
+    }
+    if (rod_weights_value && rod_weights_value->partly_rodded_node_count > 0) {
+        std::println("{}", nts::rod_cusping_note(rod_weights_value->partly_rodded_node_count));
+    }
     std::println("converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",
                  state.convergence.converged, state.convergence.outer_iterations,
                  state.convergence.eigenvalue_change);
     print_bracket("", state.convergence);
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
+    if (transient) {
+        print_transient(*transient, record.transient && record.transient->decay_heat);
+    }
+    if (forward->thermal_hydraulics.has_value()) { // present exactly with feedback 1
+        const nts::ConvergenceState& convergence = state.convergence;
+        const nts::couple::ThermalHydraulicState& thermal = *forward->thermal_hydraulics;
+        std::println("coupled passes = {}, moderator density change = {:.3e}, "
+                     "doppler temperature change = {:.3e}, fields converged = {}",
+                     convergence.coupled_passes, convergence.moderator_density_change,
+                     convergence.doppler_temperature_change, convergence.fields_converged);
+        std::println("node power = {:.6e} W, coolant heat = {:.6e} W, relative imbalance = {:.3e}",
+                     thermal.node_power_w, thermal.coolant_heat_w,
+                     (thermal.coolant_heat_w - thermal.node_power_w) / thermal.node_power_w);
+    }
     if (state.adjoint) {
         const nts::AdjointSolution& adjoint = *state.adjoint;
         std::println("adjoint k_eff = {:.10f}", adjoint.k_eff);
@@ -214,6 +426,12 @@ int run_urus(int argc, char** argv) {
                      adjoint.convergence.converged, adjoint.convergence.outer_iterations,
                      adjoint.convergence.eigenvalue_change);
         print_bracket("adjoint ", adjoint.convergence);
+        if (adjoint.convergence.non_positive_flux_entries > 0) {
+            std::println("adjoint non-positive entries in nodes with fission = {}, smallest over "
+                         "largest adjoint flux = {:.3e}",
+                         adjoint.convergence.non_positive_fission_entries,
+                         adjoint.convergence.smallest_flux_ratio);
+        }
     }
     return static_cast<int>(record.classification.exit_status);
 }

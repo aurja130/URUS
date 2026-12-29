@@ -253,7 +253,8 @@ void expect_anm_matches_exact(const NodeCrossSections& xs, const NodeProblem& pr
     if (!left.has_value() || !right.has_value()) {
         return std::nullopt;
     }
-    return interface_current(*left, *right, Vector2::Ones(), Vector2::Ones());
+    return interface_current(*left, *right, Eigen::Matrix2d::Identity(),
+                             Eigen::Matrix2d::Identity());
 }
 
 [[nodiscard]] NodeProblem mirrored(NodeProblem problem) {
@@ -344,9 +345,10 @@ TEST(NodeResponseTest, MirroredPairReversesInterfaceCurrent) {
         ASSERT_TRUE(mirror_left.has_value());
         ASSERT_TRUE(mirror_right.has_value());
 
-        const auto j = interface_current(checked(left), checked(right), factor_l, factor_r);
-        const auto j_mirror =
-            interface_current(checked(mirror_left), checked(mirror_right), factor_r, factor_l);
+        const auto j = interface_current(checked(left), checked(right), factor_l.asDiagonal(),
+                                         factor_r.asDiagonal());
+        const auto j_mirror = interface_current(checked(mirror_left), checked(mirror_right),
+                                                factor_r.asDiagonal(), factor_l.asDiagonal());
         ASSERT_TRUE(j.has_value());
         ASSERT_TRUE(j_mirror.has_value());
         EXPECT_LE((checked(j_mirror) + checked(j)).cwiseAbs().maxCoeff(),
@@ -385,6 +387,20 @@ TEST(NodeResponseTest, SelectKernelThresholdBehaviour) {
     EXPECT_EQ(select_kernel(KernelChoice::hybrid, unit, 2.0, 0.5), NodeKernel::anm);
     EXPECT_EQ(select_kernel(KernelChoice::hybrid, unit, 2.0 * (1.0 - 1e-9), 0.5), NodeKernel::nem);
     EXPECT_EQ(select_kernel(KernelChoice::hybrid, unit, 2.0 * (1.0 + 1e-9), 0.5), NodeKernel::anm);
+}
+
+// TM §5.8: the choice is followed until a node enters NEM for the third time, then NEM is kept.
+// Staying in a kernel is not an entry.
+TEST(NodeResponseTest, SettleKernelKeepsNemFromItsThirdEntry) {
+    constexpr NodeKernel nem = NodeKernel::nem;
+    constexpr NodeKernel anm = NodeKernel::anm;
+    NodeKernelHistory history;
+    for (const NodeKernel selected : {nem, nem, nem, nem, anm, anm, nem, nem, anm}) {
+        EXPECT_EQ(settle_kernel(selected, history), selected); // two entries
+    }
+    EXPECT_EQ(settle_kernel(nem, history), nem); // the third
+    EXPECT_EQ(settle_kernel(anm, history), nem);
+    EXPECT_EQ(settle_kernel(anm, history), nem);
 }
 
 // TM Eqs. (5.17)–(5.20) with Σ12 = 0: the decoupled eigenvalue branch. ANM must be exact and NEM

@@ -10,8 +10,10 @@
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
+#include "nts/nodal/node_response.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
+#include "nts/solve/nodal_mesh.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <cstddef>
@@ -77,36 +79,12 @@ Diagnostics check_solvable(const ProblemInput& input, const SolverOptions& optio
     return diagnostics;
 }
 
-SteadyState solve_steady_state(const ReactorDescription& reactor,
-                               std::span<const NodeCrossSections> cross_sections,
-                               const SolverOptions& options, double thermal_power_w,
-                               const Parallelism& parallelism) {
-    NTS_ASSERT(thermal_power_w > 0.0, "the thermal power must be positive");
-    NTS_ASSERT(cross_sections.size() == reactor.node_count(),
-               "one cross-section set is needed per node");
-
-    CmfdCoupling coupling = make_cmfd_coupling(reactor, cross_sections);
-    const CmfdSystem system = assemble_cmfd_system(reactor, coupling, cross_sections, parallelism);
-    // Nodal kernels: each outer iteration updates D̂ (TM §6.1) and rebuilds the system.
-    NodalUpdateHook hook;
-    if (options.kernel != KernelChoice::finite_difference) {
-        hook = [&reactor, &cross_sections, &options, &coupling,
-                &parallelism](std::span<const double> flux, double k_eff) {
-            NodalUpdate update;
-            update.record = update_coupling_corrections(reactor, cross_sections, options, flux,
-                                                        k_eff, coupling, parallelism);
-            update.system = assemble_cmfd_system(reactor, coupling, cross_sections, parallelism);
-            return update;
-        };
-    }
-    EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
-
-    SteadyState result;
-    result.k_eff = eigen.k_eff;
-    result.convergence = eigen.convergence;
-    result.flux = std::move(eigen.flux);
-
+NodePowers node_powers(const ReactorDescription& reactor,
+                       std::span<const NodeCrossSections> cross_sections,
+                       std::span<const double> flux, double thermal_power_w,
+                       const Parallelism& parallelism) {
     // TM Eq. (3.10): P^m = V^m (κΣ_f1 φ_1 + κΣ_f2 φ_2), scaled so that Σ P^m = thermal power.
+    NodePowers result;
     const std::size_t node_count = reactor.node_count();
     const std::size_t nx = reactor.nx();
     const std::size_t ny = reactor.ny();
@@ -122,8 +100,8 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
                 reactor.width_x_cm[i] * reactor.width_y_cm[j] * reactor.width_z_cm[k];
             const NodeCrossSections& xs = cross_sections[node];
             const double fission_energy_per_volume =
-                (xs.kappa_fission_j_per_cm[0] * result.flux[unknown_index(node, 0)]) +
-                (xs.kappa_fission_j_per_cm[1] * result.flux[unknown_index(node, 1)]);
+                (xs.kappa_fission_j_per_cm[0] * flux[unknown_index(node, 0)]) +
+                (xs.kappa_fission_j_per_cm[1] * flux[unknown_index(node, 1)]);
             result.power_w[node] = result.volume_cm3[node] * fission_energy_per_volume;
         }
     });
@@ -133,26 +111,100 @@ SteadyState solve_steady_state(const ReactorDescription& reactor,
                           [&result](std::size_t node) { return result.power_w[node]; });
     NTS_ASSERT(total_w > 0.0, "the fission power must be positive to scale the flux");
 
-    const double scale = thermal_power_w / total_w;
+    result.scale = thermal_power_w / total_w;
+    const double scale = result.scale;
     for_each_range(parallelism, node_count, node_block_size, [&result, scale](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
             result.power_w[node] *= scale;
         }
     });
-    for_each_range(parallelism, result.flux.size(), vector_block_size,
-                   [&result, scale](BlockRange range) {
-                       for (std::size_t index = range.begin; index < range.end; ++index) {
-                           result.flux[index] *= scale;
-                       }
-                   });
+    return result;
+}
+
+SteadyState finish_steady_state(const NodalMesh& mesh,
+                                std::span<const NodeCrossSections> solve_cross_sections,
+                                const SolverOptions& options, double thermal_power_w,
+                                const CmfdSystem& initial_system, EigenvalueSolution eigen,
+                                const Parallelism& parallelism) {
+    SteadyState result;
+    result.k_eff = eigen.k_eff;
+    result.convergence = eigen.convergence;
+    std::vector<double> flux = std::move(eigen.flux);
+
+    NodePowers powers =
+        node_powers(mesh.solve(), solve_cross_sections, flux, thermal_power_w, parallelism);
+    const double scale = powers.scale;
+    for_each_range(parallelism, flux.size(), vector_block_size, [&flux, scale](BlockRange range) {
+        for (std::size_t index = range.begin; index < range.end; ++index) {
+            flux[index] *= scale;
+        }
+    });
+
     // TM Eq. (9.1): the adjoint on the final system, solved after the power scaling so that its
-    // normalization refers to the flux of the result.
+    // normalization refers to the flux of the result. It runs on the solve mesh (§3).
     if (options.adjoint && result.convergence.converged) {
-        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : system;
-        result.adjoint =
-            solve_adjoint(final_system, result.flux, result.volume_cm3, options, parallelism);
+        const CmfdSystem& final_system = eigen.final_system ? *eigen.final_system : initial_system;
+        result.adjoint = solve_adjoint(final_system, flux, powers.volume_cm3, options, parallelism);
+    }
+    // §3: the results are per coarse node.
+    if (mesh.refined()) {
+        result.flux = mesh.average_flux(std::span<const double>(flux));
+        result.nodal_flux = std::move(flux);
+    } else {
+        result.flux = std::move(flux);
+    }
+    result.volume_cm3 = mesh.sum_parts(std::move(powers.volume_cm3));
+    result.power_w = mesh.sum_parts(std::move(powers.power_w));
+    if (result.adjoint && mesh.refined()) {
+        result.nodal_adjoint_flux = std::move(result.adjoint->flux);
+        result.adjoint->flux =
+            mesh.average_flux(std::span<const double>(result.nodal_adjoint_flux));
     }
     return result;
+}
+
+SteadyState solve_steady_state(const NodalMesh& mesh,
+                               std::span<const NodeCrossSections> cross_sections,
+                               const SolverOptions& options, double thermal_power_w,
+                               const Parallelism& parallelism) {
+    NTS_ASSERT(thermal_power_w > 0.0, "the thermal power must be positive");
+    NTS_ASSERT(cross_sections.size() == mesh.coarse().node_count(),
+               "one cross-section set is needed per node");
+
+    const ReactorDescription& reactor = mesh.solve();
+    std::vector<NodeCrossSections> storage;
+    const std::span<const NodeCrossSections> solve_xs = mesh.expand(cross_sections, storage);
+    CmfdCoupling coupling = make_cmfd_coupling(reactor, solve_xs);
+    const CmfdSystem system = assemble_cmfd_system(reactor, coupling, solve_xs, parallelism);
+    // Nodal kernels: each outer iteration updates D̂ (TM §6.1) and rebuilds the system.
+    std::vector<NodeKernelHistory> kernel_history(solve_xs.size());
+    NodalUpdateHook hook;
+    if (options.kernel != KernelChoice::finite_difference) {
+        hook = [&reactor, &solve_xs, &options, &coupling, &kernel_history,
+                &parallelism](std::span<const double> flux, double k_eff, bool /*tests_held*/) {
+            NodalUpdate update;
+            update.record = update_coupling_corrections(reactor, solve_xs, options, flux, k_eff,
+                                                        coupling, parallelism, {}, kernel_history);
+            update.system = assemble_cmfd_system(reactor, coupling, solve_xs, parallelism);
+            return update;
+        };
+    }
+    EigenvalueSolution eigen = solve_eigenvalue(system, options, parallelism, hook);
+    SteadyState steady = finish_steady_state(mesh, solve_xs, options, thermal_power_w, system,
+                                             std::move(eigen), parallelism);
+    if (options.kernel != KernelChoice::finite_difference) {
+        steady.coupling_corrections = std::move(coupling.d_hat);
+        steady.kernel_history = std::move(kernel_history);
+    }
+    return steady;
+}
+
+SteadyState solve_steady_state(const ReactorDescription& reactor,
+                               std::span<const NodeCrossSections> cross_sections,
+                               const SolverOptions& options, double thermal_power_w,
+                               const Parallelism& parallelism) {
+    const NodalMesh mesh(reactor);
+    return solve_steady_state(mesh, cross_sections, options, thermal_power_w, parallelism);
 }
 
 } // namespace nts

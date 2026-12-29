@@ -17,6 +17,7 @@
 #include <Eigen/Core>
 #include <Eigen/SparseCore>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -81,7 +82,8 @@ struct Forward {
     const CmfdSystem system = assemble_cmfd_system(box.reactor, coupling, box.xs, serial);
     NodalUpdateHook hook;
     if (options.kernel != KernelChoice::finite_difference) {
-        hook = [&box, &options, &coupling, &serial](std::span<const double> flux, double k_eff) {
+        hook = [&box, &options, &coupling, &serial](std::span<const double> flux, double k_eff,
+                                                    bool /*tests_held*/) {
             NodalUpdate update;
             update.record = update_coupling_corrections(box.reactor, box.xs, options, flux, k_eff,
                                                         coupling, serial);
@@ -138,6 +140,44 @@ TEST(AdjointSolve, SatisfiesTheTransposedEigenproblemAndNormalization) {
         weighted += volume_cm3[node] * adjoint.flux[unknown_index(node, 0)] * f_phi[row];
     }
     EXPECT_NEAR(weighted, target, 1e-12 * std::abs(target));
+}
+
+// A coupling correction that exceeds the diffusion coupling gives one entry of M the wrong sign,
+// and the thermal adjoint of the node beyond it turns negative (milestone 3 plan §3 3.3). In the
+// reflector it is counted, but not among the entries in nodes with fission.
+TEST(AdjointSolve, NegativeEntriesInNodesWithFissionAreCountedApart) {
+    const Box box =
+        make_box({10.0, 10.0, 20.0}, {10.0}, {10.0}, example_fuel(), example_reflector());
+    const SolverOptions options = verification_options();
+    const Forward forward = solve_forward(box, options);
+    ASSERT_TRUE(forward.eigen.convergence.converged);
+    const auto with_wrong_sign = [&](std::size_t from, std::size_t to) {
+        CmfdSystem system = forward.final_system;
+        const auto row = static_cast<Eigen::Index>(unknown_index(from, 1));
+        const auto column = static_cast<Eigen::Index>(unknown_index(to, 1));
+        EXPECT_LT(system.migration.coeff(row, column), 0.0);
+        system.migration.coeffRef(row, column) *= -0.5;
+        return solve_adjoint(system, forward.eigen.flux, node_volumes(box.reactor), options,
+                             Parallelism::serial());
+    };
+    const AdjointSolution reflector = with_wrong_sign(1, 2);
+    EXPECT_TRUE(reflector.convergence.converged);
+    EXPECT_LT(reflector.flux[unknown_index(2, 1)], 0.0);
+    EXPECT_EQ(reflector.convergence.non_positive_flux_entries, 1);
+    EXPECT_EQ(reflector.convergence.non_positive_fission_entries, 0);
+    EXPECT_EQ(reflector.convergence.smallest_flux_ratio,
+              std::ranges::min(reflector.flux) / std::ranges::max(reflector.flux));
+    EXPECT_LT(reflector.convergence.smallest_flux_ratio, 0.0);
+
+    // The same sign fault between the two fuel nodes, large enough to turn a fuel entry negative.
+    CmfdSystem system = forward.final_system;
+    const auto row = static_cast<Eigen::Index>(unknown_index(0, 1));
+    const auto column = static_cast<Eigen::Index>(unknown_index(1, 1));
+    system.migration.coeffRef(row, column) *= -30.0;
+    const AdjointSolution fuel = solve_adjoint(
+        system, forward.eigen.flux, node_volumes(box.reactor), options, Parallelism::serial());
+    EXPECT_LE(fuel.flux[unknown_index(1, 1)], 0.0);
+    EXPECT_GE(fuel.convergence.non_positive_fission_entries, 1);
 }
 
 // Fᵀw has row (n,1) = νΣ_f2 w_{n,0} when νΣ_f1 = 0, so the adjoint δ_L∞ is non-zero there (TM

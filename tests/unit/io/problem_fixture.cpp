@@ -284,11 +284,11 @@ FixtureDataset string_array(std::vector<std::string> values) {
 
 FixtureGroup make_valid_problem(const std::string& library_path) {
     FixtureGroup root;
-    root.attributes["format_version"] = std::int64_t{2};
+    root.attributes["format_version"] = std::int64_t{3};
 
     FixtureGroup& reactor = root.groups["reactor"];
     reactor.attributes["document"] = std::string{"reactor"};
-    reactor.attributes["format_version"] = std::int64_t{2};
+    reactor.attributes["format_version"] = std::int64_t{3};
 
     FixtureGroup& geometry = reactor.groups["geometry"];
     geometry.datasets["width_x"] = float64_array({10.0, 21.5, 10.0}, {3}, "cm");
@@ -317,16 +317,68 @@ FixtureGroup make_valid_problem(const std::string& library_path) {
     compositions.datasets["library_set"] = string_array({"test_set", "test_set"});
     compositions.datasets["library_composition"] = string_array({"fuel", "reflector"});
 
-    FixtureGroup& initial_state = root.groups["initial_state"];
-    initial_state.attributes["document"] = std::string{"initial_state"};
-    initial_state.attributes["format_version"] = std::int64_t{2};
-    initial_state.attributes["source"] = std::string{"stated"};
-    initial_state.datasets["thermal_power"] = float64_scalar(1.0e6, "W");
-    initial_state.datasets["doppler_temperature"] = float64_scalar(700.0, "K");
-    initial_state.datasets["moderator_density"] = float64_scalar(700.0, "kg m^-3");
-    initial_state.datasets["moderator_temperature"] = float64_scalar(560.0, "K");
-    initial_state.datasets["boron"] = float64_scalar(500.0, "ppm");
+    FixtureGroup& operating_state = root.groups["operating_state"];
+    operating_state.attributes["document"] = std::string{"operating_state"};
+    operating_state.attributes["format_version"] = std::int64_t{3};
+    operating_state.attributes["source"] = std::string{"stated"};
+    operating_state.datasets["thermal_power"] = float64_scalar(1.0e6, "W");
+    operating_state.datasets["doppler_temperature"] = float64_scalar(700.0, "K");
+    operating_state.datasets["moderator_density"] = float64_scalar(700.0, "kg m^-3");
+    operating_state.datasets["moderator_temperature"] = float64_scalar(560.0, "K");
+    operating_state.datasets["boron"] = float64_scalar(500.0, "ppm");
     return root;
+}
+
+namespace {
+
+FixtureGroup assembly_type(std::int64_t fuel_rods, std::int64_t guide_tubes) {
+    FixtureGroup type;
+    type.datasets["fuel_rod_count"] = integer_scalar(fuel_rods);
+    type.datasets["guide_tube_count"] = integer_scalar(guide_tubes);
+    type.datasets["guide_tube_outer_radius"] = float64_scalar(0.006, "m");
+    type.datasets["pellet_radius"] = float64_scalar(0.0041, "m");
+    type.datasets["clad_inner_radius"] = float64_scalar(0.0042, "m");
+    type.datasets["clad_outer_radius"] = float64_scalar(0.0048, "m");
+    type.datasets["grid_elevation"] = float64_array({0.1, 0.3}, {2}, "m");
+    type.datasets["grid_loss_coefficient"] = float64_array({0.5, 0.5}, {2}, "1");
+    type.datasets["inlet_loss_coefficient"] = float64_scalar(0.5, "1");
+    type.datasets["outlet_loss_coefficient"] = float64_scalar(1.0, "1");
+    type.datasets["fuel_conductivity_model"] = string_scalar("fink");
+    type.datasets["fuel_density"] = float64_scalar(10422.583, "kg m^-3");
+    type.datasets["clad_conductivity_model"] = string_scalar("matpro");
+    type.datasets["gap_model"] = string_scalar("constant");
+    type.datasets["gap_conductance"] = float64_scalar(5000.0, "W m^-2 K^-1");
+    return type;
+}
+
+} // namespace
+
+void add_thermal_hydraulics(FixtureGroup& reactor) {
+    reactor.groups["geometry"].datasets["width_y"] = float64_array({10.0, 21.5}, {2}, "cm");
+
+    FixtureGroup& group = reactor.groups["thermal_hydraulics"];
+    FixtureDataset channel_map;
+    channel_map.type = FixtureType::int64;
+    channel_map.shape = {2, 3};
+    channel_map.numbers = {-1.0, -1.0, 0.0, -1.0, 1.0, -1.0};
+    group.datasets["channel_map"] = channel_map;
+    group.datasets["first_heated_layer"] = integer_scalar(0);
+    group.datasets["last_heated_layer"] = integer_scalar(1);
+    group.datasets["bypass_fraction"] = float64_scalar(0.02, "1");
+    group.datasets["bypass_flow_area"] = float64_scalar(0.004, "m^2");
+    group.datasets["bypass_wetted_perimeter"] = float64_scalar(0.25, "m");
+    FixtureGroup& types = group.groups["assembly_types"];
+    types.groups["0"] = assembly_type(1, 0);
+    types.groups["1"] = assembly_type(2, 1);
+}
+
+void make_feedback_operating_state(FixtureGroup& operating_state) {
+    operating_state.datasets.erase("doppler_temperature");
+    operating_state.datasets.erase("moderator_density");
+    operating_state.datasets.erase("moderator_temperature");
+    operating_state.datasets["system_pressure"] = float64_scalar(15.5e6, "Pa");
+    operating_state.datasets["inlet_temperature"] = float64_scalar(565.0, "K");
+    operating_state.datasets["core_flow"] = float64_scalar(1200.0, "kg s^-1");
 }
 
 void write_problem(const FixtureGroup& root, const std::filesystem::path& file) {

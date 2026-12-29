@@ -95,7 +95,8 @@ TEST(InterfaceSolveTest, BoundaryCurrentSatisfiesAlbedoCondition) {
         for (const FaceSide side : {FaceSide::minus, FaceSide::plus}) {
             const double sign = side == FaceSide::plus ? 1.0 : -1.0;
             for (const auto& albedo : albedos) {
-                const auto current = boundary_current(checked(response), side, albedo, factor);
+                const auto current =
+                    boundary_current(checked(response), side, albedo, factor.asDiagonal());
                 ASSERT_TRUE(current.has_value());
                 const Vector2 phi = flux_from_current(checked(response), side, checked(current));
 
@@ -133,8 +134,8 @@ TEST(InterfaceSolveTest, InterfaceFactorsGiveFluxContinuity) {
         ASSERT_TRUE(left.has_value());
         ASSERT_TRUE(right.has_value());
 
-        const auto current =
-            interface_current(checked(left), checked(right), factor_left, factor_right);
+        const auto current = interface_current(checked(left), checked(right),
+                                               factor_left.asDiagonal(), factor_right.asDiagonal());
         ASSERT_TRUE(current.has_value());
         const Vector2 phi_left = flux_from_current(checked(left), FaceSide::plus, checked(current));
         const Vector2 phi_right =
@@ -144,6 +145,77 @@ TEST(InterfaceSolveTest, InterfaceFactorsGiveFluxContinuity) {
         const Vector2 rhs = factor_right.cwiseProduct(phi_right);
         const double scale = std::max(lhs.cwiseAbs().maxCoeff(), rhs.cwiseAbs().maxCoeff());
         EXPECT_LE((lhs - rhs).cwiseAbs().maxCoeff(), 1e-12 * scale);
+    }
+}
+
+// TM Eq. (5.29): with factor matrices the interface flux continuity F_l φ_l = F_r φ_r holds, and
+// only the product F_l⁻¹ F_r matters: moving the left matrix to the right side leaves the current.
+TEST(InterfaceSolveTest, FactorMatricesGiveFluxContinuityAndOnlyTheirRatioMatters) {
+    const NodeProblem prob_left =
+        make_problem(30.0, 1.0, {1.0, 0.4}, {0.002, -0.001}, {0.0005, 0.0003}, {-0.0004, 0.0002});
+    const NodeProblem prob_right = make_problem(20.0, 1.0, {0.8, 0.3}, {-0.0015, 0.0008},
+                                                {-0.0004, 0.0005}, {0.0002, -0.0001});
+    Eigen::Matrix2d factor_left;
+    factor_left << 1.05, 0.0, 0.07, 0.92;
+    Eigen::Matrix2d factor_right;
+    factor_right << 0.97, 0.0, -0.16, 0.53;
+
+    for (const NodeKernel kernel : {NodeKernel::nem, NodeKernel::anm}) {
+        const auto left = node_response(kernel, reference_xs(), prob_left);
+        const auto right = node_response(kernel, second_xs(), prob_right);
+        ASSERT_TRUE(left.has_value());
+        ASSERT_TRUE(right.has_value());
+        const auto current =
+            interface_current(checked(left), checked(right), factor_left, factor_right);
+        ASSERT_TRUE(current.has_value());
+        const Vector2 lhs =
+            factor_left * flux_from_current(checked(left), FaceSide::plus, checked(current));
+        const Vector2 rhs =
+            factor_right * flux_from_current(checked(right), FaceSide::minus, checked(current));
+        EXPECT_LE((lhs - rhs).cwiseAbs().maxCoeff(), 1e-12 * lhs.cwiseAbs().maxCoeff());
+
+        // F_l⁻¹ F_r of two lower triangular matrices, with the upper element exactly zero.
+        const double f11 = factor_right(0, 0) / factor_left(0, 0);
+        const double f22 = factor_right(1, 1) / factor_left(1, 1);
+        const double f21 = (factor_right(1, 0) - (factor_left(1, 0) * f11)) / factor_left(1, 1);
+        Eigen::Matrix2d ratio;
+        ratio << f11, 0.0, f21, f22;
+        const auto moved =
+            interface_current(checked(left), checked(right), Eigen::Matrix2d::Identity(), ratio);
+        ASSERT_TRUE(moved.has_value());
+        EXPECT_LE((checked(moved) - checked(current)).cwiseAbs().maxCoeff(),
+                  1e-12 * checked(current).cwiseAbs().maxCoeff());
+
+        // The off-diagonal element acts: without it the current is another.
+        const auto diagonal =
+            interface_current(checked(left), checked(right), factor_left.diagonal().asDiagonal(),
+                              factor_right.diagonal().asDiagonal());
+        ASSERT_TRUE(diagonal.has_value());
+        EXPECT_GT((checked(diagonal) - checked(current)).cwiseAbs().maxCoeff(),
+                  1e-3 * checked(current).cwiseAbs().maxCoeff());
+    }
+}
+
+// TM Eqs. (5.25), (5.29): s J = α F φ at a boundary face with a factor matrix.
+TEST(InterfaceSolveTest, BoundaryCurrentSatisfiesAlbedoConditionWithAFactorMatrix) {
+    const NodeProblem problem =
+        make_problem(30.0, 1.0, {1.0, 0.4}, {0.002, -0.001}, {0.0005, 0.0003}, {-0.0004, 0.0002});
+    Eigen::Matrix2d factor;
+    factor << 0.97, 0.0, -0.16, 0.53;
+    const std::array<double, 2> albedo{0.5, 3.0}; // on both sides of the row scaling at 1
+    for (const NodeKernel kernel : {NodeKernel::nem, NodeKernel::anm}) {
+        const auto response = node_response(kernel, reference_xs(), problem);
+        ASSERT_TRUE(response.has_value());
+        for (const FaceSide side : {FaceSide::minus, FaceSide::plus}) {
+            const double sign = side == FaceSide::plus ? 1.0 : -1.0;
+            const auto current = boundary_current(checked(response), side, albedo, factor);
+            ASSERT_TRUE(current.has_value());
+            const Vector2 surface =
+                factor * flux_from_current(checked(response), side, checked(current));
+            const Vector2 expected(albedo[0] * surface[0], albedo[1] * surface[1]);
+            EXPECT_LE(((sign * checked(current)) - expected).cwiseAbs().maxCoeff(),
+                      1e-12 * expected.cwiseAbs().maxCoeff());
+        }
     }
 }
 
@@ -164,7 +236,8 @@ TEST(InterfaceSolveTest, InteriorCouplingCorrectionRecoversNodalCurrent) {
         const auto right = node_response(kernel, xs_right, prob_right);
         ASSERT_TRUE(left.has_value());
         ASSERT_TRUE(right.has_value());
-        const auto current = interface_current(checked(left), checked(right), ones, ones);
+        const auto current =
+            interface_current(checked(left), checked(right), ones.asDiagonal(), ones.asDiagonal());
         ASSERT_TRUE(current.has_value());
 
         for (std::size_t g = 0; g < 2; ++g) {
@@ -199,7 +272,8 @@ TEST(InterfaceSolveTest, BoundaryCouplingCorrectionRecoversNodalCurrent) {
         const auto response = node_response(kernel, xs, problem);
         ASSERT_TRUE(response.has_value());
         for (const FaceSide side : {FaceSide::minus, FaceSide::plus}) {
-            const auto current = boundary_current(checked(response), side, albedo, ones);
+            const auto current =
+                boundary_current(checked(response), side, albedo, ones.asDiagonal());
             ASSERT_TRUE(current.has_value());
 
             for (std::size_t g = 0; g < 2; ++g) {
@@ -227,8 +301,8 @@ void expect_large_albedo_case(const NodeResponse& response, FaceSide side,
                               const std::array<double, 2>& albedo,
                               const std::array<double, 2>& limit, const Vector2& factor,
                               double current_scale, double flux_scale) {
-    const auto current = boundary_current(response, side, albedo, factor);
-    const auto reference = boundary_current(response, side, limit, factor);
+    const auto current = boundary_current(response, side, albedo, factor.asDiagonal());
+    const auto reference = boundary_current(response, side, limit, factor.asDiagonal());
     ASSERT_TRUE(current.has_value());
     ASSERT_TRUE(reference.has_value());
     EXPECT_TRUE(checked(current).allFinite());
@@ -284,8 +358,10 @@ TEST(InterfaceSolveTest, ZeroSlopeResponseGivesNullopt) {
         response.current_slope[f] = Eigen::Matrix2d::Zero();
     }
     const Vector2 factor(1.0, 1.0);
-    EXPECT_FALSE(interface_current(response, response, factor, factor).has_value());
-    EXPECT_FALSE(boundary_current(response, FaceSide::plus, {0.5, 0.5}, factor).has_value());
+    EXPECT_FALSE(interface_current(response, response, factor.asDiagonal(), factor.asDiagonal())
+                     .has_value());
+    EXPECT_FALSE(
+        boundary_current(response, FaceSide::plus, {0.5, 0.5}, factor.asDiagonal()).has_value());
 }
 
 } // namespace

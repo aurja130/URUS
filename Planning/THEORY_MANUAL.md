@@ -242,6 +242,14 @@ current leaves the node; at face $u-$ a positive current enters it.
 The balance is exact. All the approximation is in the relation between the face currents and
 the node-average fluxes, which §4 and §5 supply.
 
+**Nodal mesh [OURS].** The equations hold for any box-shaped node. The engine takes a node of the
+input, one assembly wide, whole or divided into $m\times m$ equal nodes in x and y (problem input
+contract §3). The parts share the cross sections, the coolant channel and the fuel rod of the
+assembly. The discontinuity factors (5.28) and the factor matrix (5.29) belong to the assembly's
+faces, so they act on its outline only; between its parts the homogeneous flux is continuous,
+$f=1$ and $F_{21}=0$. In one dimension the analytic kernel (§5.5) is exact and the division changes
+nothing; in the core it reduces the error of the quadratic transverse leakage (§5.2).
+
 ### 3.3 Power and flux normalization [PARCS]
 
 The fission power of a node is
@@ -319,7 +327,7 @@ $$
 | Zero net current (reflective symmetry) | 0 |
 | Zero incoming current (vacuum, Marshak) | 1/2 |
 | Zero flux | $10^{30}$ |
-| Reflector represented by an albedo | input, per group |
+| Reflector represented by an albedo | input, per group; or per node from the library |
 
 (4.1) is applied with the missing neighbour's flux set to zero:
 
@@ -334,6 +342,19 @@ $\tilde D^b=\hat D^b=0$ and no nodal calculation is done there.
 
 The zero-incoming-current value follows from the P1 partial currents
 $J^\pm=\tfrac14\phi\pm\tfrac12 J$ (PARCS Eq. (4.62)).
+
+**Albedo from the library [OURS].** PARCS takes $\alpha_b$ as input. Here a face may instead take
+the albedo $\alpha_g$ that a library gives for the composition of the node
+behind it, interpolated at the node state by (7.2) like every other quantity, linearly in
+$\alpha_g$. (4.4), (4.5) and (5.25) are unchanged; only $\alpha_b$ depends on the node and follows
+its state: with feedback, and with the boron search, it is evaluated again with the node's cross
+sections (§7.4). Two approximations:
+
+- One value per group serves every outer face of the node, while the reflector model gave it for
+  the face opposite the fuel. It is used as well on the axial outer faces of the radial reflector
+  nodes and on the outer faces beside a corner of the core outline.
+- A rod in the node leaves its albedo unchanged: the reflector models hold no rods, and the albedo
+  describes what lies beyond the outer face.
 
 ### 4.3 The CMFD system [PARCS]
 
@@ -555,6 +576,10 @@ failure means a harmonic was found, and the result is invalid. For nodal kernels
 adjoint itself can be negative where coupling corrections break the sign pattern of the
 matrix, which conventional CMFD cannot prevent (T. Oh and Y. Kim, *Front. Energy Res.* 10,
 873731, 2022), so that failure carries its own reason.
+
+**Adjoint in nodes without fission** (the Captain, 2026-12-28). A converged adjoint is valid when it is positive in every node with fission. Coupling corrections at the faces of
+reflector nodes much wider than the diffusion length can make its thermal group negative there; it is still the exact adjoint of its operator, and what it weights with it is right,
+but the single value in such a node has no meaning. These entries are counted and reported with the smallest value over the largest. The forward flux must be positive everywhere.
 
 ## 5. Two-node kernels
 
@@ -833,7 +858,7 @@ Eqs. (4.48)–(4.56)).
 At the interface the net current is continuous and the heterogeneous surface flux is
 continuous. The homogeneous flux of each node is multiplied by that node's discontinuity
 factor on that face (PARCS Eqs. (4.46)–(4.47), (4.98)–(4.99); Dem Eq. (3.584)). With
-$\mathbf f=\mathrm{diag}(f_1,f_2)$, the `+` face of the left node meeting the `−` face of
+$\mathbf f=\mathrm{diag}(f_1,f_2)$ (a reflector's may be the full matrix of (5.29)), the `+` face of the left node meeting the `−` face of
 the right node:
 
 $$
@@ -890,8 +915,23 @@ $$
 $\varepsilon_k>1$ makes every node NEM; $\varepsilon_k=0$ makes every node ANM.
 $\varepsilon_k$ is an input. The PARCS manual leaves its value to its Reference [16], which is
 not in `Resources/`; §19.1 used 0.01 [O8]. $k_\infty$ and $k_\text{eff}$ both change during the
-iteration, so a node may change kernel between nodal updates. That is harmless: both kernels
-approximate the same 1D problem.
+iteration, so a node may change kernel between nodal updates.
+
+**Settling the choice [OURS, 2026-12-28].** The two kernels give slightly different
+$k_\text{eff}$, up to about 1 pcm in the BEAVRS core. In a node within that distance of the limit
+each update can therefore move $k_\text{eff}$ across it and reverse the choice, without end: two
+BEAVRS problems with nodes $4\times10^{-7}$ and less from the limit stalled at
+$\hat D$ changes of $4\times10^{-4}$ and $1\times10^{-4}$. A node that (5.27) puts on NEM for the third
+time in one eigenvalue solve therefore keeps NEM until the solve ends. Entries are counted whatever
+causes them: the iteration of $k_\text{eff}$, feedback, poisons or a boron step. Two are free, so that a
+passing value of the first iterations fixes nothing; a solve in which no node enters NEM
+three times follows PARCS exactly. NEM and not ANM, because it is well conditioned on both sides.
+
+In a time step $k_\text{eff}$ and the cross sections stand still, and with them the choice. A transient
+starts from the kernels of its steady state: a node kept on NEM there keeps it, or the first nodal
+update would change its kernel and move the power although nothing had changed (§18.6); every other
+node follows (5.27).
+(This text said until 2026-12-28 that the change of kernel is harmless.)
 
 ### 5.9 What the discontinuity factors are [PARCS, S5]
 
@@ -912,6 +952,29 @@ calculations with zero net current on the boundary, where the homogeneous flux i
 $f=\phi^\text{het}_\text{face}/\bar\phi^\text{het}$ (PARCS §9.2; S5 §2.3). The same
 calculation gives the cross sections and the form functions of §13. Reflector nodes get their
 cross sections and discontinuity factors from a fuel-plus-reflector calculation (NUREG §2.2.4).
+
+**Factor matrix of a reflector node [OURS].** A factor per group taken beside one fuel does not
+hold beside another: the thermal surface flux depends on the fast flux that slows down in the
+reflector as well. A matrix keeps both (after the matrix discontinuity factors of Machach and
+Hébert, Eq. (7), who take the full matrix in one dimension):
+
+$$
+\begin{pmatrix}\phi_1^{*}\\\phi_2^{*}\end{pmatrix}
+=\begin{pmatrix}F_{11}&0\\F_{21}&F_{22}\end{pmatrix}
+\begin{pmatrix}\phi_1\\\phi_2\end{pmatrix}\quad\text{at the face},
+\tag{5.29}
+$$
+
+$\phi^{*}$ the heterogeneous surface flux that is continuous. $F_{12}=0$: thermal neutrons do not
+feed the fast surface flux, since effective down-scatter already holds the up-scatter. $\mathbf F$
+stands in (5.23) and (5.25) where $\mathbf f$ does; for fuel it is $\mathrm{diag}(f_1,f_2)$. Runs
+of the same reflector beside two fuels fix it. For each the homogeneous flux at the fuel face is
+the one-dimensional two-group solution across the reflector node with the tallied current at the
+fuel face and no incoming current at the outer face, so the domain's outer face must be `vacuum`:
+what truly lies beyond is contained in $\mathbf F$. The matrix reproduces the tallied current and
+surface flux beside both fuels by construction; a third fuel tests it (DM1 plan §6 DM1.6). It
+corrects the reflector's side only: errors of the fuel's diffusion solution at the interface stay.
+In a partly rodded node $F_{21}$ is mixed as a thermal factor (§8.2).
 
 The present library comes from full-core Monte Carlo tallies and holds no discontinuity
 factors. §19.3 and decision O1 deal with this. Until they exist the code runs with $f=1$,
@@ -971,11 +1034,39 @@ The eigenvalues are the partially converged ones available at each nodal or ther
 update; the search is synchronized with those updates and adds no outer iterations of its own.
 The boron concentration is uniform in the core at steady state.
 
-Details the PARCS manual leaves open [OURS]: the second starting point is the first one moved
-by an input estimate of the boron worth; the step is limited to an input maximum; the result
-is clamped to the boron range of the library and a clamped result is an error, not a
-solution. With the search active the test $|k_\text{eff}-k_\text{target}|<\varepsilon_k$ and a
-test on the last boron change are added to (4.10).
+Details the PARCS manual leaves open [OURS], frozen at milestone 2 sub-milestone 2.6
+(2026-12-17; the text before said only: a second start point moved by a worth estimate, a step
+limit, a clamped result an error, and the two added tests):
+
+- **Unknown and range.** One boron concentration $C_B$, the same at every node. The search
+  range is $[C_\text{lo},C_\text{hi}]$: $C_\text{lo}$ the largest first point and
+  $C_\text{hi}$ the smallest last point of the boron axes of the composition sets the input
+  compositions bind (a set without a boron axis does not depend on boron and does not
+  restrict). No such axis, or $C_\text{lo}>C_\text{hi}$, is an input error. The start
+  $C_B^{(0)}$ is the stated boron and must lie in the range.
+- **Steps.** The search steps at the update points of §6.1, with every kernel, finite
+  differences included. At step $n=1,2,\dots$ the boron in effect is $C_B^{(n-1)}$ and the
+  eigenvalue of the current outer iteration is $k_n$; the pair $(C_B^{(n-1)},k_n)$ is
+  recorded. The slope is $s=-w$ at $n=1$, with $w>0$ the input **boron worth estimate** (the
+  decrease of $k_\text{eff}$ per ppm); at $n\ge 2$ it is the secant of the two latest pairs,
+  $s=(k_n-k_{n-1})/(C_B^{(n-1)}-C_B^{(n-2)})$, used when it is finite and negative, else
+  $-w$. The step $\Delta C=(k_\text{target}-k_n)/s$, which is (6.1) when the secant is used,
+  is limited to $|\Delta C|\le\Delta C_\text{max}$ (the input **boron step limit**), and
+  $C_B^{(n)}$ is $C_B^{(n-1)}+\Delta C$ clamped to the range.
+- **Boron test.** A step passes when $|k_n-k_\text{target}|<\varepsilon_k$,
+  $|C_B^{(n)}-C_B^{(n-1)}|<\varepsilon_B$ and the range clamp did not act; $\varepsilon_k$ is
+  the eigenvalue tolerance of (4.10). With the search active, (4.10) ends the solve only at the
+  outer iteration directly after an update whose step passed and, in a coupled steady state,
+  whose coupled pass met the field test of §18.2 step 4.
+- **Range-end stop.** When $C_B^{(n-1)}$ is a range end, the unclamped $C_B^{(n)}$ lies beyond
+  that same end, the tests (4.10) held at the outer iteration of step $n$ and, in a coupled
+  steady state, the coupled pass of this update met the field test, the critical boron lies
+  outside the library's range: the solve stops not converged at that end.
+- **Node states.** In a coupled steady state the step is item 5 of §18.2 step 3: the boron of
+  every node, which (15.14) makes the inlet boron, becomes $C_B^{(n)}$. Without feedback the search
+  sets the boron of every stated node state and keeps their other fields; each update runs the
+  nodal update when a nodal kernel is chosen, then the step, then the cross sections and
+  $\tilde D$ at the new boron with $\hat D$ kept, and reassembles.
 
 ### 6.4 Other steady-state searches [OURS]
 
@@ -1071,22 +1162,86 @@ In this order (PARCS §9.2, Eqs. (9.2)–(9.4); §9.6, Eq. (9.31); §10.1.2):
 
 1. Interpolate the unrodded composition at the node's $(T_D,\rho_m,T_m,C_B)$ with (7.2).
 2. If $\zeta>0$, interpolate the rodded composition the same way and mix with (8.2).
-3. Add xenon and samarium absorption with (10.9).
-4. Form $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$, $\Sigma_{r2}=\Sigma_{a2}$, $D_g$, and recompute
+3. Correct for the neighbours with (7.6), when the library holds the data (§7.6).
+4. Add xenon and samarium absorption with (10.9).
+5. Form $\Sigma_{r1}=\Sigma_{a1}+\Sigma_{12}$, $\Sigma_{r2}=\Sigma_{a2}$, $D_g$, and recompute
    $\tilde D$ of every face of the node from (4.2), (4.4).
 
 ### 7.5 Kinetics data [PARCS]
 
 $\beta_k$, $\lambda_k$ and $1/v_g$ come from the library per composition (PARCS §9.2 lists
-them among the PMAXS data). The eight decay constants are the fixed half-life set of the
+them among the PMAXS data). The engine carries eight delayed groups.
+
+**Present library.** The eight decay constants are the fixed half-life set of the
 eight-group model, the same for every fissioning nuclide (Spriggs): half-lives 55.6, 24.5,
 16.3, 5.21, 2.37, 1.04, 0.424 and 0.195 s. The library reproduces these in every fuel node.
 Only the abundances $\beta_k$ depend on composition and state. Its fuel-node average at 900 K
 fuel, 585 K moderator, rods out is $\beta=0.00740$. (Both statements are data-derived from
 `beavrs_kinetics_library.hdf5`, restricted to nodes with $\nu\Sigma_f>0$.)
 
+**Lattice libraries (ENDF/B-VII.1; B8, DM1.3).** ENDF/B-VII.1 gives six delayed groups,
+with decay constants that differ between the fissioning nuclides. The lattice calculation
+condenses them per run: $\lambda_k$ is the delayed-neutron-weighted mean decay constant of
+group k over the nuclides that fission, so it varies slightly between compositions and
+states. Groups 7 and 8 are written with $\beta_k=\beta_{\text{eff},k}=\lambda_k=0$ (contract
+§7.5, §8). Such a group carries no precursors: $C_k=0$ at the steady state and in every step,
+and (11.4)–(11.6) skip it, since $\beta_k/\lambda_k$ would be 0/0 [OURS]. In the development
+library (17,280 entries, 1e6 active histories) the
+six decay constants span 0.01335–0.01341, 0.03225–0.03265, 0.1210–0.1218, 0.3048–0.3124,
+0.8577–0.8820 and 2.881–2.964 s⁻¹ (data-derived).
+
 The library's $\beta_k$ are physical fractions: delayed production over total production,
-weighted with the forward flux (`run_model.py`). §9.3 explains why that matters.
+weighted with the forward flux. Lattice libraries also store $\beta_{\text{eff},k}$ from
+iterated fission probability. §9.3 explains why that matters.
+
+### 7.6 Neighbour correction [OURS, DEPARTURE D7]
+
+The data of a lattice calculation hold for an assembly among its like: nothing leaks and the flux is even. In a core neither is so. The neutrons that leak from an
+assembly are mostly fast ones that have not slowed down, so that its two-group cross sections change with the leakage; and an assembly whose absorbers stand on one side
+absorbs more when the flux rises towards that side. SIMULATE-5 recomputes the cross sections in the core on a submesh; PARCS has no such step in its manual.
+Here the change is linear in the node's own state (Dall'Osso, J. Nucl. Eng. 6 (2025) 14, Eq. (11), for the leakage; the second term is [OURS]). For
+$x\in\{\Sigma_{a1},\Sigma_{a2},\Sigma_{12},\nu\Sigma_{f1},\nu\Sigma_{f2}\}$ of a composition:
+
+$$
+x=x^\text{lat}\left[1+\sum_{g=1}^{2}a_{x,g}\,\ell_g+\sum_{u\in\{x,y\}}c_{x,u}\,s_{u,g(x)}\right],\qquad
+\ell_g=\frac{L_g}{\phi_g},\qquad s_{u,g}=\frac{\phi_g(u^+)-\phi_g(u^-)}{\bar\phi_g} .
+\tag{7.6}
+$$
+
+$L_g$ is the net leakage of the assembly's node per volume, all six faces; $s_{u,g}$ the relative rise of the homogeneous flux across it; g(x) the group of the cross section (fast for
+$\Sigma_{12}$). $a$ (cm) and $c$ are library data (`leakage_coefficient`, `flux_slope_coefficient`), so that a rodded composition has its own. $\kappa\Sigma_{fg}$ and $\Sigma_{fg}$ change in
+the proportion of $\nu\Sigma_{fg}$; diffusion coefficients, discontinuity factors, $1/v$, $\beta_k$ and poison data do not.
+
+- **Leakage** from the node's own balance, with its present cross sections, poison absorption included, and eigenvalue:
+  $\ell_1=(\nu\Sigma_{f1}\phi_1+\nu\Sigma_{f2}\phi_2)/(k\phi_1)-\Sigma_{r1}$, $\ell_2=\Sigma_{12}\phi_1/\phi_2-\Sigma_{r2}$. At convergence this is the leakage of the coupled faces.
+- **Flux rise** from the solve nodes of the assembly, m ≥ 2 on a side: the slope of the straight line with the same first moment,
+  $s_u=\dfrac{12}{1-m^{-2}}\,\overline{\,\xi_u\,\phi\,}/\bar\phi$, $\xi_u\in(-\tfrac12,\tfrac12)$ the solve node's centre across the assembly. A partial first moment needs two nodes on a side, and so do
+  the corrected data themselves: with one, the centre of BEAVRS moves by 2 % (milestone 2 plan §3 2.8).
+- **A rodded node** mixes the corrected data: each composition with its own coefficients and the node's $\ell$, $s$, weighted as in (8.2).
+- **Iteration.** $\ell$ and $s$ start at 0 and are renewed at every nodal-update point, before the poisons, $\ell\leftarrow\ell+\omega(\ell_\text{new}-\ell)$ with ω = 0.6 [OURS]. A node whose flux is
+  not positive and finite, or whose new values would leave a cross section that is not positive, keeps its values and is counted as skipped. The solve converges only when the largest change of a bracket of (7.6) is within the setting's tolerance and no node was skipped;
+  the critical boron search stops at a range end (§6.3) only then too, since k still moves with the correction before.
+- **In time** (§11) $\ell$ and $s$ keep the values of the steady state [OURS, until 3.6]: the null transient stays exact, the correction follows the state through $x^\text{lat}$ but not a leakage that
+  changes.
+
+### 7.7 Factors at the reflector [OURS, part of D7]
+
+A lattice calculation gives a discontinuity factor for a face between like assemblies. At the edge of the core the flux falls steeply towards the reflector, and the factor that
+the two-group nodal problem needs is larger. For a radial face u of a fuel node whose neighbour is a reflector node,
+
+$$
+f_{g,u}=f_{g,u}^\text{lat}\,e_g(\text{class of }u),
+\tag{7.7}
+$$
+
+with $e$ from the library (`reflector_face_factor`), taken from quarter cores of one assembly type. Fuel nodes are those of the sets that hold $e$; a node of another set, or no
+node, is not fuel here. The class follows from the outline of the fuel in the node's layer. Stand on the face and look at its two ends, along the face: at each, the *side* node beside the fuel
+node and the *far* node beside the reflector node. An end turns *inward* when the far node is fuel, goes *straight on* when only the side node is, and turns *outward* when neither is. The face is
+at an **outward corner** when one end turns outward and the other goes straight on, else it is of the class **other**.
+The factors act on the outline faces of an assembly, not between its solve nodes. They do not change with the state or in time. Axial faces keep the lattice's factor,
+and so does a face on the outside of the map; at a reflective bounding face the outline goes on as its mirror image. The mirror is taken
+to lie between assemblies; one through the middle of an assembly, whose half is then a node, is not recognized, and a face beside it can get the wrong class. A rodded node takes $e$ from the
+set of its unrodded composition. An off-diagonal factor is not changed.
 
 ## 8. Control rods
 
@@ -1104,6 +1259,20 @@ $$
 \zeta_a=\frac{\max\!\big(0,\ \min(z_t,z_a^\text{hi})-\max(z_b,z_a^\text{lo})\big)}{z_t-z_b} .
 \tag{8.1}
 $$
+
+**Evaluation [OURS].** The tip of a bank at position $s$ steps is
+$z_\text{tip}=z_\text{tip}(0)+s\,\Delta z_\text{step}$, $z$ measured from the `z_minus` face.
+Zone 0 is the tip zone, the lowest; zone `a` runs from
+$z_a^\text{lo}=z_\text{tip}+\sum_{b<a}L_b$, summed in zone order, to
+$z_a^\text{hi}=z_a^\text{lo}+L_a$. The node edges are the cumulative sums of the layer heights
+in layer order from the `z_minus` face, and the denominator of (8.1) is formed from the same
+edges as the numerator, so a zone that covers the node gives $\zeta_a=1$ exactly and a tip on a
+node edge gives 0 or 1 exactly. These are floating-point sums: any tip, zone edge or node edge
+formed from values or sums that are not exact in binary can miss an edge it equals in exact
+arithmetic by one rounding, and the next node is then partly rodded at round-off (and counted
+as such). Elevations in integer or half-integer cm, as in the second core, are exact; an input
+whose tips must sit on node edges (BEAVRS, step 1.58193 cm) is built so the sums coincide
+bit for bit (2.5 review, RM-6).
 
 ### 8.2 Homogenization of a partially rodded node [PARCS]
 
@@ -1132,6 +1301,41 @@ $w_{a,g}$: the cross sections of a node always use the current rodded fraction,
 $w_{a,g}=\alpha_{a,g}\,\zeta_a(t_n)$, with $\alpha_{a,g}=1$ for a node or absorber zone the
 tip has just entered (PARCS Eq. (9.4): the fraction is current, the factor lagged). A stored
 $w$ would freeze the rod between nodal updates.
+
+**Constant factor (milestone 2; Proposal 3 adopted 2026-12-07).** Until the three-node
+problem (§8.3) computes $\alpha$, each absorber zone of a bank carries one input value
+$\alpha_{a,g}$ per energy group, $0<\alpha\le1$, default 1 (volume weighting); there is no
+table in $\zeta$. The weight is $w_{a,g}=\alpha_{a,g}\zeta_a$ for $0<\zeta_a<1$ and
+$w_{a,g}=\zeta_a$ for $\zeta_a\in\{0,1\}$: a fully rodded or unrodded node is never
+weighted. With $\alpha\ne1$, $w$ therefore jumps where the tip enters and leaves a node; with
+$\alpha=1$ it is continuous in the tip position. $\alpha\le1$ keeps $\sum_a w_{a,g}\le1$.
+
+**Evaluation [OURS].** (8.2) is evaluated in the convex form
+$X=u_g X^U+\sum_a w_{a,g}X^{R_a}$ with $u_g=\max\!\big(0,\,1-\sum_a w_{a,g}\big)$, equal to
+(8.2) in exact arithmetic, over the compositions with weight $>0$ (the unrodded one, then the
+zones in zone order). The weight is the floating-point one: in a node covered by two zones
+whose weights sum to 1 in exact arithmetic, the sum can round below 1 and the unrodded
+composition then takes part with $u_g$ of the order of $10^{-16}$; its data move the result
+only at round-off, but it counts as taking part for the clamps, the library coverage and
+$\Sigma_f$ (2.5 review, RM-3). A node in which one composition takes part keeps that composition's
+interpolated data unchanged, so that $w=1$ reproduces the rodded data and $w=0$ the unrodded
+data bit for bit. $X$ runs over $\Sigma_a$,
+$\Sigma_{12}$, $\nu\Sigma_f$, $\kappa\Sigma_f$, $\Sigma_f$, $1/(3D)$ (before $D$ is formed),
+$1/v$, the discontinuity factors of all six faces, $\beta_k$ and $\lambda_k$, and the poison
+data $\sigma^\text{Xe}_{ag}$, $\sigma^\text{Sm}_{ag}$ and $\gamma_I$, $\gamma_\text{Xe}$,
+$\gamma_\text{Pm}$ of §10 (added at the 2.7 freeze, 2026-12-18); the removal
+cross section is formed after mixing, and the absorption of the poisons (10.9) is added
+before it. The axial faces carry 1 in every library of this
+project (library contract §7.3: no factors; §7.5: 1 on z±). The kinetics data $\beta_k$,
+$\lambda_k$ are mixed with the
+same weights so that the rule is one rule; the steady state does not use them, and
+milestone 3 settles their weighting. A quantity of energy group $g$ takes $w_{a,g}$;
+$\Sigma_{12}$, a fast-group reaction, takes $w_{a,1}$; $\beta_k$, $\lambda_k$ and the
+yields $\gamma$, which belong to no group, take the thermal weights $w_{a,2}$, thermal fission
+producing most of the delayed neutrons and most of the fissions of a PWR. A zone acts on a node only where the input names a
+rodded composition for the node's own composition; elsewhere (a reflector without rodded
+data) the zone leaves the node unchanged and its weight is 0. The model does not change the
+thermal-hydraulic channel of a rodded assembly (the guide tubes are already in its flow area).
 
 Volume weighting ignores that the flux is depressed in the rodded part, so it overstates the
 absorption of a partially rodded node. The error grows and shrinks again each time
@@ -1255,7 +1459,7 @@ $$
 The causes are control rods, boron, Doppler temperature, moderator density (with the
 moderator temperature, §7.3), xenon and samarium, and the change of $\hat D$ (PARCS's "nodal
 leakage" component). $\rho_\text{NULL}$ is zero when $\boldsymbol\phi_0^*$ is the exact adjoint
-and is kept as a diagnostic. The sum in (9.3) equals $\rho$ exactly when the operator change
+and is kept as a diagnostic. $\hat D$ enters $\mathbf M$ by terms of its own (4.1), so its component has no cross term with the others. The sum in (9.3) equals $\rho$ exactly when the operator change
 is the sum of the single-cause changes, as PARCS Eq. (9.8) assumes. The cross terms of the
 table (7.2) make it a first-order statement here; the remainder is reported.
 
@@ -1272,11 +1476,31 @@ F(t)=\sum_m V^m\phi_{0,1}^{*m}\,\psi^m(t),\qquad
 \tag{9.4}
 $$
 
-These are edits. They also drive a point-kinetics solver used for verification: a problem
+**Fractions used [OURS]** (the Captain, 2026-12-27; milestone 3 plan §1.2 Proposal 1). The kinetics equations take
+$\beta_k^m=r\,\beta_k$ with the physical $\beta_k$ of the node state and one ratio $r=\overline{\sum_k\beta_{\text{eff},k}/\sum_k\beta_k}$ per
+library composition, averaged over its states. In the production library (1,080 states each) $r$ is 0.948 to 0.965 for unrodded and
+0.902 to 0.939 for rodded compositions and the same for all six groups within about 1 %, while one group's ratio scatters by 2 to 12 % from state to
+state, mostly noise. The average leaves out a trend with boron (A16: 0.965 at 0 to 0.932 at 2500 ppm). The physical fractions are an option;
+benchmarks use them.
+
+The parameters (9.4) are edits. They also drive a point-kinetics solver used for verification: a problem
 whose flux shape does not change must give the same power history from the spatial solver
 and from point kinetics with (9.2) and (9.4) (PARCS §9.8.1, last paragraph before §9.8.2).
 Kobayashi derives nodal kinetics equations and their point-reactor limit from the transport
 equation; it is background for these definitions and is not used by the method.
+
+**The equivalence is exact for any shape [OURS, 2026-12-28].** Weighting the kinetics equations with
+$V\boldsymbol\phi_0^*$ and summing over nodes and groups gives, with the time-dependent (9.2) and (9.4) of the flux itself,
+
+$$
+\frac{d}{dt}\left(\Lambda F\right)=\left(\rho-\sum_k\beta_k^\text{eff}\right)F+\sum_k\lambda_k\tilde C_k,\qquad
+\frac{d\tilde C_k}{dt}=\beta_k^\text{eff}F-\lambda_k\tilde C_k,\qquad \tilde C_k=\sum_m V^m\phi_{0,1}^{*m}C_k^m ,
+\tag{9.5}
+$$
+
+where $\lambda_k$ is taken the same in all nodes and $1/v_g$ of a node constant in time; a constant shape is not needed. The theta method without the exponential
+transform and the precursor formula (11.4) are linear in the flux and the sources, so the same holds step by step when no node's
+$\beta_k$ or $1/v_g$ changes: a check of the time integration, the reactivity and the parameters against each other. It holds for any weight; that the weight is the adjoint shows in $\rho_\text{NULL}=0$ at every flux. The *amplitude* reported is $F(t)/F(0)$.
 
 **A limit of the model.** With a single emission group, a delayed neutron and a prompt
 neutron born at the same place have the same importance. (9.4) then gives
@@ -1312,6 +1536,15 @@ The short-lived parents (Te-135, Nd-149) are folded into the yields of I-135 and
 Yields, decay constants and microscopic cross sections come from the library (data item L7);
 $\mathcal F$ needs $\Sigma_{fg}$, which is not $\nu\Sigma_{fg}$ (data item L3).
 
+**Library data [OURS] (contract version 2, 2026-12-06).** The yields are effective per
+fission of the node: $\gamma=s_5\gamma^{(5)}+s_8\gamma^{(8)}$ with the lattice calculation's
+fission shares of U-235 (U-234 and U-236 counted with it) and U-238, and the ENDF/B-VII.1
+yields of U-235 at 0.0253 eV and U-238 at 500 keV: cumulative I-135 and Pm-149; for
+Xe-135 the independent yields of Xe-135 plus 0.997 times those of Xe-135m, whose isomeric
+transition is that fraction. I-135 feeds Xe-135 fully: the 0.05 % of its decays that pass
+through Xe-135m and beta-decay past Xe-135 are neglected. Decay constants from the
+ENDF/B-VII.1 decay sublibrary (I-135 23,652 s, Xe-135 32,904 s, Pm-149 191,088 s half-lives).
+
 ### 10.2 Equilibrium [PARCS]
 
 PARCS Eqs. (9.23)–(9.26):
@@ -1328,6 +1561,43 @@ In the steady-state iteration these are re-evaluated at every nodal or thermal-h
 update (PARCS §10.1.14). Equilibrium samarium does not depend on the flux level; at zero
 flux it is undefined and the input value is kept.
 
+**Steady-state evaluation [OURS] (2.7 freeze, 2026-12-18).** PARCS §10.1.14 says when, not
+how; this project fixes the rest.
+
+- *When.* A **poison update** evaluates (10.3) at every nodal-update point (§6.1), with every
+  kernel and with stated or coupled node states alike; in a coupled pass it is item 4 of §18.2
+  step 3, after the thermal-hydraulic solve. Items 4 and 5 read the same outer iteration and
+  neither reads the other's result (the boron step reads only $k$, the tests and the field
+  test), so their order changes no result; the boron step is evaluated first, so that on its
+  range-end stop (§6.3) the update of the stopping point is counted but not applied: the solve
+  keeps the densities with the rest of the previous state, and the densities reported are those
+  of the final cross sections (changed 2026-12-18 at the 2.7 review; was: the update before the
+  boron step, applied also on the stop). Otherwise the cross sections are then re-evaluated
+  with the new densities by (10.9). The densities start at 0, so the outer iterations before
+  the first update run without poisons. (10.9) changes no $\nu\Sigma_f$, so a poison update
+  alone does not refresh the fission source.
+- *Flux and data.* $\bar\phi_g$ is the flux of the outer iteration at the update, scaled to
+  the thermal power by (3.10) with the cross sections it was computed with; $\Sigma_{fg}$,
+  $\sigma^X_{ag}$ and $\gamma$ are those same cross sections' (interpolated at the node state
+  and mixed in a rodded node, §8.2); the decay constants are the library's.
+- *Divided nodes.* With $m\times m$ nodes per assembly (§3.2) (10.3) is evaluated once per assembly
+  node, at its volume-averaged flux; it is not the mean of the densities of the parts.
+- *Nodes without fission.* Where $\Sigma_{f1}=\Sigma_{f2}=0$ (a reflector) every density is
+  0: $\mathcal F=0$ gives $N_I=N_\text{Xe}=N_\text{Pm}=0$, and $N_\text{Sm}$, which (10.3)
+  leaves at $0/a_\text{Sm}$ or $0/0$, is set to the limit of a node no promethium reaches.
+- *Undefined nodes.* A node with fission whose (10.3) is undefined or unphysical, with a flux
+  entry not positive or not finite or with $a_\text{Sm}\le0$, keeps its previous densities,
+  as "the input value is kept" above, and is counted as a **skipped poison node**. The tests
+  (4.10) end the solve only directly after an update that skipped no node, so a skip that
+  persists ends the solve at the outer limit, not converged. A converged fundamental mode has a
+  positive flux (§4.7) and skips none.
+- *No density test.* The densities are closed-form functions of the flux, which (4.10)
+  converges; like PARCS no test is added on them. The largest relative change of
+  $N_\text{Xe}$ over the nodes with fission at the last update is reported.
+
+With input densities (§10.5) (10.9) applies the stated $N_\text{Xe}$, $N_\text{Sm}$ from the
+start and no update runs.
+
 ### 10.3 Time integration [PARCS, DEPARTURE D3]
 
 PARCS advances (10.1)–(10.2) with one explicit Euler step per neutronic time step, using the
@@ -1343,8 +1613,9 @@ That is accurate for the millisecond-to-second steps of a reactivity transient. 
 order, and it is unstable for $\Delta t>2/(\lambda_\text{Xe}+a_\text{Xe})$, a few hours at
 full power. A xenon transient lasts days and is the natural use of long steps in a teaching
 tool. D3 therefore proposes the exact solution of (10.1)–(10.2) for $\mathcal F$, $a_\text{Xe}$,
-$a_\text{Sm}$ constant over the step at their time-centred values (mean of the values at
-both ends once the coupled iteration of §18.3 has them). With
+$a_\text{Sm}$ constant over the step at the values $(1-\theta)r^{n-1}+\theta r^{n}$ of the step's θ
+(2026-12-29; was: always the mean of both ends, which rings in long steps as the power does), the end
+values from the coupled iteration of §18.3. With
 $\lambda^*=\lambda_\text{Xe}+a_\text{Xe}$:
 
 $$
@@ -1372,7 +1643,7 @@ N_\text{Sm}(t+\Delta t)=N_\text{Sm}\,e^{-a_\text{Sm}\Delta t}
 $$
 
 $N_I$, $N_\text{Pm}$ on the right are the values at t. The quotients are evaluated with
-`expm1`-type functions so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
+`expm1`-type functions (with $E(a)=(1-e^{-a\Delta t})/a$ and the symmetric $\Phi(a,b)=(e^{-a\Delta t}-e^{-b\Delta t})/(b-a)$) so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
 from promethium decay), $a_\text{Sm}\to\lambda_\text{Pm}$ and $\lambda^*\to\lambda_I$ are
 finite. (10.5)–(10.8) reproduce (10.3) as $\Delta t\to\infty$ and (10.4) as
 $\Delta t\to0$. **D3 approved 2026-11-16:** the code implements (10.5)–(10.8); (10.4) is
@@ -1391,11 +1662,22 @@ The library cross sections must then be free of xenon and samarium, which holds 
 core. The microscopic cross sections are interpolated in the state like everything else
 (§7.2).
 
+The microscopic cross sections are node-effective [OURS]: the lattice calculation tallies
+$R^X_g$, the integral over the fuel of $\sigma^X_{ag}\phi_g$ for a trace of the poison, and
+the library stores $\sigma^X_{ag}=(R^X_g/V_f)/\bar\phi_g$ with $V_f$ the fuel volume of the
+node and $\bar\phi_g$ its average flux (contract §7.5). Then $\sigma^X_{ag}N_X\bar\phi_g$ with
+the node-average density $N_X$ is the node's absorption by the poison in its fuel, and
+(10.1)–(10.3) with the node-average fission rate density give node-average densities,
+consistently.
+
 ### 10.5 Options [PARCS]
 
 None; equilibrium (10.3) at the steady state and frozen in the transient; equilibrium at the
 steady state and transient afterwards (PARCS §10.1.14). A fourth, input densities, serves
-restarts and xenon-free physics tests such as BEAVRS hot zero power.
+restarts and xenon-free physics tests such as BEAVRS hot zero power. Milestone 2 (2.7) builds
+none, equilibrium at the steady state and input densities (stated $N_\text{Xe}$,
+$N_\text{Sm}$, held fixed); the two transient behaviours come with time integration in
+milestone 3.
 
 ## 11. Kinetics: the transient fixed-source problem
 
@@ -1443,7 +1725,7 @@ $$
 Rules the PARCS manual does not state [OURS]: $\alpha=0$ on the first step, in any node where
 either flux in (11.3) is not positive, and on the step after a time-step-size change by more
 than an input ratio; $|\alpha\Delta t_n|$ is limited to an input maximum. The transform is
-optional; when it is off, $\alpha$ from (11.3) is still used for the initial guess
+optional (limits, defaults $|\alpha\Delta t_n|\le1$ and a step ratio of 2, milestone 3 plan §3 3.1); when it is off, $\alpha$ from (11.3) is still used for the initial guess
 $\bar\phi^{\,n}\approx\bar\phi^{\,n-1}e^{\alpha\Delta t_n}$ of the linear solve (PARCS §10.2.4).
 
 ### 11.3 Precursors: second-order analytic integration [PARCS]
@@ -1470,7 +1752,10 @@ $$
 The three weights sum to $1-\kappa_k$, so a constant source keeps $C_k=\beta_k\psi/\lambda_k$
 exactly. On the first step there is no $\psi^{n-2}$ and the source is taken linear:
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
-which is the $\gamma\to0$ limit of (11.5). (11.5) is the same quadrature as PARCS's
+which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
+than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola would extrapolate
+the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. A step with θ = 1 takes it too [OURS, 2026-12-29]: such steps are first order anyway, and where the power falls by thousands in one long step the parabola
+through the next one dips below 0 and makes a negative source. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -1515,6 +1800,10 @@ R_g^{\,n}=\left(\frac{1}{\theta v_g\Delta t_n}+\frac{\alpha_g}{v_g}\right)\bar\p
 \tag{11.8}
 $$
 
+The engine adds the defect of the linear solve, $(\mathbf s^n-\mathbf A^n\boldsymbol\phi^n)_g$, to (11.8) [OURS, 2026-12-27]. Both forms are the same for an exact
+solution; with the defect $R_g^{\,n}$ is the balance of the computed flux itself, while (11.8) alone hands the next step a fraction
+$\varepsilon_{r2}$ of a source that grows as $1/\Delta t_n$: at $\varepsilon_{r2}=10^{-6}$ a step of $10^{-7}$ s moved the power of the next one by 1.8 %.
+
 **Initial conditions.** From the converged steady state: $R_g^{\,0}=0$,
 $C_k^{\,0}=\beta_k\psi^0/\lambda_k$, $\lambda_0=1/k_\text{eff}$.
 
@@ -1526,8 +1815,10 @@ initial state to solver tolerance. Both are tests.
 **Discontinuous changes** [OURS]. $R^{n-1}$ in (11.2) is the balance at the end of the
 previous step, with the previous cross sections. If a cross section jumps at $t_{n-1}$, the
 Crank–Nicolson step that follows uses a stale $R^{n-1}$ and is only first order (seen in
-§19.1 item 4). Knob schedules are therefore piecewise linear in time, and a step containing
-a genuine jump is taken with $\theta=1$.
+§19.1 item 4). Knob schedules are therefore piecewise linear in time, and the step after a
+jump is taken with $\theta=1$, $\alpha=0$ and the linear source of a first step in (11.5). Until
+the steps resolve the prompt response the error after a jump still falls only at first order, with any θ
+(prototype of 2026-12-27: a jump of 0.5 \$ observed at the end of 1 s, order 0.96 for θ = 1 and 1.2 rising to 1.8 for θ = ½ over 20 to 640 steps).
 
 ### 11.5 Convergence of a time step [PARCS]
 
@@ -1579,6 +1870,15 @@ at every step (PARCS §10.2.1):
 3. With the flag set, do at least one nodal update in this step. Without it, do one only if
    the CMFD solution has not converged within an input number of iterations.
 4. At every nodal update store the current $\Sigma_{rg}^m$ as $\hat\Sigma_{rg}^m$.
+
+**Our form** [OURS, milestone 3 plan §3 3.2]. The flag is set by $\Delta\Sigma_\text{max}\ge\varepsilon_\text{Xsec}$, so that 0
+updates in every step, and $\hat\Sigma$ starts from the steady state, whose $\hat D$ the transient takes over. A flagged step solves
+(11.7) to its tolerance, forms (11.10) from that flux, updates $\hat D$ and solves (11.7) again, until no node's power changes by more
+than an input tolerance ($10^{-5}$); a step in which it still does after a limit of updates is not accepted. A step without the flag makes no update,
+whatever its iteration count. One update is not enough in general: on a one-dimensional slab it gives the settled power within
+1e-5, but in a small three-dimensional core with a rod bank it left the power 2.2 % off after a boron jump, and 1.3 % off to
+the end, since the steps after it raise no flag (2026-12-27). Each update there takes off 20 to 40 % of the change. $\bar\ell^\text{eff}$ takes the defect of the
+linear solve as $R^n$ does (§11.4). $\varepsilon_\text{Xsec}=10^{-3}$ made updates in 6 of 80 steps of the slab and moved its power by at most 4e-4.
 
 The three-node rod problems (§8.3) are part of every nodal update, and those of moving tips
 are solved in every step regardless of the flag. The cross sections of step 1 use the
@@ -1641,9 +1941,30 @@ with the delayed-neutron precursors, after the step has converged (PARCS §10.2.
 
 ### 12.3 Data
 
-The group constants $(\alpha_i,\zeta_i)$ are fits to a decay-heat curve (PARCS §9.5 and its
-Reference [24], not in `Resources/`). They are input data, not constants of the code (data
-item L8). Marguet §15.6.4 describes the underlying decay-heat physics.
+**L8 approved by the Captain 2026-12-06.** ANSI/ANS-5.1-1979, 23 groups each for U-235
+(thermal fission) and U-238 (fast fission), I = 46: the amplitudes $a_{k,i}$ (MeV per fission
+per second) and decay constants $\lambda_{k,i}$ of Schrock 1979, Table 1 (INIS 10455380; the
+same as JAERI-M 8998, Table 1). PARCS's own reference (§9.5, its Reference [24]) is not in
+`Resources/`. With the lattice calculation's fission shares $s_k$ (§10.1) and the
+ENDF/B-VII.1 recoverable energies per fission $\kappa_5$ = 193.405 MeV (0.0253 eV) and
+$\kappa_8$ = 197.266 MeV (500 keV), $\bar\kappa=\sum_ks_k\kappa_k$:
+
+$$
+\zeta_{(k,i)}=\lambda_{k,i},\qquad
+\alpha_{(k,i)}=\frac{s_k\,a_{k,i}}{\lambda_{k,i}\,\bar\kappa} .
+\tag{12.4}
+$$
+
+At equilibrium group (k, i) releases $s_ka_{k,i}/\lambda_{k,i}$ MeV per fission of the node, the
+infinite-operation limit of the standard's curve; dividing by $\bar\kappa$ makes it a
+fraction of the fission energy of (12.1). The source constants are checked by summing them to
+Schrock's Table 2:
+$F(t,T)=\sum_ia_i\lambda_i^{-1}e^{-\lambda_it}(1-e^{-\lambda_iT})$ with Table 2's infinite
+operating time $T=10^{13}$ s reproduces it within 0.018 % (U-235) and 0.048 % (U-238), the
+rounding of its four digits. The groups start at equilibrium (§12.1, PARCS Eq. (9.17)); no
+capture correction (the standard's G factor for neutron capture in fission products) is
+applied. They are library data, not constants of the code. Marguet §15.6.4 describes the
+underlying decay-heat physics.
 
 ## 13. Pin power reconstruction and detector response
 
@@ -1890,7 +2211,9 @@ that heat is $q'''_1A_1$ and the expression is Kolev's Eq. (2.5); for a flat pro
 gives $T_{cl}=T_1$. Writing it with the source $q'''_1$ instead would add a term
 proportional to the instantaneous power to the Doppler temperature in a transient (critique
 `02-thermal-hydraulics-loop-coupling.md`, T-1). With $N_f=1$ the heat leaving is
-$q'_\text{gap}$.
+$q'_\text{gap}$. The cladding inner surface temperature, needed by the gas-gap model of §14.8,
+continues the profile of the first cladding ring in the same way [OURS]:
+$T_{ci}=T_{c,1}+q'_\text{gap}\ln(r_{c,1}/R_{ci})/(2\pi k_{c,1})$.
 
 ### 14.5 Time integration [OURS]
 
@@ -1898,6 +2221,19 @@ $q'_\text{gap}$.
 with the same θ convention as (11.1), default fully implicit, which is unconditionally
 stable (Dem §5.5, Eqs. (5.276)–(5.293)). Properties are evaluated at the latest temperatures
 and the solve is repeated until the largest temperature change is below a tolerance.
+
+**Heat storage [OURS, 2026-12-28].** With $H(T)=\int\rho c_p\,dT$ the step of ring i reads
+
+$$
+A_i\,\frac{H(T_i^n)-H(T_i^{n-1})}{\Delta t_n}=\theta R_i^{\,n}+(1-\theta)R_i^{\,n-1},
+\tag{14.11}
+$$
+
+with $R_i$ the right-hand side of (14.4). Summed over rings and steps the left side is the change of stored heat itself, so energy balances
+with temperature-dependent heat capacities; $(\rho c_p)^n(T^n-T^{n-1})$ would not. Solved with the secant capacity
+$[H(T^p)-H(T^{n-1})]/(T^p-T^{n-1})$ of the last iterate, or, when the two are closer than 0.1 K, with the mean of $\rho c_p$ between them by Simpson's rule (relative error below $10^{-13}$ where $\rho c_p$ is smooth, up to $2\times10^{-5}$ of the step's stored heat in a ring that crosses a bound of its correlation in such a step).
+The mass of a ring is constant: $\rho$ is the cold density, the pellet's $(1-P)\rho_\text{TD}$.
+The conductance of a gas gap is taken at the surface temperatures that the ring temperatures and the gap's own heat flow give; the steady root of §14.8 uses the rod's power, which in time is not the heat that crosses the gap.
 
 At steady state the heat reaching the coolant equals the heat generated regardless of the
 conduction solution: $q'_w=q'$. The channel solution therefore does not depend on the fuel
@@ -1916,7 +2252,10 @@ $\omega_D$ is an input; the PARCS manual gives no value. The purpose is one temp
 put uniformly into the lattice calculation, gives the resonance absorption of the real
 profile (Marguet §6.8). Two candidates are offered: (14.10), and the volume average
 $\bar T_f$ of (14.9). For a parabolic profile $\bar T_f$ equals (14.10) with
-$\omega_D=\tfrac12$. Decision O9 fixes the default.
+$\omega_D=\tfrac12$. Decision O9 fixes the default: $\omega_D=0.42$, from lattice calculations
+with a ring-wise steady pellet profile and windowed multipole data matched on uniform-temperature
+runs, $0.4225\pm0.0106$ over centre-to-surface rises of 300–900 K for two enrichments, fresh
+fuel (DM1 plan §6 DM1.2; data submodule `dm1_sizing/SIZING_ANALYSIS.md` §9).
 
 ### 14.7 Material properties
 
@@ -1925,17 +2264,22 @@ Properties are selectable correlations of temperature. Defaults, all from `Resou
 | Property | Correlation | Source |
 |---|---|---|
 | UO₂ conductivity | $k=\left(6.8337\times10^{-2}+1.6693\times10^{-4}T+3.1886\times10^{-8}T^2\right)^{-1}+1.2783\times10^{-1}\,T\,\exp\!\left[-1.1608/(8.6144\times10^{-5}T)\right]$ W m⁻¹ K⁻¹, T < 2670 K, times the porosity factor $1-2.5\,P$ | Kolev Eqs. (17.2.34), (17.2.36); Fink et al. (1981) |
-| UO₂ specific heat | Reymann model with the UO₂ constants of the table | Kolev Eq. (17.2.6), Table 17.2.1 |
+| UO₂ of the NEACRP benchmark, conductivity and specific heat; for that benchmark only | $k=1.05+2150/(T-73.15)$ W m⁻¹ K⁻¹, no porosity factor; $c_p=162.3+0.3038\,T-2.391\times10^{-4}T^2+6.404\times10^{-8}T^3$ J kg⁻¹ K⁻¹; taken from 300 to 3113 K [OURS: no range is given] | NEACRP-L-335 (Rev. 1) §2.7 |
+| UO₂ specific heat | $c_p=\dfrac{K_1\theta^2e^{\theta/T}}{T^2(e^{\theta/T}-1)^2}+K_2T+\dfrac{Y}{2}\dfrac{K_3E_D}{RT^2}e^{-E_D/RT}$, $K_1$ = 296.7 J kg⁻¹ K⁻¹, $K_2$ = 2.43×10⁻² J kg⁻¹ K⁻², $K_3$ = 8.745×10⁷ J kg⁻¹, θ = 535.285 K, $E_D$ = 1.577×10⁵ J mol⁻¹, R = 8.3143 J mol⁻¹ K⁻¹, Y = 2, from 300 K to melting | MATPRO-11 (NUREG/CR-0497) Eq. (A-1.1), Table A-1.I; Kolev Eq. (17.2.6), Table 17.2.1 (misprinted θ) |
 | Zircaloy volumetric heat capacity | $\rho c_p=1.673\times10^{6}+721.6\,T$ J m⁻³ K⁻¹, 300 < T < 1090 K | Kolev §17.5.1.1; Kelly et al. (1981) |
-| Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | Kolev §17.5.1.6; Kelly et al. (1981) |
+| Zircaloy conductivity | $k=7.51+c_1T-1.45\times10^{-5}T^2+7.67\times10^{-9}T^3$ W m⁻¹ K⁻¹, 300 < T < 1800 K | MATPRO-11 (NUREG/CR-0497, 1979) §B-2.1.1 Eq. (B-2.1); Kolev §17.5.1.6 (misprinted $c_1$); Kelly et al. (1981) |
 
 Kolev prints $c_1=9.09\times10^{-2}$ in the zircaloy conductivity. That gives 58 W m⁻¹ K⁻¹ at
 600 K, three times Kolev's own value for zirconium at that temperature (Eq. (17.5.23): about
-19). The MATPRO value is $c_1=2.09\times10^{-2}$ **(not in Resources; verify before coding)**,
-which gives 16.5 W m⁻¹ K⁻¹. The cladding conductivity is not coded until this coefficient is
-confirmed from the primary source [O11]. Each correlation carries its validity range; a
-temperature outside it is clamped and counted, as in §7.2. Pellet density and porosity are
-inputs (BEAVRS §2.4 gives the fuel densities). Appendix D lists the property set of the
+19). The MATPRO value is $c_1=2.09\times10^{-2}$, which gives 16.5 W m⁻¹ K⁻¹; it is confirmed in
+MATPRO-11 (NUREG/CR-0497, 1979, §B-2.1.1, Eq. (B-2.1)) and in the SCDAP/RELAP5/MOD2 MATPRO
+(NUREG/CR-5273 Vol. 4, 1990, §4.4.1, Eq. (4.4-1)), both stating the fit for T < 2098 K on
+data up to about 1800 K with a standard deviation of 1.01 W m⁻¹ K⁻¹ [O11]. Each correlation carries its validity range; a
+temperature outside it is evaluated at the nearest bound and counted (a property clamp; §7.2
+clamps the same way). Pellet density is an input (BEAVRS §2.4 gives the fuel densities); the
+porosity is $P=1-\rho/\rho_\text{TD}$ with the theoretical density of Kolev Eq. (17.2.30) at
+293.15 K, $\rho_\text{TD}=10\,971$ kg m⁻³. For the BEAVRS fuels of 1.6, 2.4 and 3.1 % this gives
+$P=0.0600$, $0.0614$, $0.0610$ (milestone 2 plan §1.3). Appendix D lists the property set of the
 NEACRP benchmarks, needed to reproduce published PARCS results.
 
 ### 14.8 Gap conductance
@@ -1944,8 +2288,26 @@ Default: a constant $h_\text{gap}$ from input. Optional model (Kolev §2.1, item
 conduction through the fill gas over an effective gap width plus radiation between the two
 surfaces,
 $h_\text{gap}=k_\text{gas}/\delta_\text{eff}+\sigma\left(T_{fs}^4-T_{ci}^4\right)/\left[\left(1/\varepsilon_f+1/\varepsilon_c-1\right)\left(T_{fs}-T_{ci}\right)\right]$,
-with the gas-mixture conductivity of Kolev's item (g). Gap closure, fission-gas release and
-the other burnup effects on the gap (Dem §5.6) are out of scope.
+with the gas-mixture conductivity of Kolev's item (g): the pure-gas conductivities
+$\lambda_i=\lambda_{0,i}T_g^{m_i}$ of Kolev Table 2.5 for helium, argon, nitrogen, xenon and
+krypton, combined by Mason and Saxena. The radiation term is evaluated as
+$\sigma(T_{fs}^2+T_{ci}^2)(T_{fs}+T_{ci})/(1/\varepsilon_f+1/\varepsilon_c-1)$, which is the
+same quantity without the division by $T_{fs}-T_{ci}$; σ is the CODATA value (Kolev rounds it
+to $5.7\times10^{-8}$); $\varepsilon_f=0.8$ and $\varepsilon_c=0.9$ are Kolev's values and the
+defaults. The gas conductivity is taken at $T_g=\tfrac12(T_{fs}+T_{ci})$ [OURS]; Kolev does not
+say. $\delta_\text{eff}$ is an input. Gap closure, thermal expansion, fission-gas release and
+the other burnup effects on the gap (Dem §5.6) are out of scope. BEAVRS uses the constant
+$10^4$ W m⁻² K⁻¹, the PARCS default; the open helium gap of the gas-gap model gives about a
+third of it (milestone 2 plan §8.1, MC-9).
+
+In the steady iteration the gas-gap $h_\text{gap}$ is not lagged [OURS]. The gap carries $q'$ at
+steady state, so $T_{ci}$ follows from the wall and cladding conductances alone, and
+$h_\text{gap}$ is the root in $T_{fs}$ of $(T_{fs}-T_{ci})\,h_\text{gap}(T_{fs},T_{ci})=q'/(2\pi R_f)$,
+found by bisection on a bracket starting at $T_{ci}$. With $h_\text{gap}$ taken from the previous
+iterate instead, the update of $T_{fs}$ is a contraction only while
+$\Delta T_\text{gap}\,\partial h_\text{gap}/\partial T_{fs}<h_\text{gap}$; xenon- or krypton-rich
+fills at nominal power violate it, and the iteration cycles (milestone 2 plan, 2.3 review
+ledger, FR-P1).
 
 ## 15. Core coolant channels
 
@@ -2070,21 +2432,38 @@ pressure profile stops changing.
 
 Finite volumes with donor-cell (upwind) advection, implicit in time (Dem §5.4,
 Eqs. (5.217)–(5.233): the upwind implicit scheme is unconditionally stable). Cell k carries
-one state, which is also the state leaving through its downstream edge. For upward flow:
+its mean state $\bar h_k$, $\bar\rho_k$; what leaves it follows from (15.11a). For upward flow:
 
 $$
-A\,\Delta z_k\,\frac{\rho_{m,k}^{\,n}-\rho_{m,k}^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}-W_{k-1/2}^{\,n}=0,
+A\,\Delta z_k\,\frac{\bar\rho_k^{\,n}-\bar\rho_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}-W_{k-1/2}^{\,n}=0,
 \tag{15.10}
 $$
 
 $$
-A\,\Delta z_k\,\frac{(\rho_mh_m)_k^{\,n}-(\rho_mh_m)_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}h_k^{+,n}-W_{k-1/2}^{\,n}h_{k-1}^{+,n}=Q_k^{\,n}+A\,\Delta z_k\frac{p^{\,n}-p^{\,n-1}}{\Delta t},
+A\,\Delta z_k\,\frac{(\bar\rho\bar h)_k^{\,n}-(\bar\rho\bar h)_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\,n}h_{k+1/2}^{+,n}-W_{k-1/2}^{\,n}h_{k-1/2}^{+,n}=Q_k^{\,n}+A\,\Delta z_k\frac{p^{\,n}-p^{\,n-1}}{\Delta t},
 \tag{15.11}
 $$
 
-with $h^+_0$ the inlet enthalpy. For downward flow in a cell the donor is the cell above.
-Given the inlet flow, (15.10)–(15.11) are two equations for $h_k$ and $W_{k+1/2}$ in each
-cell, solved cell by cell in the flow direction by Newton iteration.
+with $h^+_{k+1/2}$ the enthalpy that crosses the upper edge.
+
+**What leaves a cell [OURS, 2026-12-28].** With $h^+_{k+1/2}=\bar h_k$, the plain donor cell, the steady state of (15.11) differs from (15.8) with (15.13) by half a cell's
+heat rise, and a transient would drift from its start. The heat of a cell raises the enthalpy linearly along it, so half of the rise lies downstream of its mean:
+
+$$
+W_{k+1/2}h^{+}_{k+1/2}=W_{k+1/2}\bar h_k+\tfrac12Q_k,\qquad h^{+}_{1/2}=h_\text{in}.
+\tag{15.11a}
+$$
+
+The steady state of (15.10), (15.11) and (15.11a) is then exactly (15.8) with the mean (15.13). Without heat this is the donor cell. The sum over the cells still
+telescopes. Subtracting $\bar h_k^n$ times (15.10) from (15.11) leaves one linear equation, solved from the inlet upward:
+
+$$
+\bar h_k^{\,n}=\frac{\dfrac{A\Delta z_k\bar\rho_k^{\,n-1}}{\Delta t}\bar h_k^{\,n-1}+W_{k-1/2}^{\,n}h^{+,n}_{k-1/2}+\tfrac12Q_k^{\,n}+A\Delta z_k\dfrac{p^{\,n}-p^{\,n-1}}{\Delta t}}{\dfrac{A\Delta z_k\bar\rho_k^{\,n-1}}{\Delta t}+W_{k-1/2}^{\,n}},
+\tag{15.11b}
+$$
+
+after which $\bar\rho_k^n=\rho(p_k^n,\bar h_k^n)$ and (15.10) gives $W_{k+1/2}^n$. The weights are positive and add up to one: no step size oscillates or grows. Upward flow only;
+a flow that is not positive stops the solve (§15.10).
 
 **Pressure.** Density and enthalpy are evaluated at a pressure that varies in space only
 through the steady profile and in time only through the system pressure $p_\text{sys}(t)$
@@ -2104,22 +2483,22 @@ flow and feeds the flow distribution of §15.8.
 
 ### 15.6 What the neutronics and the fuel rod receive [OURS]
 
-With donor-cell advection the state of cell k is its outlet state. Used directly as the node
-state it would bias the moderator temperature by half the temperature rise of a node, about
+The mean state of a cell, not the one that leaves it. The outlet state used directly as the node
+state would bias the moderator temperature by half the temperature rise of a node, about
 1 K for BEAVRS at full power, which is not negligible against a moderator coefficient of
 tens of pcm per kelvin. The node-average state is therefore taken at the mean of the inlet
 and outlet enthalpies of the cell:
 
 $$
-\bar h_k=\tfrac12\left(h_{k-1}+h_k\right),\qquad T_{m,k}=T(p_k,\bar h_k),\qquad \rho_{m,k}=\rho(p_k,\bar h_k),
+\bar h_k=\tfrac12\left(h^{+}_{k-1/2}+h^{+}_{k+1/2}\right),\qquad T_{m,k}=T(p_k,\bar h_k),\qquad \rho_{m,k}=\rho(p_k,\bar h_k),
 \tag{15.13}
 $$
 
 in single-phase flow, and correspondingly with (15.1) and the void fraction at $\bar h_k$ in
-two-phase flow. If the flow in a cell is downward, $h_{k-1}$ is replaced by the state of
+two-phase flow. If the flow in a cell is downward, $h^{+}_{k-1/2}$ is replaced by the state of
 the cell above, the donor. $T_b$ in (14.8) and the properties in the correlations of §16
 use the same state. At steady state this is the box (edge-centred) scheme and is second
-order in the axial mesh.
+order in the axial mesh. In a transient $\bar h_k$ is that of (15.11b), of which (15.13) is the steady value.
 
 ### 15.7 Boron transport [OURS]
 
@@ -2210,10 +2589,28 @@ close to round-off.
 
 Single-phase Darcy friction factor: $f=64/\mathrm{Re}$ in laminar flow and
 $f=a\,\mathrm{Re}^{-b}$ in turbulent flow, the larger of the two, with
-$\mathrm{Re}=GD_h/\mu$. The defaults $a=0.184$, $b=0.2$ (McAdams) are standard but **not in
-Resources; verify before coding**. Kolev §5.2 gives Rehme's bundle friction law as the
-alternative for rod bundles. Spacer-grid and nozzle loss coefficients $K_s$ are inputs;
-BEAVRS specifies the grid geometry (BEAVRS §2.2.2) but no loss coefficients [O12].
+$\mathrm{Re}=GD_h/\mu$. The defaults $a=0.184$, $b=0.2$ are four times McAdams' Fanning factor
+$0.046\,\mathrm{Re}^{-0.2}$ (McAdams, *Heat Transmission*, 2nd ed., 1942, Ch. V, Eq. (9a),
+p. 119), which he states for $5000<\mathrm{Re}<200\,000$; for non-circular sections he uses
+the equivalent diameter $4r_h$ (p. 123). The BEAVRS channel at full flow runs at about
+$\mathrm{Re}=4.5\times10^5$, where (9a) lies 2 % above Koo's smooth-tube law, McAdams
+Eq. (9), $f/4=0.00140+0.125\,\mathrm{Re}^{-0.32}$, fitted for $3000<\mathrm{Re}<3\times10^6$.
+Kolev §5.2 gives Rehme's bundle friction law as the alternative for rod bundles. CTF, the
+subchannel code of VERA, offers the same form with $a=0.204$, $b=0.2$, citing McAdams' first
+edition of 1933 (CTF Theory Manual 4.4, Table 4), and VERA's default selects it; at
+$\mathrm{Re}=4.5\times10^5$ it gives $f=0.0151$ against 0.0136 from (9a), 11 % more. The
+BEAVRS input uses $a=0.204$ because the VERA loss coefficients below were used with it
+(decided 2026-12-05); the code default stays (9a). Spacer-grid and nozzle loss coefficients
+$K_s$ are inputs;
+BEAVRS specifies the grid geometry (BEAVRS §2.2.2) but no loss coefficients [O12]. Open
+sources found (2026-12-05): the public VERA Watts Bar Unit 1 inputs (CASL VERAin, progression
+problems 6 and 7) give 0.9070 for the Inconel end grids and 0.9065 for the Zircaloy mixing-vane
+grids, of undocumented provenance (the VERA specification CASL-U-2012-0131-004 gives the grid
+geometry only); the PSBT specification (NEA/NSC/DOC(2012)1, Table 18) gives 0.4, 0.7 and 1.0
+for simple, non-mixing-vane and mixing-vane spacers of its 5×5 test bundle. No open source
+gives assembly nozzle coefficients; VERA's PWR inputs leave them at their default 0. The VERA
+values and nozzle coefficients of 0 are adopted for BEAVRS (approved 2026-12-05) and revisited
+if the results disagree with published data.
 
 Two-phase multiplier: homogeneous by default,
 $\Phi^2_{lo}=1+x\left(\rho_f/\rho_g-1\right)$, consistent with the equilibrium model; the
@@ -2222,7 +2619,13 @@ options.
 
 ### 16.3 Wall heat transfer
 
-Single-phase forced convection, Dittus–Boelter (Kolev Eq. (3.73)):
+Single-phase forced convection, Dittus–Boelter (Kolev Eq. (3.73)). The form with 0.023 and
+$\mathrm{Pr}^{0.4}$ is McAdams' (1942, Ch. VII, Eq. (4c), p. 168), not Dittus and Boelter's
+own 1930 coefficients (Winterton, Int. J. Heat Mass Transfer 41 (1998) 809). For annuli
+McAdams recommends the equivalent diameter from the total wetted perimeter, his Eq. (24),
+over the heated-perimeter one, Eq. (23), which he calls Nusselt's conservative procedure
+(p. 200). At fixed mass flux $h_w\propto D^{-0.2}$, so the heated diameter, 12 % larger in
+BEAVRS, lowers $h_w$ by 2.4 %:
 
 $$
 h_w=0.023\,\mathrm{Re}^{0.8}\,\mathrm{Pr}^{0.4}\,\frac{k_l}{D_h} .
@@ -2230,7 +2633,8 @@ h_w=0.023\,\mathrm{Re}^{0.8}\,\mathrm{Pr}^{0.4}\,\frac{k_l}{D_h} .
 $$
 
 Nucleate boiling, Thom (Kolev Eq. (3.77)), with $p$ in Pa, $q''$ in W m⁻² and temperatures
-in K:
+in K, from data at 750–2000 psi, 5.17–13.79 MPa (Thom et al. 1965, as cited in CTF Theory
+Manual 4.4, §12.8):
 
 $$
 q''_w=1942\,\exp\!\left(\frac{p}{4.35\times10^{6}}\right)\left(T_w-T_\text{sat}\right)^2 .
@@ -2243,9 +2647,20 @@ between them marks the onset of nucleate boiling. The Chen correlation (Kolev §
 Eqs. (3.94)–(3.96)) is the stage-5 alternative that blends both mechanisms. In the fuel rod
 model the result enters as an effective $h_w=q''_w/(T_w-T_b)$ in (14.8). (16.1) is written
 with the hydraulic diameter, the usual convention; Kolev's Eq. (3.73) is printed with the
-heated diameter. The two differ by the ratio of heated to wetted perimeter, which the
-guide tubes make about 0.88 for the BEAVRS assembly; the choice is an input and is settled
-with the primary source.
+heated diameter, and RELAP5 uses the heated one (RELAP5/MOD3 code manual, NUREG/CR-5535
+Vol. 4, §4.2.3.1). The two differ by the ratio of heated to wetted perimeter, which the
+guide tubes make about 0.89 for the BEAVRS assembly; hydraulic, decided 2026-12-05. The
+SI constants of (16.2) differ between sources by 1.5–2 %: Kolev 1942 and $4.35\times10^6$ Pa,
+CTF Eq. (511) converted from British units 1971.6 and $4.3437\times10^6$ Pa, Collier 1949.
+
+**Ranges of the flow correlations.** The turbulent friction law (9a) is stated for
+$5000<\mathrm{Re}<2\times10^5$, (16.1) for $\mathrm{Re}>2100$ (McAdams p. 168), (16.2) for
+5.17–13.79 MPa; a BEAVRS channel runs at $\mathrm{Re}\approx4.5\times10^5$ and 15.5 MPa. These
+three are evaluated as written outside their ranges, as CTF (§12.6, §12.8) and RELAP5
+(§4.2.3.1) do, and every evaluation outside is counted per correlation and reported (decided
+2026-12-05). Material properties are clamped and counted instead (§14.7), and water states
+outside IAPWS-IF97 regions 1, 2 and 4 are errors (§16.1). Clamping (16.2) at 13.79 MPa would
+lower the boiling heat flux of BEAVRS by a third.
 
 ### 16.4 Subcooled boiling and drift-flux parameters
 
@@ -2541,7 +2956,15 @@ One channel per assembly with the neutronic axial mesh makes the mapping one to 
 weighting coefficients of the kind Dem §6.3 discusses are needed. Reflector nodes have no
 fuel rod. Their coolant state is that of the bypass channel at the same elevation for
 radial reflector nodes, the channel inlet state for the bottom reflector and the channel
-outlet state for the top reflector.
+outlet state for the top reflector. In detail [OURS] (milestone 2 plan §3 2.4): a node of a
+channel position below the heated layers takes the channel's inlet edge state
+$(p_{1/2},h_{1/2})$, one above them its outlet edge state; a node of a position without a
+channel takes the bypass cell of its layer, or the bypass inlet or outlet edge state below or
+above the heated layers; without a bypass it takes the inlet enthalpy at the system pressure.
+A node without a rod has $T_D=T_m$, the temperature its moderator and structure are at. Its
+$C_B$ is the inlet boron at steady state, as (15.14) carries it unchanged. A reflector node
+with fission power would deposit heat no channel receives, so a problem with $\kappa\Sigma_f>0$
+at a reflector node is rejected.
 
 ### 18.2 Steady state [PARCS]
 
@@ -2554,21 +2977,33 @@ iteration nested in the outer iteration (`VISION.md` §2.3; Dem §6.4.b):
 3. Every $N_\text{upd}$ outer iterations, and again when all tests pass:
    1. nodal update (§6.1 step 4), including the rod three-node problems (§8.3);
    2. normalize the flux to the input power (§3.3); node powers;
-   3. channels with flow distribution (§15.4, §15.8), then fuel rods (§14); two or three
-      passes, because $h_w$ depends on the coolant state and the fuel temperatures do not
-      affect the steady coolant state (§14.5);
+   3. channels with flow distribution (§15.4, §15.8), then fuel rods (§14). One pass is
+      exact at steady state: the fuel temperatures do not affect the steady coolant state
+      (§14.5), the rod's wall heat equals $(1-\eta_c)P_T$ whatever $h_w$ is, so the
+      channels see their final heat on the first pass, and the rods then take the final
+      $T_b$ and $h_w$. (Changed 2026-12-06, milestone 2 plan §3 2.4; was: two or three
+      passes, because $h_w$ depends on the coolant state.)
    4. equilibrium xenon and samarium (§10.2), if selected;
    5. critical boron step (§6.3), if selected;
    6. cross sections (§7.4) and $\tilde D$ (4.2), (4.4); reassemble.
 4. Converged when (4.10) holds together with the same relative test on $\rho_m$ and, if
-   the search is active, the boron tests of §6.3.
+   the search is active, the boron tests of §6.3. [OURS, Proposal 5, approved 2026-12-06]
+   The same relative test is also applied to $T_D$: PARCS §10.1 tests $\rho_m$ only, but
+   $T_D$ converges more slowly than $\rho_m$ under power changes (the fuel's temperature
+   rise per unit power is tens of times the coolant's), and a converged $\rho_m$ with an
+   unconverged $T_D$ would report a Doppler state that does not belong to the returned flux.
+   The test is taken on the change produced by the last coupled pass, max over nodes of
+   $|\Delta x|/x_\text{new}$, and holds at the outer iteration directly after a pass whose
+   field changes were within the tolerance.
 5. Loop initialization (§17.6): with the converged core pressure drop and outlet state,
    fill the loop volumes, set $Q_\text{SG}(0)$ from (17.8) and the pump speed from (17.5)
    at $dW_p/dt=0$.
-6. Adjoint solution (§9.1) and the initial values of §11.4.
+6. Adjoint solution (§9.1) and the initial values of §11.4. Milestone 2 builds the adjoint
+   at the coupled state; the initial values of §11.4 belong with the transient, milestone 3.
 
-An under-relaxation of the node powers passed to step 3.3 (Dem Eq. (6.26)) is available
-and off by default; PARCS's description has none.
+An under-relaxation of the node powers passed to step 3.3 (Dem Eq. (6.26),
+$u^{n+1}\leftarrow\omega u^{n+1}+(1-\omega)u^n$, applied to the node powers normalized to the
+input power) is available and off by default; PARCS's description has none.
 
 ### 18.3 A transient time step [PARCS, DEPARTURE D1]
 
@@ -2599,7 +3034,7 @@ the PARCS sequence kept as an option (end of this section).
    5. compare with the previous iterate: largest relative change of node power, of $T_D$
       (PARCS Eq. (10.10)) and of $\rho_m$, and the residual (11.9) evaluated with the
       current matrix. Leave the loop when all are below their tolerances.
-6. Accept the step: commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
+6. Accept the step: advance fuel rods and coolant once more from $t_{n-1}$ with the final powers [OURS], so that the energy handed over is that of the step; commit the precursors (11.4), the decay-heat groups, $R_g^n$ (11.8),
    the stored fission sources, and the xenon and samarium densities.
 
 Every pass of step 5.1 starts again from the state at $t_{n-1}$; the thermal-hydraulic
@@ -2623,15 +3058,35 @@ After a scram with (12.2) and end-of-step values instead, the fraction
 $x e^{-x}/(1-e^{-x})$ of a group's stored energy would be delivered, 95 % at
 $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3).
 
+**Long steps [OURS] (3.7, 2026-12-29).** (18.1) holds for θ = 1/2. In general the fission power goes linearly from
+$2(1-\theta)q_f^{\,n-1}+(2\theta-1)q_f^{\,n}$ to $q_f^{\,n}$, so that its mean is $(1-\theta)q_f^{\,n-1}+\theta q_f^{\,n}$, the weights the
+neutronics gives the two ends; the first bracket of (18.1) becomes this mean. With θ = 1/2 a step much longer than the precursors' lives reaches a power whose *mean* with the start is the steady one, and the
+power rings; long steps take θ = 1.
+
+The passes then need care: with the sources known at the start small, the core power a solve of (11.7) gives back has a pole near the solution, and handing it on diverges. Every pass therefore solves (11.7) with the fission source times a multiplier μ, moved until the
+core power is the one the pass was given. Summed over the nodes that solution gives two numbers, both relative to the fission source: the drive ε, the known sources, and the deficit b, what losses exceed the fission by; μ = 1 + b − ε. The step is solved where μ = 1.
+The next power is A x with $c x^2+(b-c)x=\varepsilon$, a deficit that grows by $c=10^{-2}$ per relative power (it only sets the speed); Anderson's method over the last eight passes corrects ln A and the shape of the node powers together. In a pass rods and
+coolant are repeated until the node states belong to the powers alone. A step is long when ε < 10⁻³ in its first pass, about a minute or more. It is accepted when the powers tried next differ from those tried by the pass tolerance at most, the node states likewise, and
+|μ − 1| ≤ 10⁻⁸. In a short step μ = 1 exactly and the powers found are compared, as before.
+
+**Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources, residual, the node powers and the poison rates at the start of the next step are
+multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.
+
+The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is
+in equilibrium at every node, whatever a rod does later. In pass p the rods come first, with the coolant of pass p − 1 and fully implicit, then the channels with the wall heat these rods release.
+
 The PARCS sequence remains available as an option for code-to-code comparison: step 5.1
 advances only the fuel rods, and loop and channels are advanced once after step 5.
 
 ### 18.4 What every result states
 
 Following the ground rule on convergence states: iteration counts (outer, inner, nodal
-updates, coupled passes), the final values of every tested quantity against its tolerance,
-the final residual, the clamp counts of §7.2 and §14.7, the largest $|\hat D|/\tilde D$, and
-in a transient the smallest and largest step with the number of rejected steps.
+updates, coupled passes, and the largest sweep and iteration counts of the channels, the flow
+split and the fuel rods), the final values of every tested quantity against its tolerance,
+the final residual, the clamp counts of §7.2 and §14.7, the counts of cells outside the
+ranges of the friction and heat-transfer correlations (§16.2, §16.3), the largest
+$|\hat D|/\tilde D$, and in a transient the smallest and largest step with the number of
+rejected steps.
 
 ### 18.5 Time-step control [OURS]
 
@@ -2646,6 +3101,10 @@ limit; it is doubled, up to the scheduled size, after an input number of easy st
 (11.5) and (11.3) carry the ratio of successive steps explicitly, changing the step needs
 no restart.
 
+The halves stay on the grid of the schedule's step: a step of size $\Delta t/2^k$ begins at a multiple of its size, so that a doubling never crosses a time level.
+The core power, relative to that at the start of the step, is the measure of the power change. A step is rejected before anything is committed and taken again from the same state.
+
+
 ### 18.6 Null transient
 
 A transient started from the converged steady state with constant knobs must hold power,
@@ -2653,6 +3112,13 @@ temperatures, flows and precursor densities to within the steady-state tolerance
 arbitrary number of steps. It is the first test of every transient capability, because it
 fails if any initial condition of §11.4, §12.1, §17.6 or any time-level assignment of §18.3
 is inconsistent.
+
+### 18.7 A transient whose power is held by boron [OURS, after KOMODO]
+
+For hours and days of operation (2026-12-29; KOMODO manual, `%XENO` `TRANSIENT`). The thermal power is given over time, as a fraction of the steady state's, and so are the rod positions. In such a run the neutronics is
+nearly steady at every moment, so at every time level the coupled steady state of §18.2 is solved at that power with the critical boron search of §6.3, its target the eigenvalue of the initial state. In place of the equilibrium (10.3), the poison
+update of the pass sets the densities to (10.5)–(10.8) over the step, from those at its start, with the rates $(1-\theta)r^{n-1}+\theta r^n$; $r^n$ are those of the flux of the pass, so that the converged level solves the step implicitly, without KOMODO's
+predictor and corrector. The step after a jump of the power or a rod takes θ = 1. Decay heat, precursors and the time derivative of the flux are left out: the power given is the power the coolant receives. A power of 0 is taken as $10^{-12}$ of the steady one, so that the flux has a shape.
 
 ## 19. Verification, validation and data
 
@@ -2777,6 +3243,47 @@ also zero, become NaN) plus two corner entries that (3.5) makes slightly negativ
 one standard deviation of zero. All 227 invalid entries lie in the 32 corner positions; none
 is in a fuel node.
 
+**Lattice library (DM1.3, 2026-12-06).** The library writer turns a campaign of
+single-assembly lattice runs into a library of contract format version 2 (contract §7.5),
+which the engine reads beside version 1. It carries L1 (side factors, the mean over the four
+side strips, the same on every face), L3, L4 and L5 (boron, moderator temperature and density
+as separate axes), L6 (rodded assemblies as their own compositions), L7 (Xe-135 and Sm-149
+node-effective microscopic absorption, effective yields, `/decay_chains`), L8 (`/decay_heat`
+and the decay-heat fractions, §12.3), L9 ($\beta_\text{eff}$ from iterated fission
+probability), L10 (pin and detector form functions, detector cross section, corner factors),
+and L12–L14 as in version 1. L11 (reflector) follows in DM1.6. The development library
+(15 compositions × 1152 states, 1e6 active histories, ENDF/B-VII.1) gives, data-derived:
+
+- no invalid entry;
+- $k_\infty$ of the stored two-group data against each run's Monte Carlo k: z mean −0.013,
+  rms 0.974, largest |z| 4.31 (accepted: |mean| ≤ 0.1, rms ≤ 1.2, |z| ≤ 5);
+- $\nu=\nu\Sigma_f/\Sigma_f$ 2.536–2.615 (fast) and 2.4367 (thermal: fresh fuel, U-235 only);
+- the side and corner factors at the sizing nominal state (900 K, 580 K, 0.71187 g/cm³,
+  975 ppm, interpolated in √T_fuel and T_mod) within 1.3σ of the sizing runs for A16, C31-20,
+  C31-16, A16-AIC and A16-B4C; the rod worth $1/k_\text{U}-1/k_\text{R}$ of A16-AIC and
+  A16-B4C within 0.3 % of the sizing runs;
+- the four side strips agree within σ (rms z 0.98–1.06 per composition, largest |z| 3.7–5.3
+  over its 9216 strip values) in 13 of the 15 compositions. C31-06 and C31-15 are not
+  eight-fold symmetric (their burnable-poison patterns): their thermal strip factors differ
+  between faces by up to ±9 % (rms z 10.8 and 13.4, largest 38.5 and 32.0), and their form
+  functions break the symmetry by up to 33σ and 37σ. The face mean of the frozen contract
+  loses that difference. **Decided 2026-12-15** (the Captain): each face and corner keeps
+  its own factor, averaged only over the faces and corners the assembly's layout symmetry
+  makes equal (for C31-06, west with east; for C31-15, west with north and east with south),
+  and the writer derives one rotated composition per BEAVRS orientation, with the factors and
+  form functions moved by the rotation (library contract §7.5). This is the face-dependent
+  factor of the PARCS theory manual, Eq. (4.99), and leaves the 13 symmetric compositions
+  unchanged;
+- effective yields within their isotope values, and the summed decay-heat fractions
+  0.0687–0.0716, between the U-235 (0.0682) and U-238 (0.0823) values;
+- $\sum\beta_\text{eff}/\sum\beta$ per composition, mean over the states, 0.882 (A16-B4C) to
+  0.961 (C31), relative scatter over the states 4–8 %, the order of the IFP noise at 1e6
+  histories; at the sizing nominal state A16 0.958, C31-20 0.943, C31-16 0.965, A16-AIC
+  0.920, A16-B4C 0.906 (sizing runs: 0.950, 0.952, 0.957, 0.906, 0.900);
+- form functions averaging to one within 3e-15; in the 13 symmetric compositions the largest
+  deviation from eight-fold symmetry is 5.2–6.9σ over 289 pins, two groups and 1152 states
+  each; the corner factors agree within σ (rms z 0.89–0.91) there.
+
 **The decision behind most of these rows (O1).** PARCS and SIMULATE-5 are fed by
 single-assembly lattice calculations with reflective boundaries, one per assembly type and
 branch state (PARCS §9.2; S5 §2.3; NUREG §2.2). Such a calculation gives the cross sections,
@@ -2815,6 +3322,7 @@ the Captain asks.
 | D4 | Decay-heat groups integrated with the power linear over the step (12.3) | PARCS Eq. (9.16), power frozen at the start of the step | Second order, consistent with the precursor treatment (11.4); same cost. | (12.2). | Approved |
 | D5 | Rod three-node problem solved with the kernels of §5 on material segments (§8.3) | PARCS §9.3, fine-mesh finite differences | The finite-difference current is 6 % off at PARCS's 10 meshes per node and steps as a tip crosses a node boundary; the kernel form is exact in 1D and continuous with the two-node result. | (8.4) with a demonstrated $N_\text{fine}$. | Approved on condition: (8.4) first, D5 adopted only after passing the two tests of §8.3 |
 | D6 | Safeguarded Wielandt shift: $k_s$ above a proven upper bound on $k_0$, the first outer iteration of a solve unshifted, and a fundamental-mode check (§4.7) | PARCS §2.1 Eqs. (2.5)–(2.14), $k_s=k_\text{eff}+\delta k$ | E1: the PARCS rule can converge to a harmonic and report it as converged; the bound rule cannot for finite differences (Noda 1971), for one unshifted iteration per solve. | The PARCS rule, kept as a setting. | Approved 2026-11-30; built in milestone 1 sub-milestone 1.9. Amendment approved 2026-12-01 (1.9 review N2), extended by the Captain at the 1.10 freeze: the bracket evaluated on the new matrix right after each nodal update, proven with a bound vector and an estimate otherwise, shifts the first iteration after it; being built in sub-milestone 1.10 |
+| D7 | The node's two-group cross sections corrected for its leakage and for a flux that rises towards one-sided absorbers, with coefficients from groups of unlike assemblies (§7.6) | PARCS: none described, data from single assemblies (its §5.1.2.3); SIMULATE-5: recomputed in the core on a submesh | The lattice data alone miss the centre of BEAVRS by 19 %; approved by the Captain 2026-12-28 (milestone 2 plan, Proposal 7, option A) |
 
 ### 20.3 Choices where both references are silent
 
@@ -2853,10 +3361,10 @@ are deferred, as their recommendations say.
 | O6 | Meaning of the boron knob in a transient | Uniform imposed concentration; injection with transport (§17.7) | **Adopted 2026-11-16:** injection, with uniform as the first step |
 | O7 | Transverse leakage beyond a non-reflective external face | Zero-leakage ghost node; flat extension | **Adopted 2026-11-16:** ghost node (used in §19.1 item 1) |
 | O8 | Threshold $\varepsilon_k$ of the ANM/NEM switch | Input; default to be fixed by a scan on IAEA 3D and BEAVRS | **Adopted 2026-11-16:** input, default 0.01 until the scan |
-| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data |
+| O9 | Default Doppler temperature | (14.10) with an input weight; pellet volume average | **Adopted 2026-11-16:** (14.10); the weight to be set together with the lattice calculations of O1. **Decided 2026-12-01:** the weight from DM1 lattice runs with a radial pellet temperature profile and windowed multipole data, matched on uniform-temperature runs with the same data. **Decided 2026-12-06:** $\omega_D=0.42$ (measured $0.4225\pm0.0106$, §14.6) |
 | O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
-| O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻² |
-| O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4 |
+| O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻². **Verified 2026-12-05:** MATPRO-11 Eq. (B-2.1) and NUREG/CR-5273 Vol. 4 Eq. (4.4-1) give 2.09×10⁻² |
+| O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4. **Core part approved 2026-12-05:** the VERA Watts Bar Unit 1 grid values (end 0.9070, mid 0.9065), nozzles 0, with the friction law $a=0.204$ VERA uses (§16.2); revisited if results disagree with published data |
 | O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 5 | **Deferred 2026-11-16** to stage 5; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
 | O14 | Distribution of the steam generator heat load over the tube cells | Conductance-weighted (17.7); uniform | **Adopted 2026-11-16:** (17.7) |
 
@@ -2902,8 +3410,8 @@ $$
 
 They are the normalized moments
 $\int_0^{\Delta t}\tau^je^{-\lambda(\Delta t-\tau)}d\tau=\Delta t^{\,j+1}E_j(\lambda\Delta t)$
-for j = 0, 1, 2. The recurrences in (B.1) cancel catastrophically for small x; below
-$x=10^{-2}$ use the series
+for j = 0, 1, 2. The recurrences in (B.1) cancel for small x, losing a factor $x^{-2}$ in $E_2$; below
+$x=0.5$ (changed 2026-12-27, was $10^{-2}$) use the series
 
 $$
 E_0=1-\frac x2+\frac{x^2}{6}-\frac{x^3}{24}+\dots,\qquad
@@ -2922,6 +3430,7 @@ carried to the term that reaches round-off, and `expm1` for $E_0$ above it.
 | 2 | PARCS Eq. (4.70) | $+(\beta-\omega)\lambda\sum\nu\Sigma_f\phi$ in the group-1 effective source; $L_1$ in the group-2 line | (11.10): the term enters the effective leakage with a plus sign, that is the effective source with a minus sign; $L_2$ in group 2 | Subtracting PARCS Eq. (4.69) from Eq. (4.66) with $\beta_p=1-\beta+\omega$ |
 | 3 | PARCS Eq. (4.2) | Group-2 source written with $\Sigma_{fg'}\phi_{g'}$ | $\Sigma_{12}\phi_1$ | PARCS Eq. (4.7) |
 | 4 | Kolev §17.5.1.6 | Zircaloy conductivity coefficient $c_1=9.09\times10^{-2}$ | Not used; see §14.7 and O11 | Gives 58 W m⁻¹ K⁻¹ at 600 K against about 19 from Kolev Eq. (17.5.23) |
+| 6 | Kolev Table 17.2.1 | Einstein temperature of UO₂ 535.825 K | 535.285 K (§14.7) | MATPRO-11 Table A-1.I and the listing of its subcode FCP; the digits are transposed |
 | 5 | PARCS Eqs. (9.4), (9.5) | (9.5) defines $\alpha_g$ as the rodded share of the node's flux integral; (9.4) multiplies $\alpha$ by the rodded fraction again | (8.2)–(8.3): the share $w$ multiplies $\Delta\Sigma$ once; $\alpha=w/\zeta$ | A flat flux at half insertion must give half of $\Delta\Sigma_c$; (9.4) with (9.5) gives a quarter |
 
 ## Appendix D. Material from outside `Resources/`
@@ -2933,8 +3442,10 @@ coded without the primary source in hand.
 conductivity and surface tension releases (§16.1). Rowe, COBRA-IIIC, BNWL-1695 (§15.9).
 The Argonne Benchmark Problem Book, ANL-7416 Supplement 2, for the IAEA 2D and 3D PWR
 problems (§19.1, §19.2). Finnemann and Galati, NEACRP 3-D LWR core transient benchmark
-(§19.2). Langenbuch, Maurer and Werner for the LMW transient (§19.2). MATPRO for the
-zircaloy properties (§14.7). Homologous pump curves (§17.4).
+(§19.2). Langenbuch, Maurer and Werner for the LMW transient (§19.2). Homologous pump curves
+(§17.4). MATPRO, McAdams and the loss-coefficient sources were obtained on 2026-12-05, the CTF
+Theory Manual 4.4 and the RELAP5/MOD3 code manual (NUREG/CR-5535 Vol. 4) were added by the
+Captain the same day; all are cited where used (§14.7, §16.2, §16.3).
 
 **Property set of the NEACRP benchmark**, as used for published PARCS results, T in K:
 

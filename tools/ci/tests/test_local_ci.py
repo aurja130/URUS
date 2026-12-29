@@ -5,7 +5,12 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
 import json
+import os
+import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -371,3 +376,300 @@ def test_main_passes_when_every_step_passes(
     assert lc.main([]) == lc.EXIT_OK
     last_line = capsys.readouterr().out.splitlines()[-1]
     assert last_line.startswith("local CI passed (1 steps,")
+
+
+ALWAYS = {"toolchain", "license-headers", "dbc"}
+PYTHON = {"ruff check", "ruff format", "basedpyright", "pytest"}
+CPP = {"clang-format", *PRESET_STEPS, "clang-tidy"}
+NONE: set[str] = set()
+
+
+def test_the_change_groups_cover_every_step_once() -> None:
+    assert set(EXPECTED_STEPS) == ALWAYS | PYTHON | CPP
+    assert set(EXPECTED_STEPS) == lc.EVERY_STEP
+    assert len(lc.ALWAYS_STEPS) + len(lc.PYTHON_STEPS) + len(lc.CPP_STEPS) == len(EXPECTED_STEPS)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("Planning/DBC/CONCEPTS.md", NONE),
+        ("docs/contracts/nodal_library.md", NONE),
+        (".omp/AGENTS.md", NONE),
+        ("README.md", NONE),
+        ("Planning/DBC/check_dbc.py", PYTHON),
+        ("tools/library/one_node_check.py", PYTHON),
+        ("tools/inputs/data/template.json", PYTHON | CPP),
+        ("tools/inputs/problem_input.py", PYTHON | CPP),
+        ("tools/ci/tests/test_local_ci.py", PYTHON),
+        ("tools/ci/local_ci.py", set(EXPECTED_STEPS)),
+        ("tools/ci/__init__.py", set(EXPECTED_STEPS)),
+        ("tools/__init__.py", set(EXPECTED_STEPS)),
+        ("pyproject.toml", PYTHON),
+        ("src/neutronics/nodal.cpp", CPP),
+        ("tests/verification/CMakeLists.txt", PYTHON | CPP),
+        ("tests/end_to_end/urus_test.cpp", PYTHON | CPP),
+        ("app/main.cpp", CPP),
+        ("cmake/write_build_info.cmake", CPP),
+        ("CMakeLists.txt", CPP),
+        ("CMakePresets.json", CPP),
+        (".clang-tidy", CPP),
+        ("tests/tools/helper.py", PYTHON | CPP),
+        ("tests/verification/fuel_rod_reference.csv", PYTHON | CPP),
+        (".gitignore", set(EXPECTED_STEPS)),
+        ("manifests/toolchain.txt", set(EXPECTED_STEPS)),
+        (".gitmodules", set(EXPECTED_STEPS)),
+        ("newdir/anything.txt", set(EXPECTED_STEPS)),
+    ],
+)
+def test_steps_for_path(path: str, expected: set[str]) -> None:
+    assert lc.steps_for_path(path) == expected
+
+
+def _tools_imports(module_file: Path) -> set[Path]:
+    """The repository files under tools/ that ``module_file`` imports, directly or not,
+    with the ``__init__.py`` of every package on the way."""
+    seen: set[Path] = set()
+    pending = [module_file]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        names: list[str] = []
+        for node in ast.walk(ast.parse(current.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names += [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                names += [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+        for name in names:
+            parts = name.split(".")
+            if parts[0] != "tools":
+                continue
+            for depth in range(1, len(parts) + 1):
+                package = lc.REPO_ROOT.joinpath(*parts[:depth])
+                candidates = (package / "__init__.py", package.with_suffix(".py"))
+                pending += [candidate for candidate in candidates if candidate.is_file()]
+    return seen
+
+
+def test_every_tool_the_engine_tests_run_selects_the_cpp_steps() -> None:
+    pattern = re.compile(r"-m (tools(?:\.\w+)+)")
+    sources = list((lc.REPO_ROOT / "tests").rglob("*.cpp"))
+    for source in sources:
+        assert lc.steps_for_path(source.relative_to(lc.REPO_ROOT).as_posix()) >= PYTHON | CPP
+    modules = {
+        match for source in sources for match in pattern.findall(source.read_text(encoding="utf-8"))
+    }
+    assert "tools.inputs.second_core" in modules
+    files: set[Path] = set()
+    for module in modules:
+        module_file = lc.REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
+        files |= _tools_imports(module_file)
+        parts = module.split(".")
+        files |= {
+            lc.REPO_ROOT.joinpath(*parts[:depth], "__init__.py") for depth in range(1, len(parts))
+        }
+    for file in files:
+        path = file.relative_to(lc.REPO_ROOT).as_posix()
+        assert lc.steps_for_path(path) >= CPP, path
+
+
+def test_every_reference_table_selects_the_python_steps() -> None:
+    tables: list[str] = []
+    for source in sorted((lc.REPO_ROOT / "tools" / "references").glob("*.py")):
+        module = importlib.import_module(f"tools.references.{source.stem}")
+        table = getattr(module, "REFERENCE_CSV", None)
+        if isinstance(table, Path):
+            tables.append(table.relative_to(lc.REPO_ROOT).as_posix())
+    assert len(tables) >= 5
+    for table in tables:
+        assert lc.steps_for_path(table) >= PYTHON | CPP, table
+
+
+@pytest.fixture
+def isolated_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the user's and the system's git configuration out of the git calls."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("second_core_library.hdf5", PYTHON | CPP),
+        ("libraries/pilot.h5", PYTHON | CPP),
+        ("beavrs/core.py", PYTHON),
+        ("dm1_sizing/campaign.py", NONE),
+        ("library_writer.py", NONE),
+        ("README.md", NONE),
+    ],
+)
+def test_steps_for_submodule_path(path: str, expected: set[str]) -> None:
+    assert lc.steps_for_submodule_path(path) == expected
+
+
+def test_steps_for_changes_always_includes_the_cheap_steps() -> None:
+    assert lc.steps_for_changes([], []) == ALWAYS
+    assert lc.steps_for_changes(["Planning/x.md"], [("external/s", "dm1_sizing/a.py")]) == ALWAYS
+    assert lc.steps_for_changes(["tools/a.py"], [("external/s", "x.hdf5")]) == (
+        ALWAYS | PYTHON | CPP
+    )
+
+
+def _git_run(cwd: Path, *args: str) -> str:
+    command = (
+        "git",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "init.defaultBranch=main",
+        *args,
+    )
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+def _write(root: Path, path: str, text: str) -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(text, encoding="utf-8")
+
+
+def _repository_with_submodule(tmp_path: Path) -> tuple[Path, str, str]:
+    """A repository with a submodule at external/sub; returns it, the commit before the
+    submodule was added and the commit after."""
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    _git_run(sub, "init", "-q")
+    _write(sub, "lib.hdf5", "library\n")
+    _write(sub, "dm1_sizing/a.py", "a = 1\n")
+    _git_run(sub, "add", ".")
+    _git_run(sub, "commit", "-q", "-m", "sub")
+    main = tmp_path / "main"
+    main.mkdir()
+    _git_run(main, "init", "-q")
+    _write(main, "src/a.cpp", "int a;\n")
+    _write(main, "src/b.cpp", "int b;\n")
+    _write(main, "docs/x.md", "x\n")
+    _git_run(main, "add", ".")
+    _git_run(main, "commit", "-q", "-m", "base")
+    before = _git_run(main, "rev-parse", "HEAD").strip()
+    _git_run(main, "submodule", "add", "-q", str(sub), "external/sub")
+    _git_run(main, "commit", "-q", "-m", "submodule")
+    after = _git_run(main, "rev-parse", "HEAD").strip()
+    return main, before, after
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_changed_files_lists_committed_uncommitted_untracked_and_submodule_files(
+    tmp_path: Path,
+) -> None:
+    main, before, rev = _repository_with_submodule(tmp_path)
+    _write(main, "src/a.cpp", "int a = 1;\n")
+    (main / "app").mkdir()
+    _git_run(main, "mv", "src/b.cpp", "app/b.cpp")
+    _git_run(main, "commit", "-q", "-am", "committed change and rename")
+    _write(main, "docs/x.md", "y\n")
+    _write(main, "tools/new.py", "n = 1\n")
+    inner = main / "external" / "sub"
+    _write(inner, "lib.hdf5", "library 2\n")
+    _git_run(inner, "commit", "-q", "-am", "library changed")
+    _git_run(main, "commit", "-q", "-am", "pointer moved")
+    _write(inner, "dm1_sizing/a.py", "a = 2\n")
+    _write(inner, "beavrs/n.py", "n = 1\n")
+
+    paths, inside = lc.changed_files(rev, main)
+
+    assert paths == ["app/b.cpp", "docs/x.md", "src/a.cpp", "src/b.cpp", "tools/new.py"]
+    assert inside == [
+        ("external/sub", "beavrs/n.py"),
+        ("external/sub", "dm1_sizing/a.py"),
+        ("external/sub", "lib.hdf5"),
+    ]
+    new_paths, new_inside = lc.changed_files(before, main)
+    assert ".gitmodules" in new_paths
+    assert "external/sub" not in new_paths
+    assert new_inside == inside
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_changed_files_refuses_a_submodule_that_is_not_checked_out(tmp_path: Path) -> None:
+    main, _before, rev = _repository_with_submodule(tmp_path)
+    _git_run(main, "submodule", "deinit", "-q", "--force", "external/sub")
+    with pytest.raises(lc.ChangeListError, match="external/sub is not checked out"):
+        lc.changed_files(rev, main)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_submodule_where_rev_had_a_plain_directory_counts_all_its_files(tmp_path: Path) -> None:
+    _repository_with_submodule(tmp_path)  # creates the submodule repository tmp_path/sub
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _git_run(plain, "init", "-q")
+    _write(plain, "external/sub/old.txt", "old\n")
+    _git_run(plain, "add", ".")
+    _git_run(plain, "commit", "-q", "-m", "plain directory")
+    rev = _git_run(plain, "rev-parse", "HEAD").strip()
+    _git_run(plain, "rm", "-q", "-r", "external/sub")
+    _git_run(plain, "commit", "-q", "-m", "directory removed")
+    _git_run(plain, "submodule", "add", "-q", str(tmp_path / "sub"), "external/sub")
+
+    paths, inside = lc.changed_files(rev, plain)
+
+    assert "external/sub/old.txt" in paths
+    assert inside == [("external/sub", "dm1_sizing/a.py"), ("external/sub", "lib.hdf5")]
+
+
+def test_changed_since_an_unknown_commit_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        lc.main(["--changed-since", "no-such-commit-anywhere"])
+    assert excinfo.value.code == 2
+    assert "cannot list the changes since no-such-commit-anywhere" in capsys.readouterr().err
+
+
+def test_changed_since_and_only_cannot_be_combined(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        lc.main(["--changed-since", "HEAD", "--only", "pytest"])
+    assert excinfo.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_changed_since_runs_only_the_concerned_steps_and_never_claims_a_full_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = ["toolchain", "pytest", "clang-format"]
+    monkeypatch.setattr(lc, "STEPS", [lc.Step(name, lambda: (True, "")) for name in names])
+
+    def changed(rev: str, _root: Path) -> tuple[list[str], list[tuple[str, str]]]:
+        assert rev == "abc123"
+        return ["Planning/x.md", "tools/a.py"], [("external/s", "dm1_sizing/b.py")]
+
+    monkeypatch.setattr(lc, "changed_files", changed)
+    assert lc.main(["--changed-since", "abc123"]) == lc.EXIT_OK
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "3 file(s) changed since abc123"
+    assert lines[1] == "SKIP clang-format"
+    assert lines[2].startswith("PASS toolchain  (")
+    assert lines[3].startswith("PASS pytest  (")
+    assert lines[4] == "selected steps passed (2 of 3; 1 not run)"
+
+
+def test_changed_since_names_each_file_that_selects_every_step(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def changed(_rev: str, _root: Path) -> tuple[list[str], list[tuple[str, str]]]:
+        return ["manifests/toolchain.txt", "src/a.cpp"], []
+
+    monkeypatch.setattr(lc, "changed_files", changed)
+    assert lc.main(["--changed-since", "abc123", "--list"]) == lc.EXIT_OK
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
+        "2 file(s) changed since abc123",
+        "    every step: manifests/toolchain.txt",
+    ]
+    assert lines[2:] == EXPECTED_STEPS

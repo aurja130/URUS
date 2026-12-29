@@ -17,7 +17,9 @@ changes only by the Captain's decision, recorded in §7.
 Six engine milestones carry the numbers of the six stages of `VISION.md` §7, so that "stage n"
 in TM §21 and §22 and "milestone n" mean the same thing. Two data milestones, DM1 and DM2,
 produce the nodal data and the reference solutions with OpenMC. They run beside the engine
-milestones; each one gates the engine milestone that first needs its output.
+milestones; each one gates the engine milestone that first needs its output. A third, DM3, which makes
+the production library again without its known holes, is a scope proposal (§4, P12); it gates no
+engine milestone.
 
 ```mermaid
 flowchart LR
@@ -30,6 +32,9 @@ flowchart LR
     M3 --> M4["4 Primary loop"]
     M4 --> M5["5 Fidelity"]
     DM2 -->|pin references| M5
+    DM1 -.->|holes in the data| DM3["DM3 Second production library (proposed)"]
+    DM2 -.->|causes| DM3
+    DM3 -.->|better library| M5
     M5 --> M6["6 Polishing"]
 ```
 
@@ -49,7 +54,9 @@ flowchart LR
 The gate of every milestone, engine or data, on one verified snapshot (`.omp/AGENTS.md`,
 Review and Deliver):
 
-1. Every affected build preset builds; the local CI passes, including the concept-map check.
+1. Every affected build preset builds; the whole physics suite passes, then the local CI
+   passes, including the concept-map check (the local CI runs the code tests only; the
+   Captain's decision, 2026-12-07).
 2. Every benchmark family the milestone names in §3 or §4 has been run as a test or a
    recorded run, with its reference, its tolerance justified in the milestone plan, and the
    convergence state of TM §18.4 attached. A benchmark whose reference cannot be obtained is
@@ -133,11 +140,14 @@ and BEAVRS hot zero power and hot full power with the power defect, NUREG §3.3)
 OpenMC reference at library states (node powers and eigenvalue against DM2). Fully inserted
 bank worths against BEAVRS §3.2 and NUREG §3.3.1.
 
-**Prerequisites.** §5.4. Also DM1 closed before scope item 6 (boron axis, xenon data,
-reflectors, rodded compositions) and the DM2 node references before close.
+**Prerequisites.** §5.4. Also DM1.3 before scope items 6 and 7 close (boron axis, xenon data);
+DM1 closed (reflectors, the production library with its corrections), but for its Zenodo record (the Captain's order to close, 2026-12-29), and the DM2 node references before
+the BEAVRS comparisons and close; not DM3 (the Captain, 2026-12-26). Changed 2026-12-17 (milestone 2 plan Proposal 2); was "DM1 closed before
+scope item 6 (boron axis, xenon data, reflectors, rodded compositions) and the DM2 node
+references before close."
 
 **State.** Started 2026-12-01; milestone 2 plan approved 2026-12-01 (`MILESTONE_2/MILESTONE_2_PLAN.md`,
-sub-milestones 2.1–2.8), its Proposals 1–5 open until their due points. 2.1 is next.
+sub-milestones 2.1–2.8). **Done 2026-12-29** (gate results in `CURRENT_PROJECT_STATE.md` §3; BEAVRS results in the plan, 2.8); DM1's Zenodo record stays open.
 
 ### Milestone 3 · Kinetics
 
@@ -282,6 +292,37 @@ closes. One campaign serves both.
 
 **Prerequisites.** §5.3.
 
+### DM3 · Second production library (scope proposal, P12)
+
+**Proposed 2026-12-26, scope open.** The Captain agreed the path: DM1 and milestone 2 finish on the
+present runs, corrected, and the long rerun becomes a milestone of its own. The scope below is for her
+decision once the DM2 comparison is in; nothing here is approved to run.
+
+**Outcome.** A BEAVRS nodal library with every known hole in the data closed or accepted by name, made
+the way DM1 made the first one, and shown to improve the comparison with the DM2 references.
+
+**Scope proposed.** The holes H1–H19 of the [DM1 plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md) §12:
+1. Before any campaign: a check of every library quantity against an independent calculation, and the
+   whole chain to BEAVRS on a coarse library (H14); the spectrum study on one state (H17).
+2. Fine-group tallies in every run, from which the diffusion coefficients and any later group formula
+   follow (H1–H3, H13).
+3. Rodded assemblies in the model the DM1 study chooses, over the whole branch grid (H4).
+4. The reflector grid with fine-group tallies, and with the fuel side as decided after DM2 (H3, H7); a
+   top reflector with the withdrawn rod (H10).
+5. Spacer grids and instrument tubes, if the DM2 grid case and a study show that they matter (H8, H9).
+6. Not proposed: a burnup axis (H12; it belongs to P11).
+
+**Size, to be decided.** (a) Everything again: 16,200 assembly runs, about 11 days on banyan as the
+first time, plus the reflector grid, more if the rodded model is larger; or (b) only what is known to be
+wrong: rodded compositions, reflectors and a diffusion campaign, the rest taken from DM1. Recommended
+now: decide after DM2, and take (a) only if a quantity other than these proves wrong.
+
+**Closes on (proposed).** The DM1 checks C1–C4; the DM2 references met at least as well as with the
+DM1 library in k, assembly and node power; each hole closed or accepted by the Captain.
+
+**Timing (proposed).** After milestone 2 closes, beside milestone 3, whose equations and benchmarks do
+not depend on it; before milestone 5, which judges fidelity. No engine milestone waits for it.
+
 ## 5. Prerequisites by milestone
 
 What the Captain does so that a milestone can proceed, sorted into four categories and
@@ -404,9 +445,13 @@ each one is due.
 | P4 | Rod banks and rodded mixing (TM §8.1–§8.2), which TM §22 does not place | Milestone 2: the hot zero power comparison is at bank D, step 213. **Decided 2026-12-01: milestone 2**, scope item 5. |
 | P5 | `VISION.md` §6 lists the cycle 1 boron letdown, which needs depletion, out of scope (TM §0.1) | Narrow validation to beginning-of-cycle measurements: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps. Edit `VISION.md` §6, and §8, whose open questions TM §0.1 has answered. **Decided 2026-12-01: yes**; `VISION.md` §6 and §8 edited the same day, the BWR question (P9) left open. |
 | P6 | C++ standard (`VISION.md` §8 proposes C++20; the toolchain also supports C++23) | C++20, fixed in the coding standards at the start of milestone 1. **Decided 2026-11-17: C++23** (`std::expected`, `std::mdspan`, `std::print`; students need GCC ≥ 14 or Clang ≥ 18). |
-| P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance |
+| P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance. **Decided 2026-12-27: yes** |
 | P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6. **Decided 2026-12-01: yes**, the transient from milestone 3 on; no target before milestone 6. |
 | P9 | BWR cores (Captain's proposal, 2026-11-26), after milestone 5, when the core components are built and PWRs are handled properly. Today the plan is PWR-only: single-phase channels with local subcooled boiling at most (TM §15.3), no void axis in the library (library contract §3.1), no control blades, and a PWR primary loop | A later milestone beyond milestone 6, scoped when due: (1) library axes for instantaneous void and void history, and the DM work to generate them; (2) bulk-boiling channels on the drift-flux model of milestone 5 with BWR correlations and a critical power ratio monitor in place of DNB; (3) cruciform control blades in the rod model; (4) a BWR plant loop (recirculation, steam separation, pressure control) beside the PWR loop; (5) a BWR benchmark with plant or Monte Carlo references. The nodal neutronics, kinetics and coupling carry over unchanged. Decide before milestone 6 closes |
+| P10 | Plant systems (Captain's proposal, 2026-12-25), visited once the core simulator is finished (milestone 5). Aim: the exercises of the IAEA PCTRAN handbook (`Resources/TCS-68web.pdf`) and the PWR simulator workshop (`Resources/TCS-22_web.pdf`). Today the plan merges the loops into one, imposes the system pressure (O4) and the heat load, and has no automatic control | A later milestone, scoped when due: (1) a pressurizer with heaters, spray and relief, making the system pressure a result; (2) the steam generator secondary side with water inventory, pressure, feedwater and steam flow; (3) separate coolant loops, so that one pump can trip; (4) automatic control and trips (rods on average coolant temperature, pressurizer pressure, steam generator level). It would cover the handbook's four normal-operation exercises, the trip of one coolant pump and the loss of feedwater. Left out: pipe breaks and severe accidents, which need another class of code; steam generator tube rupture is a stretch goal. Comparison by trend only: PCTRAN models a generic 1800 MWt two-loop plant. Changes `VISION.md` §2.2 and §3 if adopted |
+| P11 | Full-cycle burnup (Captain's proposal, 2026-12-25): the middle and end of cycle 1, and following the cycle with long time steps. Today depletion is out of scope (TM §0.1) and every model holds fresh fuel | After the core simulator is finished (milestone 5), as P10, the Captain's decision; scoped when due: (1) single-assembly depletion runs, one per unrodded composition, to the end of cycle 1 (326 EFPD core average, and beyond it to the highest assembly exposure), extending the runs to about 30 EFPD of milestone 2 plan §1.3; (2) a burnup axis in the nodal library, lattice calculations with the depleted fuel at several burnups (at least the middle and end of cycle; the number set by a sensitivity check, since the absorbers deplete unevenly), about 2–2.5 days of banyan per burnup point on the coarse grid and 8–11 on the full grid [INFERENCE, DM1's planning rate]; (3) burnup tracked per node in the engine: a steady critical-boron solve, a burnup step of days to weeks, repeated. Validated on the measured cycle 1 boron letdown (BEAVRS Tables 24 and 25). To settle when scoped: the state history the fuel is depleted at, delayed-neutron data and fission yields with plutonium, burnt-fuel conductivity. Changes `VISION.md` §6 and §8 if adopted |
+| P12 | DM3, a second production library without the known holes in the data, as a data milestone of its own (§4) | Yes. **The path agreed 2026-12-26:** DM1 and milestone 2 close on the present runs with corrections, and milestone 3 does not wait. The scope and the size stay **Open** until the DM2 comparison is in. |
+| P13 | Newer nuclear data (the Captain, 2026-12-27): validate the engine with ENDF/B-VII.1 first, then move to JEFF-4.0 or ENDF/B-IX | After the main work, her decision: not before the engine is validated on ENDF/B-VII.1, so that data and engine never change together. A new production library with the same code. JEFF-4.0 is installed and holds eight delayed groups, which closes hole H19; ENDF/B-IX.0 was still being prepared for a first beta release in November 2026 (CSEWG meeting), so its date is open |
 
 ## 7. Changes
 
@@ -435,4 +480,11 @@ each one is due.
 | 2026-12-01 | The Captain approved the DM1 milestone plan with its proposals: reflector states moderator temperature × density × boron (216 per model, fuel at 900 K); reflector models out to the vessel with a vacuum boundary and an outer-face albedo; reflector discontinuity factors by generalized equivalence theory on the reflector side; library contract format version 2; the run order relaunch, Doppler-weight runs, pilot, production, reflector models. DM1.1 started. |
 | 2026-12-01 | Milestone 2 started. The Captain's Start decisions (§5.4): P3 yes, P4 milestone 2, P5 yes with the edit of `VISION.md` §6 and §8, P8 yes (§6). TM §21 O12 amended for P3. |
 | 2026-12-01 | The Captain approved the milestone 2 plan (`MILESTONE_2/MILESTONE_2_PLAN.md`), sub-milestones 2.1–2.8, with its Proposals 1–5 left open, each decided by its due point (plan §1.2). Proposal 2, if adopted, changes the Prerequisites line of Milestone 2 above. |
-| 2026-12-06 | The Captain's decisions at the close of DM1.2: the Doppler weight is 0.42, measured with profile runs (0.4225 ± 0.0106), in place of the TM default 0.3; the DM1 branch grid gains the fuel temperature 1800 K (1,080 states per composition, 16,200 production runs), because the rodded 1200–2500 K interval reached the 50 pcm criterion. |
+| 2026-12-06 | DM1.1 and DM1.2 done. The Captain's DM1.2 decisions: the Doppler weight ω_D = 0.42 (TM §14.6, O9); the branch grid gains the fuel node 1800 K (1,080 branch states per composition, 16,200 production runs); η_c = 0.038 stays. |
+| 2026-12-07 | The Captain separated code tests from physics tests: the local CI runs the code tests; the physics tests run in their own suite, at each sub-milestone close the ones its changes can plausibly affect and at a milestone's close all of them, before the local CI (§2 item 1; Coding standards §8). |
+| 2026-12-17 | The Captain adopted milestone 2 plan Proposal 2: Milestone 2 Prerequisites now need DM1.3 before scope items 6 and 7 close, and DM1 closed with the DM2 node references only before the BEAVRS comparisons (sub-milestone 2.8) and close; was DM1 closed before scope item 6. |
+| 2026-12-25 | The Captain's proposal recorded as P10 (§6): a plant systems milestone, visited once the core simulator is finished (milestone 5); `VISION.md` §8 gains the open question. No scope change until decided. |
+| 2026-12-25 | The Captain's proposal recorded as P11 (§6): full-cycle burnup, after milestone 2; its early step decided: the milestone 2 depletion runs go to the end of cycle 1. No other scope change until decided. |
+| 2026-12-25 | The Captain defers P11 with its early step until the core simulator is finished (milestone 5); the milestone 2 depletion runs stay at about 30 EFPD. |
+| 2026-12-26 | The Captain agrees that DM1 and milestone 2 close on the present runs with corrected data, without the long rerun, and that milestone 3 does not wait for it. DM3, the second production library, recorded as a scope proposal (§4, P12). |
+| 2026-12-27 | The Captain decides P7 (yes) and that milestone 3 starts beside the open sub-milestone 2.8, which stays open; the engine is validated on ENDF/B-VII.1 before any newer nuclear data (P13). The [milestone 3 plan](MILESTONE_3/MILESTONE_3_PLAN.md) drafted. |

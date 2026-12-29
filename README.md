@@ -29,7 +29,8 @@ come later; see `Planning/PROJECT_PLAN.md`.
 
 ## Build and test
 
-The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang` and `release-gcc`:
+The CMake presets are `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang` and `release-gcc`.
+Their test presets run the code tests:
 
 ```sh
 cmake --preset release-gcc
@@ -37,7 +38,16 @@ cmake --build --preset release-gcc
 ctest --preset release-gcc
 ```
 
-The whole local CI runs formatting, lint, type checks, pytest, every preset and clang-tidy:
+The physics tests (convergence order, benchmark agreement, physical limits, full cores) carry
+the CTest label `physics` and run in the `physics` test preset on the `release-gcc` build;
+`-R <regex>` selects some of them:
+
+```sh
+ctest --preset physics
+```
+
+The whole local CI runs formatting, lint, type checks, pytest, the code tests of every preset
+and clang-tidy:
 
 ```sh
 python3 -m tools.ci.local_ci
@@ -47,7 +57,7 @@ python3 -m tools.ci.local_ci
 
 1. Write a problem input with the Python writer in `tools/inputs/problem_input.py`. A
    problem input holds four documents: the reactor (geometry and nodal library), the
-   initial state, the control signals and the settings (solver options). Each document is
+   operating state, the control signals and the settings (solver options). Each document is
    stored in the problem file or in its own file that the problem file links to. The
    contract is `docs/contracts/problem_input.md`.
 

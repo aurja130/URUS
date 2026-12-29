@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "library_fixture.hpp"
 #include "problem_fixture.hpp"
 #include "problem_test_support.hpp"
 
@@ -38,6 +39,7 @@ using nts::test::float64_array;
 using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
+using nts::test::make_valid_v2_fixture;
 using nts::test::ProblemTest;
 
 // The bounding faces in the order of nts::Face (contract §4), then the exterior face.
@@ -99,6 +101,30 @@ protected:
         return dataset;
     }
 };
+
+// ----- Geometry: the nodal mesh (§3) ----------------------------------------------------------
+
+TEST_F(ProblemGeometryTest, NodesPerAssemblyIsOneWhenAbsentAndReadWhenPresent) {
+    EXPECT_EQ(accepted().input.reactor.nodes_per_assembly, 1U);
+    for (const std::int64_t value : {1, 2, 8}) {
+        geometry("nodes_per_assembly") = nts::test::integer_scalar(value);
+        EXPECT_EQ(accepted().input.reactor.nodes_per_assembly, static_cast<std::size_t>(value));
+    }
+}
+
+TEST_F(ProblemGeometryTest, RejectsNodesPerAssemblyOutsideOneToEight) {
+    for (const std::int64_t value : {-1, 0, 9}) {
+        geometry("nodes_per_assembly") = nts::test::integer_scalar(value);
+        expect_one(rejected(), "/reactor/geometry/nodes_per_assembly", "from 1 to 8");
+    }
+}
+
+TEST_F(ProblemGeometryTest, RejectsNodesPerAssemblyThatIsNotAnInteger) {
+    geometry("nodes_per_assembly") = float64_scalar(2.0, "1");
+    const Diagnostics diagnostics = rejected();
+    ASSERT_EQ(diagnostics.size(), 1U) << all_text(diagnostics);
+    EXPECT_EQ(diagnostics[0].location, "/reactor/geometry/nodes_per_assembly");
+}
 
 // ----- Geometry: the three widths (§3) -------------------------------------------------------
 
@@ -253,7 +279,7 @@ TEST_F(ProblemGeometryTest, RejectsAMapWithoutNodes) {
 }
 
 // A 5 x 5 x 1 box whose 25 positions hold 7, no composition index of K = 2: 20 entries are
-// listed, then one diagnostic gives the 5 not listed (§9).
+// listed, then one diagnostic gives the 5 not listed (§10).
 TEST_F(ProblemGeometryTest, ListsAtMostTwentyInvalidMapValuesOfADataset) {
     constexpr std::size_t side = 5;
     constexpr double invalid_value = 7.0;
@@ -463,6 +489,39 @@ TEST_F(ProblemGeometryTest, AcceptsAZeroAlbedoInBothGroups) {
     const auto& condition = result.input.reactor.bounding_faces[3];
     EXPECT_DOUBLE_EQ(condition.albedo[0], 0.0);
     EXPECT_DOUBLE_EQ(condition.albedo[1], 0.0);
+}
+
+// ----- Boundary conditions: the library's albedo (§4, §10 item 16) ----------------------------
+
+TEST_P(FaceTest, AcceptsTheLibraryKindWhenTheSetHoldsTheAlbedo) {
+    library() = make_valid_v2_fixture();
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets.erase("albedo");
+    const Problem result = accepted();
+    EXPECT_EQ(condition_of(result, GetParam()).kind, BoundaryKind::library);
+}
+
+TEST_P(FaceTest, RejectsAnAlbedoDatasetOfTheLibraryKind) {
+    library() = make_valid_v2_fixture();
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets["albedo"] =
+        float64_array({fast_albedo, thermal_albedo}, {2U}, "1");
+    expect_one(rejected(), face_location(GetParam()) + "/albedo",
+               "not a member of the problem input contract");
+}
+
+// The version 1 set holds no albedo: one diagnostic per face group, however many nodes bind it.
+TEST_P(FaceTest, RejectsTheLibraryKindWhenTheSetLacksTheAlbedo) {
+    face(faces[GetParam()]).attributes["kind"] = std::string{"library"};
+    face(faces[GetParam()]).datasets.erase("albedo");
+    expect_one(rejected(), face_location(GetParam()) + "@kind",
+               "composition set 'test_set' lacks albedo, needed with kind library");
+}
+
+TEST_F(ProblemGeometryTest, IgnoresAnUnusedLibraryExterior) {
+    std::ranges::fill(composition_map().numbers, 0.0);
+    face("exterior").attributes["kind"] = std::string{"library"};
+    EXPECT_EQ(accepted().input.reactor.exterior.kind, BoundaryKind::library);
 }
 
 // ----- Boundary conditions: the exterior face (§4) --------------------------------------------

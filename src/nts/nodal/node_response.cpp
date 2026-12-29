@@ -171,6 +171,17 @@ NodeKernel select_kernel(KernelChoice choice, const NodeCrossSections& xs, doubl
     return std::abs(1.0 - (k_infinity(xs) / k_eff)) < threshold ? NodeKernel::nem : NodeKernel::anm;
 }
 
+NodeKernel settle_kernel(NodeKernel selected, NodeKernelHistory& history) {
+    if (history.nem_entries >= kept_nem_entry) {
+        return NodeKernel::nem;
+    }
+    if (selected == NodeKernel::nem && history.last == NodeKernel::anm) {
+        ++history.nem_entries;
+    }
+    history.last = selected;
+    return selected;
+}
+
 // TM Eqs. (5.8)–(5.15): the transverse-integrated quartic NEM, with the flux moments a2, a4 and the
 // linear and quadratic leakage responses through M3 = 60D/h² + A and M4 = 140D/h² + (10/3)A.
 std::optional<NodeResponse> nem_response(const NodeCrossSections& xs, const NodeProblem& problem) {

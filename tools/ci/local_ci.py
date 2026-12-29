@@ -5,25 +5,36 @@
 
 Usage (from the repository root)::
 
-    python3 -m tools.ci.local_ci                run every step
-    python3 -m tools.ci.local_ci --list         print the step names and run nothing
-    python3 -m tools.ci.local_ci --only pytest  run one step (repeatable)
-    python3 -m tools.ci.local_ci --only presets run the five preset steps
-    python3 -m tools.ci.local_ci --jobs 8       run at most 8 test jobs at once in each preset
+    python3 -m tools.ci.local_ci                       run every step
+    python3 -m tools.ci.local_ci --list                print the step names and run nothing
+    python3 -m tools.ci.local_ci --only pytest         run one step (repeatable)
+    python3 -m tools.ci.local_ci --only presets        run the five preset steps
+    python3 -m tools.ci.local_ci --changed-since REV   run the steps the changes since REV concern
+    python3 -m tools.ci.local_ci --jobs 8              run at most 8 test jobs at once per preset
 
 clang-tidy runs last because it needs the dev-clang compile database that the preset steps
 create. Each preset's ctest runs its tests in parallel, as many jobs at once as the machine has
 hardware threads (the test presets' job count); ``--jobs N`` passes another count to ctest. A
 test that starts worker threads counts them against the jobs (its CTest PROCESSORS).
 
+``--changed-since REV`` lists the files that differ between commit REV and the working tree
+(committed, uncommitted and untracked; inside each submodule, the files that differ from the
+submodule commit REV pins) and runs the steps they concern (``steps_for_path`` and
+``steps_for_submodule_path``): the toolchain, license-header and DBC steps always, the Python
+steps for Python files and everything under ``tests/``, the clang-format, preset and clang-tidy
+steps for C++ and CMake files and the input tools the engine tests run, and every step for the
+local CI runner itself and for a file no rule names. It prints how many files changed and each
+file that selected every step.
+
 Each step prints one verdict line, ``PASS <name>  (<seconds>s)`` or ``FAIL <name>  (<seconds>s)``.
 A failed step is followed by the last 60 lines of its output, indented by four spaces, and the
-run stops there. A step left out by ``--only`` prints ``SKIP <name>`` before the run. When every
-step ran and passed, the last line reads ``local CI passed (<n> steps, <seconds>s)``. When
-``--only`` left steps out, it reads ``selected steps passed (<k> of <n>; <m> not run)`` instead,
-so a partial run never claims a full pass.
+run stops there. A step left out by ``--only`` or ``--changed-since`` prints ``SKIP <name>``
+before the run. When every step ran and passed, the last line reads ``local CI passed (<n>
+steps, <seconds>s)``. When steps were left out, it reads ``selected steps passed (<k> of <n>;
+<m> not run)`` instead, so a partial run never claims a full pass.
 
-Exit codes: 0 every selected step passed; 1 a step failed; 2 usage error.
+Exit codes: 0 every selected step passed; 1 a step failed; 2 usage error (including a REV or
+submodule commit git cannot compare).
 """
 
 from __future__ import annotations
@@ -198,6 +209,149 @@ def build_steps(jobs: int | None = None) -> list[Step]:
 
 STEPS: list[Step] = build_steps()
 
+ALWAYS_STEPS = frozenset({"toolchain", "license-headers", "dbc"})
+PYTHON_STEPS = frozenset({"ruff check", "ruff format", "basedpyright", "pytest"})
+CPP_STEPS = frozenset(
+    {"clang-format", *(preset_step_name(preset) for preset in PRESETS), "clang-tidy"}
+)
+EVERY_STEP = ALWAYS_STEPS | PYTHON_STEPS | CPP_STEPS
+NO_CODE_PREFIXES = ("Planning/", "docs/", ".omp/")
+NO_CODE_FILES = frozenset({"LICENSE", "README.md"})
+CPP_PREFIXES = ("src/", "tests/", "app/", "cmake/")
+CPP_FILES = frozenset({"CMakePresets.json", ".clang-format", ".clang-tidy"})
+# The local CI's own runner: it defines every step's file selection and these rules.
+EVERY_STEP_FILES = frozenset({"tools/__init__.py", "tools/ci/__init__.py", "tools/ci/local_ci.py"})
+# Input tools that the engine's code tests run as ``python3 -m tools.inputs.<module>``.
+ENGINE_RUN_TOOL_PREFIXES = ("tools/inputs/",)
+SUBMODULE_LIBRARY_SUFFIXES = (".h5", ".hdf5")
+SUBMODULE_PYTHON_PREFIXES = ("beavrs/",)
+GITLINK_MODE = "160000"
+
+
+def steps_for_path(path: str) -> frozenset[str]:
+    """The steps beyond ALWAYS_STEPS that a change to the repository file ``path`` concerns.
+
+    The local CI's runner concerns every step. Python files, ``tools/``, ``pyproject.toml`` and
+    everything under ``tests/`` (pytest reads its reference tables and scans its C++ sources)
+    concern the Python steps; the engine sources, tests, CMake files, clang configuration and
+    the input tools the engine tests run concern the C++ steps; planning and documentation
+    concern none. Any other path concerns every step, so an unforeseen file never skips a gate.
+    """
+    if path in EVERY_STEP_FILES:
+        return EVERY_STEP
+    pure = PurePosixPath(path)
+    steps: set[str] = set()
+    if pure.suffix == ".py" or path == "pyproject.toml" or path.startswith(("tools/", "tests/")):
+        steps |= PYTHON_STEPS
+    if (
+        path.startswith(CPP_PREFIXES)
+        or path in CPP_FILES
+        or pure.name == "CMakeLists.txt"
+        or path.startswith(ENGINE_RUN_TOOL_PREFIXES)
+    ):
+        steps |= CPP_STEPS
+    if steps or path.startswith(NO_CODE_PREFIXES) or path in NO_CODE_FILES:
+        return frozenset(steps)
+    return EVERY_STEP
+
+
+def steps_for_submodule_path(path: str) -> frozenset[str]:
+    """The steps a change to ``path``, relative to its submodule, concerns.
+
+    The engine tests and the input tools read the submodule's nodal libraries, and the input
+    tools import its ``beavrs`` package. The rest of a submodule (campaigns, library writers and
+    their tests) is outside the local CI and is tested in the submodule itself.
+    """
+    if PurePosixPath(path).suffix in SUBMODULE_LIBRARY_SUFFIXES:
+        return PYTHON_STEPS | CPP_STEPS
+    if path.startswith(SUBMODULE_PYTHON_PREFIXES):
+        return PYTHON_STEPS
+    return frozenset()
+
+
+def _git(root: Path, *args: str) -> list[str]:
+    """The NUL-separated output of ``git args`` run in ``root``; ``args`` must request ``-z``."""
+    listing = subprocess.run(
+        ("git", *args), cwd=root, capture_output=True, text=True, check=True
+    ).stdout
+    return [name for name in listing.split("\0") if name]
+
+
+def _submodules(root: Path) -> list[str]:
+    """Paths of the submodules (gitlinks) in the index of the repository at ``root``."""
+    submodules: list[str] = []
+    for entry in _git(root, "ls-files", "--stage", "-z"):
+        info, path = entry.split("\t", 1)
+        if info.split(" ", 1)[0] == GITLINK_MODE:
+            submodules.append(path)
+    return submodules
+
+
+class ChangeListError(RuntimeError):
+    """The changed files cannot be listed (for example, a submodule that is not checked out)."""
+
+
+def _changed_in_submodule(root: Path, rev: str, submodule: str) -> list[str]:
+    """Files of ``submodule`` that differ from the commit ``rev`` pins, relative to it.
+
+    A submodule that ``rev`` does not pin (the path absent or not a gitlink there) is new: every
+    file it tracks or has untracked counts as changed. A submodule that is not checked out raises
+    ChangeListError, because git run in its empty directory would answer for the enclosing
+    repository.
+    """
+    directory = root / submodule
+    if not (directory / ".git").exists():
+        msg = f"submodule {submodule} is not checked out; run git submodule update --init"
+        raise ChangeListError(msg)
+    entries = [entry.split("\t", 1) for entry in _git(root, "ls-tree", "-z", rev, "--", submodule)]
+    pinned = next((info.split(" ") for info, path in entries if path == submodule), None)
+    if pinned is None or pinned[0] != GITLINK_MODE:
+        return sorted(
+            _git(directory, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+        )
+    changed = _git(directory, "diff", "--name-only", "--no-renames", "-z", pinned[2], "--")
+    untracked = _git(directory, "ls-files", "--others", "--exclude-standard", "-z")
+    return sorted({*changed, *untracked})
+
+
+def changed_files(rev: str, root: Path) -> tuple[list[str], list[tuple[str, str]]]:
+    """Files that differ between commit ``rev`` and the working tree of the repository at ``root``.
+
+    Returns the repository paths (committed, uncommitted and untracked changes; a deleted or
+    renamed file under its old path too) and, per submodule, (submodule, path inside it) pairs.
+    Raises ``subprocess.CalledProcessError`` when git cannot resolve or compare a commit.
+    """
+    subprocess.run(
+        ("git", "rev-parse", "--verify", f"{rev}^{{commit}}"),
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    changed = _git(
+        root, "diff", "--name-only", "--no-renames", "--ignore-submodules=all", "-z", rev, "--"
+    )
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    paths = sorted({*changed, *untracked})
+    inside = [
+        (submodule, path)
+        for submodule in _submodules(root)
+        for path in _changed_in_submodule(root, rev, submodule)
+    ]
+    return paths, inside
+
+
+def steps_for_changes(
+    paths: Sequence[str], submodule_paths: Sequence[tuple[str, str]]
+) -> frozenset[str]:
+    """ALWAYS_STEPS and the steps each changed repository and submodule file concerns."""
+    steps = set(ALWAYS_STEPS)
+    for path in paths:
+        steps |= steps_for_path(path)
+    for _submodule, path in submodule_paths:
+        steps |= steps_for_submodule_path(path)
+    return frozenset(steps)
+
 
 def run_step(step: Step) -> StepResult:
     started = time.perf_counter()
@@ -260,12 +414,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         epilog="exit codes: 0 every selected step passed; 1 a step failed; 2 usage error",
     )
     parser.add_argument("--list", action="store_true", help="print the step names and run nothing")
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--only",
         action="append",
         choices=[*(step.name for step in STEPS), PRESETS_SHORTHAND],
         metavar="STEP",
         help="run only this step (repeatable); 'presets' selects the five preset steps",
+    )
+    selection.add_argument(
+        "--changed-since",
+        metavar="REV",
+        help="run only the steps the files changed since commit REV concern",
     )
     parser.add_argument(
         "--jobs",
@@ -275,6 +435,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     names: list[str] | None = args.only
+    rev: str | None = args.changed_since
+    if rev is not None:
+        try:
+            paths, submodule_paths = changed_files(rev, REPO_ROOT)
+        except subprocess.CalledProcessError as exc:
+            detail = str(exc.stderr).strip() or str(exc)
+            parser.error(f"cannot list the changes since {rev}: {detail}")
+        except ChangeListError as exc:
+            parser.error(f"cannot list the changes since {rev}: {exc}")
+        names = sorted(steps_for_changes(paths, submodule_paths))
+        print(f"{len(paths) + len(submodule_paths)} file(s) changed since {rev}", flush=True)
+        for path in paths:
+            if steps_for_path(path) == EVERY_STEP:
+                print(f"    every step: {path}", flush=True)
     jobs: int | None = args.jobs
     steps = STEPS if jobs is None else build_steps(jobs)
     selected = select_steps(names, steps)

@@ -56,6 +56,19 @@ struct NodeProblem {
 [[nodiscard]] NodeKernel select_kernel(KernelChoice choice, const NodeCrossSections& xs,
                                        double k_eff, double threshold);
 
+// What the hybrid choice remembers of one node over the nodal updates of an eigenvalue solve.
+struct NodeKernelHistory {
+    NodeKernel last = NodeKernel::anm;
+    std::uint8_t nem_entries = 0; // times the choice has gone from ANM to NEM
+};
+
+// A node that enters NEM this many times in one solve keeps it until the solve ends (TM §5.8).
+inline constexpr std::uint8_t kept_nem_entry = 3;
+
+// The kernel used, from the one TM Eq. (5.27) selects now: `selected`, or NEM once the node has
+// entered it kept_nem_entry times. `history` starts default-constructed and is advanced.
+[[nodiscard]] NodeKernel settle_kernel(NodeKernel selected, NodeKernelHistory& history);
+
 // TM Eqs. (5.8)–(5.15). nullopt when a matrix to invert is exactly singular.
 [[nodiscard]] std::optional<NodeResponse> nem_response(const NodeCrossSections& xs,
                                                        const NodeProblem& problem);

@@ -31,6 +31,8 @@ struct AdjointSolution {
 // Preconditions: final_system square with M and F of the same shape; forward_flux.size() ==
 // rows; volume_cm3.size() == node count; all volumes > 0; Σ V S > 0, and the adjoint's fission
 // weight Σ V φ*₁ S > 0 before scaling (both asserted).
+// The convergence state counts the entries that are not positive in all nodes and in those with
+// fission (S_n ≠ 0), and holds the smallest entry over the largest.
 // The observer, if given, receives each outer iteration of the adjoint eigenvalue solve (see
 // solve_eigenvalue).
 [[nodiscard]] AdjointSolution

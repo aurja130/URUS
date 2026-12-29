@@ -1,18 +1,21 @@
-# Output contract · format version 2
+# Output contract · format version 3
 
 The layout and units of the output: the HDF5 file `urus` writes for a run (Vision §1). It
-holds the eigenvalue, the solution fields and the run record that says whether the result is
-valid. Frozen at the start of sub-milestone 1.4 (milestone 1 plan §3). Later sub-milestones
-add the nodal kernels' convergence data, the adjoint flux and the thermal-hydraulic fields as
-additive changes (§7). Terms: `Planning/DBC/DEFINITIONS.md`.
+holds the eigenvalue, the solution fields, the thermal-hydraulic results and the run record
+that says whether the result is valid. Version 1 was frozen at the start of sub-milestone 1.4
+(milestone 1 plan §3), version 3 at the start of sub-milestone 2.4 (milestone 2 plan §3 2.4).
+Later sub-milestones add the rods, the transient and the loop as additive changes (§7). Terms:
+`Planning/DBC/DEFINITIONS.md`.
 
 The engine writes it (`src/nts/io/output.hpp`); nothing in the engine reads it yet.
 
 ## 1. Conventions
 
 - **Units.** Every float64 dataset carries a string attribute `units` with exactly the value
-  tabled below; a dimensionless quantity has `units` = `1`. The units are the engine's
-  internal units (cm, s, W, J).
+  tabled below; a dimensionless quantity has `units` = `1`. The units are the internal units
+  of the engine part that computed the quantity: cm, s, W, J, K, kg m⁻³ and ppm for the
+  eigenvalue, the fields and the run record; SI (kg s⁻¹, J kg⁻¹, Pa, W) for the
+  thermal-hydraulic group (§5).
 - **Types.** Floating-point datasets are IEEE 754 binary64 (`float64`); integer datasets and
   attributes are signed 64-bit (`int64`); strings, datasets and attributes, are
   variable-length UTF-8 (h5py's `str`).
@@ -34,7 +37,7 @@ with digits only; without the option the solve uses every hardware thread of the
 (`std::thread::hardware_concurrency()`, or 1 where it reports none). The results do not depend
 on the thread count: k_eff, the fields and the convergence state are bit-for-bit the same for
 every `<n>` (milestone 1 plan §3 PostM1.6-x1). `urus` reads and validates the problem input
-(problem input contract §9), solves the steady state, writes the output and prints the
+(problem input contract §10), solves the steady state, writes the output and prints the
 eigenvalue and the convergence state to standard output. Diagnostics go to standard error.
 
 | Exit status | Meaning | Output written |
@@ -42,21 +45,25 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 0 | Valid result: converged, no table clamp | yes |
 | 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
-| 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6) | yes |
+| 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
+| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
 
-When both 3 and 4 apply, the status is 3. The output is written to a temporary file in the
-output's directory and renamed onto `<output>` when complete, so `<output>` is either the
-whole previous file, the whole new one, or absent. With status 1 or 2 an existing `<output>`
-is left untouched.
+When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The output is written
+to a temporary file in the output's directory and renamed onto `<output>` when complete, so
+`<output>` is either the whole previous file, the whole new one, or absent. With status 1, 2
+or 5 an existing `<output>` is left untouched.
 
 ## 3. Root
 
 | Member | Kind | Value |
 |---|---|---|
-| `format_version` | integer attribute | `2` |
+| `format_version` | integer attribute | `3` |
 | `eigenvalue` | group | §4 |
 | `fields` | group | §5 |
+| `thermal_hydraulics` | group, present exactly when the setting `feedback` is 1 | §5 |
+| `rods` | group, present exactly when the reactor has rod banks | §5a |
+| `critical_boron` | group, present exactly when the setting `critical_boron_search` is 1 | §5b |
 | `run_record` | group | §6 |
 
 ## 4. Eigenvalue
@@ -73,10 +80,10 @@ The two adjoint datasets are present exactly when an adjoint was solved: the set
 is 1 and the forward solve converged. In exact arithmetic the difference is zero (the two are
 eigenvalues of transposed matrices); the run reports it and does not check it.
 
-## 5. Fields
+## 5. Fields and thermal hydraulics
 
 `/fields/`, the solution fields of the steady state, scaled so that the fission power of the
-core equals the thermal power of the initial state (TM §3.3):
+core equals the thermal power of the operating state (TM §3.3):
 
 | Dataset | Symbol (TM §2) | Shape | Units |
 |---|---|---|---|
@@ -84,14 +91,163 @@ core equals the thermal power of the initial state (TM §3.3):
 | `power` | $P_f^m$, node fission power (TM Eq. (3.10)) | `[nz][ny][nx]` | `W` |
 | `power_density` | $P_f^m / V^m$ | `[nz][ny][nx]` | `W cm^-3` |
 | `adjoint_flux` | $\bar\phi^*_g$, node-average adjoint flux (TM §9.1), present exactly when an adjoint was solved (§4) | `[2][nz][ny][nx]` | `1` |
+| `doppler_temperature` | T_D, node Doppler temperature (TM Eq. (14.10)) | `[nz][ny][nx]` | `K` |
+| `moderator_temperature` | T_m (TM Eq. (15.13)) | `[nz][ny][nx]` | `K` |
+| `moderator_density` | ρ_m (TM Eq. (15.13)) | `[nz][ny][nx]` | `kg m^-3` |
+| `boron` | C_B | `[nz][ny][nx]` | `ppm` |
+| `fuel_centreline_temperature` | T_cl, pellet centre (TM §14.3), present exactly when `feedback` is 1 | `[nz][ny][nx]` | `K` |
+| `fuel_surface_temperature` | T_fs, pellet surface (TM §14.3), likewise | `[nz][ny][nx]` | `K` |
+| `clad_surface_temperature` | T_co, cladding outer surface (TM §14.3), likewise | `[nz][ny][nx]` | `K` |
+| `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | `[nz][ny][nx]` | `cm^-3` |
+| `samarium_density` | N_Sm, Sm-149 node-average density (TM §10) | `[nz][ny][nx]` | `cm^-3` |
+| `iodine_density` | N_I, I-135 (TM Eq. (10.3)) | `[nz][ny][nx]` | `cm^-3` |
+| `promethium_density` | N_Pm, Pm-149 (TM Eq. (10.3)) | `[nz][ny][nx]` | `cm^-3` |
 
 With exit status 3 the fields are those of the last outer iteration, scaled the same way.
+
+The four node-state fields (`doppler_temperature` to `boron`) are the node states the final
+cross sections were evaluated at: with `feedback` 0 the stated ones, their boron replaced by
+the search's when `critical_boron_search` is 1 (§5b), with `feedback` 1 those of
+the last coupled pass (TM §18.2), computed from the node powers of the outer iteration that
+started that pass; at convergence they agree with `power` within the field and fission-source
+tolerances. The three rod temperatures hold NaN at reflector nodes (problem input contract
+§6), which have no rod, and at excluded positions. A reflector node's T_D is its T_m
+(TM §18.1).
+
+The **poison densities** (`xenon_density` to `promethium_density`) are present exactly when
+the setting `xenon_samarium` (problem input contract §8) is not `none`, `iodine_density` and
+`promethium_density` only when it is `equilibrium`. They are the densities in the final cross
+sections (TM Eq. (10.9)): with `input` the stated ones, at every node, reflector nodes
+included; with `equilibrium` those of the last poison update applied (TM §10.2), computed from
+the flux of the outer iteration at that update scaled to the thermal power, so at convergence
+they agree with `flux` within the fission-source tolerance. On the range-end stop of the
+critical boron search (§5b) the update of the stopping point is counted in the convergence
+state (§6) but not applied, so the densities stay those of the cross sections the solve keeps.
+With `equilibrium` a node without fission (Σ_f1 = Σ_f2 = 0) holds 0. Excluded positions hold
+NaN.
+
+`/thermal_hydraulics/`, the channel results of the last coupled pass, present exactly when
+`feedback` is 1. The C channels are listed in position order, x fastest.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `channel_position` | integer `[C][2]` | — | (i, j) of each channel |
+| `channel_inlet_flow` | float64 `[C]` | `kg s^-1` | W_c, the channel mass flow (TM §15.8) |
+| `channel_outlet_enthalpy` | float64 `[C]` | `J kg^-1` | the enthalpy at the channel's top edge |
+| `channel_pressure_drop` | float64 `[C]` | `Pa` | inlet pressure − outlet pressure, losses and gravity included |
+| `core_pressure_drop` | float64 scalar | `Pa` | Δp_core of TM (15.15) under `equal_pressure_drop`; the flow-weighted mean of the channel drops under `uniform_mass_flux` |
+| `bypass_flow` | float64 scalar | `kg s^-1` | f_b W_core; 0 without a bypass |
+| `inlet_enthalpy` | float64 scalar | `J kg^-1` | h_in = h(p, T_in) (problem input contract §7) |
+| `energy_balance/node_power` | float64 scalar | `W` | Σ P_T over the heated nodes, the power given to the channels in the last pass (TM (14.2)) |
+| `energy_balance/coolant_heat` | float64 scalar | `W` | Σ_c W_c (h_out,c − h_in) + W_b (h_out,b − h_in) |
+| `energy_balance/relative_imbalance` | float64 scalar | `1` | (coolant_heat − node_power) / node_power |
 
 The adjoint flux solves the transpose of the volume-integrated CMFD system of the final
 forward iteration, D̂ frozen: (VM)ᵀφ* = λ(VF)ᵀφ* (TM Eq. (9.1), PARCS §9.4), with M and F of
 TM Eq. (4.7) and V the diagonal of node volumes. It is dimensionless, scaled so that its
 fast-group mean weighted by the forward fission source is 1:
-Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m.
+Σ_m V^m φ*_1^m S^m = Σ_m V^m S^m, with S^m = νΣ_f1 φ_1^m + νΣ_f2 φ_2^m. With more than one node per
+assembly (problem input contract §3) the system and these sums are over the nodes of the nodal mesh, and
+`adjoint_flux` holds the volume averages of φ* over each position, so the sums formed from the written
+fields differ slightly.
+
+## 5a. Rods
+
+`/rods/`, present exactly when the reactor has rod banks (problem input contract §6a): the
+banks as used and the rodded fraction and flux weight of every node. Z_max is the largest
+number of absorber zones of a bank. At a node, entry a belongs to zone a of the bank at the
+node's assembly position.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `bank_name` | string `[B]` | — | the banks' names, in bank order |
+| `bank_position` | float64 `[B]` | `1` | s_b, the bank positions in steps (problem input contract §9) |
+| `tip_elevation` | float64 `[B]` | `cm` | z_tip = z_tip(0) + s_b Δz_step, from the `z_minus` face |
+| `rodded_fraction` | float64 `[Z_max][nz][ny][nx]` | `1` | ζ_a, TM Eq. (8.1); 0 at a node without a bank and for a zone the bank does not have; NaN at excluded positions |
+| `flux_weight` | float64 `[Z_max][2][nz][ny][nx]` | `1` | w_{a,g} as applied (problem input contract §6a): 0 for a zone that does not act on the node; 0 and NaN as for `rodded_fraction` |
+| `partly_rodded_nodes` | integer scalar | — | nodes with an acting zone of 0 < ζ_a < 1 |
+| `cusping_note` | string scalar, present exactly when `partly_rodded_nodes` > 0 | — | `rod cusping uncorrected: <n> partly rodded nodes mixed with w = alpha zeta and input alpha (TM §8.2); the cusping correction (TM §8.3) comes with milestone 5` |
+
+`urus` also prints the cusping note, when there is one, on standard output after the
+eigenvalue.
+
+## 5b. Critical boron
+
+`/critical_boron/`, present exactly when the setting `critical_boron_search` is 1: the result
+and the history of the critical boron search (TM §6.3). Step n runs at the n-th nodal-update
+point; S is the number of steps.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `boron` | float64 scalar | `ppm` | C_B of the final cross sections: the last step's new boron C_B^(S), the stated start when no step ran; the critical boron when the run converged |
+| `target_eigenvalue` | float64 scalar | `1` | k_target as used |
+| `eigenvalue_deviation` | float64 scalar | `1` | k_S − k_target at the last step; NaN when no step ran |
+| `boron_change` | float64 scalar | `ppm` | C_B^(S) − C_B^(S−1); NaN when no step ran |
+| `boron_converged` | integer scalar | — | 1 when the last step passed the boron test (TM §6.3), else 0 |
+| `search_range` | float64 `[2]` | `ppm` | C_lo and C_hi (problem input contract §7) |
+| `search_steps` | integer scalar | — | S |
+| `stopped_at_range_end` | integer scalar | — | 1 when the search stopped at a range end (TM §6.3), else 0 |
+| `history/boron` | float64 `[S]` | `ppm` | C_B^(n−1), the boron in effect at step n |
+| `history/k_eff` | float64 `[S]` | `1` | k_n, the eigenvalue of the outer iteration of step n |
+| `history/next_boron` | float64 `[S]` | `ppm` | C_B^(n), after the step limit and the range clamp |
+| `history/rule` | string `[S]` | — | `worth estimate` or `secant`: the slope the step used |
+| `history/step_limited` | integer `[S]` | — | 1 when the step limit acted |
+| `history/range_clamp` | integer `[S]` | — | −1 when C_B^(n) was clamped to C_lo, 1 to C_hi, 0 when not clamped |
+
+`urus` prints `critical boron: <boron> ppm` with the steps, the last boron change and the
+eigenvalue deviation on standard output after the eigenvalue.
+
+## 5c. Transient
+
+`/transient/`, present exactly when the settings hold the group `transient` (problem input contract §8.1) and the steady state
+converged. Everything else in this file describes that steady state, time 0. S is the number of accepted time steps; entry 0 of a history is
+the steady state, entry n the end of step n. At the time of a jump a knob has its value before the jump. The groups `reactivity` and
+`point_kinetics` are present exactly when the setting `adjoint` is 1 and the adjoint converged, and not with the power held by boron.
+With the power held (problem input contract §8.1) every level is a steady solve: `residual`, `linear_iterations`, `nodal_updates` and `coupled_passes` are those of its eigenvalue solve, `pass_power_change` is δ_L∞ of its
+last outer iteration, `pass_state_change` as below; the heats are those of the level, and the stored energies and `energy_defect` are 0. Levels at power 0 count as `source_level_steps`; `failure` says why a level was not accepted.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `history/time` | float64 `[S+1]` | `s` | t_n |
+| `history/power` | float64 `[S+1]` | `W` | the core's fission power (TM Eq. (3.10)) |
+| `history/step_size` | float64 `[S+1]` | `s` | Δt_n; 0 at entry 0 |
+| `history/theta` | float64 `[S+1]` | `1` | θ of the step, 1 after a jump (TM §11.4); 0 at entry 0 |
+| `history/residual` | float64 `[S+1]` | `1` | δ_2 of TM Eq. (11.9) at the end of the step; 0 at entry 0 |
+| `history/linear_iterations` | integer `[S+1]` | — | linear iterations of the step, over all its passes |
+| `history/nodal_updates` | integer `[S+1]` | — | nodal updates of the step (TM §11.7), over all its passes; 0 with `finite_difference` |
+| `history/clamped_nodes` | integer `[S+1]` | — | node-axis clamps at the node states of t_n |
+| `history/axial_offset` | float64 `[S+1]` | `1` | fission power of the upper half less that of the lower over their sum; the halves of the height between the lowest and the highest node with fission, a node across the middle shared by length |
+| `history/boron_change` | float64 `[S+1]` | `ppm` | the boron against the steady state: the knob, or with the power held the critical one found |
+| `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
+| `history/reactivity/total` | float64 `[S+1]` | `1` | ρ of TM Eq. (9.2), weighted with the steady state's adjoint flux |
+| `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
+| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
+| `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
+| `history/reactivity/doppler`, `history/reactivity/moderator` | float64 `[S+1]` | `1` | the same for T_D alone, and for T_m and ρ_m together; with `feedback` 1 |
+| `history/reactivity/xenon_samarium` | float64 `[S+1]` | `1` | the same for the xenon and samarium densities; with moving xenon (problem input contract §8.1) |
+| `history/reactivity/initial_operator` | float64 `[S+1]` | `1` | ρ_NULL of TM Eq. (9.3) |
+| `history/reactivity/remainder` | float64 `[S+1]` | `1` | the total less the others: the causes' cross terms |
+| `history/point_kinetics/effective_delayed_fraction` | float64 `[S+1][8]` | `1` | β_k^eff of TM Eq. (9.4), with the delayed fractions the transient uses |
+| `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
+| `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
+| `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1, `coupled_passes` and the two changes also with moving xenon; 0 at entry 0 |
+| `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass, in a long step (TM §18.3) between the powers it tried and those tried next; 0 at entry 0 |
+| `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m, and of N_Xe with moving xenon |
+| `history/thermal_power` | float64 `[S+1]` | `W` | q_T of TM Eq. (12.1) at t_n; the fission power with decay heat off |
+| `history/coolant_heat` | float64 `[S+1]` | `W` | the heat the coolant received, mean over the step: from the rods and direct; at entry 0 that of the steady state |
+| `history/coolant_outflow` | float64 `[S+1]` | `W` | the heat the coolant carried out of the core, mean over the step: outlet less inlet enthalpy flow |
+| `history/fuel_energy` | float64 `[S+1]` | `J` | heat stored in the rods, against the steady state |
+| `history/coolant_energy` | float64 `[S+1]` | `J` | the same of the coolant in the channels and the bypass |
+| `history/decay_energy` | float64 `[S+1]` | `J` | Σ D_i of the core, against the steady state; 0 with decay heat off |
+| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
+| `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
+| `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `history/iodine_density`, `history/xenon_density`, `history/promethium_density`, `history/samarium_density` | float64 `[S+1]` | `cm^-3` | volume mean of the density over the nodes with fission; with moving xenon |
+| `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
+| `fields/iodine_density`, `fields/xenon_density`, `fields/promethium_density`, `fields/samarium_density` | float64 `[M][nz][ny][nx]` | `cm^-3` | the densities, with moving xenon |
+| `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
+| `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
+| `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
 
 ## 6. Run record
 
@@ -101,15 +257,16 @@ fast-group mean weighted by the forward fission source is 1:
 |---|---|---|
 | `valid` | integer | 1 for exit status 0, else 0 |
 | `exit_status` | integer | the exit status of §2: 0, 3 or 4 |
-| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: fission source not positive at outer iteration <i>`; `not converged: eigenvalue not positive at outer iteration <i>`; `not converged: adjoint outer iteration limit <n> reached`; `not converged: adjoint fission source not positive at outer iteration <i>`; `not converged: adjoint eigenvalue not positive at outer iteration <i>`; `not the fundamental mode: <n> non-positive flux entries` or `non-positive flux under coupling corrections: <n> non-positive flux entries` (the first when `m_matrix` holds, else the second); `not the fundamental mode: <n> non-positive adjoint flux entries` or `non-positive nodal adjoint: <n> non-positive adjoint flux entries` (the same, for the adjoint); or `converged with table clamps: <n> node-axis clamps` |
+| `reason` | string | `converged`; `not converged: outer iteration limit <n> reached`; `not converged: fission source not positive at outer iteration <i>`; `not converged: eigenvalue not positive at outer iteration <i>`; `not converged: adjoint outer iteration limit <n> reached`; `not converged: adjoint fission source not positive at outer iteration <i>`; `not converged: adjoint eigenvalue not positive at outer iteration <i>`; `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` (§5b); `not the fundamental mode: <n> non-positive flux entries` or `non-positive flux under coupling corrections: <n> non-positive flux entries` (the first when `m_matrix` holds, else the second); `not the fundamental mode: <n> non-positive adjoint flux entries` or `non-positive nodal adjoint: <n> non-positive adjoint flux entries` (the same, for the adjoint); or `converged with table clamps: <n> node-axis clamps` |
 
 and the groups below.
 
-**`convergence/`**, the convergence state of the eigenvalue solve (TM §4.4–§4.6):
+**`convergence/`**, the convergence state of the eigenvalue solve (TM §4.4–§4.6), over the nodes and faces of the
+nodal mesh (problem input contract §3):
 
 | Dataset | Type | Units | Value |
 |---|---|---|---|
-| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update; else 0 |
+| `converged` | integer | — | 1 when the tests of TM Eq. (4.10) held at an outer iteration within the limit, with a nodal kernel at the outer iteration directly after a nodal update, and with `feedback` 1 at the outer iteration directly after a coupled pass whose field test (TM §18.2 step 4) held, and with `critical_boron_search` 1 directly after a nodal-update point whose boron step passed the boron test (TM §6.3), and with `xenon_samarium` `equilibrium` directly after a poison update that skipped no node (TM §10.2); else 0 |
 | `outer_iterations` | integer | — | outer iterations done |
 | `inner_iterations` | integer | — | linear-solver iterations, summed over all outer iterations |
 | `nodal_updates` | integer | — | nodal updates done; 0 for the finite-difference kernel |
@@ -124,23 +281,90 @@ and the groups below.
 | `eigenvalue_upper_bound` | float64 | `1` | the upper end of the same bracket; +∞ when it gave none |
 | `eigenvalue_bracket_proven` | integer | — | 1 when the shift rule is `safeguarded`, the final matrix has no positive off-diagonal entry and a bound vector w > 0 with Mw ≥ 1 (TM §4.7, so it is an M-matrix and Eq. (4.11) a bound), and the bracket is finite; else 0 |
 | `non_positive_flux_entries` | integer | — | entries of the returned flux (both groups, every node) that are ≤ 0 or not finite, after the sign normalisation (TM §4.7); 0 for a fundamental mode |
+| `largest_coupling_correction_ratio` | float64 | `1` | max over faces and groups of \|D̂_g\| / D̃_g after the last nodal update (TM §18.4); 0 when no nodal update was done |
+| `poison_updates` | integer | — | poison updates done (TM §10.2); present exactly when `xenon_samarium` is `equilibrium` |
+| `poison_skipped_nodes` | integer | — | fissile nodes whose densities the last poison update kept because TM Eq. (10.3) was undefined there (a flux entry ≤ 0 or not finite, or a_Sm ≤ 0); 0 when no update was done; present as `poison_updates` |
+| `xenon_density_change` | float64 | `1` | max over fissile nodes of \|ΔN_Xe\| / N_Xe,new at the last poison update, nodes with N_Xe,new = 0 left out; +∞ when no update was done; reported, not tested (TM §10.2); present as `poison_updates` |
+| `neighbour_correction_updates` | integer | — | updates of the neighbour correction done (TM §7.6); present exactly when `neighbour_correction` is 1 |
+| `neighbour_correction_change` | float64 | `1` | the largest change of a bracket of TM Eq. (7.6) in the last update; +∞ when none was done; tested against `neighbour_correction_tolerance`; present as `neighbour_correction_updates` |
+| `neighbour_correction_skipped_nodes` | integer | — | nodes that kept their values at the last update because a flux entry was not positive and finite or a corrected cross section would not have been positive; a solve with any is not converged; present as `neighbour_correction_updates` |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
 `residual` is ‖Mᵀw − λFᵀw‖₂ / ‖λFᵀw‖₂), δ_L∞ taken over both group rows of Fᵀw at nodes with
 fission production, and `nodal_updates`, `skipped_face_updates`, `dominance_loss_faces` and
-`coupling_correction_change` 0 (D̂ is frozen).
+`coupling_correction_change` 0 (D̂ is frozen); the three poison datasets are not repeated there. It holds besides `non_positive_fission_entries` (integer), those of
+`non_positive_flux_entries` that lie in nodes with fission: only these make the adjoint invalid, and `<n>` of the reason counts them (TM §4.7); and `smallest_flux_ratio` (float64, `1`),
+the smallest entry of the adjoint flux over the largest on the nodal mesh, negative when any is.
+
+**`coupled_convergence/`**, present exactly when `feedback` is 1: the convergence state of the
+coupled solve (TM §18.2, §18.4; milestone 2 plan §2.1). Per-pass quantities are those of the
+last coupled pass; a maximum is over its channels or rods. On the range-end stop of the critical
+boron search (§5b) the stopping pass counts in `coupled_passes` and gives the field changes and
+`fields_converged`, while the solve keeps the thermal-hydraulic state and the cross sections of
+the pass before: the thermal-hydraulic quantities below are those of that kept state, and the
+stopping pass's coupling-correction update is not counted, so with a nodal kernel
+`coupled_passes` exceeds `convergence/nodal_updates` by one.
+
+| Dataset | Type | Units | Value |
+|---|---|---|---|
+| `coupled_passes` | integer | — | coupled passes done (TM §18.2 step 3), the initial thermal-hydraulic solve of step 1 not counted |
+| `moderator_density_change` | float64 | `1` | δ_ρ = max over nodes of \|Δρ_m\| / ρ_m,new in the last pass |
+| `doppler_temperature_change` | float64 | `1` | δ_TD = max over nodes of \|ΔT_D\| / T_D,new in the last pass |
+| `fields_converged` | integer | — | 1 when both changes were ≤ `field_tolerance` in the last pass |
+| `flow_iterations` | integer | — | iterations of the flow split (TM §15.8) |
+| `flow_change` | float64 | `1` | its last relative flow change |
+| `pressure_drop_spread` | float64 | `1` | max over channels of \|Δp_i − Δp_core\| / \|Δp_core\| |
+| `channel_sweeps` | integer | — | largest number of pressure sweeps of a channel |
+| `channel_pressure_change` | float64 | `Pa` | largest last pressure change of a channel sweep |
+| `fuel_rod_iterations` | integer | — | largest number of rod iterations (TM §14.4) |
+| `fuel_rod_temperature_change` | float64 | `K` | largest last ring temperature change of a rod |
+| `uo2_clamped_rings` | integer | — | rings whose UO₂ conductivity was evaluated at a clamped temperature (TM §14.7), summed over rods |
+| `zircaloy_clamped_rings` | integer | — | the same for Zircaloy |
+| `friction_out_of_range` | integer | — | cells whose Reynolds number lies outside the friction law's range (TM §16.2) |
+| `dittus_boelter_out_of_range` | integer | — | cells outside the Dittus–Boelter range (TM §16.3) |
+| `thom_out_of_range` | integer | — | cells outside Thom's range (TM §16.3) |
+| `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |
+| `nucleate_boiling_cells` | integer | — | cells whose wall is in nucleate boiling (TM §16.3) |
+
+**`transient_convergence/`**, present as `/transient/` (§5c):
+
+| Dataset | Type | Units | Value |
+|---|---|---|---|
+| `converged` | integer | — | 1 when every step up to the end was accepted |
+| `steps` | integer | — | S |
+| `linear_iterations` | integer | — | summed over all steps |
+| `largest_residual` | float64 | `1` | the largest δ_2 of an accepted step |
+| `smallest_step`, `largest_step` | float64 | `s` | over the accepted steps; 0 without any |
+| `nodal_updates` | integer | — | summed over the accepted steps |
+| `skipped_face_updates` | integer | — | face-group updates left out in them, an interior face once, as in `convergence/` |
+| `largest_coupling_correction_ratio` | float64 | `1` | the largest \|D̂\|/D̃ after any of them (TM §18.4); 0 without any |
+| `largest_nodal_power_change` | float64 | `1` | the largest relative change of a node's power by the last nodal update of an accepted step, at most `nodal_update_tolerance`; 0 without any |
+| `non_positive_flux_steps` | integer | — | accepted steps with a flux entry ≤ 0 on the nodal mesh |
+| `rejected_steps` | integer | — | steps taken again in halves (TM §18.5); 0 without `step_control` |
+| `source_level_steps` | integer | — | steps whose core power fell below 1e-12 of the steady state's and was held there (TM §18.3) |
+| `decay_heat` | integer | — | 1 when the transient followed the decay heat, 0 when the thermal power is the fission power; with `feedback` 1 only |
+| `failure` | string | — | the message of the sub-solve that ended the transient; present only then |
+| `delayed_fraction_ratio` | float64 `[K]` | `1` | the ratio each input composition's β_k are multiplied by; 1 with `physical` |
+
+In a long step (TM §18.3) with feedback or moving xenon the linear system holds the fission source times a multiplier within 1e-8 of 1. A step is accepted when δ_2 of its linear system, taken from the returned flux, is at most `step_residual_tolerance`, every flux
+entry is finite and, in a step with nodal updates, the last of them changed no node's power by more than `nodal_update_tolerance`. The first step that is not ends the run: exit status 3 with the reason `not converged: time step <n> at <t> s`,
+`<t>` the time the step would have ended at; when a sub-solve of the thermal hydraulics failed in it, `: ` and its message follow. The steady state's reasons come first. A clamp in any step gives exit status 4, with the reason `converged with table clamps: <n>
+node-axis clamps in a time step`, `<n>` the largest `clamped_nodes`, unless the steady state clamps already.
 
 **`table_clamps/`**:
 
 | Dataset | Type | Value |
 |---|---|---|
-| `counts` | integer `[4][2]` | nodes clamped per state axis (rows in the library contract's vocabulary order: `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`) and side (column 0 below the first point, 1 above the last) |
+| `counts` | integer `[4][2]` | nodes clamped per state axis (rows in the library contract's vocabulary order: `fuel_temperature`, `moderator_density`, `moderator_temperature`, `boron`) and side (column 0 below the first point, 1 above the last), at the node states of the final cross sections (§5) |
 
-**`options/`**: every solver option as used, one scalar dataset per setting of problem input
-contract §7 under the same name and type (`kernel`, `transverse_leakage` and `wielandt_shift_rule`
-strings, `adjoint` and `allow_table_clamps` integers 0 or 1), whether it was given or defaulted.
-Settings carry no `units`.
+**`options/`**: every setting as used, one scalar dataset per setting of problem input
+contract §8 under the same name and type (`kernel`, `transverse_leakage`, `wielandt_shift_rule`,
+`initial_power_shape`, `inlet_flow_split` and `xenon_samarium` strings; `adjoint`,
+`allow_table_clamps`, `feedback` and `critical_boron_search` integers 0 or 1), whether it was
+given or defaulted, the coupling options included when `feedback` is 0 and the critical boron
+options when `critical_boron_search` is 0. Settings carry no `units`. With a transient the group `options/transient/` holds the
+members of problem input contract §8.1, defaults included.
 
 **`methods/`**: scalar strings naming the methods used.
 
@@ -152,6 +376,12 @@ Settings carry no `units`.
 | `linear_solver` | `BiCGSTAB (PARCS §3.2.1)` |
 | `preconditioner` | `BILU3D (PARCS §3.2.3-3.2.6)` |
 | `adjoint_iteration` | `Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)` under the `safeguarded` rule; `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)` under `parcs`; present exactly when an adjoint was solved (§4) |
+| `coupling` | `stated node states` with `feedback` 0; `Picard iteration of node powers and node states (TM §18.2)` with `feedback` 1 |
+| `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
+| `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
+| `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
+| `poisons` | `none`; `equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption by TM Eq. (10.9)`; or `input xenon and samarium densities, absorption by TM Eq. (10.9)`, after the setting `xenon_samarium` |
+| `nodes_per_assembly` | integer, not a string: m of problem input contract §3, the nodal mesh the neutronics were solved on; 1 when the input has none |
 
 **`provenance/`**:
 
@@ -159,7 +389,7 @@ Settings carry no `units`.
 |---|---|---|
 | `problem_input` | string | the problem input's path, absolute |
 | `problem_input_sha256` | string | SHA-256 of the problem input file, 64 lower-case hexadecimal digits |
-| `document_files` | string `[4]` | the file holding each input document (`reactor`, `initial_state`, `control_signals`, `settings`), absolute; empty for an absent optional document |
+| `document_files` | string `[4]` | the file holding each input document (`reactor`, `operating_state`, `control_signals`, `settings`), absolute; empty for an absent optional document |
 | `document_sha256` | string `[4]` | SHA-256 of each of those files; empty for an absent document |
 | `library` | string | the nodal library's path, absolute |
 | `library_sha256` | string | SHA-256 of the nodal library file |
@@ -168,6 +398,7 @@ Settings carry no `units`.
 | `build_preset` | string | the CMake preset of the build; `none` when configured without one |
 | `build_type` | string | the CMake build type; `unspecified` when no build type was set |
 | `wall_time` | float64, `units` = `s` | wall time from the start of `urus` to the end of the solve |
+| `solve_wall_time` | float64, `units` = `s` | wall time of the solve alone: from the end of input validation to the end of the solve (Vision P8) |
 | `threads` | integer | the number of threads the solve used (§2) |
 
 **Methods this engine version provides.** All four kernels, on any reactor. A nodal kernel (`nem`,
@@ -177,10 +408,12 @@ when the `transverse_leakage` setting is `flat`. The adjoint flux when the setti
 diagnostic naming the setting, a floor far above the
 shift of about 1e-16·k at which k + δk rounds to k and the shifted source of TM Eq. (4.8)
 vanishes. So is a problem in which no node has νΣ_f > 0 or no node has
-κΣ_f > 0, since it has no eigenvalue or no power to scale to; the diagnostic names the problem
-input. A diagnostic about a setting names the file that holds the settings document (the
-problem input, or the linked settings file) and the setting's location in that file (problem
-input contract §9).
+κΣ_f > 0, since it has no eigenvalue or no power to scale to, and, with `feedback` 1, one in
+which a reflector node has κΣ_f > 0 at its initial state, since its power would reach no
+channel (TM §18.1); the diagnostic names the problem input (and the first such node). A
+diagnostic about a setting names the file that holds the settings document (the problem
+input, or the linked settings file) and the setting's location in that file (problem input
+contract §10).
 
 ## 7. Changes and versions
 
@@ -199,3 +432,18 @@ removed member) needs a new format version.
 | 2026-11-30 | Format version 2 kept (additive): `convergence/eigenvalue_lower_bound`, `eigenvalue_upper_bound`, `eigenvalue_bracket_proven`, `non_positive_flux_entries` and `options/wielandt_shift_rule`, in `convergence/` and `adjoint_convergence/` alike; `methods/eigenvalue_iteration` and `methods/adjoint_iteration` name the shift rule used (milestone 1 plan §3 1.9); the reasons `not converged: fission source not positive at outer iteration <i>`, `not converged: adjoint fission source not positive at outer iteration <i>`, `not the fundamental mode: <n> non-positive flux entries`, `non-positive flux under coupling corrections: <n> non-positive flux entries`, `not the fundamental mode: <n> non-positive adjoint flux entries` and `non-positive nodal adjoint: <n> non-positive adjoint flux entries`, with exit status 3. |
 | 2026-12-01 | Format version 2 kept, no dataset added: `convergence/eigenvalue_lower_bound` and `eigenvalue_upper_bound` of a solve the outer iteration limit stopped right after a nodal update are the bracket of the rebuilt matrix at the returned flux, the matrix the residual is taken on; of a solve stopped because the fission source stayed not positive at the first outer iteration after a nodal update, the bracket of the rebuilt matrix at the flux of the iteration before (both were 0 and +inf); `eigenvalue_bracket_proven` refers to that matrix (TM §4.7; milestone 1 plan §3 1.10). |
 | 2026-12-01 | Format version 2 kept, no dataset added (additive reason strings): `run_record` reasons `not converged: eigenvalue not positive at outer iteration <i>` and `not converged: adjoint eigenvalue not positive at outer iteration <i>`, exit status 3, for a solve stopped because TM Eq. (4.9) gave an eigenvalue that is not positive, which aborted the engine before (TM §4.4; milestone 1 plan §3 PostM1.10-x1). |
+| 2026-12-06 | Version 3, frozen at the start of milestone 2 sub-milestone 2.4 (milestone 2 plan §3 2.4): exit status 5 (thermal-hydraulic failure, no output); `fields/` gains the node states always and the rod temperatures with `feedback` 1; the root group `thermal_hydraulics/` and `run_record/coupled_convergence/` with `feedback` 1; `convergence/converged` also requires the field test with `feedback` 1; `convergence/largest_coupling_correction_ratio`; `options/` holds every setting of problem input contract version 3; `methods/coupling` and `methods/inlet_flow_split`; `provenance/solve_wall_time`; `provenance/document_files` names the `operating_state` document; a reflector node with κΣ_f > 0 under `feedback` 1 is rejected with status 2. |
+| 2026-12-07 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.5 (milestone 2 plan §3 2.5): the root group `rods/` (§5a), present exactly when the reactor has rod banks, with the bank positions, the rodded fractions, the flux weights and, when a node is partly rodded, the rod cusping note, which `urus` also prints; `methods/rod_mixing`. |
+| 2026-12-17 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.6 (milestone 2 plan §3 2.6): the root group `critical_boron/` (§5b), present exactly when the setting `critical_boron_search` is 1, with the critical boron, the boron test, the search range and the search history, which `urus` prints in short; `methods/boron_search`; the critical boron options under `options/`; with the search on, `convergence/converged` also needs a boron step that passed, and the reason `not converged: critical boron outside the library boron range, stopped at <C_B> ppm` with exit status 3; with `feedback` 0 the `boron` field is the search's. A run without the search keeps its output bit for bit. |
+| 2026-12-17 | Text only, at the 2.6 review: on the range-end stop of the critical boron search, which pass each `coupled_convergence/` quantity describes (§6). |
+| 2026-12-18 | Additive, format version 3 kept, frozen at the start of milestone 2 sub-milestone 2.7 (milestone 2 plan §3 2.7): the poison densities `fields/xenon_density` and `fields/samarium_density`, present when the setting `xenon_samarium` is not `none`, and `fields/iodine_density` and `fields/promethium_density` with `equilibrium` (§5); `convergence/poison_updates`, `poison_skipped_nodes` and `xenon_density_change` with `equilibrium`; with `equilibrium`, `convergence/converged` also needs a poison update that skipped no node; `options/xenon_samarium` and `methods/poisons`. A run with `none` keeps its output bit for bit except the two new string datasets. |
+| 2026-12-18 | At the 2.7 review, format version 3 kept: with `input` the poison densities are the stated ones at every node, reflector nodes included (the text said a node without fission holds 0, which holds with `equilibrium` only); on the range-end stop of the critical boron search the poison update of the stopping point is counted but not applied, so the densities are those of the final cross sections (§5). The engine of the 2.7 freeze applied that update, leaving the densities one update newer than the cross sections. |
+| 2026-12-27 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `methods/nodes_per_assembly`, the nodal mesh of problem input contract §3; with more than one node per assembly every field stays per position of the input, and §5 says what the adjoint's normalization refers to. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.1 (milestone 3 plan §3 3.1): the root group `transient/` (§5c) and `run_record/transient_convergence/`; the reason `not converged: time step <n> at <t> s`; the settings of problem input contract §8.1 under `options/transient/`. A run without a transient keeps its output bit for bit. |
+| 2026-12-27 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.2 (milestone 3 plan §3 3.2): `history/nodal_updates` (§5c); `nodal_updates`, `skipped_face_updates` and `largest_coupling_correction_ratio` in `run_record/transient_convergence/` (§6). |
+| 2026-12-27 | Additive, format version 3 kept, before 3.2 was delivered: `largest_nodal_power_change` in `run_record/transient_convergence/`, and the acceptance of a step with nodal updates (§6). |
+| 2026-12-28 | Additive, format version 3 kept, milestone 2 sub-milestone 2.8: `convergence/neighbour_correction_updates`, `neighbour_correction_change`, `neighbour_correction_skipped_nodes`; with the correction the cross sections of the output are the corrected ones. |
+| 2026-12-28 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.6 (milestone 3 plan §3 3.6): the histories and fields of a transient with `feedback` 1 (§5c); in `run_record/transient_convergence/` `decay_heat` (0 or 1, whether it was on), `rejected_steps`, `smallest_step`, and `failure`, the message of the sub-solve that ended the transient, present only then. |
+| 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |

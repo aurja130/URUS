@@ -15,6 +15,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -35,6 +36,8 @@ constexpr std::size_t delayed_groups = 8;
 constexpr std::size_t factor_components = 12;
 constexpr double relative_std_dev = 0.01;
 constexpr double state_step = 0.01;
+// Relative rise of Sigma_a2 per ppm of boron in the boron-absorption variant (10% over 1000 ppm).
+constexpr double absorption_per_ppm = 1.0e-4;
 
 BaseQuantity base(std::string name, std::string units, std::vector<double> fuel,
                   std::vector<double> reflector) {
@@ -77,6 +80,115 @@ std::vector<std::size_t> leading_shape(const FixtureSet& set) {
         shape.push_back(axis.points.size());
     }
     return shape;
+}
+
+// The extra dimensions of a quantity's tables after [composition, axes...] (contract §3.3).
+std::vector<std::size_t> extra_shape(const std::string& name) {
+    if (name == "beta" || name == "lambda" || name == "beta_effective") {
+        return {delayed_groups};
+    }
+    if (name == "discontinuity_factor") {
+        return {6, 2};
+    }
+    if (name == "corner_discontinuity_factor") {
+        return {4, 2};
+    }
+    if (name == "form_function") {
+        return {v2_pins, v2_pins, 2};
+    }
+    if (name == "fission_yield") {
+        return {3};
+    }
+    if (name == "decay_heat_fraction") {
+        return {v2_decay_groups};
+    }
+    if (name == "detector_cross_section" || name == "detector_form_function" ||
+        name == "sigma_a_Xe135" || name == "sigma_a_Sm149" || name == "albedo") {
+        return {2};
+    }
+    return {};
+}
+
+// `count` values from `start`, each `step` above the last.
+std::vector<double> ramp(std::size_t count, double start, double step) {
+    std::vector<double> values(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        values[i] = start + (step * static_cast<double>(i));
+    }
+    return values;
+}
+
+// The version 2 quantities (contract §3.3, §3.5, §3.6). The fuel holds the values; the reflector
+// copies them where a positive rule applies, and is zero otherwise.
+std::vector<BaseQuantity> base_v2_values() {
+    const std::vector<double> corner = ramp(8, 1.0, 0.01); // 4 corners x 2 groups
+    const std::vector<double> form = ramp(2 * v2_pins * v2_pins, 0.5, 0.1);
+    const std::vector<double> detector{2.5e-24, 7.5e-24};
+    return {
+        base("beta_effective", "1",
+             {0.00020, 0.00100, 0.00060, 0.00130, 0.00220, 0.00075, 0.00060, 0.00018},
+             std::vector<double>(delayed_groups, 0.0)),
+        base("corner_discontinuity_factor", "1", corner, corner),
+        base("form_function", "1", form, form),
+        base("detector_cross_section", "cm^2", detector, detector),
+        base("detector_form_function", "1", {0.95, 1.05}, {0.95, 1.05}),
+        base("sigma_a_Xe135", "cm^2", {1.0e-22, 2.6e-18}, {0.0, 0.0}),
+        base("sigma_a_Sm149", "cm^2", {2.0e-21, 4.0e-20}, {0.0, 0.0}),
+        base("fission_yield", "1", {0.0639, 0.0025, 0.0113}, {0.0, 0.0, 0.0}),
+        base("decay_heat_fraction", "1", {0.065, 0.02, 0.005, 0.002}, {0.0, 0.0, 0.0, 0.0}),
+        // The reflector's own albedo; zero in the fuel (contract §3.3).
+        base("albedo", "1", {0.0, 0.0}, {0.30, 0.20}),
+    };
+}
+
+// The boron (ppm) of flattened state `state`, the last axis fastest; 0 without a boron axis.
+double boron_at(const FixtureSet& set, std::size_t state) {
+    std::size_t index = state;
+    for (const FixtureAxis& axis : std::ranges::reverse_view(set.axes)) {
+        const std::size_t position = index % axis.points.size();
+        index /= axis.points.size();
+        if (axis.name == "boron") {
+            return axis.points[position];
+        }
+    }
+    return 0.0;
+}
+
+// The scale of quantity `name` at flattened state `state` in the boron-absorption variant: only
+// Sigma_a2 depends on the state, rising linearly with its boron; the others are unscaled.
+double boron_absorption_scale(const FixtureSet& set, const std::string& name, std::size_t state) {
+    if (name != "Sigma_a2") {
+        return 1.0;
+    }
+    return 1.0 + (absorption_per_ppm * boron_at(set, state));
+}
+
+// Adds the quantities of `bases` to the set, shaped by their names (contract §3.3).
+void add_quantities(FixtureSet& set, const std::vector<BaseQuantity>& bases,
+                    bool boron_absorption = false) {
+    const std::size_t states = set.state_count();
+    const auto leading = leading_shape(set);
+    for (const BaseQuantity& values : bases) {
+        const std::string& name = values.name;
+        FixtureQuantity quantity;
+        quantity.units = values.units;
+        quantity.components = values.fuel.size();
+        quantity.shape = leading;
+        const auto extra = extra_shape(name);
+        quantity.shape.insert(quantity.shape.end(), extra.begin(), extra.end());
+        for (std::size_t c = 0; c < set.names.size(); ++c) {
+            const auto& composition_values = c == 1 ? values.reflector : values.fuel;
+            for (std::size_t s = 0; s < states; ++s) {
+                const double scale = boron_absorption ? boron_absorption_scale(set, name, s)
+                                                      : 1.0 + (state_step * static_cast<double>(s));
+                for (const double v : composition_values) {
+                    quantity.value.push_back(v * scale);
+                    quantity.std_dev.push_back(v * scale * relative_std_dev);
+                }
+            }
+        }
+        set.quantities.emplace(name, std::move(quantity));
+    }
 }
 
 std::vector<hsize_t> to_hsize(const std::vector<std::size_t>& shape) {
@@ -147,6 +259,57 @@ void write_set(const H5::Group& sets, const FixtureSet& set) {
     }
 }
 
+void write_strings(const H5::Group& group, const std::string& name,
+                   const std::vector<std::string>& strings) {
+    const std::array<hsize_t, 1> dims{strings.size()};
+    const H5::DataSpace space(1, dims.data());
+    const H5::StrType type(H5::PredType::C_S1, H5T_VARIABLE);
+    std::vector<const char*> pointers;
+    std::ranges::transform(strings, std::back_inserter(pointers),
+                           [](const std::string& text) { return text.c_str(); });
+    group.createDataSet(name, type, space).write(static_cast<const void*>(pointers.data()), type);
+}
+
+// A float64 dataset with its units attribute.
+void write_unit_doubles(const H5::Group& group, const std::string& name,
+                        const std::vector<double>& values, const std::string& units) {
+    write_doubles(group, name, {values.size()}, values);
+    write_string_attribute(group.openDataSet(name), "units", units);
+}
+
+void write_decay_heat(const H5::H5File& file, const FixtureDecayHeat& heat) {
+    const H5::Group group = file.createGroup("decay_heat");
+    write_unit_doubles(group, "decay_constant", heat.decay_constant, "s^-1");
+    write_unit_doubles(group, "amplitude", heat.amplitude, "MeV s^-1");
+    write_strings(group, "nuclide", heat.nuclide);
+    write_string_attribute(group, "source", heat.source);
+}
+
+void write_decay_chains(const H5::H5File& file, const FixtureDecayChains& chains) {
+    const H5::Group group = file.createGroup("decay_chains");
+    write_unit_doubles(group, "decay_constant", chains.decay_constant, "s^-1");
+    write_string_attribute(group, "source", chains.source);
+}
+
+// One set "test_set" on `axes` with the base values; `boron_absorption` selects the variant.
+FixtureLibrary single_set_library(std::vector<FixtureAxis> axes, std::size_t compositions,
+                                  bool boron_absorption) {
+    FixtureSet set;
+    set.name = "test_set";
+    set.axes = std::move(axes);
+    set.names = {"fuel", "reflector"};
+    for (std::size_t c = set.names.size(); c < compositions; ++c) {
+        set.names.push_back(std::format("filler_{}", c));
+    }
+    const std::size_t states = set.state_count();
+    add_quantities(set, base_values(), boron_absorption);
+    set.valid.assign(set.names.size() * states, 1);
+    set.valid_shape = leading_shape(set);
+    FixtureLibrary library;
+    library.sets.push_back(std::move(set));
+    return library;
+}
+
 } // namespace
 
 std::size_t FixtureSet::state_count() const {
@@ -165,42 +328,27 @@ FixtureLibrary make_valid_fixture(std::size_t compositions, std::vector<double> 
 }
 
 FixtureLibrary make_valid_fixture_on_axes(std::vector<FixtureAxis> axes, std::size_t compositions) {
-    FixtureSet set;
-    set.name = "test_set";
-    set.axes = std::move(axes);
-    set.names = {"fuel", "reflector"};
-    for (std::size_t c = set.names.size(); c < compositions; ++c) {
-        set.names.push_back(std::format("filler_{}", c));
-    }
-    const std::size_t states = set.state_count();
-    const auto leading = leading_shape(set);
-    for (const BaseQuantity& values : base_values()) {
-        const std::string& name = values.name;
-        FixtureQuantity quantity;
-        quantity.units = values.units;
-        quantity.components = values.fuel.size();
-        quantity.shape = leading;
-        if (name == "beta" || name == "lambda") {
-            quantity.shape.push_back(delayed_groups);
-        } else if (name == "discontinuity_factor") {
-            quantity.shape.insert(quantity.shape.end(), {6, 2});
-        }
-        for (std::size_t c = 0; c < set.names.size(); ++c) {
-            const auto& composition_values = c == 1 ? values.reflector : values.fuel;
-            for (std::size_t s = 0; s < states; ++s) {
-                const double scale = 1.0 + (state_step * static_cast<double>(s));
-                for (const double v : composition_values) {
-                    quantity.value.push_back(v * scale);
-                    quantity.std_dev.push_back(v * scale * relative_std_dev);
-                }
-            }
-        }
-        set.quantities.emplace(name, std::move(quantity));
-    }
-    set.valid.assign(set.names.size() * states, 1);
-    set.valid_shape = leading;
-    FixtureLibrary library;
-    library.sets.push_back(std::move(set));
+    return single_set_library(std::move(axes), compositions, false);
+}
+
+FixtureLibrary make_boron_absorption_fixture(std::size_t compositions,
+                                             std::vector<double> boron_points) {
+    return single_set_library(
+        {FixtureAxis{.name = "fuel_temperature", .units = "K", .points = {600.0, 900.0}},
+         FixtureAxis{.name = "boron", .units = "ppm", .points = std::move(boron_points)}},
+        compositions, true);
+}
+
+FixtureLibrary make_valid_v2_fixture(std::size_t compositions, std::vector<double> boron_points) {
+    FixtureLibrary library = make_valid_fixture(compositions, std::move(boron_points));
+    library.format_version = 2;
+    add_quantities(library.sets.front(), base_v2_values());
+    library.decay_heat = FixtureDecayHeat{.decay_constant = {0.5, 0.05, 0.005, 0.0005},
+                                          .amplitude = {1.0, 2.0, 3.0, 4.0},
+                                          .nuclide = {"U-235", "U-238", "Pu-239", "Pu-241"},
+                                          .source = "fixture"};
+    library.decay_chains =
+        FixtureDecayChains{.decay_constant = {2.93e-5, 2.11e-5, 3.63e-6}, .source = "fixture"};
     return library;
 }
 
@@ -241,6 +389,12 @@ void write_fixture(const FixtureLibrary& library, const std::filesystem::path& f
     }
     for (const std::string& extra : library.extra_root_groups) {
         static_cast<void>(h5.createGroup(extra));
+    }
+    if (library.decay_heat) {
+        write_decay_heat(h5, *library.decay_heat);
+    }
+    if (library.decay_chains) {
+        write_decay_chains(h5, *library.decay_chains);
     }
 }
 

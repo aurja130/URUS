@@ -16,6 +16,7 @@
 #include <Eigen/SparseCore>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -29,6 +30,25 @@ namespace {
     SparseMatrix at = a.transpose();
     at.makeCompressed();
     return at;
+}
+
+} // namespace
+
+namespace {
+
+// TM §9.1: the entries that decide whether the adjoint is usable, and the smallest over the
+// largest.
+void count_fission_entries(AdjointSolution& result, std::span<const double> source) {
+    for (std::size_t node = 0; node < source.size(); ++node) {
+        for (std::size_t group = 0; group < energy_group_count; ++group) {
+            const double value = result.flux[unknown_index(node, group)];
+            if (source[node] != 0.0 && (!std::isfinite(value) || value <= 0.0)) {
+                ++result.convergence.non_positive_fission_entries;
+            }
+        }
+    }
+    const auto [smallest, largest] = std::ranges::minmax(result.flux);
+    result.convergence.smallest_flux_ratio = smallest / largest;
 }
 
 } // namespace
@@ -107,6 +127,7 @@ AdjointSolution solve_adjoint(const CmfdSystem& final_system, std::span<const do
             result.flux[index] *= scale;
         }
     });
+    count_fission_entries(result, source_per_volume);
     return result;
 }
 

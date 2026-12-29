@@ -11,6 +11,7 @@
 #include "nts/solve/inner_solve.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/cross_section_model.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
 
@@ -181,7 +182,8 @@ namespace {
 [[nodiscard]] NodalUpdateHook nodal_hook(const ReactorDescription& reactor,
                                          const std::vector<NodeCrossSections>& xs,
                                          const SolverOptions& options, CmfdCoupling& coupling) {
-    return [&reactor, &xs, &options, &coupling](std::span<const double> flux, double k_eff) {
+    return [&reactor, &xs, &options, &coupling](std::span<const double> flux, double k_eff,
+                                                bool /*tests_held*/) {
         const NodalUpdateRecord record = update_coupling_corrections(
             reactor, xs, options, flux, k_eff, coupling, Parallelism::serial());
         return NodalUpdate{.record = record,
@@ -246,7 +248,7 @@ struct HookCall {
 
 [[nodiscard]] NodalUpdateHook recording_hook(const CmfdSystem& system,
                                              std::vector<HookCall>& calls) {
-    return [&system, &calls](std::span<const double> flux, double k_eff) {
+    return [&system, &calls](std::span<const double> flux, double k_eff, bool /*tests_held*/) {
         const auto n = static_cast<Eigen::Index>(flux.size());
         const Eigen::VectorXd phi = Eigen::Map<const Eigen::VectorXd>(flux.data(), n);
         calls.push_back({.k_eff = k_eff, .production_sum = (system.production * phi).sum()});
@@ -577,7 +579,8 @@ TEST(EigenvalueSolve, NodalBracketWithoutABoundVectorIsTheUncorrectedEstimate) {
     ASSERT_TRUE(make_one_off_diagonal_positive(rebuilt.migration));
 
     std::vector<Eigen::VectorXd> fluxes;
-    const NodalUpdateHook hook = [&rebuilt, &fluxes](std::span<const double> flux, double) {
+    const NodalUpdateHook hook = [&rebuilt, &fluxes](std::span<const double> flux, double,
+                                                     bool /*tests_held*/) {
         const auto n = static_cast<Eigen::Index>(flux.size());
         fluxes.emplace_back(Eigen::Map<const Eigen::VectorXd>(flux.data(), n));
         return NodalUpdate{.record = {}, .system = rebuilt};
@@ -713,7 +716,7 @@ TEST(EigenvalueSolve, PositivityStopRightAfterANodalUpdateKeepsTheBracketOfTheRe
     const auto row = static_cast<Eigen::Index>(unknown_index(0, 0));
     const auto col = static_cast<Eigen::Index>(unknown_index(1, 0));
     coupled.migration.coeffRef(row, col) = 10.0 * coupled.migration.coeff(row, row);
-    const NodalUpdateHook hook = [&coupled](std::span<const double>, double) {
+    const NodalUpdateHook hook = [&coupled](std::span<const double>, double, bool /*tests_held*/) {
         return NodalUpdate{.record = {}, .system = coupled};
     };
     SolverOptions options = verification_options();
@@ -762,4 +765,74 @@ TEST(EigenvalueSolve, ParcsRuleStopsWhenTheEigenvalueIsNotPositive) {
     EXPECT_NEAR(total_w, 1.0e6, 1.0e-9 * 1.0e6);
 }
 
+// TM §6.2 and the coupled pass: a pass whose fields are not converged keeps the outer iteration
+// going, so the solve reaches its limit without converging.
+TEST(EigenvalueSolve, UnconvergedFieldsKeepTheSolveGoing) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    const NodalUpdateHook hook = [&system](std::span<const double>, double, bool /*tests_held*/) {
+        return NodalUpdate{
+            .record = {},
+            .system = system,
+            .coupled_pass = CoupledPassRecord{.moderator_density_change = 1.0,
+                                              .doppler_temperature_change = 1.0,
+                                              .fields_converged = false},
+        };
+    };
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    options.outer_iteration_limit = 40;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    EXPECT_FALSE(solution.convergence.converged);
+    EXPECT_EQ(solution.convergence.outer_iterations, 40);
+    EXPECT_GT(solution.convergence.coupled_passes, 0);
+}
+
+// A stop from the hook ends the solve at once and unconverged; the k_eff returned is the one the
+// hook received.
+TEST(EigenvalueSolve, HookStopEndsTheSolveAtTheEigenvalueItReceived) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    std::vector<double> k_seen;
+    const NodalUpdateHook hook = [&system, &k_seen](std::span<const double>, double k_eff,
+                                                    bool /*tests_held*/) {
+        k_seen.push_back(k_eff);
+        return NodalUpdate{.record = {}, .system = system, .stop = true};
+    };
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    const EigenvalueSolution solution =
+        solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    ASSERT_EQ(k_seen.size(), 1U);
+    EXPECT_FALSE(solution.convergence.converged);
+    EXPECT_DOUBLE_EQ(solution.k_eff, k_seen.front());
+}
+
+// A poison update that skipped nodes blocks convergence at each nodal update, while a clean update
+// of the same run lets the solve converge; the record of the last update is kept in the state.
+TEST(EigenvalueSolve, SkippedPoisonUpdateBlocksConvergence) {
+    const Slab slab = make_slab();
+    const CmfdSystem system = slab_system(slab);
+    SolverOptions options = verification_options();
+    options.nodal_update_period = 1;
+    const PoisonUpdateRecord skipped{.skipped_nodes = 1, .xenon_density_change = 2.0e-6};
+    const PoisonUpdateRecord clean{.skipped_nodes = 0, .xenon_density_change = 2.0e-6};
+    const auto run = [&](const PoisonUpdateRecord& record) {
+        const NodalUpdateHook hook = [&system, &record](std::span<const double>, double, bool) {
+            return NodalUpdate{.record = {}, .system = system, .poison_update = record};
+        };
+        return solve_eigenvalue(system, options, Parallelism::serial(), hook);
+    };
+    const EigenvalueSolution blocked = run(skipped);
+    EXPECT_FALSE(blocked.convergence.converged);
+    EXPECT_GT(blocked.convergence.poison_updates, 0);
+    EXPECT_EQ(blocked.convergence.poison_updates, blocked.convergence.nodal_updates);
+    EXPECT_EQ(blocked.convergence.poison_update.skipped_nodes, 1);
+    EXPECT_EQ(blocked.convergence.poison_update.xenon_density_change, 2.0e-6);
+
+    const EigenvalueSolution unblocked = run(clean);
+    EXPECT_TRUE(unblocked.convergence.converged);
+    EXPECT_EQ(unblocked.convergence.poison_update.skipped_nodes, 0);
+}
 } // namespace nts::test

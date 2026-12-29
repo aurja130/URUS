@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Aurora Jahan
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
-"""Problem input files, format version 2 (docs/contracts/problem_input.md).
+"""Problem input files, format version 3 (docs/contracts/problem_input.md).
 
-A problem input holds four documents (`DocumentKind`): the reactor, the initial state, the
+A problem input holds four documents (`DocumentKind`): the reactor, the operating state, the
 control signals and the settings. Each document is written in place in the problem input, or
 in a document file of its own that the problem input links to, so that one reactor can serve
-many initial states and settings.
+many operating states and settings.
 
 - `write_problem_input` writes a whole problem input; `document_files` names the documents to
   write to their own files.
@@ -15,17 +15,18 @@ many initial states and settings.
 - `read_problem_input` reads either form, resolving links against the problem input's directory.
 
 The writers do not validate: the engine (src/nts/io/problem.hpp) reads and checks every file
-and is the authority.
+and is the authority. A member that is None is not written, so a document can be written in
+any combination of members, including combinations the engine rejects.
 
-Node-state fields and the composition map are NumPy arrays, so `==` on
-`ProblemInput` or `ReactorDescription` is ambiguous. Compare those fields with
-`numpy.testing`.
+Node-state fields, the composition map and the thermal-hydraulic arrays are NumPy arrays, so
+`==` on `ProblemInput`, `ReactorDescription` or `ThermalHydraulics` is ambiguous. Compare those
+fields with `numpy.testing`.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -36,8 +37,8 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
-FORMAT_VERSION = 2  # contract section 2
-INITIAL_STATE_SOURCE = "stated"  # contract section 6
+FORMAT_VERSION = 3  # contract §2
+OPERATING_STATE_SOURCE = "stated"  # contract §7
 
 type NodeValue = float | NDArray[np.float64]
 
@@ -46,22 +47,23 @@ class DocumentKind(StrEnum):
     """The input documents, named by their members of the problem input root (contract §2)."""
 
     REACTOR = "reactor"
-    INITIAL_STATE = "initial_state"
+    OPERATING_STATE = "operating_state"
     CONTROL_SIGNALS = "control_signals"
     SETTINGS = "settings"
 
 
 class BoundaryKind(StrEnum):
-    """Kind of a face condition (contract section 4)."""
+    """Kind of a face condition (contract §4)."""
 
     REFLECTIVE = "reflective"
     VACUUM = "vacuum"
     ZERO_FLUX = "zero_flux"
     ALBEDO = "albedo"
+    LIBRARY = "library"  # the albedo of each node's own composition in the library
 
 
 class KernelChoice(StrEnum):
-    """Nodal kernel of the solver options (contract section 7)."""
+    """Nodal kernel of the solver options (contract §8)."""
 
     FINITE_DIFFERENCE = "finite_difference"
     NEM = "nem"
@@ -83,6 +85,78 @@ class WielandtShiftRule(StrEnum):
     PARCS = "parcs"
 
 
+class InitialPowerShape(StrEnum):
+    """Initial power shape of the coupling options (contract §8)."""
+
+    COSINE = "cosine"
+    FLAT = "flat"
+
+
+class InletFlowSplit(StrEnum):
+    """Split of the core inlet flow among the channels of the coupling options (contract §8)."""
+
+    EQUAL_PRESSURE_DROP = "equal_pressure_drop"
+    UNIFORM_MASS_FLUX = "uniform_mass_flux"
+
+
+class FuelConductivityModel(StrEnum):
+    """Fuel thermal conductivity model of an assembly type (contract §6)."""
+
+    FINK = "fink"
+    NEACRP = "neacrp"  # the NEACRP benchmark's own
+    CONSTANT = "constant"
+
+
+class CladConductivityModel(StrEnum):
+    """Cladding thermal conductivity model of an assembly type (contract §6)."""
+
+    MATPRO = "matpro"
+    CONSTANT = "constant"
+
+
+class GapModel(StrEnum):
+    """Pellet-cladding gap model of an assembly type (contract §6)."""
+
+    CONSTANT = "constant"
+    GAS = "gas"
+
+
+class PoisonMotion(StrEnum):
+    """The densities of a transient (contract §8.1)."""
+
+    FROZEN = "frozen"
+    TRANSIENT = "transient"
+
+
+class PowerControl(StrEnum):
+    """What holds the power of a transient (contract §8.1)."""
+
+    BORON = "boron"
+    NONE = "none"
+
+
+class PoisonOption(StrEnum):
+    """The poison option of the settings (contract §8, TM §10.5)."""
+
+    NONE = "none"
+    EQUILIBRIUM = "equilibrium"
+    INPUT = "input"
+
+
+class CouplingSequence(StrEnum):
+    """How a time step couples neutronics and coolant (contract §8.1)."""
+
+    CONVERGED = "converged"
+    PARCS = "parcs"
+
+
+class DelayedFractions(StrEnum):
+    """The delayed fractions of the transient (contract §8.1, TM §9.3)."""
+
+    EFFECTIVE = "effective"
+    PHYSICAL = "physical"
+
+
 @dataclass(frozen=True)
 class BoundaryCondition:
     """Condition of one face. `albedo` is (fast, thermal) and is written when set."""
@@ -93,7 +167,7 @@ class BoundaryCondition:
 
 @dataclass(frozen=True)
 class ReactorDescription:
-    """Geometry, composition map and face conditions (contract sections 3 and 4).
+    """Geometry, composition map and face conditions (contract §3 and §4).
 
     `composition_map[k, j, i]` is the input composition at x index i, y index j and
     z index k, or -1 for an excluded position. `exterior` is required by the engine
@@ -111,11 +185,14 @@ class ReactorDescription:
     z_minus: BoundaryCondition
     z_plus: BoundaryCondition
     exterior: BoundaryCondition | None = None
+    # §3: the solve mesh divides every coarse node into nodes_per_assembly x nodes_per_assembly
+    # fine nodes; 1 is not written, the engine's default.
+    nodes_per_assembly: int = 1
 
 
 @dataclass(frozen=True)
 class InputComposition:
-    """Input composition: a composition of a library set (contract section 5)."""
+    """Input composition: a composition of a library set (contract §5)."""
 
     library_set: str
     library_composition: str
@@ -123,7 +200,7 @@ class InputComposition:
 
 @dataclass(frozen=True)
 class LibraryBinding:
-    """Nodal library file and the input compositions the map indexes (contract section 5).
+    """Nodal library file and the input compositions the map indexes (contract §5).
 
     `library_file` is written as given. The engine resolves a relative path against the
     directory of the file that holds the reactor document (the problem input, or the reactor's
@@ -134,20 +211,102 @@ class LibraryBinding:
     compositions: tuple[InputComposition, ...]
 
 
+@dataclass(frozen=True, kw_only=True)
+class AssemblyType:
+    """One assembly type of the thermal-hydraulic description (contract §6), in SI units.
+
+    The model-dependent members are None when the contract's model does not take them, and
+    are then not written. `grid_elevation_m` and `grid_loss_coefficient` may be empty.
+    """
+
+    fuel_rod_count: int
+    guide_tube_count: int
+    guide_tube_outer_radius_m: float
+    pellet_radius_m: float
+    clad_inner_radius_m: float
+    clad_outer_radius_m: float
+    grid_elevation_m: tuple[float, ...]
+    grid_loss_coefficient: tuple[float, ...]
+    inlet_loss_coefficient: float
+    outlet_loss_coefficient: float
+    fuel_conductivity_model: FuelConductivityModel
+    fuel_conductivity: float | None = None  # W m^-1 K^-1
+    fuel_density_kg_m3: float | None = None  # kg m^-3
+    clad_conductivity_model: CladConductivityModel
+    clad_conductivity: float | None = None  # W m^-1 K^-1
+    gap_model: GapModel
+    gap_conductance: float | None = None  # W m^-2 K^-1
+    gap_width_m: float | None = None  # m
+    gap_gas_mole_fractions: tuple[float, ...] | None = None  # five values, 1
+    fuel_emissivity: float | None = None  # 1
+    clad_emissivity: float | None = None  # 1
+
+
+@dataclass(frozen=True)
+class ThermalHydraulics:
+    """The thermal-hydraulic description of the reactor (contract §6), in SI units.
+
+    `channel_map[j, i]` is the coolant channel index at x index i and y index j; the channel
+    count and the assembly types are the engine's to check. `assembly_types[t]` is written to
+    `assembly_types/<t>`.
+    """
+
+    channel_map: NDArray[np.int64]
+    first_heated_layer: int
+    last_heated_layer: int
+    bypass_fraction: float  # 1
+    bypass_flow_area_m2: float | None = None  # m^2
+    bypass_wetted_perimeter_m: float | None = None  # m
+    assembly_types: tuple[AssemblyType, ...] = ()
+
+
+@dataclass(frozen=True)
+class RodBank:
+    """A rod bank (contract §6a, TM §8.1): the assembly positions whose rods move together.
+
+    Each rod is a stack of absorber zones, zone 0 the lowest. `rodded_composition[a][c]` is the
+    input composition that zone a makes of input composition c, or -1 when zone a leaves c
+    unchanged. `flux_weighting_factor[a]` is (alpha_{a,1}, alpha_{a,2}); None is not written, and
+    the engine then takes every alpha as 1.
+    """
+
+    name: str
+    assembly_positions: tuple[tuple[int, int], ...]  # (i, j), zero-based
+    step_length_cm: float  # cm
+    tip_elevation_at_step_zero_cm: float  # cm, from the z_minus face
+    maximum_step: float  # 1
+    zone_length_cm: tuple[float, ...]  # cm, zone 0 the lowest
+    rodded_composition: tuple[tuple[int, ...], ...]  # [zone][input composition]
+    flux_weighting_factor: tuple[tuple[float, float], ...] | None = None  # [zone]: (alpha1, alpha2)
+
+
 @dataclass(frozen=True)
 class OperatingState:
-    """Node states (contract section 6). A float applies to every node; an array is [z][y][x]."""
+    """Node states of the operating state document (contract §7). An array is [z][y][x].
 
-    thermal_power_w: float
-    doppler_temperature_k: NodeValue
-    moderator_density_kg_m3: NodeValue
-    moderator_temperature_k: NodeValue
-    boron_ppm: NodeValue
+    `thermal_power_w` and `boron_ppm` are always stated. The feedback-0 members (doppler,
+    moderator density and temperature) are stated when the coupling is off and are rejected when
+    it is on; the feedback-1 members (system pressure, inlet temperature, core flow) are the
+    reverse. None members are not written.
+    """
+
+    thermal_power_w: float  # W
+    boron_ppm: NodeValue  # ppm
+    doppler_temperature_k: NodeValue | None = None  # K, feedback 0
+    moderator_density_kg_m3: NodeValue | None = None  # kg m^-3, feedback 0
+    moderator_temperature_k: NodeValue | None = None  # K, feedback 0
+    system_pressure_pa: float | None = None  # Pa, feedback 1
+    inlet_temperature_k: float | None = None  # K, feedback 1
+    core_flow_kg_s: float | None = None  # kg s^-1, feedback 1
+    xenon_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input (contract §7)
+    samarium_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input
+    iodine_density_cm3: NodeValue | None = None  # the same, when the transient moves them
+    promethium_density_cm3: NodeValue | None = None
 
 
 @dataclass(frozen=True)
 class SolverOptions:
-    """Solver options (contract section 7). None members are not written: the default applies."""
+    """Solver options (contract §8). None members are not written: the default applies."""
 
     kernel: KernelChoice | None = None
     kernel_switch_threshold: float | None = None
@@ -166,47 +325,138 @@ class SolverOptions:
 
 
 @dataclass(frozen=True)
+class CouplingOptions:
+    """Coupling options (contract §8). None members are not written: the default applies."""
+
+    feedback: bool | None = None  # written as the integer 0 or 1
+    field_tolerance: float | None = None
+    fuel_rod_tolerance: float | None = None
+    channel_tolerance: float | None = None
+    initial_power_shape: InitialPowerShape | None = None
+    power_relaxation: float | None = None
+    inlet_flow_split: InletFlowSplit | None = None
+    friction_coefficient: float | None = None
+    friction_exponent: float | None = None
+    direct_heating_fraction: float | None = None
+    doppler_weight: float | None = None
+    pellet_rings: int | None = None
+    clad_rings: int | None = None
+
+
+@dataclass(frozen=True)
+class CriticalBoronOptions:
+    """Critical boron options (contract §8), used when `critical_boron_search` is 1.
+
+    None members are not written: the default applies.
+    """
+
+    critical_boron_search: bool | None = None  # written as the integer 0 or 1
+    target_eigenvalue: float | None = None
+    boron_worth_estimate: float | None = None  # decrease of k_eff per ppm
+    boron_step_limit: float | None = None  # ppm
+    boron_tolerance: float | None = None  # ppm
+
+
+@dataclass(frozen=True)
+class TransientOptions:
+    """Transient options (contract §8.1). None members are not written: the default applies."""
+
+    step_end_time_s: tuple[float, ...]  # s, strictly increasing; the last ends the transient
+    step_size_s: tuple[float, ...]  # s, the largest step up to each end time
+    field_time_s: tuple[float, ...] | None = None  # s, the times whose fields are output
+    theta: float | tuple[float, ...] | None = None  # one, or one per step_end_time_s
+    exponential_transform: bool | None = None  # written as the integer 0 or 1
+    transform_exponent_limit: float | None = None
+    transform_step_ratio_limit: float | None = None
+    step_residual_tolerance: float | None = None
+    step_iteration_limit: int | None = None
+    nodal_update_threshold: float | None = None  # 0 updates the coupling corrections in every step
+    nodal_update_tolerance: float | None = None
+    nodal_update_limit: int | None = None
+    delayed_fractions: DelayedFractions | None = None
+    coupled_tolerance: float | None = None
+    coupled_pass_limit: int | None = None
+    coupling_sequence: CouplingSequence | None = None
+    decay_heat: bool | None = None  # default: on when the library has the data
+    step_control: bool | None = None
+    step_power_change_limit: float | None = None
+    step_halving_limit: int | None = None
+    step_easy_count: int | None = None
+    xenon_samarium: PoisonMotion | None = None
+    power_control: PowerControl | None = None  # default: boron with moving xenon, else none
+
+
+@dataclass(frozen=True)
 class ReactorDocument:
-    """The reactor document: geometry, boundary conditions, library and compositions (§3-§5)."""
+    """The reactor document: geometry, boundary conditions, library, compositions (§3-§6a)."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.REACTOR
     reactor: ReactorDescription
     library: LibraryBinding
+    thermal_hydraulics: ThermalHydraulics | None = None
+    rod_banks: tuple[RodBank, ...] = ()
 
 
 @dataclass(frozen=True)
-class InitialStateDocument:
-    """The initial state document (contract §6), written with `source` = `stated`."""
+class OperatingStateDocument:
+    """The operating state document (contract §7), written with `source` = `stated`."""
 
-    kind: ClassVar[DocumentKind] = DocumentKind.INITIAL_STATE
+    kind: ClassVar[DocumentKind] = DocumentKind.OPERATING_STATE
     operating_state: OperatingState
 
 
 @dataclass(frozen=True)
+class KnobTable:
+    """A schedule of one knob (contract §9): `time` in s from 0, not decreasing, and `value`.
+
+    Two points at one time are a jump; the engine rejects three. A knob is linear in time
+    between points and keeps its last value after the last one.
+    """
+
+    time: tuple[float, ...]  # s
+    value: tuple[float, ...]  # steps for a rod bank, ppm for the boron change
+
+
+@dataclass(frozen=True)
+class Schedules:
+    """The schedules group of the control signals (contract §9). A None member is not written."""
+
+    rod_banks: dict[int, KnobTable] = field(default_factory=dict)  # by bank index
+    boron_change: KnobTable | None = None  # ppm, against the steady state
+    power_fraction: KnobTable | None = None  # of the steady state's, with the power held
+
+
+@dataclass(frozen=True)
 class ControlSignalsDocument:
-    """The control signals document (contract §8). Format version 2 writes it empty."""
+    """The control signals document (contract §9): rod bank positions and their schedules."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
+    rod_bank_position: tuple[float, ...] | None = None  # 1, one per rod bank (contract §9)
+    schedules: Schedules | None = None  # with a transient only (contract §9)
 
 
 @dataclass(frozen=True)
 class SettingsDocument:
-    """The settings document (contract §7). A None `allow_table_clamps` is not written."""
+    """The settings document (contract §8). A None `allow_table_clamps` is not written."""
 
     kind: ClassVar[DocumentKind] = DocumentKind.SETTINGS
     solver_options: SolverOptions = field(default_factory=SolverOptions)
+    coupling_options: CouplingOptions = field(default_factory=CouplingOptions)
+    critical_boron_options: CriticalBoronOptions = field(default_factory=CriticalBoronOptions)
     allow_table_clamps: bool | None = None
+    xenon_samarium: PoisonOption | None = None  # written as its value when given (contract §8)
+    transient: TransientOptions | None = None  # the transient group (contract §8.1)
 
 
-type Document = ReactorDocument | InitialStateDocument | ControlSignalsDocument | SettingsDocument
+type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
 
 
 @dataclass(frozen=True)
 class ProblemInput:
-    """A whole problem input, format version 2. A None optional document is not written."""
+    """A whole problem input, format version 3. A None optional document is not written."""
 
     reactor: ReactorDocument
-    initial_state: InitialStateDocument
+    operating_state: OperatingStateDocument
     control_signals: ControlSignalsDocument | None = None
     settings: SettingsDocument | None = None
 
@@ -235,6 +485,8 @@ class _Group(Protocol):
     def __getitem__(self, name: str, /) -> object: ...
 
     def __setitem__(self, name: str, value: object, /) -> None: ...
+
+    def keys(self) -> Iterable[str]: ...
 
     def get(self, name: str, /, *, getlink: bool) -> object: ...
 
@@ -320,25 +572,24 @@ def read_problem_input(path: Path) -> ProblemInput:
         root = cast(_Group, raw)
         _check_format_version(root)
         reactor = _open_required(root, path, DocumentKind.REACTOR, files)
-        initial_state = _open_required(root, path, DocumentKind.INITIAL_STATE, files)
+        operating_state = _open_required(root, path, DocumentKind.OPERATING_STATE, files)
         control_signals = _open_document(root, path, DocumentKind.CONTROL_SIGNALS, files)
         settings = _open_document(root, path, DocumentKind.SETTINGS, files)
         return ProblemInput(
-            reactor=ReactorDocument(
-                reactor=_read_reactor(reactor),
-                library=_read_library(reactor),
+            reactor=_read_reactor_document(reactor),
+            operating_state=OperatingStateDocument(
+                operating_state=_read_operating_state(operating_state),
             ),
-            initial_state=InitialStateDocument(
-                operating_state=_read_operating_state(initial_state),
+            control_signals=(
+                None if control_signals is None else _read_control_signals(control_signals)
             ),
-            control_signals=None if control_signals is None else ControlSignalsDocument(),
             settings=None if settings is None else _read_settings(settings),
         )
 
 
 def _present_documents(problem: ProblemInput) -> dict[DocumentKind, Document]:
     """The documents `problem` has, in the order of the problem input's root."""
-    parts = (problem.reactor, problem.initial_state, problem.control_signals, problem.settings)
+    parts = (problem.reactor, problem.operating_state, problem.control_signals, problem.settings)
     documents: dict[DocumentKind, Document] = {
         document.kind: document for document in parts if document is not None
     }
@@ -379,13 +630,25 @@ def _fill_document(root: _Group, document: Document) -> None:
             _write_geometry(root, document.reactor)
             _write_boundary_conditions(root, document.reactor)
             _write_library(root, document.library)
-        case InitialStateDocument():
-            root.attrs["source"] = INITIAL_STATE_SOURCE
+            if document.thermal_hydraulics is not None:
+                _write_thermal_hydraulics(root, document.thermal_hydraulics)
+            if document.rod_banks:
+                _write_rod_banks(root, document.rod_banks)
+        case OperatingStateDocument():
+            root.attrs["source"] = OPERATING_STATE_SOURCE
             _write_operating_state(root, document.operating_state)
         case SettingsDocument():
             _write_settings(root, document)
         case ControlSignalsDocument():
-            pass
+            if document.rod_bank_position is not None:
+                _put(
+                    root,
+                    "rod_bank_position",
+                    np.asarray(document.rod_bank_position, dtype=np.float64),
+                    units="1",
+                )
+            if document.schedules is not None:
+                _write_schedules(root.create_group("schedules"), document.schedules)
 
 
 def _put(
@@ -413,12 +676,26 @@ def _put_float(
     _put(group, name, np.asarray(value, dtype=np.float64), units=units)
 
 
+def _put_float_if(
+    group: _Group,
+    name: str,
+    value: NodeValue | None,
+    *,
+    units: str | None = None,
+) -> None:
+    """Write a float64 scalar or array when `value` is given; a None value is not written."""
+    if value is not None:
+        _put_float(group, name, value, units=units)
+
+
 def _write_geometry(root: _Group, reactor: ReactorDescription) -> None:
     geometry = root.create_group("geometry")
     _put(geometry, "width_x", np.asarray(reactor.width_x_cm, dtype=np.float64), units="cm")
     _put(geometry, "width_y", np.asarray(reactor.width_y_cm, dtype=np.float64), units="cm")
     _put(geometry, "width_z", np.asarray(reactor.width_z_cm, dtype=np.float64), units="cm")
     _put(geometry, "composition_map", np.asarray(reactor.composition_map, dtype=np.int64))
+    if reactor.nodes_per_assembly != 1:
+        _put(geometry, "nodes_per_assembly", np.asarray(reactor.nodes_per_assembly, dtype=np.int64))
 
 
 def _write_boundary_conditions(root: _Group, reactor: ReactorDescription) -> None:
@@ -458,12 +735,110 @@ def _write_library(root: _Group, binding: LibraryBinding) -> None:
     )
 
 
+def _write_thermal_hydraulics(root: _Group, hydraulics: ThermalHydraulics) -> None:
+    group = root.create_group("thermal_hydraulics")
+    _put(group, "channel_map", np.asarray(hydraulics.channel_map, dtype=np.int64))
+    _put(group, "first_heated_layer", np.asarray(hydraulics.first_heated_layer, dtype=np.int64))
+    _put(group, "last_heated_layer", np.asarray(hydraulics.last_heated_layer, dtype=np.int64))
+    _put_float(group, "bypass_fraction", hydraulics.bypass_fraction, units="1")
+    _put_float_if(group, "bypass_flow_area", hydraulics.bypass_flow_area_m2, units="m^2")
+    _put_float_if(
+        group,
+        "bypass_wetted_perimeter",
+        hydraulics.bypass_wetted_perimeter_m,
+        units="m",
+    )
+    types = group.create_group("assembly_types")
+    for index, assembly in enumerate(hydraulics.assembly_types):
+        _write_assembly_type(types.create_group(str(index)), assembly)
+
+
+def _write_assembly_type(group: _Group, assembly: AssemblyType) -> None:
+    _put(group, "fuel_rod_count", np.asarray(assembly.fuel_rod_count, dtype=np.int64))
+    _put(group, "guide_tube_count", np.asarray(assembly.guide_tube_count, dtype=np.int64))
+    _put_float(group, "guide_tube_outer_radius", assembly.guide_tube_outer_radius_m, units="m")
+    _put_float(group, "pellet_radius", assembly.pellet_radius_m, units="m")
+    _put_float(group, "clad_inner_radius", assembly.clad_inner_radius_m, units="m")
+    _put_float(group, "clad_outer_radius", assembly.clad_outer_radius_m, units="m")
+    _put(
+        group,
+        "grid_elevation",
+        np.asarray(assembly.grid_elevation_m, dtype=np.float64),
+        units="m",
+    )
+    _put(
+        group,
+        "grid_loss_coefficient",
+        np.asarray(assembly.grid_loss_coefficient, dtype=np.float64),
+        units="1",
+    )
+    _put_float(group, "inlet_loss_coefficient", assembly.inlet_loss_coefficient, units="1")
+    _put_float(group, "outlet_loss_coefficient", assembly.outlet_loss_coefficient, units="1")
+    _put(
+        group,
+        "fuel_conductivity_model",
+        assembly.fuel_conductivity_model.value,
+        dtype=h5py.string_dtype(),
+    )
+    _put_float_if(group, "fuel_conductivity", assembly.fuel_conductivity, units="W m^-1 K^-1")
+    _put_float_if(group, "fuel_density", assembly.fuel_density_kg_m3, units="kg m^-3")
+    _put(
+        group,
+        "clad_conductivity_model",
+        assembly.clad_conductivity_model.value,
+        dtype=h5py.string_dtype(),
+    )
+    _put_float_if(group, "clad_conductivity", assembly.clad_conductivity, units="W m^-1 K^-1")
+    _put(group, "gap_model", assembly.gap_model.value, dtype=h5py.string_dtype())
+    _put_float_if(group, "gap_conductance", assembly.gap_conductance, units="W m^-2 K^-1")
+    _put_float_if(group, "gap_width", assembly.gap_width_m, units="m")
+    if assembly.gap_gas_mole_fractions is not None:
+        _put(
+            group,
+            "gap_gas_mole_fractions",
+            np.asarray(assembly.gap_gas_mole_fractions, dtype=np.float64),
+            units="1",
+        )
+    _put_float_if(group, "fuel_emissivity", assembly.fuel_emissivity, units="1")
+    _put_float_if(group, "clad_emissivity", assembly.clad_emissivity, units="1")
+
+
+def _write_rod_banks(root: _Group, banks: Sequence[RodBank]) -> None:
+    group = root.create_group("rod_banks")
+    for index, bank in enumerate(banks):
+        _write_rod_bank(group.create_group(str(index)), bank)
+
+
+def _write_rod_bank(group: _Group, bank: RodBank) -> None:
+    _put(group, "name", bank.name, dtype=h5py.string_dtype())
+    _put(group, "assembly_positions", np.asarray(bank.assembly_positions, dtype=np.int64))
+    _put_float(group, "step_length", bank.step_length_cm, units="cm")
+    _put_float(group, "tip_elevation_at_step_zero", bank.tip_elevation_at_step_zero_cm, units="cm")
+    _put_float(group, "maximum_step", bank.maximum_step, units="1")
+    _put(group, "zone_length", np.asarray(bank.zone_length_cm, dtype=np.float64), units="cm")
+    _put(group, "rodded_composition", np.asarray(bank.rodded_composition, dtype=np.int64))
+    if bank.flux_weighting_factor is not None:
+        _put(
+            group,
+            "flux_weighting_factor",
+            np.asarray(bank.flux_weighting_factor, dtype=np.float64),
+            units="1",
+        )
+
+
 def _write_operating_state(root: _Group, state: OperatingState) -> None:
     _put_float(root, "thermal_power", state.thermal_power_w, units="W")
-    _put_float(root, "doppler_temperature", state.doppler_temperature_k, units="K")
-    _put_float(root, "moderator_density", state.moderator_density_kg_m3, units="kg m^-3")
-    _put_float(root, "moderator_temperature", state.moderator_temperature_k, units="K")
     _put_float(root, "boron", state.boron_ppm, units="ppm")
+    _put_float_if(root, "doppler_temperature", state.doppler_temperature_k, units="K")
+    _put_float_if(root, "moderator_density", state.moderator_density_kg_m3, units="kg m^-3")
+    _put_float_if(root, "moderator_temperature", state.moderator_temperature_k, units="K")
+    _put_float_if(root, "system_pressure", state.system_pressure_pa, units="Pa")
+    _put_float_if(root, "inlet_temperature", state.inlet_temperature_k, units="K")
+    _put_float_if(root, "core_flow", state.core_flow_kg_s, units="kg s^-1")
+    _put_float_if(root, "xenon_density", state.xenon_density_cm3, units="cm^-3")
+    _put_float_if(root, "samarium_density", state.samarium_density_cm3, units="cm^-3")
+    _put_float_if(root, "iodine_density", state.iodine_density_cm3, units="cm^-3")
+    _put_float_if(root, "promethium_density", state.promethium_density_cm3, units="cm^-3")
 
 
 def _write_settings(root: _Group, settings: SettingsDocument) -> None:
@@ -501,12 +876,171 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
             _put(root, name, np.asarray(limit, dtype=np.int64))
     if options.adjoint is not None:
         _put(root, "adjoint", np.asarray(options.adjoint, dtype=np.int64))
+    _write_coupling_options(root, settings.coupling_options)
+    _write_critical_boron_options(root, settings.critical_boron_options)
     if settings.allow_table_clamps is not None:
         _put(
             root,
             "allow_table_clamps",
             np.asarray(settings.allow_table_clamps, dtype=np.int64),
         )
+    if settings.xenon_samarium is not None:
+        _put(root, "xenon_samarium", settings.xenon_samarium.value, dtype=h5py.string_dtype())
+    if settings.transient is not None:
+        _write_transient(root, settings.transient)
+
+
+def _write_coupling_options(root: _Group, options: CouplingOptions) -> None:
+    if options.feedback is not None:
+        _put(root, "feedback", np.asarray(options.feedback, dtype=np.int64))
+    for name, tolerance in (
+        ("field_tolerance", options.field_tolerance),
+        ("fuel_rod_tolerance", options.fuel_rod_tolerance),
+        ("channel_tolerance", options.channel_tolerance),
+        ("power_relaxation", options.power_relaxation),
+        ("friction_coefficient", options.friction_coefficient),
+        ("friction_exponent", options.friction_exponent),
+        ("direct_heating_fraction", options.direct_heating_fraction),
+        ("doppler_weight", options.doppler_weight),
+    ):
+        if tolerance is not None:
+            _put_float(root, name, tolerance)
+    for name, rings in (("pellet_rings", options.pellet_rings), ("clad_rings", options.clad_rings)):
+        if rings is not None:
+            _put(root, name, np.asarray(rings, dtype=np.int64))
+    if options.initial_power_shape is not None:
+        _put(
+            root,
+            "initial_power_shape",
+            options.initial_power_shape.value,
+            dtype=h5py.string_dtype(),
+        )
+    if options.inlet_flow_split is not None:
+        _put(root, "inlet_flow_split", options.inlet_flow_split.value, dtype=h5py.string_dtype())
+
+
+def _write_critical_boron_options(root: _Group, options: CriticalBoronOptions) -> None:
+    if options.critical_boron_search is not None:
+        _put(
+            root,
+            "critical_boron_search",
+            np.asarray(options.critical_boron_search, dtype=np.int64),
+        )
+    for name, value in (
+        ("target_eigenvalue", options.target_eigenvalue),
+        ("boron_worth_estimate", options.boron_worth_estimate),
+        ("boron_step_limit", options.boron_step_limit),
+        ("boron_tolerance", options.boron_tolerance),
+    ):
+        if value is not None:
+            _put_float(root, name, value)
+
+
+def _floats(values: Sequence[float]) -> NDArray[np.float64]:
+    return np.asarray(values, dtype=np.float64)
+
+
+def _write_transient(root: _Group, options: TransientOptions) -> None:
+    """The transient group (contract §8.1); None members are not written."""
+    group = root.create_group("transient")
+    _put_float(group, "step_end_time", _floats(options.step_end_time_s))
+    _put_float(group, "step_size", _floats(options.step_size_s))
+    if options.field_time_s is not None:
+        _put_float(group, "field_time", _floats(options.field_time_s))
+    if isinstance(options.theta, tuple):
+        _put_float(group, "theta", _floats(options.theta))
+    else:
+        _put_float_if(group, "theta", options.theta)
+    if options.xenon_samarium is not None:
+        _put(
+            group,
+            "xenon_samarium",
+            options.xenon_samarium.value,
+            dtype=h5py.string_dtype(),
+        )
+    if options.power_control is not None:
+        _put(
+            group,
+            "power_control",
+            options.power_control.value,
+            dtype=h5py.string_dtype(),
+        )
+    if options.exponential_transform is not None:
+        _put(
+            group,
+            "exponential_transform",
+            np.asarray(options.exponential_transform, dtype=np.int64),
+        )
+    _put_float_if(group, "transform_exponent_limit", options.transform_exponent_limit)
+    _put_float_if(group, "transform_step_ratio_limit", options.transform_step_ratio_limit)
+    _put_float_if(group, "step_residual_tolerance", options.step_residual_tolerance)
+    if options.step_iteration_limit is not None:
+        _put(
+            group,
+            "step_iteration_limit",
+            np.asarray(options.step_iteration_limit, dtype=np.int64),
+        )
+    _put_float_if(group, "nodal_update_threshold", options.nodal_update_threshold)
+    _put_float_if(group, "nodal_update_tolerance", options.nodal_update_tolerance)
+    if options.nodal_update_limit is not None:
+        _put(
+            group,
+            "nodal_update_limit",
+            np.asarray(options.nodal_update_limit, dtype=np.int64),
+        )
+    if options.delayed_fractions is not None:
+        _put(
+            group,
+            "delayed_fractions",
+            options.delayed_fractions.value,
+            dtype=h5py.string_dtype(),
+        )
+    _put_float_if(group, "coupled_tolerance", options.coupled_tolerance)
+    _put_float_if(group, "step_power_change_limit", options.step_power_change_limit)
+    if options.coupling_sequence is not None:
+        _put(
+            group,
+            "coupling_sequence",
+            options.coupling_sequence.value,
+            dtype=h5py.string_dtype(),
+        )
+    integers = {
+        "coupled_pass_limit": options.coupled_pass_limit,
+        "decay_heat": options.decay_heat,
+        "step_control": options.step_control,
+        "step_halving_limit": options.step_halving_limit,
+        "step_easy_count": options.step_easy_count,
+    }
+    for name, value in integers.items():
+        if value is not None:
+            _put(group, name, np.asarray(value, dtype=np.int64))
+
+
+def _write_schedules(root: _Group, schedules: Schedules) -> None:
+    """The schedules group (contract §9): one group per knob that changes."""
+    if schedules.rod_banks:
+        banks = root.create_group("rod_banks")
+        for index, table in schedules.rod_banks.items():
+            _write_knob(banks.create_group(str(index)), table, value_name="position", units="1")
+    if schedules.boron_change is not None:
+        _write_knob(
+            root.create_group("boron"),
+            schedules.boron_change,
+            value_name="change",
+            units="ppm",
+        )
+    if schedules.power_fraction is not None:
+        _write_knob(
+            root.create_group("power"),
+            schedules.power_fraction,
+            value_name="fraction",
+            units="1",
+        )
+
+
+def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
+    _put_float(group, "time", _floats(table.time), units="s")
+    _put_float(group, value_name, _floats(table.value), units=units)
 
 
 def _check_format_version(root: _Group) -> None:
@@ -518,7 +1052,7 @@ def _check_format_version(root: _Group) -> None:
 
 
 def _check_document(root: _Group, kind: DocumentKind) -> None:
-    """The document attribute names `kind`, and the document's format version is 2."""
+    """The document attribute names `kind`, and the document's format version is 3."""
     if "document" not in root.attrs:
         raise ValueError(f"{kind.value}: document attribute is missing")
     name = _text(root.attrs["document"])
@@ -615,9 +1149,11 @@ def _node_value(group: _Group, name: str) -> NodeValue:
     return values
 
 
-def _widths(geometry: _Group, name: str) -> tuple[float, ...]:
-    values = np.asarray(_dataset(geometry, name)[()], dtype=np.float64)
-    return tuple(float(width) for width in values)
+def _float_tuple(group: _Group, name: str) -> tuple[float, ...]:
+    values = np.asarray(_dataset(group, name)[()], dtype=np.float64)
+    if values.ndim != 1:
+        raise ValueError(f"{name} must be a one-dimensional array")
+    return tuple(float(value) for value in values)
 
 
 def _face(faces: _Group, name: str) -> BoundaryCondition:
@@ -631,14 +1167,27 @@ def _face(faces: _Group, name: str) -> BoundaryCondition:
     return BoundaryCondition(kind=kind, albedo=(float(albedo[0]), float(albedo[1])))
 
 
+def _read_reactor_document(root: _Group) -> ReactorDocument:
+    thermal = _group(root, "thermal_hydraulics") if "thermal_hydraulics" in root else None
+    return ReactorDocument(
+        reactor=_read_reactor(root),
+        library=_read_library(root),
+        thermal_hydraulics=None if thermal is None else _read_thermal_hydraulics(thermal),
+        rod_banks=_read_rod_banks(root),
+    )
+
+
 def _read_reactor(root: _Group) -> ReactorDescription:
     geometry = _group(root, "geometry")
     faces = _group(root, "boundary_conditions")
     return ReactorDescription(
-        width_x_cm=_widths(geometry, "width_x"),
-        width_y_cm=_widths(geometry, "width_y"),
-        width_z_cm=_widths(geometry, "width_z"),
+        width_x_cm=_float_tuple(geometry, "width_x"),
+        width_y_cm=_float_tuple(geometry, "width_y"),
+        width_z_cm=_float_tuple(geometry, "width_z"),
         composition_map=np.asarray(_dataset(geometry, "composition_map")[()], dtype=np.int64),
+        nodes_per_assembly=_int_scalar(geometry, "nodes_per_assembly")
+        if "nodes_per_assembly" in geometry
+        else 1,
         x_minus=_face(faces, "x_minus"),
         x_plus=_face(faces, "x_plus"),
         y_minus=_face(faces, "y_minus"),
@@ -663,14 +1212,168 @@ def _read_library(root: _Group) -> LibraryBinding:
     )
 
 
+def _read_thermal_hydraulics(group: _Group) -> ThermalHydraulics:
+    types = _group(group, "assembly_types")
+    count = len(tuple(types.keys()))
+    return ThermalHydraulics(
+        channel_map=np.asarray(_dataset(group, "channel_map")[()], dtype=np.int64),
+        first_heated_layer=_int_scalar(group, "first_heated_layer"),
+        last_heated_layer=_int_scalar(group, "last_heated_layer"),
+        bypass_fraction=_float_scalar(group, "bypass_fraction"),
+        bypass_flow_area_m2=_optional_float(group, "bypass_flow_area"),
+        bypass_wetted_perimeter_m=_optional_float(group, "bypass_wetted_perimeter"),
+        assembly_types=tuple(
+            _read_assembly_type(_group(types, str(index))) for index in range(count)
+        ),
+    )
+
+
+def _read_assembly_type(group: _Group) -> AssemblyType:
+    return AssemblyType(
+        fuel_rod_count=_int_scalar(group, "fuel_rod_count"),
+        guide_tube_count=_int_scalar(group, "guide_tube_count"),
+        guide_tube_outer_radius_m=_float_scalar(group, "guide_tube_outer_radius"),
+        pellet_radius_m=_float_scalar(group, "pellet_radius"),
+        clad_inner_radius_m=_float_scalar(group, "clad_inner_radius"),
+        clad_outer_radius_m=_float_scalar(group, "clad_outer_radius"),
+        grid_elevation_m=_float_tuple(group, "grid_elevation"),
+        grid_loss_coefficient=_float_tuple(group, "grid_loss_coefficient"),
+        inlet_loss_coefficient=_float_scalar(group, "inlet_loss_coefficient"),
+        outlet_loss_coefficient=_float_scalar(group, "outlet_loss_coefficient"),
+        fuel_conductivity_model=FuelConductivityModel(
+            _text(_dataset(group, "fuel_conductivity_model")[()])
+        ),
+        fuel_conductivity=_optional_float(group, "fuel_conductivity"),
+        fuel_density_kg_m3=_optional_float(group, "fuel_density"),
+        clad_conductivity_model=CladConductivityModel(
+            _text(_dataset(group, "clad_conductivity_model")[()])
+        ),
+        clad_conductivity=_optional_float(group, "clad_conductivity"),
+        gap_model=GapModel(_text(_dataset(group, "gap_model")[()])),
+        gap_conductance=_optional_float(group, "gap_conductance"),
+        gap_width_m=_optional_float(group, "gap_width"),
+        gap_gas_mole_fractions=(
+            _float_tuple(group, "gap_gas_mole_fractions")
+            if "gap_gas_mole_fractions" in group
+            else None
+        ),
+        fuel_emissivity=_optional_float(group, "fuel_emissivity"),
+        clad_emissivity=_optional_float(group, "clad_emissivity"),
+    )
+
+
+def _int_rows(group: _Group, name: str) -> tuple[tuple[int, ...], ...]:
+    """A two-dimensional integer dataset as rows of ints."""
+    values = np.asarray(_dataset(group, name)[()], dtype=np.int64)
+    if values.ndim != 2:
+        raise ValueError(f"{name} must be a two-dimensional array")
+    return tuple(tuple(int(value) for value in row) for row in values)
+
+
+def _read_rod_banks(root: _Group) -> tuple[RodBank, ...]:
+    """The rod banks of `/rod_banks/`, in the order of their group names; () when absent."""
+    if "rod_banks" not in root:
+        return ()
+    group = _group(root, "rod_banks")
+    return tuple(_read_rod_bank(_group(group, name)) for name in sorted(group.keys(), key=int))
+
+
+def _read_rod_bank(group: _Group) -> RodBank:
+    weights: tuple[tuple[float, float], ...] | None = None
+    if "flux_weighting_factor" in group:
+        factors = np.asarray(_dataset(group, "flux_weighting_factor")[()], dtype=np.float64)
+        if factors.ndim != 2 or factors.shape[1] != 2:
+            raise ValueError("flux_weighting_factor must have shape [Z][2]")
+        weights = tuple((float(alpha1), float(alpha2)) for alpha1, alpha2 in factors)
+    return RodBank(
+        name=_text(_dataset(group, "name")[()]),
+        assembly_positions=tuple((i, j) for i, j in _int_rows(group, "assembly_positions")),
+        step_length_cm=_float_scalar(group, "step_length"),
+        tip_elevation_at_step_zero_cm=_float_scalar(group, "tip_elevation_at_step_zero"),
+        maximum_step=_float_scalar(group, "maximum_step"),
+        zone_length_cm=_float_tuple(group, "zone_length"),
+        rodded_composition=_int_rows(group, "rodded_composition"),
+        flux_weighting_factor=weights,
+    )
+
+
+def _read_control_signals(group: _Group) -> ControlSignalsDocument:
+    return ControlSignalsDocument(
+        rod_bank_position=(
+            _float_tuple(group, "rod_bank_position") if "rod_bank_position" in group else None
+        ),
+        schedules=(_read_schedules(_group(group, "schedules")) if "schedules" in group else None),
+    )
+
+
+def _read_schedules(group: _Group) -> Schedules:
+    banks: dict[int, KnobTable] = {}
+    if "rod_banks" in group:
+        bank_group = _group(group, "rod_banks")
+        for name in sorted(bank_group.keys(), key=int):
+            banks[int(name)] = _read_knob(_group(bank_group, name), "position")
+    boron = _read_knob(_group(group, "boron"), "change") if "boron" in group else None
+    power = _read_knob(_group(group, "power"), "fraction") if "power" in group else None
+    return Schedules(rod_banks=banks, boron_change=boron, power_fraction=power)
+
+
+def _read_knob(group: _Group, value_name: str) -> KnobTable:
+    return KnobTable(time=_float_tuple(group, "time"), value=_float_tuple(group, value_name))
+
+
+def _theta(group: _Group) -> float | tuple[float, ...] | None:
+    if "theta" in group and np.asarray(_dataset(group, "theta")[()]).ndim == 1:
+        return _float_tuple(group, "theta")
+    return _optional_float(group, "theta")
+
+
+def _read_transient(group: _Group) -> TransientOptions:
+    return TransientOptions(
+        step_end_time_s=_float_tuple(group, "step_end_time"),
+        step_size_s=_float_tuple(group, "step_size"),
+        field_time_s=_float_tuple(group, "field_time") if "field_time" in group else None,
+        theta=_theta(group),
+        xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonMotion),
+        power_control=_optional_enum(group, "power_control", PowerControl),
+        exponential_transform=_optional_flag(group, "exponential_transform"),
+        transform_exponent_limit=_optional_float(group, "transform_exponent_limit"),
+        transform_step_ratio_limit=_optional_float(group, "transform_step_ratio_limit"),
+        step_residual_tolerance=_optional_float(group, "step_residual_tolerance"),
+        step_iteration_limit=_optional_int(group, "step_iteration_limit"),
+        nodal_update_threshold=_optional_float(group, "nodal_update_threshold"),
+        nodal_update_tolerance=_optional_float(group, "nodal_update_tolerance"),
+        nodal_update_limit=_optional_int(group, "nodal_update_limit"),
+        delayed_fractions=_optional_enum(group, "delayed_fractions", DelayedFractions),
+        coupled_tolerance=_optional_float(group, "coupled_tolerance"),
+        coupled_pass_limit=_optional_int(group, "coupled_pass_limit"),
+        coupling_sequence=_optional_enum(group, "coupling_sequence", CouplingSequence),
+        decay_heat=_optional_flag(group, "decay_heat"),
+        step_control=_optional_flag(group, "step_control"),
+        step_power_change_limit=_optional_float(group, "step_power_change_limit"),
+        step_halving_limit=_optional_int(group, "step_halving_limit"),
+        step_easy_count=_optional_int(group, "step_easy_count"),
+    )
+
+
 def _read_operating_state(root: _Group) -> OperatingState:
     return OperatingState(
         thermal_power_w=_float_scalar(root, "thermal_power"),
-        doppler_temperature_k=_node_value(root, "doppler_temperature"),
-        moderator_density_kg_m3=_node_value(root, "moderator_density"),
-        moderator_temperature_k=_node_value(root, "moderator_temperature"),
         boron_ppm=_node_value(root, "boron"),
+        doppler_temperature_k=_optional_node_value(root, "doppler_temperature"),
+        moderator_density_kg_m3=_optional_node_value(root, "moderator_density"),
+        moderator_temperature_k=_optional_node_value(root, "moderator_temperature"),
+        system_pressure_pa=_optional_float(root, "system_pressure"),
+        inlet_temperature_k=_optional_float(root, "inlet_temperature"),
+        core_flow_kg_s=_optional_float(root, "core_flow"),
+        xenon_density_cm3=_optional_node_value(root, "xenon_density"),
+        samarium_density_cm3=_optional_node_value(root, "samarium_density"),
+        iodine_density_cm3=_optional_node_value(root, "iodine_density"),
+        promethium_density_cm3=_optional_node_value(root, "promethium_density"),
     )
+
+
+def _optional_node_value(group: _Group, name: str) -> NodeValue | None:
+    return _node_value(group, name) if name in group else None
 
 
 def _optional_float(group: _Group, name: str) -> float | None:
@@ -716,8 +1419,40 @@ def _read_solver_options(group: _Group) -> SolverOptions:
     )
 
 
+def _read_coupling_options(group: _Group) -> CouplingOptions:
+    return CouplingOptions(
+        feedback=_optional_flag(group, "feedback"),
+        field_tolerance=_optional_float(group, "field_tolerance"),
+        fuel_rod_tolerance=_optional_float(group, "fuel_rod_tolerance"),
+        channel_tolerance=_optional_float(group, "channel_tolerance"),
+        initial_power_shape=_optional_enum(group, "initial_power_shape", InitialPowerShape),
+        power_relaxation=_optional_float(group, "power_relaxation"),
+        inlet_flow_split=_optional_enum(group, "inlet_flow_split", InletFlowSplit),
+        friction_coefficient=_optional_float(group, "friction_coefficient"),
+        friction_exponent=_optional_float(group, "friction_exponent"),
+        direct_heating_fraction=_optional_float(group, "direct_heating_fraction"),
+        doppler_weight=_optional_float(group, "doppler_weight"),
+        pellet_rings=_optional_int(group, "pellet_rings"),
+        clad_rings=_optional_int(group, "clad_rings"),
+    )
+
+
+def _read_critical_boron_options(group: _Group) -> CriticalBoronOptions:
+    return CriticalBoronOptions(
+        critical_boron_search=_optional_flag(group, "critical_boron_search"),
+        target_eigenvalue=_optional_float(group, "target_eigenvalue"),
+        boron_worth_estimate=_optional_float(group, "boron_worth_estimate"),
+        boron_step_limit=_optional_float(group, "boron_step_limit"),
+        boron_tolerance=_optional_float(group, "boron_tolerance"),
+    )
+
+
 def _read_settings(group: _Group) -> SettingsDocument:
     return SettingsDocument(
         solver_options=_read_solver_options(group),
+        coupling_options=_read_coupling_options(group),
+        critical_boron_options=_read_critical_boron_options(group),
         allow_table_clamps=_optional_flag(group, "allow_table_clamps"),
+        xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonOption),
+        transient=(_read_transient(_group(group, "transient")) if "transient" in group else None),
     )

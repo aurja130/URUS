@@ -77,11 +77,11 @@ protected:
     FixtureGroup& document(const std::string& name) {
         FixtureGroup& group = problem_.groups[name];
         group.attributes.try_emplace("document", name);
-        group.attributes.try_emplace("format_version", std::int64_t{2});
+        group.attributes.try_emplace("format_version", std::int64_t{3});
         return group;
     }
     FixtureGroup& reactor() { return document("reactor"); }
-    FixtureGroup& initial_state() { return document("initial_state"); }
+    FixtureGroup& operating_state() { return document("operating_state"); }
     FixtureGroup& settings() { return document("settings"); }
     FixtureGroup& control_signals() { return document("control_signals"); }
 

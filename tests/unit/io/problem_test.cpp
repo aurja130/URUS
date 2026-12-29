@@ -10,10 +10,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
+#include "library_fixture.hpp"
 #include "problem_fixture.hpp"
 #include "problem_test_support.hpp"
 
@@ -30,16 +34,21 @@ using nts::TransverseLeakage;
 using nts::WielandtShiftRule;
 using nts::test::all_text;
 using nts::test::expect_one;
+using nts::test::FixtureDataset;
 using nts::test::FixtureGroup;
+using nts::test::FixtureSet;
+using nts::test::FixtureType;
+using nts::test::float64_array;
 using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::integer_scalar;
 using nts::test::make_valid_problem;
 using nts::test::ProblemTest;
+using nts::test::string_array;
 using nts::test::string_scalar;
 
-// ----- The valid problem of problem_fixture.hpp, restated from contract §3 to §7 -------------
+// ----- The valid problem of problem_fixture.hpp, restated from contract §3 to §8 -------------
 
 // Boundary albedos per kind (contract §4 table), and the `albedo` kind's values.
 constexpr double reflective_albedo = 0.0;
@@ -74,17 +83,17 @@ constexpr std::array<FaceRow, 6> valid_faces{{
 // Excluded: (0, 0, 0) = 0 and (0, 0, 1) = 6. Position (2, 1, 1) = 11 is of composition 1.
 constexpr std::size_t valid_node_count = 10;
 
-// ----- Successful read (contract §1 to §7) --------------------------------------------------
+// ----- Successful read (contract §1 to §8) --------------------------------------------------
 
 TEST_F(ProblemTest, ReadsEveryFieldOfTheValidProblem) {
     const Problem loaded = accepted();
     const auto& reactor = loaded.input.reactor;
 
-    // Documents (§2): the reactor and the initial state are in place; the others are absent.
+    // Documents (§2): the reactor and the operating state are in place; the others are absent.
     const auto reactor_index = static_cast<std::size_t>(InputDocument::reactor);
-    const auto initial_state_index = static_cast<std::size_t>(InputDocument::initial_state);
+    const auto operating_state_index = static_cast<std::size_t>(InputDocument::operating_state);
     EXPECT_EQ(loaded.input.document_files[reactor_index], problem_file());
-    EXPECT_EQ(loaded.input.document_files[initial_state_index], problem_file());
+    EXPECT_EQ(loaded.input.document_files[operating_state_index], problem_file());
     EXPECT_TRUE(
         loaded.input.document_files[static_cast<std::size_t>(InputDocument::control_signals)]
             .empty());
@@ -133,7 +142,7 @@ TEST_F(ProblemTest, ReadsEveryFieldOfTheValidProblem) {
     ASSERT_FALSE(loaded.library.composition_sets.empty());
     EXPECT_EQ(loaded.library.composition_sets.front().name, "test_set");
 
-    // Initial state (§6): a scalar state applies to every node.
+    // Initial state (§7): a scalar state applies to every node.
     const auto& state = loaded.input.operating_state;
     EXPECT_DOUBLE_EQ(state.thermal_power_w, 1.0e6);
     ASSERT_EQ(state.node_states.size(), valid_node_count);
@@ -144,7 +153,7 @@ TEST_F(ProblemTest, ReadsEveryFieldOfTheValidProblem) {
         EXPECT_DOUBLE_EQ(node.boron_ppm, 500.0);
     }
 
-    // Settings (§7): no settings document, so every default.
+    // Settings (§8): no settings document, so every default.
     const auto& options = loaded.input.solver_options;
     EXPECT_FALSE(loaded.input.allow_table_clamps);
     EXPECT_EQ(options.kernel, KernelChoice::hybrid);
@@ -182,7 +191,7 @@ TEST_F(ProblemTest, IgnoresARootAttributeTheContractDoesNotName) {
     EXPECT_EQ(loaded.input.reactor.node_count(), valid_node_count);
 }
 
-// ----- Check 1: the file exists and opens as HDF5 (§9) --------------------------------------
+// ----- Check 1: the file exists and opens as HDF5 (§10) --------------------------------------
 
 TEST_F(ProblemTest, RejectsAMissingFile) {
     // Nothing is written: the problem input does not exist.
@@ -200,7 +209,7 @@ TEST_F(ProblemTest, RejectsAFileThatIsNotHdf5) {
     expect_one(result.error(), "/", "not an HDF5 file");
 }
 
-// ----- Check 2: format_version; on failure nothing else is checked (§2, §9) -----------------
+// ----- Check 2: format_version; on failure nothing else is checked (§2, §10) -----------------
 
 // The reactor is erased as well: nothing else may be reported once the version fails.
 TEST_F(ProblemTest, RejectsAMissingFormatVersion) {
@@ -219,10 +228,10 @@ TEST_F(ProblemTest, RejectsAnUnsupportedFormatVersion) {
     problem().attributes["format_version"] = std::int64_t{1};
     problem().groups.erase("reactor");
     expect_one(rejected(), "/@format_version",
-               "format version 1 is not supported; this engine reads version 2");
+               "format version 1 is not supported; this engine reads version 3");
 }
 
-// ----- Check 3: root members (§2) and unknown members (§1, §9) ------------------------------
+// ----- Check 3: root members (§2) and unknown members (§1, §10) ------------------------------
 
 TEST_F(ProblemTest, RejectsAnUnknownRootGroup) {
     problem().groups["extra"] = FixtureGroup{};
@@ -235,7 +244,7 @@ TEST_F(ProblemTest, RejectsAnUnknownRootDataset) {
 }
 
 TEST_F(ProblemTest, RejectsAMissingRequiredDocument) {
-    for (const std::string document : {"reactor", "initial_state"}) {
+    for (const std::string document : {"reactor", "operating_state"}) {
         SCOPED_TRACE(document);
         problem() = make_valid_problem("library.h5");
         problem().groups.erase(document);
@@ -244,12 +253,12 @@ TEST_F(ProblemTest, RejectsAMissingRequiredDocument) {
 }
 
 TEST_F(ProblemTest, ReportsAMissingDocumentBeforeTheGeometry) {
-    // §9 item 3 (root members) precedes item 4 (geometry): the missing document is reported first.
+    // §10 item 3 (root members) precedes item 4 (geometry): the missing document is reported first.
     problem().groups["reactor"].groups["geometry"].datasets["width_x"].numbers[1] = -1.0;
-    problem().groups.erase("initial_state");
+    problem().groups.erase("operating_state");
     const auto diagnostics = rejected();
     ASSERT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
-    EXPECT_EQ(diagnostics[0].location, "/initial_state");
+    EXPECT_EQ(diagnostics[0].location, "/operating_state");
     EXPECT_EQ(diagnostics[0].message, "document is missing");
     EXPECT_EQ(diagnostics[1].location, "/reactor/geometry/width_x");
     EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/geometry/width_x", "index 1",
@@ -265,46 +274,46 @@ TEST_F(ProblemTest, ReportsARootMemberOfTheWrongKind) {
 
 TEST_F(ProblemTest, RejectsADocumentWhoseKindIsWrong) {
     // §2: the `document` attribute names the member the document is read as.
-    problem().groups["initial_state"].attributes["document"] = std::string{"settings"};
-    expect_one(rejected(), "/initial_state@document",
-               "document kind 'settings' is not 'initial_state'");
+    problem().groups["operating_state"].attributes["document"] = std::string{"settings"};
+    expect_one(rejected(), "/operating_state@document",
+               "document kind 'settings' is not 'operating_state'");
 }
 
 TEST_F(ProblemTest, RejectsADocumentWhoseFormatVersionIsUnsupported) {
     // §2: a document is not read further when its format_version is wrong.
     problem().groups["reactor"].attributes["format_version"] = std::int64_t{1};
     expect_one(rejected(), "/reactor@format_version",
-               "format version 1 is not supported; this engine reads version 2");
+               "format version 1 is not supported; this engine reads version 3");
 }
 
-// ----- Collection: every failure is reported, in contract §9 order -------------------------
+// ----- Collection: every failure is reported, in contract §10 order -------------------------
 
 TEST_F(ProblemTest, ReportsTheDefectsOfThreeSectionsInContractOrder) {
     // Geometry (§3): width_x[1] is not positive.
     problem().groups["reactor"].groups["geometry"].datasets["width_x"].numbers[1] = -1.0;
-    // Initial state (§6): boron is not non-negative.
-    problem().groups["initial_state"].datasets["boron"] = float64_scalar(-1.0, "ppm");
-    // Settings (§7): an unknown kernel.
+    // Operating state (§7): boron is not non-negative. Checked after the settings (§10 item 11).
+    problem().groups["operating_state"].datasets["boron"] = float64_scalar(-1.0, "ppm");
+    // Settings (§8): an unknown kernel.
     FixtureGroup& settings = problem().groups["settings"];
     settings.attributes["document"] = std::string{"settings"};
-    settings.attributes["format_version"] = std::int64_t{2};
+    settings.attributes["format_version"] = std::int64_t{3};
     settings.datasets["kernel"] = string_scalar("bogus");
 
     const auto diagnostics = rejected();
     ASSERT_EQ(diagnostics.size(), 3U) << all_text(diagnostics);
     EXPECT_EQ(diagnostics[0].location, "/reactor/geometry/width_x");
-    EXPECT_EQ(diagnostics[1].location, "/initial_state/boron");
-    EXPECT_EQ(diagnostics[2].location, "/settings/kernel");
+    EXPECT_EQ(diagnostics[1].location, "/settings/kernel");
+    EXPECT_EQ(diagnostics[2].location, "/operating_state/boron");
     EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/geometry/width_x", "index 1",
                                      "width -1 cm is not finite and positive"));
-    EXPECT_TRUE(has_diagnostic(diagnostics, "/initial_state/boron", "-1 ppm"));
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/operating_state/boron", "-1 ppm"));
     EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/kernel", "unknown kernel 'bogus'"));
 }
 
 TEST_F(ProblemTest, RejectsAnUnknownTransverseLeakageWithItsLocation) {
     FixtureGroup& settings = problem().groups["settings"];
     settings.attributes["document"] = std::string{"settings"};
-    settings.attributes["format_version"] = std::int64_t{2};
+    settings.attributes["format_version"] = std::int64_t{3};
     settings.datasets["transverse_leakage"] = string_scalar("magic");
 
     const auto diagnostics = rejected();
@@ -317,7 +326,7 @@ TEST_F(ProblemTest, RejectsAnUnknownTransverseLeakageWithItsLocation) {
 TEST_F(ProblemTest, RejectsAnUnknownWielandtShiftRuleWithItsLocation) {
     FixtureGroup& settings = problem().groups["settings"];
     settings.attributes["document"] = std::string{"settings"};
-    settings.attributes["format_version"] = std::int64_t{2};
+    settings.attributes["format_version"] = std::int64_t{3};
     settings.datasets["wielandt_shift_rule"] = string_scalar("magic");
 
     const auto diagnostics = rejected();
@@ -325,6 +334,186 @@ TEST_F(ProblemTest, RejectsAnUnknownWielandtShiftRuleWithItsLocation) {
     EXPECT_EQ(diagnostics[0].location, "/settings/wielandt_shift_rule");
     EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/wielandt_shift_rule",
                                "unknown wielandt_shift_rule 'magic'"));
+}
+
+// ----- Check 15: poison data of the composition sets (§8, §10 item 15)
+// ----------------------------
+
+// The valid problem on the version 2 library, whose composition sets hold the poison quantities.
+class PoisonDataTest : public ProblemTest {
+protected:
+    void SetUp() override { library() = nts::test::make_valid_v2_fixture(); }
+
+    void set_poison(std::string_view option) {
+        set_option("xenon_samarium", nts::test::string_scalar(std::string(option)));
+    }
+
+    void set_densities() {
+        operating_state().datasets["xenon_density"] = float64_scalar(1.0e15, "cm^-3");
+        operating_state().datasets["samarium_density"] = float64_scalar(2.0e14, "cm^-3");
+    }
+};
+
+TEST_F(PoisonDataTest, AcceptsEquilibriumWithEveryPoisonQuantity) {
+    set_poison("equilibrium");
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::equilibrium);
+}
+
+TEST_F(PoisonDataTest, AcceptsInputWithItsDensitiesAndEveryPoisonQuantity) {
+    set_poison("input");
+    set_densities();
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.xenon_samarium, nts::PoisonOption::input);
+}
+
+TEST_F(PoisonDataTest, DoesNotCheckPoisonQuantitiesWithoutAPoisonOption) {
+    library().sets.front().quantities.erase("sigma_a_Xe135");
+    accepted();
+}
+
+TEST_F(PoisonDataTest, ReportsEachMissingEquilibriumQuantityOfTheSet) {
+    library().sets.front().quantities.erase("sigma_a_Xe135");
+    library().sets.front().quantities.erase("Sigma_f2");
+    set_poison("equilibrium");
+    const auto diagnostics = rejected();
+    EXPECT_EQ(diagnostics.size(), 2U) << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'test_set' lacks sigma_a_Xe135, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'test_set' lacks Sigma_f2, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
+}
+
+TEST_F(PoisonDataTest, InputNeedsOnlyTheXenonAndSamariumQuantities) {
+    library().sets.front().quantities.erase("Sigma_f1");
+    library().sets.front().quantities.erase("fission_yield");
+    set_poison("input");
+    set_densities();
+    accepted();
+}
+
+TEST_F(PoisonDataTest, ReportsAMissingSamariumQuantityOfTheInputOption) {
+    library().sets.front().quantities.erase("sigma_a_Sm149");
+    set_poison("input");
+    set_densities();
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'test_set' lacks sigma_a_Sm149, needed with xenon_samarium input");
+}
+
+// One quantity that the option needs and test_set lacks: with equilibrium all five of §8, with
+// input the xenon and samarium ones.
+struct MissingQuantityCase {
+    std::string_view option;
+    std::string_view quantity;
+};
+
+class MissingPoisonQuantityTest : public PoisonDataTest,
+                                  public testing::WithParamInterface<MissingQuantityCase> {};
+
+// Each quantity the option needs is reported once, for the one set the input compositions bind.
+TEST_P(MissingPoisonQuantityTest, ReportsEachMissingQuantityOfEachOption) {
+    const MissingQuantityCase param = GetParam();
+    library().sets.front().quantities.erase(std::string(param.quantity));
+    set_poison(param.option);
+    if (param.option == "input") {
+        set_densities();
+    }
+    expect_one(rejected(), "/settings/xenon_samarium",
+               std::format("composition set 'test_set' lacks {}, needed with xenon_samarium {}",
+                           param.quantity, param.option));
+}
+
+constexpr std::array missing_quantity_cases{
+    MissingQuantityCase{.option = "equilibrium", .quantity = "sigma_a_Xe135"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "sigma_a_Sm149"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "Sigma_f1"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "Sigma_f2"},
+    MissingQuantityCase{.option = "equilibrium", .quantity = "fission_yield"},
+    MissingQuantityCase{.option = "input", .quantity = "sigma_a_Xe135"},
+    MissingQuantityCase{.option = "input", .quantity = "sigma_a_Sm149"},
+};
+
+INSTANTIATE_TEST_SUITE_P(PoisonQuantities, MissingPoisonQuantityTest,
+                         testing::ValuesIn(missing_quantity_cases),
+                         [](const testing::TestParamInfo<MissingQuantityCase>& case_info) {
+                             return std::format("{}_{}", case_info.param.option,
+                                                case_info.param.quantity);
+                         });
+
+// Both input compositions bind test_set, which lacks fission_yield: the set is reported once.
+TEST_F(PoisonDataTest, ReportsASetOnceWhenTwoCompositionsBindIt) {
+    library().sets.front().quantities.erase("fission_yield");
+    set_poison("equilibrium");
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'test_set' lacks fission_yield, needed with xenon_samarium "
+               "equilibrium");
+}
+
+// A set bound only as a rodded composition (§6a). Input composition 2 is ("rod_set", "fuel"), a
+// copy of test_set without `missing`, that no node is made of: the rod bank rods the fuel
+// (composition 0) into it, in a zone of `zone_length` cm.
+class RoddedPoisonDataTest : public PoisonDataTest {
+protected:
+    void bind_rodded_set(std::string_view missing, double zone_length = 30.0) {
+        FixtureSet rod = library().sets.front();
+        rod.name = "rod_set";
+        rod.quantities.erase(std::string(missing));
+        library().sets.push_back(std::move(rod));
+        FixtureGroup& compositions = reactor().groups["compositions"];
+        compositions.datasets["library_set"] = string_array({"test_set", "test_set", "rod_set"});
+        compositions.datasets["library_composition"] = string_array({"fuel", "reflector", "fuel"});
+        add_rod_bank({2.0, -1.0, -1.0}, zone_length);
+    }
+
+    // One rod bank at assembly position (1, 0) with one zone, its rodded composition row `row`
+    // (§6a), standing at 10 steps.
+    void add_rod_bank(std::vector<double> row, double zone_length) {
+        FixtureGroup bank;
+        bank.datasets["name"] = string_scalar("AIC");
+        FixtureDataset positions;
+        positions.type = FixtureType::int64;
+        positions.shape = {1, 2};
+        positions.numbers = {1.0, 0.0};
+        bank.datasets["assembly_positions"] = std::move(positions);
+        bank.datasets["step_length"] = float64_scalar(1.5, "cm");
+        bank.datasets["tip_elevation_at_step_zero"] = float64_scalar(20.0, "cm");
+        bank.datasets["maximum_step"] = float64_scalar(200.0, "1");
+        bank.datasets["zone_length"] = float64_array({zone_length}, {1}, "cm");
+        FixtureDataset rodded;
+        rodded.type = FixtureType::int64;
+        rodded.shape = {std::size_t{1}, row.size()};
+        rodded.numbers = std::move(row);
+        bank.datasets["rodded_composition"] = std::move(rodded);
+        reactor().groups["rod_banks"].groups["0"] = std::move(bank);
+        control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+    }
+};
+
+TEST_F(RoddedPoisonDataTest, ReportsASetBoundOnlyThroughARoddedComposition) {
+    bind_rodded_set("sigma_a_Sm149");
+    set_poison("equilibrium");
+    expect_one(rejected(), "/settings/xenon_samarium",
+               "composition set 'rod_set' lacks sigma_a_Sm149, needed with xenon_samarium "
+               "equilibrium");
+}
+
+// Item 15 applies whatever the rod banks are: a bank with a non-positive zone is rejected, and the
+// rodded set is still checked.
+TEST_F(RoddedPoisonDataTest, ReportsARoddedSetWhateverTheRodBanksAre) {
+    bind_rodded_set("sigma_a_Xe135", 0.0);
+    set_poison("equilibrium");
+    const auto diagnostics = rejected();
+    EXPECT_TRUE(has_entry_diagnostic(diagnostics, "/reactor/rod_banks/0/zone_length",
+                                     "rod bank 0 zone 0", "0 cm is not finite and positive"))
+        << all_text(diagnostics);
+    EXPECT_TRUE(has_diagnostic(diagnostics, "/settings/xenon_samarium",
+                               "composition set 'rod_set' lacks sigma_a_Xe135, needed with "
+                               "xenon_samarium equilibrium"))
+        << all_text(diagnostics);
 }
 
 } // namespace

@@ -18,20 +18,21 @@
 namespace nts {
 
 // TM Eqs. (5.23)–(5.24): the net current (+u) at the interface between the + face of `left` and the
-// − face of `right`, with discontinuity factors f_l+ and f_r− per group. nullopt when the 4×4
-// system is singular or the result is not finite.
+// − face of `right`, with factor matrices F_l+ and F_r− (diag(f_1, f_2) for plain discontinuity
+// factors). nullopt when the 4×4 system is singular or the result is not finite. Precondition: a
+// positive diagonal and F_12 = 0.
 [[nodiscard]] std::optional<Eigen::Vector2d> interface_current(const NodeResponse& left,
                                                                const NodeResponse& right,
-                                                               const Eigen::Vector2d& left_factor,
-                                                               const Eigen::Vector2d& right_factor);
+                                                               const Eigen::Matrix2d& left_factor,
+                                                               const Eigen::Matrix2d& right_factor);
 
 // TM Eq. (5.25): the net current (+u) at face `side` of a node without neighbour there, with the
-// albedo α_g per group (1e30 for zero flux) and the node's factor f_g on that face. nullopt when
+// albedo α_g per group (1e30 for zero flux) and the node's factor matrix on that face. nullopt when
 // singular or not finite.
 [[nodiscard]] std::optional<Eigen::Vector2d> boundary_current(const NodeResponse& response,
                                                               FaceSide side,
                                                               const std::array<double, 2>& albedo,
-                                                              const Eigen::Vector2d& factor);
+                                                              const Eigen::Matrix2d& factor);
 
 // TM Eq. (4.3): the interior coupling correction D̂ from the nodal current J of TM Eq. (4.1), the
 // CMFD diffusion coefficient D̃ and the average fluxes on both sides of the face.

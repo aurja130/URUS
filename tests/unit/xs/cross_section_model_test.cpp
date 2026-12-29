@@ -8,12 +8,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unistd.h>
@@ -41,6 +44,7 @@ using nts::test::FixtureLibrary;
 using nts::test::FixtureSet;
 using nts::test::make_valid_fixture;
 using nts::test::make_valid_fixture_on_axes;
+using nts::test::make_valid_v2_fixture;
 
 // The default fixture's grid: fuel_temperature {600, 900} K, boron {0, 1000} ppm, and the
 // state index is 2 * (temperature index) + (boron index).
@@ -92,11 +96,32 @@ InterpolatedComposition interpolate(const NodalLibrary& library, std::size_t com
     return nts::interpolate_composition(library.composition_sets.at(0), composition, state);
 }
 
+// The components of a quantity's table, from contract §3.3: 8 delayed groups, 12 discontinuity
+// factors (6 faces x 2 groups), 2 energy groups for the poison absorptions, 3 fission yields,
+// and 1 for the others.
+std::size_t components_of(Quantity quantity) {
+    switch (quantity) {
+    case Quantity::beta:
+    case Quantity::lambda:
+        return 8;
+    case Quantity::discontinuity_factor:
+        return 12;
+    case Quantity::sigma_a_Xe135:
+    case Quantity::sigma_a_Sm149:
+    case Quantity::albedo:
+        return 2;
+    case Quantity::fission_yield:
+        return 3;
+    default:
+        return 1;
+    }
+}
+
 // The table value as read back: layout ((composition * states + state) * components + c).
 double table_value(const CompositionSet& set, Quantity quantity, std::size_t composition,
                    std::size_t state, std::size_t component = 0) {
-    const std::size_t components = nts::quantity_spec(quantity).components;
-    const std::size_t index = (((composition * set.state_count) + state) * components) + component;
+    const std::size_t index =
+        (((composition * set.state_count) + state) * components_of(quantity)) + component;
     return set.find(quantity)->value.at(index);
 }
 
@@ -146,6 +171,7 @@ void expect_same(const NodeCrossSections& a, const NodeCrossSections& b) {
     EXPECT_EQ(a.delayed_fraction, b.delayed_fraction);
     EXPECT_EQ(a.decay_constant_per_s, b.decay_constant_per_s);
     EXPECT_EQ(a.discontinuity_factor, b.discontinuity_factor);
+    EXPECT_EQ(a.thermal_factor_from_fast, b.thermal_factor_from_fast);
 }
 
 class CrossSectionModelTest : public testing::Test {
@@ -514,6 +540,46 @@ TEST_F(CrossSectionModelTest, DiscontinuityFactorsReproduceAtGridPointByFaceAndG
     }
 }
 
+// The factor matrix (TM Eq. (5.29)): its diagonal becomes the factors, [thermal][fast] the
+// coupling, each interpolated element by element at the state and on its own face.
+TEST_F(CrossSectionModelTest, FactorMatrixIsInterpolatedByFaceAndElement) {
+    FixtureLibrary fixture = make_valid_fixture();
+    fixture.format_version = 2;
+    FixtureSet& fixture_set = fixture.sets.front();
+    nts::test::FixtureQuantity matrix = fixture_set.quantities.at("discontinuity_factor");
+    fixture_set.quantities.erase("discontinuity_factor");
+    const std::size_t entries = matrix.value.size() / matrix.components;
+    matrix.components = 24;
+    matrix.shape.push_back(2);
+    matrix.value.clear();
+    for (std::size_t entry = 0; entry < entries; ++entry) {
+        const double scale = 1.0 + (0.01 * static_cast<double>(entry));
+        for (std::size_t face = 0; face < nts::face_count; ++face) {
+            const double shift = 0.1 * static_cast<double>(face);
+            matrix.value.insert(
+                matrix.value.end(),
+                {(0.9 + shift) * scale, 0.0, (-0.3 + shift) * scale, (0.5 + shift) * scale});
+        }
+    }
+    matrix.std_dev.assign(matrix.value.size(), 0.0);
+    fixture_set.quantities.emplace("discontinuity_matrix", std::move(matrix));
+    const NodalLibrary library = read_library(fixture);
+    const NodeCrossSections xs =
+        interpolate(library, fuel_composition, make_state(800.0, 700.0)).cross_sections;
+    // Entry s of the fuel (composition 0) has the scale 1 + s/100; states run boron fastest.
+    std::array<double, 4> scales{};
+    for (std::size_t corner = 0; corner < scales.size(); ++corner) {
+        scales[corner] = 1.0 + (0.01 * static_cast<double>(grid_state(corner / 2, corner % 2)));
+    }
+    const double scale = bilinear(scales, fuel_fraction(800.0), boron_fraction(700.0));
+    for (std::size_t face = 0; face < nts::face_count; ++face) {
+        const double shift = 0.1 * static_cast<double>(face);
+        EXPECT_NEAR(xs.discontinuity_factor[2 * face], (0.9 + shift) * scale, 1.0e-14);
+        EXPECT_NEAR(xs.discontinuity_factor[(2 * face) + 1], (0.5 + shift) * scale, 1.0e-14);
+        EXPECT_NEAR(xs.thermal_factor_from_fast[face], (-0.3 + shift) * scale, 1.0e-14);
+    }
+}
+
 // ----- Fission cross section ----------------------------------------------------------------
 
 TEST_F(CrossSectionModelTest, FissionIsInterpolatedWhenBothGroupsArePresent) {
@@ -575,13 +641,121 @@ TEST_F(CrossSectionFieldTest, NodesTakeTheCompositionOfTheirPosition) {
                 relative_tolerance * reflector_expected);
 }
 
+// The albedo of the condition `library` (TM §4.2) at 700 K and 500 ppm. The condition is on y_plus,
+// which the nodes with j = 1 touch: positions 3-5 (nodes 2-4) and 9-11 (nodes 7-9), node 9 the
+// reflector.
+class LibraryAlbedoFieldTest : public CrossSectionFieldTest {
+protected:
+    nts::Problem load_with_library_face() {
+        library() = make_valid_v2_fixture();
+        nts::test::FixtureGroup& face = reactor().groups["boundary_conditions"].groups["y_plus"];
+        face.attributes["kind"] = std::string{"library"};
+        face.datasets.erase("albedo");
+        return accepted();
+    }
+
+    // A bank fully inserted at (2, 1) that turns the reflector into input composition `rodded`.
+    static void insert_rod(nts::Problem& problem, std::int64_t rodded) {
+        std::vector<std::int64_t> row(problem.compositions.size(), -1);
+        row.at(reflector_composition) = rodded;
+        problem.input.rod_banks = {nts::RodBank{.name = "R",
+                                                .assembly_positions = {{2, 1}},
+                                                .step_length_cm = 1.0,
+                                                .tip_elevation_at_step_zero_cm = 0.0,
+                                                .maximum_step = 50.0,
+                                                .zone_length_cm = {50.0},
+                                                .rodded_composition = {row},
+                                                .flux_weighting_factor = {{1.0, 1.0}}}};
+        problem.input.control_signals.rod_bank_position = {0.0};
+    }
+
+    static void expect_albedo(const nts::Problem& problem, const NodeCrossSections& node,
+                              std::size_t composition, double t_doppler, double t_boron) {
+        const auto albedo = node.library_albedo.value_or(no_fission);
+        ASSERT_TRUE(node.library_albedo.has_value());
+        const CompositionSet& set = problem.library.composition_sets.at(0);
+        for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+            const double expected =
+                bilinear(grid_corners(set, Quantity::albedo, composition, g), t_doppler, t_boron);
+            EXPECT_NEAR(albedo.at(g), expected, relative_tolerance * expected);
+        }
+    }
+};
+
+TEST_F(LibraryAlbedoFieldTest, OnlyNodesOnALibraryFaceCarryTheirAlbedo) {
+    const nts::Problem loaded = load_with_library_face();
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    ASSERT_EQ(field.nodes.size(), node_count);
+    for (std::size_t n = 0; n < node_count; ++n) {
+        SCOPED_TRACE(n);
+        if ((n >= 2 && n <= 4) || n >= 7) {
+            expect_albedo(loaded, field.nodes[n], n == 9 ? reflector_composition : fuel_composition,
+                          fuel_fraction(700.0), boron_fraction(500.0));
+        } else {
+            EXPECT_FALSE(field.nodes[n].library_albedo.has_value());
+        }
+    }
+}
+
+TEST_F(LibraryAlbedoFieldTest, EveryNodeTakesTheAlbedoAtItsOwnState) {
+    nts::Problem loaded = load_with_library_face();
+    std::vector<NodeState>& states = loaded.input.operating_state.node_states;
+    for (std::size_t n = 0; n < states.size(); ++n) {
+        states[n].doppler_temperature_k = 610.0 + (20.0 * static_cast<double>(n));
+        states[n].boron_ppm = 50.0 + (90.0 * static_cast<double>(n));
+    }
+    // The fuel's albedo is zero in the fixture; every outer node is made reflector.
+    std::ranges::fill(loaded.input.reactor.composition_map, 1);
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    for (const std::size_t n : {2U, 3U, 4U, 7U, 8U, 9U}) {
+        SCOPED_TRACE(n);
+        expect_albedo(loaded, field.nodes.at(n), reflector_composition,
+                      fuel_fraction(states[n].doppler_temperature_k),
+                      boron_fraction(states[n].boron_ppm));
+    }
+}
+
+TEST_F(LibraryAlbedoFieldTest, AStateOutsideAnAxisTakesTheAlbedoOfItsEnd) {
+    nts::Problem loaded = load_with_library_face();
+    for (NodeState& state : loaded.input.operating_state.node_states) {
+        state.boron_ppm = 2000.0; // above the axis [0, 1000] ppm
+    }
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    expect_albedo(loaded, field.nodes.at(9), reflector_composition, fuel_fraction(700.0), 1.0);
+}
+
+// The rod's fuel comes from a set with a longer boron axis: only the albedo's set clamps, and the
+// clamp is the node's.
+TEST_F(LibraryAlbedoFieldTest, AClampOfTheAlbedoAloneIsCounted) {
+    nts::Problem loaded = load_with_library_face();
+    CompositionSet longer = loaded.library.composition_sets.at(0);
+    longer.axes.back().points.back() = 3000.0;
+    loaded.library.composition_sets.push_back(std::move(longer));
+    loaded.compositions.push_back({.set = 1, .composition = fuel_composition});
+    insert_rod(loaded, 2);
+    loaded.input.operating_state.node_states.at(9).boron_ppm = 2000.0;
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    EXPECT_EQ(field.clamps.at(9), clamps_on(StateAxis::boron, ClampSide::above));
+    EXPECT_EQ(field.clamp_counts[static_cast<std::size_t>(StateAxis::boron)][1], 1U);
+}
+
+// A fully inserted rod turns the reflector node 9 into fuel; its albedo stays the reflector's.
+TEST_F(LibraryAlbedoFieldTest, ARodLeavesTheAlbedoOfTheNodeUnchanged) {
+    nts::Problem loaded = load_with_library_face();
+    insert_rod(loaded, 0);
+    const nts::CrossSectionField field = nts::evaluate_cross_sections(loaded);
+    const NodeCrossSections& node = field.nodes.at(9);
+    EXPECT_EQ(node.absorption_per_cm, field.nodes.at(8).absorption_per_cm); // now fuel
+    expect_albedo(loaded, node, reflector_composition, fuel_fraction(700.0), boron_fraction(500.0));
+}
+
 TEST_F(CrossSectionFieldTest, ClampsAreCountedPerNodeAndAxis) {
     // Doppler temperatures in [z][y][x] order, x fastest. Positions 0 and 6 are excluded.
     // Positions 1-3 (nodes 0-2) at 400 K are below the grid; positions 4-5 (nodes 3-4) at
     // 1200 K are above it; every other node is at 700 K.
     const std::vector<double> doppler{700.0, 400.0, 400.0, 400.0, 1200.0, 1200.0,
                                       700.0, 700.0, 700.0, 700.0, 700.0,  700.0};
-    initial_state().datasets["doppler_temperature"] =
+    operating_state().datasets["doppler_temperature"] =
         nts::test::float64_array(doppler, {2, 2, 3}, "K");
     allow_table_clamps(1); // the nodes below and above the grid are clamped, not rejected
     const nts::Problem loaded = accepted();
@@ -607,6 +781,83 @@ TEST_F(CrossSectionFieldTest, ClampsAreCountedPerNodeAndAxis) {
         EXPECT_EQ(field.clamp_counts[index][0], 0U);
         EXPECT_EQ(field.clamp_counts[index][1], 0U);
     }
+}
+
+// ----- Poison data (TM §10.1, §10.4) --------------------------------------------------------
+
+TEST_F(CrossSectionModelTest, PoisonDataIsAbsentWithoutEquilibriumOption) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const NodeState state = make_state(750.0, 500.0);
+    EXPECT_FALSE(nts::interpolate_composition(set, fuel_composition, state)
+                     .cross_sections.poison.has_value());
+    EXPECT_FALSE(nts::interpolate_composition(set, fuel_composition, state, nts::PoisonOption::none)
+                     .cross_sections.poison.has_value());
+}
+
+TEST_F(CrossSectionModelTest, PoisonsAtGridPointsReproduceTheTable) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const std::optional<nts::PoisonData> poison =
+        nts::interpolate_composition(set, fuel_composition, make_state(doppler_high, boron_high),
+                                     nts::PoisonOption::equilibrium)
+            .cross_sections.poison;
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+        const double xenon =
+            table_value(set, Quantity::sigma_a_Xe135, fuel_composition, grid_state(1, 1), g);
+        const double samarium =
+            table_value(set, Quantity::sigma_a_Sm149, fuel_composition, grid_state(1, 1), g);
+        EXPECT_NEAR(poison->xenon_absorption_cm2[g], xenon, relative_tolerance * std::abs(xenon));
+        EXPECT_NEAR(poison->samarium_absorption_cm2[g], samarium,
+                    relative_tolerance * std::abs(samarium));
+    }
+}
+
+TEST_F(CrossSectionModelTest, InteriorPoisonsAreBilinearWithFourCornerWeights) {
+    const NodalLibrary library = read_library(make_valid_v2_fixture());
+    const CompositionSet& set = library.composition_sets.at(0);
+    const double t_doppler = fuel_fraction(750.0);
+    const double t_boron = boron_fraction(500.0);
+    const std::optional<nts::PoisonData> poison =
+        nts::interpolate_composition(set, fuel_composition, make_state(750.0, 500.0),
+                                     nts::PoisonOption::equilibrium)
+            .cross_sections.poison;
+    if (!poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    for (std::size_t g = 0; g < nts::energy_group_count; ++g) {
+        const double xenon = bilinear(
+            grid_corners(set, Quantity::sigma_a_Xe135, fuel_composition, g), t_doppler, t_boron);
+        const double samarium = bilinear(
+            grid_corners(set, Quantity::sigma_a_Sm149, fuel_composition, g), t_doppler, t_boron);
+        EXPECT_NEAR(poison->xenon_absorption_cm2[g], xenon, relative_tolerance * std::abs(xenon));
+        EXPECT_NEAR(poison->samarium_absorption_cm2[g], samarium,
+                    relative_tolerance * std::abs(samarium));
+    }
+    if (!poison->fission_yield) {
+        FAIL() << "the interpolation gave no fission yields";
+    }
+    for (std::size_t c = 0; c < poison->fission_yield->size(); ++c) {
+        const double expected = bilinear(
+            grid_corners(set, Quantity::fission_yield, fuel_composition, c), t_doppler, t_boron);
+        EXPECT_NEAR((*poison->fission_yield)[c], expected, relative_tolerance * std::abs(expected));
+    }
+}
+
+TEST_F(CrossSectionModelTest, YieldsAreAbsentWhenTheSetLacksThem) {
+    FixtureLibrary fixture = make_valid_v2_fixture();
+    fixture.sets.front().quantities.erase("fission_yield");
+    const NodalLibrary library = read_library(fixture);
+    const InterpolatedComposition result =
+        nts::interpolate_composition(library.composition_sets.at(0), fuel_composition,
+                                     make_state(750.0, 500.0), nts::PoisonOption::equilibrium);
+    if (!result.cross_sections.poison) {
+        FAIL() << "the interpolation gave no poison data";
+    }
+    EXPECT_FALSE(result.cross_sections.poison->fission_yield.has_value());
 }
 
 } // namespace

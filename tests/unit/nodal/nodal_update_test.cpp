@@ -86,9 +86,13 @@ NodalUpdateRecord update(Line& line, const SolverOptions& options, double k_eff)
 }
 
 // Discontinuity factors of `face`, one per group.
-[[nodiscard]] Eigen::Vector2d factors_of(const NodeCrossSections& xs, Face face) {
+[[nodiscard]] Eigen::Matrix2d factors_of(const NodeCrossSections& xs, Face face) {
     const std::size_t base = static_cast<std::size_t>(face) * energy_group_count;
-    return {xs.discontinuity_factor[base], xs.discontinuity_factor[base + 1]};
+    Eigen::Matrix2d factor = Eigen::Matrix2d::Zero();
+    factor(0, 0) = xs.discontinuity_factor[base];
+    factor(1, 1) = xs.discontinuity_factor[base + 1];
+    factor(1, 0) = xs.thermal_factor_from_fast[static_cast<std::size_t>(face)];
+    return factor;
 }
 
 // The nodal response of node `node` along x of a line (TM §5) with the transverse leakage
@@ -144,6 +148,25 @@ TEST(NodalUpdate, ReflectiveBoxKeepsZeroCorrectionsUncounted) {
     EXPECT_EQ(record.skipped_face_updates, 0);
     EXPECT_EQ(record.dominance_loss_faces, 0);
     EXPECT_EQ(record.largest_change, 0.0);
+    for (const double d_hat : line.coupling.d_hat) {
+        EXPECT_EQ(d_hat, 0.0);
+    }
+}
+
+// A library albedo can become zero during a solve; the correction left from before then goes, or
+// the reflective face would leak through it (TM §4.2).
+TEST(NodalUpdate, AFaceWhoseAlbedoBecameZeroLosesItsCorrection) {
+    std::array<BoundaryCondition, face_count> faces{};
+    for (BoundaryCondition& face : faces) {
+        face = boundary(BoundaryKind::reflective);
+    }
+    Line line =
+        make_line(make_reactor({10.0}, {10.0}, {10.0}, faces), {example_fuel()}, {1.0, 0.5});
+    line.coupling.d_hat[face_slot(0, Face::x_plus, 0)] = 0.1;
+    line.coupling.d_hat[face_slot(0, Face::x_plus, 1)] = -0.2;
+    const NodalUpdateRecord record = update(line, nodal_options(1.0), 1.05);
+    EXPECT_EQ(record.largest_change, 0.2);
+    EXPECT_EQ(record.skipped_face_updates, 0);
     for (const double d_hat : line.coupling.d_hat) {
         EXPECT_EQ(d_hat, 0.0);
     }
@@ -269,6 +292,33 @@ TEST(NodalUpdate, DominanceLossCountsFaceGroupPairs) {
     }
     EXPECT_EQ(record.dominance_loss_faces, want_loss);
     EXPECT_DOUBLE_EQ(record.largest_change, want_largest);
+}
+
+// TM §18.4: the largest coupling-correction ratio is the maximum of |D̂_g| / D̃_g over the
+// face-group pairs of the dominance count, after the update; pairs with D̃_g = 0 are left out.
+TEST(NodalUpdate, LargestCouplingCorrectionRatioIsTheMaxOverDominanceFaces) {
+    Line line = two_node_line({1.0, 0.4, 0.6, 0.2});
+    const NodalUpdateRecord record = update(line, nodal_options(1.0), 1.05);
+
+    double want_largest_ratio = 0.0;
+    for (std::size_t node = 0; node < line.reactor.node_count(); ++node) {
+        for (std::size_t face = 0; face < face_count; ++face) {
+            const bool plus = (face % 2) == 1;
+            if (line.coupling.faces[node][face].neighbour >= 0 && !plus) {
+                continue; // interior face, counted from its plus side
+            }
+            for (std::size_t group = 0; group < energy_group_count; ++group) {
+                const std::size_t slot = face_slot(node, static_cast<Face>(face), group);
+                if (line.coupling.d_tilde[slot] > 0.0) {
+                    want_largest_ratio =
+                        std::max(want_largest_ratio,
+                                 std::abs(line.coupling.d_hat[slot]) / line.coupling.d_tilde[slot]);
+                }
+            }
+        }
+    }
+    ASSERT_GT(want_largest_ratio, 0.0);
+    EXPECT_EQ(record.largest_coupling_correction_ratio, want_largest_ratio);
 }
 
 // The nodal responses depend on the node width along the direction only: a line along y or z

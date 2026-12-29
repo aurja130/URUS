@@ -82,9 +82,13 @@ struct Candidates {
     return (static_cast<std::size_t>(face) * energy_group_count) + group;
 }
 
-[[nodiscard]] Eigen::Vector2d factor_of(const NodeCrossSections& xs, Face face) {
-    return {xs.discontinuity_factor[factor_index(face, 0)],
-            xs.discontinuity_factor[factor_index(face, 1)]};
+// The factor matrix of face `face` (TM Eq. (5.29)).
+[[nodiscard]] Eigen::Matrix2d factor_of(const NodeCrossSections& xs, Face face) {
+    Eigen::Matrix2d factor = Eigen::Matrix2d::Zero();
+    factor(0, 0) = xs.discontinuity_factor[factor_index(face, 0)];
+    factor(1, 1) = xs.discontinuity_factor[factor_index(face, 1)];
+    factor(1, 0) = xs.thermal_factor_from_fast[static_cast<std::size_t>(face)];
+    return factor;
 }
 
 // Node-averaged flux φ̄ of node `node` (cm^-2 s^-1), one entry per group.
@@ -162,14 +166,23 @@ struct Candidates {
     return shapes;
 }
 
-// Step 4.2: the nodal response of node `node` along every direction, with the transverse leakage
-// `transverse` (ℓ̄) and the ρ1, ρ2 of `shapes`.
-[[nodiscard]] AxisResponses
-responses_of_node(const ReactorDescription& reactor, std::size_t node, const NodeCrossSections& xs,
-                  const SolverOptions& options, double k_eff, const Eigen::Vector2d& average_flux,
-                  const AxisTransverse& transverse, const AxisShapes& shapes) {
-    const NodeKernel kernel =
+// The kernel of node `node` for this update: TM Eq. (5.27), with the node's history of the solve
+// when `history` is not empty.
+[[nodiscard]] NodeKernel kernel_of_node(const SolverOptions& options, const NodeCrossSections& xs,
+                                        double k_eff, std::span<NodeKernelHistory> history,
+                                        std::size_t node) {
+    const NodeKernel selected =
         select_kernel(options.kernel, xs, k_eff, options.kernel_switch_threshold);
+    return history.empty() ? selected : settle_kernel(selected, history[node]);
+}
+
+// Step 4.2: the nodal response of node `node` along every direction by `kernel`, with the
+// transverse leakage `transverse` (ℓ̄) and the ρ1, ρ2 of `shapes`.
+[[nodiscard]] AxisResponses responses_of_node(const ReactorDescription& reactor, std::size_t node,
+                                              const NodeCrossSections& xs, NodeKernel kernel,
+                                              double k_eff, const Eigen::Vector2d& average_flux,
+                                              const AxisTransverse& transverse,
+                                              const AxisShapes& shapes) {
     AxisResponses responses;
     for (std::size_t axis = 0; axis < axis_count; ++axis) {
         NodeProblem problem;
@@ -235,8 +248,17 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
                              Candidates& candidates, std::int64_t& skipped) {
     const NodeFace& node_face = coupling.faces[node][static_cast<std::size_t>(face)];
     constexpr auto both_groups = static_cast<std::int64_t>(energy_group_count);
-    // Zero albedo in both groups is reflective: no solve, D̂ unchanged and not counted.
+    // Zero albedo in both groups is reflective: no solve, not counted, and D̂ goes to 0 (TM §4.2),
+    // relaxed as every update. D̂ is zero there already unless the face takes the library's albedo
+    // and that has just become zero.
     if (node_face.albedo[0] == 0.0 && node_face.albedo[1] == 0.0) {
+        for (std::size_t group = 0; group < energy_group_count; ++group) {
+            const std::size_t slot = face_slot(node, face, group);
+            if (coupling.d_hat[slot] != 0.0) {
+                candidates.value[slot] = 0.0;
+                candidates.set[slot] = 1;
+            }
+        }
         return;
     }
     const auto face_index = static_cast<std::size_t>(face);
@@ -339,14 +361,22 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
         [](double a, double b) { return std::max(a, b); });
 }
 
-// |D̂_g| > D̃_g per face-group pair after the update. An interior face is visited from its plus
-// side only and counts once per group; a boundary face counts once per group from its own side.
-[[nodiscard]] std::int64_t count_dominance_loss(const CmfdCoupling& coupling,
-                                                const Parallelism& parallelism) {
+// The dominance summary after an update (TM §18.4): the face-group pairs with |D̂_g| > D̃_g
+// (loss_faces) and the largest |D̂_g| / D̃_g over the pairs with D̃_g > 0 (largest_ratio). An
+// interior face is visited from its plus side only and counts once per group; a boundary face
+// counts once per group from its own side. A pair with D̃_g = 0 has no ratio and is not counted
+// in largest_ratio.
+struct DominanceSummary {
+    std::int64_t loss_faces = 0;
+    double largest_ratio = 0.0;
+};
+
+[[nodiscard]] DominanceSummary summarize_dominance(const CmfdCoupling& coupling,
+                                                   const Parallelism& parallelism) {
     return reduce_blocks(
-        parallelism, coupling.node_count, node_block_size, std::int64_t{0},
+        parallelism, coupling.node_count, node_block_size, DominanceSummary{},
         [&coupling](BlockRange range) {
-            std::int64_t count = 0;
+            DominanceSummary summary;
             for (std::size_t node = range.begin; node < range.end; ++node) {
                 for (std::size_t face_index = 0; face_index < face_count; ++face_index) {
                     const bool plus = (face_index % faces_per_axis) == 1;
@@ -356,15 +386,24 @@ void add_boundary_candidates(std::span<const NodeCrossSections> cross_sections,
                     for (std::size_t group = 0; group < energy_group_count; ++group) {
                         const std::size_t slot =
                             face_slot(node, static_cast<Face>(face_index), group);
-                        if (std::abs(coupling.d_hat[slot]) > coupling.d_tilde[slot]) {
-                            ++count;
+                        const double d_hat_abs = std::abs(coupling.d_hat[slot]);
+                        const double d_tilde = coupling.d_tilde[slot];
+                        if (d_hat_abs > d_tilde) {
+                            ++summary.loss_faces;
+                        }
+                        if (d_tilde > 0.0) {
+                            summary.largest_ratio =
+                                std::max(summary.largest_ratio, d_hat_abs / d_tilde);
                         }
                     }
                 }
             }
-            return count;
+            return summary;
         },
-        [](std::int64_t a, std::int64_t b) { return a + b; });
+        [](DominanceSummary a, const DominanceSummary& b) {
+            return DominanceSummary{.loss_faces = a.loss_faces + b.loss_faces,
+                                    .largest_ratio = std::max(a.largest_ratio, b.largest_ratio)};
+        });
 }
 
 } // namespace
@@ -396,12 +435,11 @@ TransverseShape transverse_shape(const Eigen::Vector2d& self_average, const Neig
     return shape;
 }
 
-NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
-                                              std::span<const NodeCrossSections> cross_sections,
-                                              const SolverOptions& options,
-                                              std::span<const double> flux, double k_eff,
-                                              CmfdCoupling& coupling,
-                                              const Parallelism& parallelism) {
+NodalUpdateRecord update_coupling_corrections(
+    const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
+    const SolverOptions& options, std::span<const double> flux, double k_eff,
+    CmfdCoupling& coupling, const Parallelism& parallelism, std::span<const double> added_leakage,
+    std::span<NodeKernelHistory> kernel_history) {
     const std::size_t node_count = reactor.node_count();
     NTS_ASSERT(options.kernel != KernelChoice::finite_difference,
                "the nodal update requires a nodal kernel");
@@ -410,6 +448,10 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     NTS_ASSERT(coupling.node_count == node_count && coupling.faces.size() == node_count,
                "the coupling must be made for this reactor");
     NTS_ASSERT(flux.size() == node_count * energy_group_count, "flux size mismatch");
+    NTS_ASSERT(added_leakage.empty() || added_leakage.size() == flux.size(),
+               "added leakage size mismatch");
+    NTS_ASSERT(kernel_history.empty() || kernel_history.size() == node_count,
+               "one kernel history per node");
     for (const NodeCrossSections& xs : cross_sections) {
         for (const double factor : xs.discontinuity_factor) {
             NTS_ASSERT(std::isfinite(factor) && factor > 0.0,
@@ -423,13 +465,20 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
             transverse[node] = transverse_of(leakage_of_node(reactor, coupling, flux, node));
+            if (!added_leakage.empty()) {
+                for (Eigen::Vector2d& leakage : transverse[node]) {
+                    leakage += average_flux_of(added_leakage, node);
+                }
+            }
         }
     });
     std::vector<AxisResponses> responses(node_count);
     for_each_range(parallelism, node_count, node_block_size, [&](BlockRange range) {
         for (std::size_t node = range.begin; node < range.end; ++node) {
+            const NodeKernel kernel =
+                kernel_of_node(options, cross_sections[node], k_eff, kernel_history, node);
             responses[node] = responses_of_node(
-                reactor, node, cross_sections[node], options, k_eff, average_flux_of(flux, node),
+                reactor, node, cross_sections[node], kernel, k_eff, average_flux_of(flux, node),
                 transverse[node], shapes_of(reactor, coupling, options, transverse, node));
         }
     });
@@ -442,7 +491,9 @@ NodalUpdateRecord update_coupling_corrections(const ReactorDescription& reactor,
     record.skipped_face_updates = candidates.skipped;
     record.largest_change =
         apply_candidates(candidates, options.coupling_relaxation, coupling, parallelism);
-    record.dominance_loss_faces = count_dominance_loss(coupling, parallelism);
+    const DominanceSummary dominance = summarize_dominance(coupling, parallelism);
+    record.dominance_loss_faces = dominance.loss_faces;
+    record.largest_coupling_correction_ratio = dominance.largest_ratio;
     return record;
 }
 
