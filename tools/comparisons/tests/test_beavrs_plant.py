@@ -44,6 +44,13 @@ def test_worths_are_taken_at_the_boron_between_the_critical_ones(tmp_path: Path)
         campaign.states[f"worth-fixed-{n}"] = _state(
             f"worth-fixed-{n}", 1.0 / (1.0 + 500.0 * n / plant.PCM)
         )
+    first = plant.worth_cases()
+    assert len(first) == 16
+    for n in range(8):
+        search, fixed = first[f"worth-boron-{n}"], first[f"worth-fixed-{n}"]
+        assert search.bank_steps == fixed.bank_steps == dict.fromkeys(plant.SEQUENCE[:n], 0.0)
+        assert search.critical_boron
+        assert (fixed.critical_boron, fixed.boron_ppm) == (False, 975.0)
     steps = plant.worth_step_cases(campaign)
     assert len(steps) == 14
     for n, bank in enumerate(plant.SEQUENCE):
@@ -231,14 +238,19 @@ def test_only_the_named_problem_of_a_reference_is_accepted(tmp_path: Path) -> No
     row = plant.reference_rows(campaign, path, [problem])[4]
     assert plant.verdict(row, campaign.states) == "pass"
     assert row.note == f"accepted: {problem}"
-    other = plant.reference_rows(campaign, path, ["octant symmetry p 0.002"])[4]
-    assert plant.verdict(other, campaign.states).endswith(problem)
+    for other in ("octant symmetry p 0.002", "octant symmetry", f"{problem} "):
+        row = plant.reference_rows(campaign, path, [other])[4]
+        assert plant.verdict(row, campaign.states).endswith(problem)
     with h5py.File(str(path), "a") as file:
         file["cases/core-d-in"].attrs["problems"] = f"{problem}; seeds disagree"
     both = plant.reference_rows(campaign, path, [problem])[4]
     assert plant.verdict(both, campaign.states) == (
         "not judged: reference checks failed: seeds disagree"
     )
+    with h5py.File(str(path), "a") as file:
+        file.attrs["smoke"] = 1
+    smoke = plant.reference_rows(campaign, path, [problem, "seeds disagree"])[4]
+    assert plant.verdict(smoke, campaign.states) == "not judged: smoke runs, not data"
 
 
 def test_a_reference_of_smoke_runs_judges_nothing(tmp_path: Path) -> None:
