@@ -4,7 +4,8 @@
 
 // The steady primary loop against tools/references/primary_loop.py, which solves the equations of
 // TM §17 by nested roots around the ring (milestone 4 plan §5): the merged Zion loop with its upper
-// head, and two unequal loops; and four loops against the merged one.
+// head, and two unequal loops; four loops against the merged one; and
+// Zion's pump speed.
 
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/steady_loop.hpp"
@@ -330,6 +331,13 @@ TEST(PrimaryLoop, FourLoopsAreTheMergedOne) {
         }
     }
     EXPECT_EQ(next, four.connections.size());
+}
+
+// Zion at its own flow, inlet temperature and power, with the losses BEMUSE has in vessel and core.
+TEST(PrimaryLoop, ZionRunsNearItsRatedPumpSpeed) {
+    const ReferenceCase reference("zion_merged");
+    const SteadyLoop loop = solved(reference.network(), reference.core());
+    EXPECT_NEAR(loop.relative_speed, 1.0, 0.10); // plan §5: the spread of the two loss sources
 }
 
 } // namespace

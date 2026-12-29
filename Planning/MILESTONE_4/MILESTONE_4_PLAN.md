@@ -212,8 +212,8 @@ flow, pressure, enthalpy, temperature and boron per cell, secondary temperature,
 four Zion loops equal the merged one within 1e-9. BEAVRS at hot full power (3359.8 MW to the coolant, 17,083 kg/s) with four Zion loops: pump speed 0.9889 of the rated one, heat load 3376.2 MW, of it 16.4 MW from
 the pumps, secondary temperature 552.1 K, in 4 Newton steps with residuals of 1e-16 (mass), 4e-15 (energy) and 2e-10 (momentum). At hot zero power the pumps give 15.9 MW of the 40.9 MW removed.
 
-**The Zion check is not met**: at Zion's own flow and power, with BEMUSE's losses in the core, the pumps need 0.9408 of their rated speed, 5.9 % below, where the plan allows 5 %. The tolerance was set when the vessel's losses came from
-UFSAR (+4 % against the pump's head); with BEMUSE's smaller ones, decided afterwards (Proposal 8), 0.95 was already expected by hand (§8.4). At rated speed the loop would carry about 6 % more flow than UFSAR's. For the Captain to decide.
+**Zion check.** At Zion's own flow and power, with BEMUSE's losses in vessel and core, the pumps need 0.9408 of their rated speed. That missed the 5 % set before Proposal 8 was decided; the Captain widened it to 10 % (§5),
+knowing the result. With UFSAR's vessel loss in the same loop the reference gives 1.0002: the two sources span 0.941 to 1.000. At rated speed the loop would carry about 6 % more flow than UFSAR's.
 
 | Id | Rule | Finding | Correction and test | State |
 |---|---|---|---|---|
@@ -278,7 +278,7 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Pump curve | 4.2, 4.4 | Rated point; the two branches where they meet; tabled points | Exact at the points; no jump at the meeting point | Linear interpolation |
 | Steam generator | 4.2 | (17.7) by bisection, with a cell cut off at low load | 1e-10 relative; the heat removed equals the heat load to round-off | One monotone equation |
 | Four loops as one | 4.2, 4.3 | Four equal loops against one merged loop, steady and through a load change | 1e-9 relative | The same equations, four times |
-| Zion check | 4.2 | Zion's own flow, temperatures and power (§8.2) with a plain heated channel as its core | Pump speed within 5 % of the rated speed | The report's estimated losses are 4 % above the pump's rated head (§8.4) |
+| Zion check | 4.2 | Zion's own flow, temperatures and power (§8.2) with a plain heated channel as its core | Pump speed within 10 % of the rated speed. Changed 2026-12-29 by the Captain, after the result (0.941) was known; was 5 % | The two sources for the vessel's losses, 251 kPa (BEMUSE) and 359 kPa (UFSAR), differ by 108 of some 600 kPa in the whole loop, 9 % in speed; the 5 % came from UFSAR's losses alone (+4 % against the rated head, §8.4) |
 | Null transient | 4.3 | The steady plant after 1,000 steps, verification core and second core | 1e-9 relative in power, inlet temperature and flow | As milestone 3 plan §5 |
 | Transit through a pipe | 4.3 | A step of the inlet temperature: ρV/W | Mean delay 1e-3 relative; spread that of N mixed cells in series; order 1 ± 0.2 in cells | TM §17.9; small step, so that the density is nearly constant |
 | Mixing in a plenum | 4.3 | An exponential with ρV/W | Order 1 ± 0.1 in the step | Closed form |
@@ -465,3 +465,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | 4.1 started; its contract frozen (§3 4.1). Derived values added to §8.3 for the plant document, marked there; for the Captain's approval, none is used in a solution before 4.2. |
 | 2026-12-29 | Proposal 8 decided by the Captain: the losses in the vessel from BEMUSE, part by part, in place of one coefficient in the downcomer. §8.3 to §8.5 and the Zion plant changed. The pump's rated density (§8.3) approved by her. |
 | 2026-12-29 | Derived values of §8.3 approved by the Captain. 4.2 started; its contract frozen (§3 4.2) with the theory manual's §17.1, §17.4 and §17.8. |
+| 2026-12-29 | §5, Zion check: 10 % in place of 5 %, decided by the Captain after the result was known (§3 4.2). |

@@ -177,9 +177,9 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Primary loop checks
 **Concepts:** `PrimaryLoop`, `LoopClosure`, `SteamGenerator`, `Pump`
-**Comments:** 2026-11-16, orchestrator: the checks of TM §17.9. Not run. 2026-12-29, orchestrator: the steady part built and run (4.2). Merged Zion loop and two unequal loops against the reference, and four loops against one: met in every temperature, density, pressure and flow, solver at 1e-12. Zion's pump speed at its own flow and power is 0.941 of the rated one, outside the 5 % of the plan: with the vessel losses from BEMUSE, chosen after the 5 % was set, the loop loses less than the pump gives. **Not met**; for the Captain. Engine and reference have the same author.
+**Comments:** 2026-11-16, orchestrator: the checks of TM §17.9. Not run. 2026-12-29, orchestrator: the steady part built and run (4.2). Merged Zion loop and two unequal loops against the reference, and four loops against one: met in every temperature, density, pressure and flow, solver at 1e-12. Zion's pump speed at its own flow and power is 0.941 of the rated one with BEMUSE's vessel losses and 1.000 with UFSAR's. The tolerance was 5 % and missed; the Captain widened it to 10 % the same day, knowing the result, since the two sources differ by about that much. Engine and reference have the same author.
 **Reference:** Steady: `tools/references/primary_loop.py`, the equations of TM §17 by marching and nested roots, its own balances closed to 1e-11. Zion's rated pump speed. In time: loop energy, mass and boron balances; transport delays against pipe volume over flow.
-**Tolerance:** Steady 1e-9 relative; pump speed 5 %. Balances to round-off; delays exact on the transport mesh.
+**Tolerance:** Steady 1e-9 relative; pump speed within 10 % of the rated one. Balances to round-off; delays exact on the transport mesh.
 
 ## Coupled steady state
 **Concepts:** `SteadyCoupledSolve`, `FieldExchange`, `ConvergenceTest`, `BalanceChecks`
