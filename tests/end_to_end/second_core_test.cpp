@@ -692,18 +692,17 @@ pi.write_problem_input(updated, target)
     }
 }
 
-// Milestone 4 plan §3 4.1: a plant is read and checked, and the run says that it is not solved yet;
-// every result is that of the run without it, bit for bit.
-TEST_F(SecondCoreEndToEnd, APlantIsCheckedAndLeavesTheResultAsItIs) {
+// Milestone 4 plan §3 4.2: the loop is solved around the converged core (output contract §5d), and
+// every result of the core is that of the run without it, bit for bit.
+TEST_F(SecondCoreEndToEnd, APlantIsSolvedAndLeavesTheCoreAsItIs) {
     const std::string options = "--kernel finite_difference";
     const RunResult without = solve("verification_core", "without", options);
     const RunResult with = solve("verification_core", "with", options + " --plant");
     ASSERT_EQ(without.status, status_ok) << without.err;
     ASSERT_EQ(with.status, status_ok) << with.err;
     EXPECT_FALSE(without.out.contains("plant"));
-    EXPECT_TRUE(with.out.contains(
-        "plant: 16 components and 17 connections checked; the loop is not solved"))
-        << with.out;
+    EXPECT_TRUE(with.out.contains("plant: 16 components and 17 connections\n")) << with.out;
+    EXPECT_TRUE(with.out.contains("primary loop: heat load = ")) << with.out;
 
     const H5::H5File a((root_ / "without.h5").string(), H5F_ACC_RDONLY);
     const H5::H5File b((root_ / "with.h5").string(), H5F_ACC_RDONLY);
@@ -719,6 +718,29 @@ TEST_F(SecondCoreEndToEnd, APlantIsCheckedAndLeavesTheResultAsItIs) {
     }
     EXPECT_FALSE(a.openGroup("run_record/provenance").nameExists("plant_file"));
     EXPECT_TRUE(b.openGroup("run_record/provenance").nameExists("plant_file"));
+
+    EXPECT_FALSE(a.nameExists("primary_loop"));
+    const H5::Group loop = b.openGroup("primary_loop");
+    const H5::Group components = loop.openGroup("components");
+    const double heat =
+        scalar_double(b.openGroup("thermal_hydraulics/energy_balance"), "coolant_heat");
+    EXPECT_NEAR(scalar_double(loop, "heat_load"), heat + scalar_double(loop, "pump_power"),
+                1e-7 * heat);
+    // The water that the loop gives back is what the operating state lets into the core.
+    const double inlet = scalar_double(b.openGroup("thermal_hydraulics"), "inlet_enthalpy");
+    EXPECT_NEAR(doubles(components.openGroup("bottom"), "enthalpy").front(), inlet, 1e-7 * inlet);
+    EXPECT_EQ(doubles(components.openGroup("boiler_a"), "temperature").size(), 10U);
+    EXPECT_EQ(doubles(components.openGroup("hot_b"), "boron").front(),
+              doubles(b.openGroup("fields"), "boron")[0]);
+    EXPECT_NEAR(scalar_double(components.openGroup("pump_a"), "speed"),
+                155.0 * scalar_double(loop, "relative_pump_speed"), 1e-9);
+    EXPECT_FALSE(components.nameExists("pressure"));
+    const std::vector<double> flow = doubles(loop.openGroup("connections"), "flow");
+    ASSERT_EQ(flow.size(), 17U);
+    const H5::Group convergence = b.openGroup("run_record/loop_convergence");
+    for (const char* residual : {"mass_residual", "energy_residual", "momentum_residual"}) {
+        EXPECT_LE(scalar_double(convergence, residual), scalar_double(convergence, "tolerance"));
+    }
 
     const RunResult transient = solve("verification_core", "transient",
                                       options + " --plant --transient 1 0.5 --transient-feedback");
@@ -766,8 +788,8 @@ pi.write_problem_input(
 )PY";
     }
     const std::vector<std::pair<std::string, std::string>> plants{
-        {"four", "plant: 40 components and 47 connections checked"},
-        {"merged", "plant: 16 components and 17 connections checked"}};
+        {"four", "plant: 40 components and 47 connections; the loop is not solved"},
+        {"merged", "plant: 16 components and 17 connections; the loop is not solved"}};
     for (const auto& [name, message] : plants) {
         const std::string python =
             std::format("PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
@@ -785,6 +807,63 @@ pi.write_problem_input(
         EXPECT_TRUE(run.err.empty()) << run.err;
         EXPECT_TRUE(run.out.contains(message)) << run.out;
     }
+}
+
+// A loop without a steady state ends the run as every failed sub-solve does, with its name and
+// without an output (output contract §2): here a ring of pipes that hangs on the loop at one place.
+TEST_F(SecondCoreEndToEnd, ALoopWithoutASteadyStateStopsTheRun) {
+    const std::string source =
+        write_case("verification_core", "source", "--kernel finite_difference --plant");
+    const fs::path script = root_ / "ring.py";
+    {
+        std::ofstream out(script);
+        out << R"PY(import dataclasses
+import sys
+from pathlib import Path
+
+from tools.inputs import plant as loop
+from tools.inputs import problem_input as pi
+
+problem = pi.read_problem_input(Path(sys.argv[1]))
+assert problem.plant is not None
+plant = problem.plant.plant
+pipe = loop.Pipe(
+    length_m=2.0,
+    flow_area_m2=0.1,
+    loss_coefficient=1.0,
+    inlet_elevation_m=4.5,
+    outlet_elevation_m=4.5,
+    cells=1,
+)
+tank = loop.Plenum(volume_m3=1.0, bottom_elevation_m=4.0, top_elevation_m=5.0)
+ring = {"neck": pipe, "near": tank, "far": tank, "over": pipe, "under": pipe}
+ways = loop.chain("=top", "neck", "=near")
+ways += loop.chain("=near", "over", "=far") + loop.chain("=far", "under", "=near")
+changed = loop.Plant(
+    components={**plant.components, **ring}, connections=(*plant.connections, *ways)
+)
+target = Path(sys.argv[2])
+target.parent.mkdir(parents=True, exist_ok=True)
+pi.write_problem_input(
+    dataclasses.replace(problem, plant=pi.PlantDocument(changed)), target
+)
+)PY";
+    }
+    const std::string python =
+        std::format("PYTHONPATH={} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
+                    shell_quote(NTS_PYTHON_EXECUTABLE), shell_quote(script.string()),
+                    shell_quote((root_ / source).string()),
+                    shell_quote((root_ / "ring" / problem_file).string()));
+    const RunResult written = run_shell(python, "write_ring");
+    ASSERT_EQ(written.status, status_ok) << written.err;
+    const RunResult run =
+        run_urus(std::format("{} -o ring.h5 --threads {}",
+                             shell_quote("ring/" + std::string(problem_file)), NTS_TEST_THREADS),
+                 "ring");
+    EXPECT_EQ(run.status, 5) << run.err;
+    expect_no_output(run, "ring.h5",
+                     "thermal-hydraulic failure: primary loop: the part of the "
+                     "loop behind component neck");
 }
 
 // Milestone 3 plan §3 3.1: a transient from input file to output file, on a core that is not

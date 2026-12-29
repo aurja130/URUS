@@ -53,7 +53,7 @@ class Coupling,Knobs partial
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. So far it is described in the input and checked; solving it comes next (2026-12-29). | primary loop, heat load | implemented |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved at steady state around the core (2026-12-29); in time next. | primary loop, heat load | implemented |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
@@ -590,19 +590,19 @@ Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each quarter| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork implemented
-class Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure,Pressurizer,VesselMixing,MetalHeat planned
+class LoopNetwork,Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure implemented
+class Pressurizer,VesselMixing,MetalHeat planned
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `Plena` | Lower and upper plenum and the upper head: mixing volumes between the loops and the core channels. Changed 2026-12-29; was without the upper head. | plenum, upper head | planned |
-| `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | planned |
-| `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | planned |
-| `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | planned |
+| `Plena` | Lower and upper plenum and the upper head: mixing volumes between the loops and the core channels. Changed 2026-12-29; was without the upper head. | plenum, upper head | implemented |
+| `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | implemented |
+| `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | implemented |
+| `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | planned |
-| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | planned |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | implemented |
+| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray and relief valves. Added 2026-12-29 on the Captain's decision. | pressurizer, surge flow | planned |
 | `VesselMixing` | How far the water of the loops mixes below and above the core: the vessel in quarters, one per loop, and a mixing fraction, so that each part of the core can get its own inlet temperature and boron. Added 2026-12-29. | vessel quarter, mixing fraction | planned |
 | `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal | planned |
@@ -661,7 +661,7 @@ ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
 class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish,ScThermal,ScBoron,ScCrossSections,ScXenon implemented
 class ScFieldTest implemented
-class ScLoopInit planned
+class ScLoopInit implemented
 class EsNodalUpdate external
 ```
 
@@ -679,7 +679,7 @@ class EsNodalUpdate external
 | `ScBoron` | One step of the critical boron search, when selected: the boron of every node becomes the search's new boron; the range-end stop ends the solve. | critical boron, boron step, range-end stop | implemented |
 | `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | implemented |
 | `ScFinish` | The converged or stopped flux scaled to the core power with the convergence state of the passes and the core energy balance; the adjoint, when asked for, on the final coarse-mesh system. | convergence state, core energy balance, adjoint flux | implemented |
-| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | planned |
+| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | implemented |
 
 #### L3 rule · Transient step (`TransientStep`)
 ```mermaid

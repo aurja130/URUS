@@ -198,6 +198,32 @@ One reviewer did not approve `67c45e6` for E1; both approved `939154a`.
 flow, pressure, enthalpy, temperature and boron per cell, secondary temperature, pump speed, heat load, residuals. Plena mix perfectly and the pressure is imposed until 4.5 and 4.6.
 **Acceptance.** §5 rows: steady loop, pump curve, steam generator, four loops, Zion check, second core.
 
+*Contract, frozen 2026-12-29* (TM §17.1, §17.4, §17.8, §18.2; output contract §5d):
+- The operating state fixes what enters the core, so the steady loop cannot act on the core. It is solved once, after the coupled solve has converged; a run that did not converge has no loop, and says so.
+- Unknown are all enthalpies, pressures and flows, one relative speed for all pumps and one secondary temperature for all steam generators. Pump speed and heat load are results.
+- The shaft power of a pump, torque times speed, heats its water. The torque curve is therefore used from now on.
+- The surge line stands still at steady state and holds the hot leg's water.
+- A loop without solution ends the run with exit status 5, as every thermal-hydraulic sub-solve, and names what failed.
+- The network tolerance is 1e-8, not an input setting. The verification cases ask the solver for 1e-12 directly.
+- The cut-off of a tube cell cannot occur in a steady loop, where all water in the tubes is warmer than the secondary side. The function is built and tested here on given temperatures, and used in a solution from 4.3 on.
+- `src/nts/plant` links Eigen for its sparse solver, already a dependency.
+
+*Result, 2026-12-29.* Built as frozen. Engine and reference agree within 1e-9 in every temperature, density, pressure and flow, for the merged Zion loop with its upper head and for two unequal loops (2628 and 2172 kg/s);
+four Zion loops equal the merged one within 1e-9. BEAVRS at hot full power (3359.8 MW to the coolant, 17,083 kg/s) with four Zion loops: pump speed 0.9889 of the rated one, heat load 3376.2 MW, of it 16.4 MW from
+the pumps, secondary temperature 552.1 K, in 4 Newton steps with residuals of 1e-16 (mass), 4e-15 (energy) and 2e-10 (momentum). At hot zero power the pumps give 15.9 MW of the 40.9 MW removed.
+
+**Zion check.** At Zion's own flow and power, with BEMUSE's losses in vessel and core, the pumps need 0.9408 of their rated speed. That missed the 5 % set before Proposal 8 was decided; the Captain widened it to 10 % (§5),
+knowing the result. With UFSAR's vessel loss in the same loop the reference gives 1.0002: the two sources span 0.941 to 1.000. At rated speed the loop would carry about 6 % more flow than UFSAR's.
+
+| Id | Rule | Finding | Correction and test | State |
+|---|---|---|---|---|
+| S1 (both reviewers) | TM §17.8, output contract §5d | A pump or steam generator on a branch without flow still gave or took heat there; the run counted as solved, with a heat load that did not add up | Such a branch has no steady state and stops the run by name; `APumpOrASteamGeneratorOnABranchAtRestIsNamed` | Closed |
+| S2 | Residual test | A loop solved in the 50th and last Newton step was reported as not found | The residual decides first | Closed |
+| S3 | Reason named | A plant whose only pump or steam generator is on such a branch failed without a reason | As S1 | Closed |
+| Q1 | §5, four loops as one | The test compared neither densities nor flows | Compared | Closed |
+| Q2 | Reference | Its own check left out the imposed flow and enthalpy | Added | Closed |
+| Q3 | Texts | TM §17.2 and `PrimaryLoop` were behind | Corrected | Closed |
+
 ### 4.3 Loop in time
 
 **Builds.** The network over a time step inside every coupled pass; schedules for heat load, imposed flow and system pressure; the surge flow; the balances with the loop.
@@ -252,7 +278,7 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Pump curve | 4.2, 4.4 | Rated point; the two branches where they meet; tabled points | Exact at the points; no jump at the meeting point | Linear interpolation |
 | Steam generator | 4.2 | (17.7) by bisection, with a cell cut off at low load | 1e-10 relative; the heat removed equals the heat load to round-off | One monotone equation |
 | Four loops as one | 4.2, 4.3 | Four equal loops against one merged loop, steady and through a load change | 1e-9 relative | The same equations, four times |
-| Zion check | 4.2 | Zion's own flow, temperatures and power (§8.2) with a plain heated channel as its core | Pump speed within 5 % of the rated speed | The report's estimated losses are 4 % above the pump's rated head (§8.4) |
+| Zion check | 4.2 | Zion's own flow, temperatures and power (§8.2) with a plain heated channel as its core | Pump speed within 10 % of the rated speed. Changed 2026-12-29 by the Captain, after the result (0.941) was known; was 5 % | The two sources for the vessel's losses, 251 kPa (BEMUSE) and 359 kPa (UFSAR), differ by 108 of some 600 kPa in the whole loop, 9 % in speed; the 5 % came from UFSAR's losses alone (+4 % against the rated head, §8.4) |
 | Null transient | 4.3 | The steady plant after 1,000 steps, verification core and second core | 1e-9 relative in power, inlet temperature and flow | As milestone 3 plan §5 |
 | Transit through a pipe | 4.3 | A step of the inlet temperature: ρV/W | Mean delay 1e-3 relative; spread that of N mixed cells in series; order 1 ± 0.2 in cells | TM §17.9; small step, so that the density is nearly constant |
 | Mixing in a plenum | 4.3 | An exponential with ρV/W | Order 1 ± 0.1 in the step | Closed form |
@@ -438,3 +464,5 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | Reversed flow in the loops but not in the core: the Captain's decision. IAPWS-IF97 region 3 and the limit of 20 MPa added on her question about the 16.5 MPa limit. **Plan and data set approved by the Captain.** |
 | 2026-12-29 | 4.1 started; its contract frozen (§3 4.1). Derived values added to §8.3 for the plant document, marked there; for the Captain's approval, none is used in a solution before 4.2. |
 | 2026-12-29 | Proposal 8 decided by the Captain: the losses in the vessel from BEMUSE, part by part, in place of one coefficient in the downcomer. §8.3 to §8.5 and the Zion plant changed. The pump's rated density (§8.3) approved by her. |
+| 2026-12-29 | Derived values of §8.3 approved by the Captain. 4.2 started; its contract frozen (§3 4.2) with the theory manual's §17.1, §17.4 and §17.8. |
+| 2026-12-29 | §5, Zion check: 10 % in place of 5 %, decided by the Captain after the result was known (§3 4.2). |

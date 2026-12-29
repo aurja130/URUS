@@ -2723,28 +2723,22 @@ are the standard lumped balances, written out so that they can be verified term 
 
 ### 17.1 Layout
 
-The loops of the plant are merged into one equivalent loop (identical loops, symmetric
-operation). It is a ring of control volumes in flow order:
+*Rewritten 2026-12-29 (milestone 4 plan §2.1, approved 2026-12-29); was one ring of volumes standing for all loops.*
 
-```mermaid
-flowchart LR
-    LP[Lower plenum] --> CORE[Core channels and bypass]
-    CORE --> UP[Upper plenum]
-    UP --> HL[Hot leg]
-    HL --> SGI[SG inlet plenum]
-    SGI --> SGT[SG tubes]
-    SGT --> SGO[SG outlet plenum]
-    SGO --> CL[Cold leg and pump]
-    CL --> DC[Downcomer]
-    DC --> LP
-    HL -.surge.- PRZ[Pressure boundary]
-```
+The loop is a network of components joined by connections, both listed in the plant document (problem input contract §9a). For the balances it is divided into
+**cells**, each with one enthalpy $h$, one boron concentration $C$ and one pressure $p$, and **junctions**, each with one mass flow $W$ from one cell to another:
 
-Each volume j has a fluid volume $V_j$, a flow length $L_j$, a flow area $A_j$, an elevation
-change $\Delta z_j$ along the flow and a loss coefficient $K_j$. Pipes and the tube bundle
-are divided into several cells in series so that they delay a temperature or boron front
-instead of mixing it instantly; plena are single, perfectly mixed volumes. All of these
-numbers are input. BEAVRS specifies none of them [O12].
+| Component | Cells | Elevation of the cells |
+|---|---|---|
+| Pipe | N equal ones in series | the middle of each, the height being linear along the pipe |
+| Plenum | one, perfectly mixed | the middle between bottom and top |
+| Steam generator | inlet plenum, N equal tube cells, outlet plenum | plena: the middle between nozzle and tube sheet; tubes: the middle of each, linear up over the first half and down over the second |
+| Pump | one | that of the pump |
+| Core | one, the state at the core's outlet | the pressure is that of the core's inlet, elevation 0 |
+
+The junctions are the connections of the document and the $N-1$, for a steam generator $N+1$, borders between the cells of one component. A connection at the side of a pipe
+belongs to the cell that contains its place, at the end of the pipe to the last one. A component of count n stands for n equal ones in parallel; $W$ is the flow of all of them together, and each carries $W/n$.
+The pressure boundary is not a cell: its pressure is the system pressure, at the elevation of its connection.
 
 ### 17.2 Mass, energy and boron in a control volume
 
@@ -2767,13 +2761,12 @@ V_j\frac{d(\rho_jC_j)}{dt}=W_{j-1/2}C_{j-1}-W_{j+1/2}C_j-\delta_{js}W_\text{surg
 $$
 
 $Q_j$ is the heat added to the volume: negative in the steam generator tubes (§17.5), the
-pump heat in the pump volume, zero elsewhere. The pump heat is the part of the shaft power
-dissipated in the fluid, an input; it is what (15.5) and (17.2) leave out by neglecting
-dissipation. Heat capacity of the metal structures and heat losses are neglected. $S_{B,j}$
+pump heat in the pump volume, zero elsewhere. The pump heat is the shaft power (§17.4); its
+dissipation along the loop is what (15.5) and (17.2) leave out. Heat capacity of the metal structures and heat losses are neglected. $S_{B,j}$
 is the boron source of §17.7. The surge term acts only in the volume `s` where the pressure
 boundary is attached.
 
-The core is the pair of volumes "channels" and "bypass" of this ring. The upper plenum
+The core stands for the channels and the bypass. The upper plenum
 receives the sum of the channel outflows with their enthalpies and boron concentrations and
 the bypass flow; the lower plenum state is the inlet state of every channel. A non-uniform
 inlet temperature or boron distribution is outside the model.
@@ -2799,18 +2792,23 @@ not part of the vision's four knobs and is left out [O4].
 
 ### 17.4 Loop momentum and the pump
 
-Integrating the momentum equation around the ring, with the inertia of the junction flows
-approximated by that of the pump flow:
+*Rewritten 2026-12-29; was one equation for the whole ring.* Along junction $J$ from cell i to cell j, at elevation $z_J$ (for a connection that of the ends it joins):
 
 $$
-\left(\sum_{j\notin\text{core}}\frac{L_j}{A_j}\right)\frac{dW_p}{dt}=\Delta p_\text{pump}-\Delta p_\text{core}-\sum_{j\notin\text{core}}\left[K_j\frac{W_j|W_j|}{2\rho_jA_j^2}+\rho_jg\,\Delta z_j\right].
+\left[\frac{\ell_i}{A_i}+\frac{\ell_j}{A_j}\right]\frac{dW_J}{dt}=p_i-p_j+\Delta p_{\text{pump},i}-R_iW_J|W_J|-R_jW_J|W_J|-\rho_ig(z_J-z_i)-\rho_jg(z_j-z_J),
+\qquad R_i=\frac{\kappa_i}{2\rho_iA_i^2n_i^2}.
 \tag{17.5}
 $$
 
-$\Delta p_\text{core}$ is the plenum-to-plenum pressure drop of §15.8, which contains the
-core's own inertia, friction and gravity head. $W_j$ is the mean of the two junction flows of
-volume j. The gravity terms of the hot and the cold side do not cancel when their densities
+Each side brings half a cell: $\kappa$ is half of the component's loss coefficient divided by its number of cells (of tube cells, on the tubes' flow area, for a steam generator),
+and $\ell/A$ half a cell's length over its area and $n$. Plena, the plena of a steam generator, pumps, the pressure boundary and the side of a pipe bring none [OURS]: a side connection
+sees the pressure of its cell, corrected for the height alone. The pump's pressure rise belongs to the junction at its outlet. The core is one element: the junction at its inlet
+ends at the pressure $p_\text{core}$ and the one at its outlet starts from $p_\text{core}-\Delta p_\text{core}$, with $\Delta p_\text{core}$ the plenum-to-plenum pressure drop of §15.8,
+which contains the core's own inertia, friction and gravity head. The gravity terms of the hot and the cold side do not cancel when their densities
 differ; that difference is the natural-circulation head.
+
+Loss coefficients count all that a component loses, so $p$ is the static pressure plus $\tfrac12\rho v^2$; the acceleration between components of different area does not appear.
+Densities are those at the system pressure (milestone 4 plan §1.1). Summed around a single ring, (17.5) gives one equation for the pump flow, in which the pressures cancel.
 
 The pump is described by its head as a function of volumetric flow $\dot V=W_p/\rho$ and
 speed N, in homologous form with rated values $H_R$, $\dot V_R$, $N_R$:
@@ -2820,11 +2818,9 @@ $$
 \tag{17.6}
 $$
 
-with $f_H$ a tabulated curve from input. Forward flow and forward rotation only; anything
-else stops the run. A coastdown ends with the rotor at rest and a finite natural-circulation
+with $f_H$ a tabulated curve from input, linear between its points. A coastdown ends with the rotor at rest and a finite natural-circulation
 flow, where $\nu\to\infty$ and (17.6) is useless. The curve is therefore given in two
-branches, as is usual for homologous pump data **(not in Resources; verify before
-coding)**: $f_H(\nu)$ for $\nu\le1$ and $g_H(1/\nu)=f_H/\nu^2$ for $\nu>1$, so that
+branches, as in BEMUSE Tables A.41 and A.42: $f_H(\nu)$ for $|\nu|\le1$ and $g_H(1/\nu)=f_H/\nu^2$ beyond, with one table for forward and one for reversed flow, so that
 $\Delta p_\text{pump}=\rho gH_R(\dot V/\dot V_R)^2g_H(1/\nu)$. The limit $g_H(0)$ is the
 locked-rotor loss coefficient, and the hand-over to a stopped pump is continuous. The speed
 is either prescribed or follows from the angular momentum balance of the rotor with inertia
@@ -2832,7 +2828,8 @@ $I_p$, $I_p\,d\omega/dt=\tau_\text{motor}-\tau_\text{hyd}-\tau_\text{fr}$, with 
 hydraulic torque in the same two-branch homologous form; it goes with the density, as the pressure
 rise (17.6) does: $\tau_\text{hyd}=\tau_R\,(\rho/\rho_R)\,(N/N_R)^2f_\tau(\nu)$, with $\rho_R$ the density at the rated torque $\tau_R$
 (added 2026-12-29; the form of RELAP5, whose curves the Zion data use). Pump curves, inertia and friction
-torque are input; none of the resource documents provides them.
+torque are input. $W_p$ and $\rho$ are the flow at the pump's outlet and the density of its cell. The power $\tau_\text{hyd}\,\omega$ of each pump heats the water of its cell (2026-12-29): the losses
+of the whole loop turn the head back into heat, and enthalpy carries the pressure's work, so the shaft power is what the coolant gains.
 
 **The flow knob.** `VISION.md` §3 names the primary coolant flow rate. Two readings are
 supported and O3 chooses the default:
@@ -2903,26 +2900,34 @@ critical search (§6.3). In a transient two modes are offered and O6 chooses the
   by (17.3) and (15.14), and the core sees the change after the transit delay and at the
   dilution rate of the whole inventory.
 
-### 17.8 Time integration
+### 17.8 The network solver
 
-Implicit Euler with donor states, as in the channels (§15.5). The loop and the core form a
-ring: the state entering the core at $t_n$ depends on the state leaving it at $t_n$. A
-single sweep that starts from an old core outlet state either lags the ring by a step or
-accumulates over the coupled passes, and at steps longer than the loop transit time it
-barely converges. The ring is therefore closed inside every pass of §18.3 step 5.1:
+*Rewritten 2026-12-29 (milestone 4 plan §2.1); was a secant iteration on the core inlet enthalpy around one ring.*
 
-1. With the flows of the current iterate, sweep once around the ring from a trial core inlet
-   enthalpy $h_\text{in}$: channels (§15.5), upper plenum, hot side, steam generator, cold
-   side, lower plenum. The sweep returns a lower-plenum enthalpy $\mathcal H(h_\text{in})$.
-2. Solve $\mathcal H(h_\text{in})=h_\text{in}$ by a secant iteration. With frozen flows and
-   properties $\mathcal H$ is affine and two sweeps are exact; the density dependence makes
-   it mildly nonlinear. $T_\text{sec}$ of (17.7) depends on all tube cells and is a second
-   scalar unknown of the same iteration.
-3. Boron is linear: two sweeps of (17.3) and (15.14) give the inlet concentration exactly.
-4. Solve (17.5) for $W_p$ by Newton iteration with $\Delta p_\text{core}(W_p)$ from §15.8,
-   update the flows from (17.1), (17.4), and repeat from 1 until inlet enthalpy and flow
-   stop changing. The test is on the residual of $\mathcal H(h_\text{in})-h_\text{in}$, not
-   on the change between sweeps.
+**Steady state (4.2).** In every cell, with $W_J$ counted positive into it, the donor $h$ that of the cell the flow comes from, and $Q$ of §17.4 and (17.7):
+
+$$
+\sum_JW_J=0,\qquad\sum_JW_Jh_J^\text{donor}+Q=0,
+\tag{17.9}
+$$
+
+and (17.5) with $dW/dt=0$ along every junction. The core's cell has $W$ in $=W$ out and $h=h_\text{core,out}$. Unknown are $h$ and $p$ of every cell, $W$ of every junction, the secondary temperature
+$T_\text{sec}$, common to all steam generators, and the relative speed $a=N/N_R$, common to all pumps. The two conditions that close the system are the ones the operating state imposes: the enthalpy
+that enters the core and the core flow. The heat load is a result, (17.7) summed, and so equals (17.8).
+
+The core gives its answers from the converged coupled solve: $h_\text{core,out}=h_\text{in}+Q_\text{coolant}/W_\text{core}$ and $\Delta p_\text{core}$. Since the inlet is imposed the loop does not
+act back on it, and one solve after the coupled iteration is enough.
+
+*Water at rest.* A branch that joins the rest at one place only, such as the surge line, carries no flow at steady state, and (17.9) leaves its enthalpy open. Its cells take the enthalpy and the boron of the
+cell they hang on [OURS]: the water that left the loop last. Such a branch must not contain a closed path of its own, which would have no temperature level, nor a pump or a steam generator, whose heat would change the standing water without end; the run stops and names it.
+
+*Solution.* Newton's method on all unknowns, with a sparse direct solver, donors by the sign of the current flow, and steps halved while the residual does not fall. The start: the
+flows of (17.5) with every loss linear in $W$ about the last iterate, all pumps giving one relative pressure rise, repeated until they settle; $h_\text{in}$ in every cell but the core's,
+and the secondary temperature that then removes the core's heat and the rated power of the pumps. The residuals are taken relative to the core flow, to the core's heat plus the rated power of the pumps, and to the largest rated pressure rise of a pump; the largest must fall below the network tolerance (milestone 4 plan §2.2).
+A loop that turns water to steam leaves the liquid region and stops the run with the cell's name.
+
+**Over a time step (4.3).** Implicit Euler with donor states, as in the channels (§15.5): (17.1), (17.2) and (17.5) at the end of the step for the same cells and junctions, solved together in every pass of §18.3
+step 5.1. The core enters through its answers to inlet flow and enthalpy and their derivatives. Boron is linear and solved after the flows.
 
 The series cells of a pipe diffuse a front numerically, like the channel cells (§15.7); the
 number of cells per pipe is an input and its effect is shown by refinement.
@@ -2997,9 +3002,9 @@ iteration nested in the outer iteration (`VISION.md` §2.3; Dem §6.4.b):
    The test is taken on the change produced by the last coupled pass, max over nodes of
    $|\Delta x|/x_\text{new}$, and holds at the outer iteration directly after a pass whose
    field changes were within the tolerance.
-5. Loop initialization (§17.6): with the converged core pressure drop and outlet state,
-   fill the loop volumes, set $Q_\text{SG}(0)$ from (17.8) and the pump speed from (17.5)
-   at $dW_p/dt=0$.
+5. Loop initialization (§17.6, §17.8): with a plant and a converged solve, the steady state of
+   the loop network from the core pressure drop and outlet state; it gives the heat load, the
+   pump speed and the state of every cell.
 6. Adjoint solution (§9.1) and the initial values of §11.4. Milestone 2 builds the adjoint
    at the coupled state; the initial values of §11.4 belong with the transient, milestone 3.
 

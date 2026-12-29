@@ -130,6 +130,9 @@ inline constexpr double elevation_tolerance_m = 1.0e-6;
 [[nodiscard]] std::expected<ComponentEnd, std::string>
 find_end(std::span<const Component> components, std::string_view text);
 
+// The text of an end as find_end reads it.
+[[nodiscard]] std::string to_text(const LoopNetwork& network, const ComponentEnd& end);
+
 // What is wrong with the network, and where: at a component, at a connection, or, with neither, in
 // the network as a whole.
 struct NetworkFault {

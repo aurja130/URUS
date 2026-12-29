@@ -196,6 +196,12 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
+| relative pump speed | The speed of a pump over its rated speed; one value for all pumps of a steady loop, found so that the core gets its flow. | TM §17.8, 2026-12-29 |
+| pump power | The shaft power of the pumps, torque times speed; all of it ends as heat in the coolant. | TM §17.4, 2026-12-29 |
+| loop cell | A piece of a loop component with one enthalpy, one boron concentration and one pressure. | TM §17.1, 2026-12-29 |
+| loop junction | The border between two loop cells, inside a component or at a connection, with one mass flow. | TM §17.1, 2026-12-29 |
+| water at rest | The coolant of a branch that joins the loop at one place only, such as the surge line: without flow at steady state, it has the enthalpy of the cell it hangs on. | TM §17.8, 2026-12-29 |
+| network tolerance | The largest residual the network solver accepts, relative to the core flow, to the core's heat with the pumps' rated power, and to the pumps' rated pressure rise: 1e-8. | Milestone 4 plan §2.2, 2026-12-29 |
 | loop closure | Making loop and core agree inside each coupled pass, at every step length; done by the network solver. Changed 2026-12-29; was "The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass." | The Captain, 2026-12-29; milestone 4 plan §2.1; replaces the method of TM §17.8 |
 | system pressure | The primary pressure: given by the pressurizer, or imposed by the input. Changed 2026-12-29; was "The primary pressure, imposed; no pressurizer model." | O4, replaced by the Captain's decision of 2026-12-29; TM §17.3 |
 

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The cells and junctions into which a loop network is divided for its balances (TM §17.1), with
+// the data of the equations that do not change with the state. SI units.
+
+#include "nts/plant/loop_network.hpp"
+
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nts::plant {
+
+// One enthalpy and one pressure. The pressure boundary has a cell too, whose pressure is given.
+struct LoopCell {
+    std::size_t component = 0;        // index into LoopNetwork::components
+    double elevation_m = 0.0;         // where the pressure holds
+    double conductance_w_per_k = 0.0; // to the secondary side, of all parallel ones; tubes only
+    // Set in a branch without flow at steady state: the cell it hangs on.
+    std::optional<std::size_t> hangs_on;
+};
+
+// One mass flow, that of all parallel ones together, positive from `from` to `to`.
+struct LoopJunction {
+    std::size_t from = 0; // index into LoopMesh::cells
+    std::size_t to = 0;
+    double elevation_m = 0.0;
+    // Half a cell of each side: the pressure lost is loss W |W| / density (TM (17.5)), 1/m^4.
+    double from_loss = 0.0;
+    double to_loss = 0.0;
+    std::optional<std::size_t> pump; // the component whose outlet this is
+};
+
+struct LoopMesh {
+    std::vector<LoopCell> cells;         // component by component, in flow order
+    std::vector<std::size_t> first_cell; // per component, and one past the last
+    // The connections of the network in their order, then the borders inside components.
+    std::vector<LoopJunction> junctions;
+    std::size_t core = 0; // the cells of the core and the pressure boundary
+    std::size_t boundary = 0;
+    std::size_t core_inlet = 0; // the junctions beside the core
+    std::size_t core_outlet = 0;
+};
+
+// Precondition: check_network finds no fault. The error names a branch that joins the rest at one
+// place and contains a closed path, a pump or a steam generator (TM §17.8, water at rest).
+[[nodiscard]] std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network);
+
+} // namespace nts::plant
