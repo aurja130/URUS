@@ -239,6 +239,15 @@ Core solves are the cost: the number per pass is measured on BEAVRS and reported
 - The history gains what the loop did at every level: the knobs, inlet enthalpy, pump speed, pump power, secondary temperature, surge flow, stored energy, energy and mass defect, iterations and core solves.
 - The Zion plant's surge line moves to loop 4 with the length of §8.3.
 
+*As built, 2026-12-30.* The freeze and the code came in one commit; the freeze was written first. Beyond the contract, found on the way:
+- *Water that comes in at the pressure boundary* enters at most as saturated water at the system pressure. Without this a pressure a little below the input's made it boil at the border.
+- *Long steps.* A power 1 % off the heat load heats BEAVRS's loop by some 90 K in an hour, so the predicted power boiled the water and the run stopped. The passes now use the plant's heat balance (TM §18.3), Newton's method another measure of progress and a continuation in the step (TM §17.8). A load drop of 10 % over an hour,
+  followed for four hours: 3018.41 MW with steps of 1 h, 3018.40 with 900 s, 3018.43 with 60 s.
+- *Where no solution exists* the run stops with its reason: the second core answers so little to its coolant that 5 % less load heats it to boiling. Rods do not move by themselves.
+- *Cost on BEAVRS* (two by two nodes, four loops, steps of 1 s through a load drop, first version): 12 to 14 solves of the core's channels per step, 3.5 to 4 per pass, against one without a plant; with the derivatives kept from step to step and a looser tolerance within passes, 3.3 per pass at steps of 60 s.
+- *Xenon* (clean-up list C18): at constant heat load the swing of the free core is gone.
+- The four loops equal the merged one in time only when the surge line hangs on a part they share; on one hot leg its flow makes that loop differ, which is right. The test puts it on the upper plenum.
+
 ### 4.4 Pumps and reversed flow
 
 **Builds.** Head and torque for forward and reversed flow, the rotor balance with its ratchet, the speed schedule and the trip, each pump by itself; natural circulation.
