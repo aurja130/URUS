@@ -354,6 +354,8 @@ Proposal 7, accepted by the Captain 2026-12-29: "build it the KOMODO way", with 
 *BEAVRS, first look, no verified numbers* (2.8 is open; steps of 1 h, θ 1/2; free runs 0.25 h, θ 1): undisturbed, the core holds its boron over 24 h within 0.01 ppm. 24 h at half power and back swings the boron between −26 and +59 ppm and the axial offset between −47 and +50 %, with no rods moved. Free, 5 ppm more boron over one hour shuts the core down within 6 h;
 5 ppm less takes it to 120 % power after 6 h and then shuts it down within 16 to 20 h.
 
+**Closed 2026-12-29**, gate on `6104f47`. For the Captain: two acceptance rows (§5) were changed after the freeze, in their conditions and not in their tolerances: 160 days instead of 60, and steps of 1 to 0.125 h over 16 h instead of 2 to 0.25 h over 20 h.
+
 ### 3.8 Benchmarks and milestone gate
 
 **Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.
