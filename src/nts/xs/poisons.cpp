@@ -14,7 +14,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nts {
@@ -215,6 +218,52 @@ PoisonDensities advance_poisons(const PoisonDensities& start, std::span<const Po
                      mean(&PoisonRates::samarium_absorption_per_s), promethium, step_s);
     }
     return end;
+}
+
+PoisonUpdateRecord poison_update(std::span<const NodeCrossSections> cross_sections,
+                                 std::span<const double> absolute_flux,
+                                 const DecayChains& decay_chains, const PoisonStep* step,
+                                 PoisonDensities& densities) {
+    if (step == nullptr) {
+        return equilibrium_poison_update(cross_sections, absolute_flux, decay_chains, densities);
+    }
+    std::vector<double> flux(absolute_flux.begin(), absolute_flux.end());
+    std::vector<std::size_t> skipped;
+    for (std::size_t node = 0; node < cross_sections.size(); ++node) {
+        const std::optional<std::array<double, energy_group_count>>& fission =
+            cross_sections[node].fission_per_cm;
+        const bool fissile = fission && ((*fission)[0] != 0.0 || (*fission)[1] != 0.0);
+        double& fast = flux[unknown_index(node, 0)];
+        double& thermal = flux[unknown_index(node, 1)];
+        if (!positive_and_finite(fast) || !positive_and_finite(thermal)) {
+            fast = 0.0; // no rate is formed from it
+            thermal = 0.0;
+            if (fissile) {
+                skipped.push_back(node);
+            }
+        }
+    }
+    PoisonDensities next =
+        advance_poisons(step->start, step->rates_start, poison_rates(cross_sections, flux),
+                        step->theta, step->step_s, decay_chains);
+    for (const std::size_t node : skipped) {
+        next.iodine_per_cm3[node] = densities.iodine_per_cm3[node];
+        next.xenon_per_cm3[node] = densities.xenon_per_cm3[node];
+        next.promethium_per_cm3[node] = densities.promethium_per_cm3[node];
+        next.samarium_per_cm3[node] = densities.samarium_per_cm3[node];
+    }
+    PoisonUpdateRecord record{.skipped_nodes = static_cast<std::int64_t>(skipped.size()),
+                              .xenon_density_change = 0.0};
+    for (std::size_t node = 0; node < cross_sections.size(); ++node) {
+        const double xenon = next.xenon_per_cm3[node];
+        if (xenon != 0.0) {
+            record.xenon_density_change =
+                std::max(record.xenon_density_change,
+                         std::abs(xenon - densities.xenon_per_cm3[node]) / std::abs(xenon));
+        }
+    }
+    densities = std::move(next);
+    return record;
 }
 
 void apply_poison_absorption(std::span<NodeCrossSections> cross_sections,

@@ -127,6 +127,13 @@ class PoisonMotion(StrEnum):
     TRANSIENT = "transient"
 
 
+class PowerControl(StrEnum):
+    """What holds the power of a transient (contract §8.1)."""
+
+    BORON = "boron"
+    NONE = "none"
+
+
 class PoisonOption(StrEnum):
     """The poison option of the settings (contract §8, TM §10.5)."""
 
@@ -375,6 +382,7 @@ class TransientOptions:
     step_halving_limit: int | None = None
     step_easy_count: int | None = None
     xenon_samarium: PoisonMotion | None = None
+    power_control: PowerControl | None = None  # default: boron with moving xenon, else none
 
 
 @dataclass(frozen=True)
@@ -414,6 +422,7 @@ class Schedules:
 
     rod_banks: dict[int, KnobTable] = field(default_factory=dict)  # by bank index
     boron_change: KnobTable | None = None  # ppm, against the steady state
+    power_fraction: KnobTable | None = None  # of the steady state's, with the power held
 
 
 @dataclass(frozen=True)
@@ -948,6 +957,13 @@ def _write_transient(root: _Group, options: TransientOptions) -> None:
             options.xenon_samarium.value,
             dtype=h5py.string_dtype(),
         )
+    if options.power_control is not None:
+        _put(
+            group,
+            "power_control",
+            options.power_control.value,
+            dtype=h5py.string_dtype(),
+        )
     if options.exponential_transform is not None:
         _put(
             group,
@@ -1011,6 +1027,13 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
             schedules.boron_change,
             value_name="change",
             units="ppm",
+        )
+    if schedules.power_fraction is not None:
+        _write_knob(
+            root.create_group("power"),
+            schedules.power_fraction,
+            value_name="fraction",
+            units="1",
         )
 
 
@@ -1289,7 +1312,8 @@ def _read_schedules(group: _Group) -> Schedules:
         for name in sorted(bank_group.keys(), key=int):
             banks[int(name)] = _read_knob(_group(bank_group, name), "position")
     boron = _read_knob(_group(group, "boron"), "change") if "boron" in group else None
-    return Schedules(rod_banks=banks, boron_change=boron)
+    power = _read_knob(_group(group, "power"), "fraction") if "power" in group else None
+    return Schedules(rod_banks=banks, boron_change=boron, power_fraction=power)
 
 
 def _read_knob(group: _Group, value_name: str) -> KnobTable:
@@ -1309,6 +1333,7 @@ def _read_transient(group: _Group) -> TransientOptions:
         field_time_s=_float_tuple(group, "field_time") if "field_time" in group else None,
         theta=_theta(group),
         xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonMotion),
+        power_control=_optional_enum(group, "power_control", PowerControl),
         exponential_transform=_optional_flag(group, "exponential_transform"),
         transform_exponent_limit=_optional_float(group, "transform_exponent_limit"),
         transform_step_ratio_limit=_optional_float(group, "transform_step_ratio_limit"),

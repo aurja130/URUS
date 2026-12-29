@@ -840,6 +840,7 @@ void write_transient_history(const H5::Group& group,
     std::vector<double> step;
     std::vector<double> theta;
     std::vector<double> residual;
+    std::vector<double> offset;
     std::vector<double> boron;
     std::vector<double> bank_positions;
     std::vector<std::int64_t> linear_iterations;
@@ -854,6 +855,7 @@ void write_transient_history(const H5::Group& group,
         step.push_back(level.step_s);
         theta.push_back(level.theta);
         residual.push_back(level.residual);
+        offset.push_back(level.axial_offset);
         boron.push_back(level.boron_change_ppm);
         linear_iterations.push_back(level.linear_iterations);
         nodal_updates.push_back(level.nodal_updates);
@@ -870,6 +872,7 @@ void write_transient_history(const H5::Group& group,
     write_int_array(group, "linear_iterations", linear_iterations, dims);
     write_int_array(group, "nodal_updates", nodal_updates, dims);
     write_int_array(group, "clamped_nodes", clamped_nodes, dims);
+    write_double_array(group, "axial_offset", offset, dims, dimensionless_units);
     write_double_array(group, "boron_change", boron, dims, boron_units);
     if (banks > 0) {
         write_double_array(group, "rod_bank_position", bank_positions,
@@ -1030,6 +1033,7 @@ void write_transient_options(const H5::Group& options, const TransientOptions& t
         write_setting_array(group, "theta", transient.theta);
     }
     write_scalar_string(group, "xenon_samarium", transient.moving_poisons ? "transient" : "frozen");
+    write_scalar_string(group, "power_control", transient.power_held ? "boron" : "none");
     write_scalar_int(group, "exponential_transform", transient.exponential_transform ? 1 : 0);
     write_scalar_double(group, "transform_exponent_limit", transient.transform_exponent_limit);
     write_scalar_double(group, "transform_step_ratio_limit", transient.transform_step_ratio_limit);

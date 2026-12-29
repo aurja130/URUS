@@ -280,6 +280,47 @@ TEST_F(TransientTest, MovingPoisonsNeedDensitiesToStartFrom) {
     EXPECT_TRUE(has_location(rejected(), "/operating_state/iodine_density"));
 }
 
+TEST_F(TransientTest, ThePowerIsHeldByDefaultWithMovingXenonOnly) {
+    const auto power_schedule = [this](const std::vector<double>& times,
+                                       const std::vector<double>& fraction) {
+        FixtureGroup& power = control_signals().groups["schedules"].groups["power"];
+        power.datasets["time"] = float64_array(times, {times.size()}, "s");
+        power.datasets["fraction"] = float64_array(fraction, {fraction.size()}, "1");
+    };
+    transient({10.0}, {0.1});
+    const auto held = [this] {
+        const Problem loaded = accepted();
+        return loaded.input.transient.has_value() && loaded.input.transient->power_held;
+    };
+    EXPECT_FALSE(held());
+    set("power_control", string_scalar("boron"));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/power_control"));
+
+    settings().datasets["xenon_samarium"] = string_scalar("equilibrium");
+    set("xenon_samarium", string_scalar("transient"));
+    EXPECT_TRUE(held());
+    set("power_control", string_scalar("none"));
+    EXPECT_FALSE(held());
+
+    // Each of the two knobs belongs to one of the two kinds.
+    power_schedule({0.0, 4.0}, {1.0, 0.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power"));
+    set("power_control", string_scalar("boron"));
+    const Problem loaded = accepted();
+    const std::optional<KnobTable>& power = loaded.input.control_signals.schedules.power_fraction;
+    if (!power) {
+        FAIL() << "the power schedule was not read";
+    }
+    EXPECT_EQ(power->value, (std::vector<double>{1.0, 0.0}));
+    boron_schedule({0.0, 4.0}, {0.0, -50.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/boron"));
+    control_signals().groups["schedules"].groups.erase("boron");
+    power_schedule({0.0, 4.0}, {0.9, 1.0});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
+    power_schedule({0.0, 4.0}, {1.0, -0.1});
+    EXPECT_TRUE(has_location(rejected(), "/control_signals/schedules/power/fraction"));
+}
+
 TEST_F(TransientTest, TheDelayedFractionRatioIsTheMeanOverTheValidStates) {
     library() = nts::test::make_valid_v2_fixture(3);
     nts::test::FixtureSet& tables = library().sets[0];

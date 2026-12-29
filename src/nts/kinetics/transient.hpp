@@ -92,6 +92,7 @@ struct TransientLevel {
     std::int64_t linear_iterations = 0; // of the step, all passes
     std::int64_t nodal_updates = 0;     // the same (TM §11.7)
     std::int64_t clamped_nodes = 0;     // node-axis clamps at the node states of this level
+    double axial_offset = 0.0;
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
     std::int64_t coupled_passes = 0;       // of the step; 0 without feedback and moving poisons
@@ -129,6 +130,19 @@ struct Transient {
     // The largest relative change of a node's power by the last nodal update of an accepted step.
     double largest_nodal_power_change = 0.0;
 };
+
+// Of the steady state's power; a transient's core power does not fall below it (TM §18.3).
+inline constexpr double source_level = 1.0e-12;
+
+// The power of the upper half of the core less that of the lower over their sum (output contract
+// §5c); `power_w` per node of the input. 0 without power.
+[[nodiscard]] double axial_offset(const ReactorDescription& reactor,
+                                  std::span<const double> power_w);
+
+// Volume means over the nodes with fission. Precondition: one such node at least.
+[[nodiscard]] PoisonMeans poison_means(const ReactorDescription& reactor,
+                                       std::span<const NodeCrossSections> nodes,
+                                       const PoisonDensities& densities);
 
 // Advances the core from `steady` through the time levels of the problem's transient options.
 // Every step: knobs at the level; the node states `node_states` with the boron change added; cross

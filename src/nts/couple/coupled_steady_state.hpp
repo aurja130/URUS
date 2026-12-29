@@ -79,11 +79,12 @@ struct CoupledSteadyState {
 // `input` the input densities are held. The poison absorption of the current densities (TM
 // Eq. (10.9)) is added to every evaluation of the cross sections. The stopping point's poison
 // update is recorded. A sub-solve failure stops the solve and is returned.
-// The result is bit-for-bit the same for every thread count.
-// Preconditions: start made for `problem`; check_solvable and check_reflector_fission empty for
-// start.cross_sections.
+// With `step` the poisons are those after a time step (TM §18.7), whatever the poison option: the
+// update of the pass is poison_update from step->start, whose absorption start.cross_sections
+// holds. The result is bit-for-bit the same for every thread count. Preconditions: start made for
+// `problem`; check_solvable and check_reflector_fission empty for start.cross_sections.
 [[nodiscard]] std::expected<CoupledSteadyState, ThermalHydraulicFailure>
 solve_coupled_steady_state(const Problem& problem, CoupledStart start,
-                           const Parallelism& parallelism);
+                           const Parallelism& parallelism, const PoisonStep* step = nullptr);
 
 } // namespace nts::couple

@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -1392,40 +1393,19 @@ private:
         ++result_.source_level_steps;
     }
 
-    // Volume means over the nodes with fission.
-    [[nodiscard]] PoisonMeans poison_means(const PoisonDensities& densities) const {
-        const std::span<const NodeCrossSections> nodes = core_.input_nodes();
-        PoisonMeans sums;
-        double volume_cm3 = 0.0;
-        for (std::size_t node = 0; node < nodes.size(); ++node) {
-            const std::optional<std::array<double, energy_group_count>>& fission =
-                nodes[node].fission_per_cm;
-            if (!fission || ((*fission)[0] == 0.0 && (*fission)[1] == 0.0)) {
-                continue;
-            }
-            const double volume = node_volume_cm3(mesh_.coarse(), node);
-            volume_cm3 += volume;
-            sums.iodine_per_cm3 += volume * densities.iodine_per_cm3[node];
-            sums.xenon_per_cm3 += volume * densities.xenon_per_cm3[node];
-            sums.promethium_per_cm3 += volume * densities.promethium_per_cm3[node];
-            sums.samarium_per_cm3 += volume * densities.samarium_per_cm3[node];
-        }
-        return PoisonMeans{.iodine_per_cm3 = sums.iodine_per_cm3 / volume_cm3,
-                           .xenon_per_cm3 = sums.xenon_per_cm3 / volume_cm3,
-                           .promethium_per_cm3 = sums.promethium_per_cm3 / volume_cm3,
-                           .samarium_per_cm3 = sums.samarium_per_cm3 / volume_cm3};
-    }
-
     // Writes the committed state down as the level.
     void record(const TimeLevel& level, const Knobs& knobs, TransientLevel entry) {
         std::vector<double> power_w = solve_node_powers(mesh_.solve(), core_.nodes(), state_.flux);
         entry.time_s = level.time_s;
         entry.power_w = total_power(power_w);
+        power_w = mesh_.sum_parts(std::move(power_w));
+        entry.axial_offset = axial_offset(mesh_.coarse(), power_w);
         if (feedback_ != nullptr) {
             entry.thermal = feedback_->level();
         }
         if (poisons_) {
-            entry.poisons = poison_means(poisons_->committed());
+            entry.poisons =
+                poison_means(mesh_.coarse(), core_.input_nodes(), poisons_->committed());
         }
         entry.clamped_nodes = core_.clamped_nodes();
         entry.boron_change_ppm = knobs.boron_change_ppm;
@@ -1440,7 +1420,7 @@ private:
         const std::span<const double> flux(state_.flux.data(),
                                            static_cast<std::size_t>(state_.flux.size()));
         TransientFields fields{.time_s = level.time_s,
-                               .power_w = mesh_.sum_parts(std::move(power_w)),
+                               .power_w = std::move(power_w),
                                .flux = mesh_.average_flux(flux),
                                .node_states = {},
                                .poisons = {}};
@@ -1453,8 +1433,6 @@ private:
         }
         result_.fields.push_back(std::move(fields));
     }
-
-    static constexpr double source_level = 1.0e-12; // of the steady power (TM §18.3)
 
     const Problem* problem_;
     const KnobSchedules* schedules_;
@@ -1475,6 +1453,64 @@ private:
 };
 
 } // namespace
+
+double axial_offset(const ReactorDescription& reactor, std::span<const double> power_w) {
+    const std::size_t plane = reactor.nx() * reactor.ny();
+    std::vector<double> layer_w(reactor.nz(), 0.0);
+    for (std::size_t node = 0; node < power_w.size(); ++node) {
+        layer_w[reactor.node_positions[node] / plane] += power_w[node];
+    }
+    const auto powered = [](double value) { return value != 0.0; };
+    const auto first = std::ranges::find_if(layer_w, powered);
+    if (first == layer_w.end()) {
+        return 0.0;
+    }
+    const auto low = static_cast<std::size_t>(std::distance(layer_w.begin(), first));
+    std::size_t high = layer_w.size();
+    while (!powered(layer_w[high - 1])) {
+        --high;
+    }
+    double height = 0.0;
+    for (std::size_t layer = low; layer < high; ++layer) {
+        height += reactor.width_z_cm[layer];
+    }
+    double below = 0.0;
+    double total = 0.0;
+    double upper = 0.0;
+    for (std::size_t layer = low; layer < high; ++layer) {
+        const double width = reactor.width_z_cm[layer];
+        // The share of the layer above the middle.
+        const double share = std::clamp((below + width - (0.5 * height)) / width, 0.0, 1.0);
+        below += width;
+        total += layer_w[layer];
+        upper += share * layer_w[layer];
+    }
+    return total == 0.0 ? 0.0 : ((2.0 * upper) - total) / total;
+}
+
+PoisonMeans poison_means(const ReactorDescription& reactor,
+                         std::span<const NodeCrossSections> nodes,
+                         const PoisonDensities& densities) {
+    PoisonMeans sums;
+    double volume_cm3 = 0.0;
+    for (std::size_t node = 0; node < nodes.size(); ++node) {
+        const std::optional<std::array<double, energy_group_count>>& fission =
+            nodes[node].fission_per_cm;
+        if (!fission || ((*fission)[0] == 0.0 && (*fission)[1] == 0.0)) {
+            continue;
+        }
+        const double volume = node_volume_cm3(reactor, node);
+        volume_cm3 += volume;
+        sums.iodine_per_cm3 += volume * densities.iodine_per_cm3[node];
+        sums.xenon_per_cm3 += volume * densities.xenon_per_cm3[node];
+        sums.promethium_per_cm3 += volume * densities.promethium_per_cm3[node];
+        sums.samarium_per_cm3 += volume * densities.samarium_per_cm3[node];
+    }
+    return PoisonMeans{.iodine_per_cm3 = sums.iodine_per_cm3 / volume_cm3,
+                       .xenon_per_cm3 = sums.xenon_per_cm3 / volume_cm3,
+                       .promethium_per_cm3 = sums.promethium_per_cm3 / volume_cm3,
+                       .samarium_per_cm3 = sums.samarium_per_cm3 / volume_cm3};
+}
 
 Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           std::span<const NodeState> node_states,

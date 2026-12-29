@@ -2599,6 +2599,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         const bool transient_present = settings.root && settings.root->nameExists("transient");
         input.control_signals.schedules =
             read_schedules(schedule_reporter, control_signals, transient_present,
+                           input.transient && input.transient->power_held,
                            schedule_banks(rod_banks_present, rod_reading), bank_positions);
         if (geometry.widths && geometry.map) {
             check_boron_schedule(schedule_reporter, control_signals, input, library, compositions);

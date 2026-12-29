@@ -348,6 +348,11 @@ Proposal 7, accepted by the Captain 2026-12-29: "build it the KOMODO way", with 
 
 **Acceptance.** §5 rows below. The switch off gives the results of 3.7 bit for bit.
 
+**Results, 2026-12-29** (verification core; tolerances of the contract). *Steady:* 6e-10 ppm, power distribution 2e-11, over 10 h with feedback; without it 3e-10 ppm, 1e-11. *Half power for 160 days against the steady solver:* boron 4e-5 ppm of a change of 80.5, xenon 1e-8, samarium 3e-6.
+*Step refinement:* order 1.79 and 1.89. *Free core with the boron found:* power within 1.8e-4.
+*BEAVRS, first look, no verified numbers* (2.8 is open; steps of 1 h, θ 1/2; free runs 0.25 h, θ 1): undisturbed, the core holds its boron over 24 h within 0.01 ppm. 24 h at half power and back swings the boron between −26 and +59 ppm and the axial offset between −47 and +50 %, with no rods moved. Free, 5 ppm more boron over one hour shuts the core down within 6 h;
+5 ppm less takes it to 120 % power after 6 h and then shuts it down within 16 to 20 h.
+
 ### 3.8 Benchmarks and milestone gate
 
 **Builds.** The NEACRP input and comparison; the reference transient (Proposal 5); the rest of the history output.
@@ -406,8 +411,8 @@ from a prototype, before the engine's result is known.
 | Very long steps | 3.7 | Verification core, +2 ppm, steps of 1 h for 40 h, xenon frozen: the coupled steady solver at the power reached and the new boron must find the eigenvalue of the start | 1e-7 in k; last step within 1e-6 in power | Two solvers; ten times the pass tolerance over the power coefficient. Tolerance set at the freeze of the test, before its first run; the first run missed it by 1.1e-5 with the nodal updates at their default threshold, and meets it with an update in every step |
 | Null transient, moving xenon | 3.7 | Verification core, 100 steps of 0.1 s, then 10 of 1 h | 1e-5 relative in power and mean xenon | The steady state's tolerances times the growth of the steps |
 | Power held, steady | 3.7b | Verification core, equilibrium xenon, 10 steps of 1 h, nothing changed | boron within 0.01 ppm, power distribution within 1e-6 of the start | The boron test of the search, 1e-3 ppm in the test, with margin |
-| Power held, long after a change | 3.7b | Half power for 60 days in steps of 12 h: the steady solver at half power with equilibrium xenon | boron 0.05 ppm, mean xenon 1e-5, mean samarium 1e-4 | Two paths to one state; samarium needs weeks |
-| Power held, step refinement | 3.7b | Half power, then back, over 20 h: steps of 2, 1, 0.5, 0.25 h, mean xenon at the end | Order 2 ± 0.3 with θ = 1/2 | KOMODO's own check of the same scheme gives a factor of 4 |
+| Power held, long after a change | 3.7b | Half power for 160 days in steps of 24 h (frozen as 60 days of 12 h; changed 2026-12-29: samarium has a time constant of 16 days, 60 leave 0.2 %): the steady solver at half power with equilibrium xenon | boron 0.05 ppm, mean xenon 1e-5, mean samarium 1e-4 | Two paths to one state; samarium needs weeks |
+| Power held, step refinement | 3.7b | Half power for 10 h, then back for 6 h: steps of 1, 0.5, 0.25, 0.125 h, mean xenon at the end (frozen as 2 to 0.25 h over 20 h; changed 2026-12-29: the error passes through zero near 20 h, and steps of 2 h are too coarse for an order) | Order 2 ± 0.3 with θ = 1/2 | KOMODO's own check of the same scheme gives a factor of 4 |
 | Power held against the free transient | 3.7b | The boron history of a held run given to a free one as schedule, small core, 5 h | power within 1e-3 of the held one | Quasi-steady against kinetics; the difference is that of the precursors [INFERENCE] |
 | Shutdown in the core | 3.7 | From 600 s on, the chain at zero flux from the core's mean densities, 72 h | 1e-6 relative in mean xenon and samarium | The fission left is all that differs |
 | NEACRP rod ejections (PWR cases) | 3.8 | The reference results of the NEA report: peak power and its time, power at the end, Doppler and coolant temperatures, critical boron | Within the spread of the report's own solutions, stated per quantity (freeze) | The participants differ in method and water properties; ours are IAPWS-IF97 |

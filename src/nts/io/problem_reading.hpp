@@ -405,7 +405,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 // rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
 // bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             const ScheduleBanks& banks,
+                             bool power_held, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when

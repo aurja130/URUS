@@ -11,6 +11,8 @@
 #include "nts/couple/coupled_steady_state.hpp"
 #include "nts/couple/coupled_step.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/power_held.hpp"
+#include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
@@ -703,6 +705,206 @@ TEST_F(CoupledTransient, AStepThatFailsEndsTheTransient) {
     EXPECT_FALSE(excursion.failure.empty());
     EXPECT_EQ(static_cast<std::size_t>(excursion.failed_step), excursion.history.size());
     std::cout << "step " << excursion.failed_step << ": " << excursion.failure << "\n";
+}
+
+// ----- Power held by boron (TM §18.7) --------------------------------------------------------
+
+// `from` with moving xenon and its power held in steps of `step_s`, tight.
+Problem held_problem(const Case& from, double end_s, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    options_of(problem).moving_poisons = true;
+    options_of(problem).power_held = true;
+    options_of(problem).theta = {0.5};
+    options_of(problem).field_time_s = {end_s};
+    problem.input.critical_boron.tolerance_ppm = 1.0e-3;
+    return problem;
+}
+
+void set_power(Problem& problem, KnobTable fraction) {
+    problem.input.control_signals.schedules.power_fraction = std::move(fraction);
+}
+
+kinetics::Transient run_held(const Problem& problem, const Case& from,
+                             std::size_t threads = worker_threads) {
+    if (!from.steady.poisons) {
+        fail("the start has no poisons");
+    }
+    return couple::solve_power_held(
+        problem,
+        couple::HeldStart{.steady = &from.steady.steady,
+                          .poisons = &*from.steady.poisons,
+                          .node_states = from.steady.thermal_hydraulics.node_states,
+                          .thermal = &from.steady.thermal_hydraulics},
+        Parallelism(threads));
+}
+
+double largest_relative(std::span<const double> values, std::span<const double> reference) {
+    double scale = 0.0;
+    double largest = 0.0;
+    for (std::size_t node = 0; node < values.size(); ++node) {
+        scale = std::max(scale, std::abs(reference[node]));
+        largest = std::max(largest, std::abs(values[node] - reference[node]));
+    }
+    return largest / scale;
+}
+
+void expect_steady(const kinetics::Transient& transient, std::span<const double> start_power_w) {
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+    double boron = 0.0;
+    for (const kinetics::TransientLevel& level : transient.history) {
+        boron = std::max(boron, std::abs(level.boron_change_ppm));
+    }
+    const double shape = largest_relative(transient.fields.back().power_w, start_power_w);
+    std::cout << "largest boron change " << boron << " ppm, power distribution " << shape << "\n";
+    EXPECT_LE(boron, 0.01);
+    EXPECT_LE(shape, 1.0e-6);
+}
+
+TEST_F(CoupledTransient, AHeldPowerKeepsTheSteadyState) {
+    const Case& from = case_of("verification_core xenon");
+    const Problem problem = held_problem(from, 36000.0, 3600.0);
+    const kinetics::Transient transient = run_held(problem, from);
+    expect_steady(transient, from.steady.steady.power_w);
+    EXPECT_FALSE(transient.history.front().edits.has_value());
+
+    // At the stated node states, without feedback.
+    Problem stated = problem;
+    stated.input.operating_state.node_states = from.steady.thermal_hydraulics.node_states;
+    const couple::StatedSteadyState start =
+        couple::solve_stated_with_updates(stated, Parallelism(worker_threads));
+    ASSERT_TRUE(start.steady.convergence.converged);
+    if (!start.poisons) {
+        fail("the stated start has no poisons");
+    }
+    expect_steady(couple::solve_power_held(stated,
+                                           couple::HeldStart{.steady = &start.steady,
+                                                             .poisons = &*start.poisons,
+                                                             .node_states = start.node_states,
+                                                             .thermal = nullptr},
+                                           Parallelism(worker_threads)),
+                  start.steady.power_w);
+}
+
+// Months after a change to half power (samarium has a time constant of 16 days) the core stands at
+// the steady state of that power.
+TEST_F(CoupledTransient, AHeldPowerReachesTheEquilibriumOfTheNewPower) {
+    const Case& from = case_of("verification_core xenon");
+    constexpr double day_s = 86400.0;
+    Problem problem = held_problem(from, 160.0 * day_s, day_s);
+    set_power(problem, {.time_s = {0.0, 0.0}, .value = {1.0, 0.5}});
+    const kinetics::Transient transient = run_held(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+
+    problem.input.critical_boron.search = true;
+    problem.input.critical_boron.target_eigenvalue = from.steady.steady.k_eff;
+    problem.input.operating_state.thermal_power_w *= 0.5;
+    const Parallelism parallelism(worker_threads);
+    auto start = couple::start_coupled_steady_state(problem, parallelism);
+    ASSERT_TRUE(start.has_value());
+    const auto expected =
+        couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+    ASSERT_TRUE(expected.has_value() && expected->steady.convergence.converged);
+    if (!expected->boron_search || !expected->poisons) {
+        fail("the steady state has no boron search or no poisons");
+    }
+    const kinetics::PoisonMeans means = kinetics::poison_means(
+        problem.input.reactor, expected->cross_sections.nodes, *expected->poisons);
+    const kinetics::TransientLevel& end = transient.history.back();
+    const double boron = end.boron_change_ppm +
+                         from.steady.thermal_hydraulics.node_states.front().boron_ppm -
+                         expected->boron_search->boron_ppm;
+    std::cout << "boron change " << end.boron_change_ppm << " ppm, off the steady state " << boron
+              << " ppm, xenon " << relative(poisons_of(end).xenon_per_cm3, means.xenon_per_cm3)
+              << ", samarium " << relative(poisons_of(end).samarium_per_cm3, means.samarium_per_cm3)
+              << "\n";
+    EXPECT_LE(std::abs(boron), 0.05);
+    EXPECT_LE(relative(poisons_of(end).xenon_per_cm3, means.xenon_per_cm3), 1.0e-5);
+    EXPECT_LE(relative(poisons_of(end).samarium_per_cm3, means.samarium_per_cm3), 1.0e-4);
+}
+
+// Six hours after the return to full power. (Near 20 h the error passes through zero.)
+TEST_F(CoupledTransient, AHeldPowerIsSecondOrderInTheStep) {
+    const Case& from = case_of("verification_core xenon");
+    std::vector<double> xenon;
+    for (const double step_h : {1.0, 0.5, 0.25, 0.125}) {
+        Problem problem = held_problem(from, 57600.0, step_h * 3600.0);
+        set_power(problem, {.time_s = {0.0, 0.0, 36000.0, 36000.0}, .value = {1.0, 0.5, 0.5, 1.0}});
+        const kinetics::Transient transient = run_held(problem, from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        xenon.push_back(poisons_of(transient.history.back()).xenon_per_cm3);
+    }
+    for (std::size_t n = 0; n + 2 < xenon.size(); ++n) {
+        const double order =
+            std::log2(std::abs((xenon[n] - xenon[n + 1]) / (xenon[n + 1] - xenon[n + 2])));
+        std::cout << "order " << order << ", change " << relative(xenon[n + 1], xenon[n]) << "\n";
+        EXPECT_NEAR(order, 2.0, 0.3);
+    }
+}
+
+// The boron found with the power held, given to the free core, keeps its power on the schedule.
+TEST_F(CoupledTransient, AFreeCoreWithTheBoronOfAHeldOneFollowsItsPower) {
+    Case from = case_of("verification_core xenon");
+    options_of(from.problem).decay_heat = false; // the held power has none
+    Problem problem = held_problem(from, 18000.0, 600.0);
+    set_power(problem, {.time_s = {0.0, 3600.0}, .value = {1.0, 0.9}});
+    options_of(problem).theta = {1.0};
+    const kinetics::Transient held = run_held(problem, from);
+    ASSERT_TRUE(held.converged) << held.failure;
+    KnobTable boron;
+    for (const kinetics::TransientLevel& level : held.history) {
+        boron.time_s.push_back(level.time_s);
+        boron.value.push_back(level.boron_change_ppm);
+    }
+    options_of(problem).power_held = false;
+    options_of(problem).nodal_update_threshold = 0.0;
+    problem.input.control_signals.schedules = {};
+    set_boron(problem, boron);
+    const kinetics::Transient free = run(problem, from);
+    ASSERT_TRUE(free.converged) << free.failure << " step " << free.failed_step;
+    ASSERT_EQ(free.history.size(), held.history.size());
+    double largest = 0.0;
+    for (std::size_t n = 0; n < free.history.size(); ++n) {
+        largest = std::max(largest, relative(free.history[n].power_w, held.history[n].power_w));
+    }
+    std::cout << "boron change " << boron.value.back() << " ppm, largest power difference "
+              << largest << "\n";
+    EXPECT_LE(largest, 1.0e-3);
+}
+
+// At power 0 xenon follows its decay alone. A level that does not converge ends the transient, and
+// the threads change nothing.
+TEST_F(CoupledTransient, AHeldPowerOfZeroLeavesTheDecayOfXenon) {
+    const Case& from = case_of("verification_core xenon");
+    Problem problem = held_problem(from, 36000.0, 7200.0);
+    set_power(problem, {.time_s = {0.0, 0.0}, .value = {1.0, 0.0}});
+    const kinetics::Transient transient = run_held(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+    const std::optional<DecayChains>& chains = problem.library.decay_chains;
+    if (!chains) {
+        fail("no decay chains");
+    }
+    const kinetics::PoisonMeans& first = poisons_of(transient.history.front());
+    const std::vector<PoisonRates> none(1);
+    const PoisonDensities expected =
+        advance_poisons({.iodine_per_cm3 = {first.iodine_per_cm3},
+                         .xenon_per_cm3 = {first.xenon_per_cm3},
+                         .promethium_per_cm3 = {first.promethium_per_cm3},
+                         .samarium_per_cm3 = {first.samarium_per_cm3}},
+                        none, none, 1.0, 36000.0, *chains);
+    EXPECT_LE(
+        relative(poisons_of(transient.history.back()).xenon_per_cm3, expected.xenon_per_cm3[0]),
+        1.0e-9);
+
+    const kinetics::Transient serial = run_held(problem, from, 1);
+    EXPECT_EQ(serial.fields.back().power_w, transient.fields.back().power_w);
+    EXPECT_EQ(serial.history.back().boron_change_ppm, transient.history.back().boron_change_ppm);
+
+    problem.input.solver_options.outer_iteration_limit = 1;
+    const kinetics::Transient failed = run_held(problem, from);
+    EXPECT_FALSE(failed.converged);
+    EXPECT_EQ(failed.failed_step, 1);
+    EXPECT_EQ(failed.history.size(), 1U);
 }
 
 } // namespace

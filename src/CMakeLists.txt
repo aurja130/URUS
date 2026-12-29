@@ -15,6 +15,7 @@ add_library(nts_core STATIC
     nts/couple/decay_heat.cpp
     nts/couple/field_exchange.cpp
     nts/couple/coupled_step.cpp
+    nts/couple/power_held.cpp
     nts/couple/stated_steady_state.cpp
     nts/io/hdf5_reading.cpp
     nts/io/nodal_library.cpp

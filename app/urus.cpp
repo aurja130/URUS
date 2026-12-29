@@ -13,6 +13,7 @@
 #include "nts/couple/coupled_step.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/power_held.hpp"
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
@@ -257,6 +258,14 @@ solve_transient_of(const nts::Problem& problem, const Forward& forward,
                    const nts::Parallelism& parallelism) {
     if (!problem.input.transient || !forward.state.convergence.converged) {
         return std::nullopt;
+    }
+    if (problem.input.transient->power_held) {
+        const nts::couple::HeldStart start{
+            .steady = &forward.state,
+            .poisons = forward.poisons ? &*forward.poisons : nullptr,
+            .node_states = node_states,
+            .thermal = forward.thermal_hydraulics ? &*forward.thermal_hydraulics : nullptr};
+        return nts::couple::solve_power_held(problem, start, parallelism);
     }
     std::optional<nts::couple::ThermalFeedback> feedback;
     if (forward.thermal_hydraulics) {
