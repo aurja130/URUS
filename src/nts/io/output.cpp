@@ -550,12 +550,17 @@ void write_provenance(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_string(group, "problem_input_sha256", record.problem_input.sha256);
     std::vector<std::string> document_files;
     std::vector<std::string> document_hashes;
-    for (const FileProvenance& document : record.documents) {
-        document_files.push_back(document.file.string());
-        document_hashes.push_back(document.sha256);
+    const auto plant = static_cast<std::size_t>(InputDocument::plant);
+    for (std::size_t document = 0; document < plant; ++document) {
+        document_files.push_back(record.documents[document].file.string());
+        document_hashes.push_back(record.documents[document].sha256);
     }
     write_string_array(group, "document_files", document_files);
     write_string_array(group, "document_sha256", document_hashes);
+    if (!record.documents[plant].file.empty()) {
+        write_scalar_string(group, "plant_file", record.documents[plant].file.string());
+        write_scalar_string(group, "plant_sha256", record.documents[plant].sha256);
+    }
     write_scalar_string(group, "library", record.library.file.string());
     write_scalar_string(group, "library_sha256", record.library.sha256);
     write_scalar_string(group, "engine_version", record.build.engine_version);

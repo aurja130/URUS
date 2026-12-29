@@ -669,8 +669,7 @@ void store_bank_schedule(Reporter& reporter, const H5::Group& rod_group,
                          std::vector<std::optional<KnobTable>>& tables) {
     const std::string location = child_location(rod_path, name);
     if (detail::is_external_link(rod_group, name)) {
-        reporter.add(location, "an external link; only the four documents of the problem input may "
-                               "be linked");
+        reporter.add(location, std::string(external_link_message));
         return;
     }
     const std::optional<std::size_t> index = bank_index_of(name);

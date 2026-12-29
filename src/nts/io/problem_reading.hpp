@@ -12,6 +12,7 @@
 #include "nts/common/units.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/plant/loop_network.hpp"
 
 #include <H5Cpp.h>
 
@@ -54,9 +55,12 @@ inline std::string root_object_path(const std::string& root_path) {
     return root_path.empty() ? "/" : root_path;
 }
 
+inline constexpr std::string_view external_link_message =
+    "an external link; only the documents of the problem input may be linked";
+
 // Reports every member of `group` that `allowed` does not name. An external link is reported
-// unless `documents_may_link` holds and it names one of `allowed` (§2: only the four documents of
-// the problem input may be linked).
+// unless `documents_may_link` holds and it names one of `allowed` (§2: only the documents of the
+// problem input may be linked).
 inline void check_members(Reporter& reporter, const H5::Group& group, const std::string& path,
                           std::span<const std::string_view> allowed,
                           bool documents_may_link = false) {
@@ -69,8 +73,7 @@ inline void check_members(Reporter& reporter, const H5::Group& group, const std:
         const bool allowed_name = std::ranges::find(allowed, name) != allowed.end();
         if (detail::is_external_link(group, name)) {
             if (!documents_may_link || !allowed_name) {
-                reporter.add(location, "an external link; only the four documents of the problem "
-                                       "input may be linked");
+                reporter.add(location, std::string(external_link_message));
             }
             continue;
         }
@@ -420,6 +423,13 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
 void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,
                           const std::optional<NodalLibrary>& library,
                           const std::optional<std::vector<BoundComposition>>& compositions);
+
+// Check 20 (§9a, §10 item 20), in problem_plant.cpp: the loop network of the plant document, or
+// nullopt when it is absent or unusable (diagnosed). `transient` tells whether the settings carry
+// the transient group; `heated_length_m` is the core's, nullopt when its description is unusable.
+std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
+                                             bool feedback, bool transient,
+                                             std::optional<double> heated_length_m);
 
 // The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its
 // valid states with a positive beta sum of sum(beta_effective) / sum(beta), or 1 when there is none

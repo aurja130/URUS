@@ -171,7 +171,8 @@ TEST_F(CoupledSteadyStateTest, ConvergesToAFixedPointOfPowersAndStates) {
     const Problem problem = make_coupled_problem(directory_.path(), tighten);
     const nts::couple::CoreLayout layout = nts::couple::make_core_layout(problem);
     const auto again = nts::couple::solve_thermal_hydraulics(
-        problem, layout, coupled.steady.power_w, &coupled.thermal_hydraulics, Parallelism(4));
+        problem, layout, nts::couple::imposed_core_boundary(problem), coupled.steady.power_w,
+        &coupled.thermal_hydraulics, Parallelism(4));
     ASSERT_TRUE(again.has_value());
     const nts::couple::ThermalHydraulicState& state = checked(again);
     for (std::size_t node = 0; node < state.node_states.size(); ++node) {
@@ -224,7 +225,8 @@ TEST_F(CoupledSteadyStateTest, DividedNodesShareTheirChannelAndRod) {
     EXPECT_NEAR(total_w, thermal_power_w, 1e-12 * thermal_power_w);
     EXPECT_NEAR(coupled.thermal_hydraulics.coolant_heat_w, thermal_power_w, 1e-9 * thermal_power_w);
     const auto again = nts::couple::solve_thermal_hydraulics(
-        problem, nts::couple::make_core_layout(problem), coupled.steady.power_w,
+        problem, nts::couple::make_core_layout(problem),
+        nts::couple::imposed_core_boundary(problem), coupled.steady.power_w,
         &coupled.thermal_hydraulics, Parallelism(4));
     const nts::couple::ThermalHydraulicState& state = checked(again);
     for (std::size_t node = 0; node < nodes; ++node) {

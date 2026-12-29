@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+// The plant document of the problem input (docs/contracts/problem_input.md §9a, §10 item 20): the
+// components of the primary loop and their connections, read into a loop network and checked.
+
+#include "nts/io/hdf5_reading.hpp"
+#include "nts/io/problem_reading.hpp"
+#include "nts/plant/loop_network.hpp"
+
+#include <H5Cpp.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <format>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace nts::problem_detail {
+
+namespace {
+
+using plant::Component;
+using plant::ComponentData;
+using plant::ComponentEnd;
+using plant::Connection;
+using plant::CurvePoint;
+using plant::HomologousCurve;
+using plant::LoopNetwork;
+
+constexpr std::string_view unit_cubic_metre = "m^3";
+constexpr std::string_view unit_m3_per_s = "m^3 s^-1";
+constexpr std::string_view unit_rad_per_s = "rad s^-1";
+constexpr std::string_view unit_newton_metre = "N m";
+constexpr std::string_view unit_kg_m2 = "kg m^2";
+constexpr std::string_view unit_w_per_k = "W K^-1";
+constexpr std::string_view unit_j_per_kg = "J kg^-1";
+
+constexpr std::array<std::string_view, 8> pipe_members{
+    "count",           "length",           "flow_area", "loss_coefficient",
+    "inlet_elevation", "outlet_elevation", "cells",     "side_position"};
+constexpr std::array<std::string_view, 4> plenum_members{"count", "volume", "bottom_elevation",
+                                                         "top_elevation"};
+constexpr std::array<std::string_view, 12> steam_generator_members{
+    "count",       "tube_count",          "tube_inner_diameter",  "tube_length",
+    "tube_cells",  "inlet_plenum_volume", "outlet_plenum_volume", "loss_coefficient",
+    "conductance", "nozzle_elevation",    "tube_sheet_elevation", "tube_top_elevation"};
+constexpr std::array<std::string_view, 11> pump_members{
+    "count",        "elevation",     "volume",  "rated_head", "rated_flow",  "rated_speed",
+    "rated_torque", "rated_density", "inertia", "head_curve", "torque_curve"};
+constexpr std::array<std::string_view, 3> curve_members{"by_speed", "by_forward_flow",
+                                                        "by_reversed_flow"};
+constexpr std::array<std::string_view, 0> core_members{};
+constexpr std::array<std::string_view, 1> pressure_boundary_members{"insurge_enthalpy"};
+constexpr std::array<std::string_view, 2> connection_members{"from", "to"};
+
+// The members of one component group, each read into a value of its type. An unusable member is
+// diagnosed and gives a default, which no one uses since the problem is then rejected.
+class ComponentReader {
+public:
+    ComponentReader(Reporter& reporter, const H5::Group& group, const std::string& path)
+        : reporter_(reporter), group_(group), path_(path) {}
+
+    [[nodiscard]] double number(const std::string& name, std::string_view units,
+                                const FloatRule& rule) const {
+        return read_ruled_scalar(reporter_, group_, path_, name, units, rule).value_or(0.0);
+    }
+
+    // An integer of at least `least`.
+    [[nodiscard]] std::size_t integer(const std::string& name, std::int64_t least) const {
+        const std::optional<std::int64_t> value =
+            read_integer_scalar(reporter_, group_, path_, name);
+        if (value && *value < least) {
+            reporter_.add(child_location(path_, name),
+                          std::format("value {} is not at least {}", *value, least));
+            return static_cast<std::size_t>(least);
+        }
+        return static_cast<std::size_t>(value.value_or(least));
+    }
+
+    // The number of identical components in parallel, 1 when absent.
+    [[nodiscard]] std::size_t parallel_count() const {
+        return group_.nameExists("count") ? integer("count", 1) : 1;
+    }
+
+    [[nodiscard]] std::optional<double>
+    optional_number(const std::string& name, std::string_view units, const FloatRule& rule) const {
+        if (!group_.nameExists(name)) {
+            return std::nullopt;
+        }
+        return number(name, units, rule);
+    }
+
+    [[nodiscard]] HomologousCurve curve(const std::string& name) const;
+
+private:
+    // The branch `name` of the curve `group` at `path`: points with the first argument `first`, the
+    // last `last` and rising arguments between.
+    [[nodiscard]] std::vector<CurvePoint> branch(const H5::Group& group, const std::string& path,
+                                                 const std::string& name, double first,
+                                                 double last) const;
+
+    Reporter& reporter_;
+    const H5::Group& group_;
+    const std::string& path_;
+};
+
+std::vector<CurvePoint> ComponentReader::branch(const H5::Group& group, const std::string& path,
+                                                const std::string& name, double first,
+                                                double last) const {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset = open_dataset(reporter_, group, path, name);
+    if (!dataset) {
+        return {};
+    }
+    const std::vector<std::size_t> shape = dimensions(*dataset);
+    if (shape.size() != 2 || shape[0] < 2 || shape[1] != 2) {
+        reporter_.add(location, std::format("shape {} is not [n, 2] with n >= 2", join(shape)));
+        return {};
+    }
+    if (!is_float64(*dataset)) {
+        reporter_.add(location, "not a float64 dataset");
+        return {};
+    }
+    std::vector<double> values;
+    if (!check_units(reporter_, *dataset, location, unit_dimensionless) ||
+        !guarded_read(reporter_, location, [&] { values = read_doubles(*dataset); })) {
+        return {};
+    }
+    if (!std::ranges::all_of(values, is_finite_value)) {
+        reporter_.add(location, "a value is not finite");
+        return {};
+    }
+    std::vector<CurvePoint> points(shape[0]);
+    for (std::size_t n = 0; n < points.size(); ++n) {
+        points[n] = {values[2 * n], values[(2 * n) + 1]};
+    }
+    const auto argument = [](const CurvePoint& point) { return point[0]; };
+    if (points.front()[0] != first || points.back()[0] != last ||
+        std::ranges::adjacent_find(points, std::ranges::greater_equal{}, argument) !=
+            points.end()) {
+        reporter_.add(location,
+                      std::format("the arguments do not rise from {} to {}", first, last));
+        return {};
+    }
+    return points;
+}
+
+// The three branches, which meet where one ends and the next begins; 1 at the rated point.
+HomologousCurve ComponentReader::curve(const std::string& name) const {
+    const std::string path = child_location(path_, name);
+    const std::optional<H5::Group> group = open_group(reporter_, group_, path_, name);
+    if (!group) {
+        return {};
+    }
+    check_members(reporter_, *group, path, curve_members);
+    HomologousCurve curve{.by_speed = branch(*group, path, "by_speed", -1.0, 1.0),
+                          .by_forward_flow = branch(*group, path, "by_forward_flow", 0.0, 1.0),
+                          .by_reversed_flow = branch(*group, path, "by_reversed_flow", -1.0, 0.0)};
+    if (curve.by_speed.empty() || curve.by_forward_flow.empty() || curve.by_reversed_flow.empty()) {
+        return curve;
+    }
+    const double rated = curve.by_speed.back()[1];
+    if (rated != 1.0) {
+        reporter_.add(child_location(path, "by_speed"),
+                      std::format("the value at the rated point, argument 1, is {}, not 1", rated));
+    } else if (curve.by_forward_flow.back()[1] != rated) {
+        reporter_.add(child_location(path, "by_forward_flow"),
+                      std::format("the value at argument 1 is {}, that of by_speed is {}",
+                                  curve.by_forward_flow.back()[1], rated));
+    }
+    if (curve.by_reversed_flow.front()[1] != curve.by_speed.front()[1]) {
+        reporter_.add(child_location(path, "by_reversed_flow"),
+                      std::format("the value at argument -1 is {}, that of by_speed is {}",
+                                  curve.by_reversed_flow.front()[1], curve.by_speed.front()[1]));
+    }
+    return curve;
+}
+
+ComponentData read_pipe(const ComponentReader& read) {
+    return plant::Pipe{
+        .length_m = read.number("length", unit_metre, positive_rule),
+        .flow_area_m2 = read.number("flow_area", unit_square_metre, positive_rule),
+        .loss_coefficient = read.number("loss_coefficient", unit_dimensionless, non_negative_rule),
+        .inlet_elevation_m = read.number("inlet_elevation", unit_metre, finite_rule),
+        .outlet_elevation_m = read.number("outlet_elevation", unit_metre, finite_rule),
+        .cells = read.integer("cells", 1),
+        .side_position =
+            read.optional_number("side_position", unit_dimensionless, zero_to_one_closed_rule)};
+}
+
+ComponentData read_plenum(const ComponentReader& read) {
+    return plant::Plenum{.volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+                         .bottom_elevation_m =
+                             read.number("bottom_elevation", unit_metre, finite_rule),
+                         .top_elevation_m = read.number("top_elevation", unit_metre, finite_rule)};
+}
+
+ComponentData read_steam_generator(Reporter& reporter, const std::string& path,
+                                   const ComponentReader& read) {
+    const plant::SteamGenerator generator{
+        .tube_count = read.integer("tube_count", 1),
+        .tube_inner_diameter_m = read.number("tube_inner_diameter", unit_metre, positive_rule),
+        .tube_length_m = read.number("tube_length", unit_metre, positive_rule),
+        .tube_cells = read.integer("tube_cells", 2),
+        .inlet_plenum_volume_m3 =
+            read.number("inlet_plenum_volume", unit_cubic_metre, positive_rule),
+        .outlet_plenum_volume_m3 =
+            read.number("outlet_plenum_volume", unit_cubic_metre, positive_rule),
+        .loss_coefficient = read.number("loss_coefficient", unit_dimensionless, non_negative_rule),
+        .conductance_w_per_k = read.number("conductance", unit_w_per_k, positive_rule),
+        .nozzle_elevation_m = read.number("nozzle_elevation", unit_metre, finite_rule),
+        .tube_sheet_elevation_m = read.number("tube_sheet_elevation", unit_metre, finite_rule),
+        .tube_top_elevation_m = read.number("tube_top_elevation", unit_metre, finite_rule)};
+    if (generator.tube_cells % 2 != 0) {
+        reporter.add(child_location(path, "tube_cells"),
+                     std::format("value {} is not even", generator.tube_cells));
+    }
+    return generator;
+}
+
+ComponentData read_pump(const ComponentReader& read) {
+    return plant::Pump{
+        .elevation_m = read.number("elevation", unit_metre, finite_rule),
+        .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+        .rated_head_m = read.number("rated_head", unit_metre, positive_rule),
+        .rated_flow_m3_per_s = read.number("rated_flow", unit_m3_per_s, positive_rule),
+        .rated_speed_rad_per_s = read.number("rated_speed", unit_rad_per_s, positive_rule),
+        .rated_torque_n_m = read.number("rated_torque", unit_newton_metre, positive_rule),
+        .rated_density_kg_per_m3 = read.number("rated_density", unit_kg_per_m3, positive_rule),
+        .inertia_kg_m2 = read.number("inertia", unit_kg_m2, positive_rule),
+        .head = read.curve("head_curve"),
+        .torque = read.curve("torque_curve")};
+}
+
+// The component `name` at `path`, or nullopt when its kind is unknown (diagnosed).
+std::optional<Component> read_component(Reporter& reporter, const H5::Group& group,
+                                        const std::string& path, const std::string& name,
+                                        std::optional<double> heated_length_m) {
+    const std::optional<std::string> kind =
+        detail::read_string_attribute(reporter, group, path, "kind");
+    if (!kind) {
+        return std::nullopt;
+    }
+    const ComponentReader read(reporter, group, path);
+    if (*kind == "pipe") {
+        check_members(reporter, group, path, pipe_members);
+        return Component{.name = name, .count = read.parallel_count(), .data = read_pipe(read)};
+    }
+    if (*kind == "plenum") {
+        check_members(reporter, group, path, plenum_members);
+        return Component{.name = name, .count = read.parallel_count(), .data = read_plenum(read)};
+    }
+    if (*kind == "steam_generator") {
+        check_members(reporter, group, path, steam_generator_members);
+        return Component{.name = name,
+                         .count = read.parallel_count(),
+                         .data = read_steam_generator(reporter, path, read)};
+    }
+    if (*kind == "pump") {
+        check_members(reporter, group, path, pump_members);
+        return Component{.name = name, .count = read.parallel_count(), .data = read_pump(read)};
+    }
+    if (*kind == "core") {
+        check_members(reporter, group, path, core_members);
+        return Component{
+            .name = name, .count = 1, .data = plant::Core{.outlet_elevation_m = heated_length_m}};
+    }
+    if (*kind == "pressure_boundary") {
+        check_members(reporter, group, path, pressure_boundary_members);
+        return Component{.name = name,
+                         .count = 1,
+                         .data = plant::PressureBoundary{
+                             .insurge_enthalpy_j_per_kg =
+                                 read.number("insurge_enthalpy", unit_j_per_kg, positive_rule)}};
+    }
+    reporter.add(path + "@kind", std::format("unknown component kind '{}'; expected pipe, plenum, "
+                                             "steam_generator, pump, core or pressure_boundary",
+                                             *kind));
+    return std::nullopt;
+}
+
+// The components of the document, or nullopt when the kind of one is unknown, so that its ends are
+// not known either (diagnosed).
+std::optional<std::vector<Component>> read_components(Reporter& reporter, const H5::Group& root,
+                                                      const std::string& root_path,
+                                                      std::optional<double> heated_length_m) {
+    const std::string path = child_location(root_path, "components");
+    const std::optional<H5::Group> group = open_group(reporter, root, root_path, "components");
+    std::vector<std::string> names;
+    if (!group || !guarded_read(reporter, path, [&] { names = member_names(*group); })) {
+        return std::nullopt;
+    }
+    std::vector<Component> components;
+    bool all_known = true;
+    for (const std::string& name : names) {
+        const std::string location = child_location(path, name);
+        std::optional<Component> component;
+        if (detail::is_external_link(*group, name)) {
+            reporter.add(location, std::string(external_link_message));
+        } else if (name.contains('.')) {
+            reporter.add(location, "a component name holds no '.'");
+        } else if (const std::optional<H5::Group> member =
+                       open_group(reporter, *group, path, name)) {
+            component = read_component(reporter, *member, location, name, heated_length_m);
+        }
+        if (component) {
+            components.push_back(std::move(*component));
+        } else {
+            all_known = false;
+        }
+    }
+    return all_known ? std::optional(std::move(components)) : std::nullopt;
+}
+
+// The texts of the string list `name` of the connections; nullopt when unusable (diagnosed).
+std::optional<std::vector<std::string>> read_end_texts(Reporter& reporter, const H5::Group& group,
+                                                       const std::string& path,
+                                                       const std::string& name) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset = open_dataset(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return std::nullopt;
+    }
+    if (const std::vector<std::size_t> shape = dimensions(*dataset); shape.size() != 1) {
+        reporter.add(location, std::format("shape {} is not [M]", join(shape)));
+        return std::nullopt;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return std::nullopt;
+    }
+    return texts;
+}
+
+std::string connection_entry(std::size_t connection) {
+    return std::format("index {}", connection);
+}
+
+// The ends that `texts`, the dataset at `location`, names; those that name none are diagnosed.
+std::vector<ComponentEnd> resolve_ends(Reporter& reporter, const std::string& location,
+                                       const std::vector<std::string>& texts,
+                                       const std::vector<Component>& components) {
+    std::vector<ComponentEnd> ends;
+    detail::EntryReporter entries(reporter, location);
+    for (std::size_t n = 0; n < texts.size(); ++n) {
+        const std::expected<ComponentEnd, std::string> end = plant::find_end(components, texts[n]);
+        if (end) {
+            ends.push_back(*end);
+        } else {
+            entries.add([n] { return connection_entry(n); }, end.error());
+        }
+    }
+    entries.finish();
+    return ends;
+}
+
+// The connections of the document, those of `components`. Unusable ones are diagnosed; without
+// `components` only the lists themselves are checked.
+std::vector<Connection> read_connections(Reporter& reporter, const H5::Group& root,
+                                         const std::string& root_path,
+                                         const std::optional<std::vector<Component>>& components) {
+    const std::string path = child_location(root_path, "connections");
+    const std::optional<H5::Group> group = open_group(reporter, root, root_path, "connections");
+    if (!group) {
+        return {};
+    }
+    check_members(reporter, *group, path, connection_members);
+    const std::optional<std::vector<std::string>> from =
+        read_end_texts(reporter, *group, path, "from");
+    const std::optional<std::vector<std::string>> to = read_end_texts(reporter, *group, path, "to");
+    if (!from || !to) {
+        return {};
+    }
+    if (from->size() != to->size()) {
+        reporter.add(
+            child_location(path, "to"),
+            std::format("{} entries do not match the {} of from", to->size(), from->size()));
+        return {};
+    }
+    if (!components) {
+        return {};
+    }
+    const std::vector<ComponentEnd> starts =
+        resolve_ends(reporter, child_location(path, "from"), *from, *components);
+    const std::vector<ComponentEnd> stops =
+        resolve_ends(reporter, child_location(path, "to"), *to, *components);
+    if (starts.size() != from->size() || stops.size() != to->size()) {
+        return {};
+    }
+    std::vector<Connection> connections;
+    connections.reserve(starts.size());
+    for (std::size_t n = 0; n < starts.size(); ++n) {
+        connections.push_back(Connection{.from = starts[n], .to = stops[n]});
+    }
+    return connections;
+}
+
+void report_faults(Reporter& reporter, const std::string& root_path, const LoopNetwork& network) {
+    const std::string components_path = child_location(root_path, "components");
+    detail::EntryReporter connection_entries(reporter, child_location(root_path, "connections"));
+    for (plant::NetworkFault& fault : plant::check_network(network)) {
+        if (fault.connection) {
+            connection_entries.add([&fault] { return connection_entry(*fault.connection); },
+                                   std::move(fault.message));
+        } else if (fault.component) {
+            reporter.add(child_location(components_path, network.components[*fault.component].name),
+                         std::move(fault.message));
+        } else {
+            reporter.add(components_path, std::move(fault.message));
+        }
+    }
+    connection_entries.finish();
+}
+
+} // namespace
+
+std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
+                                      bool transient, std::optional<double> heated_length_m) {
+    if (!plant.root) {
+        return std::nullopt;
+    }
+    const std::size_t before = reporter.count();
+    if (!feedback) {
+        reporter.add(root_object_path(plant.root_path),
+                     "a plant needs feedback = 1; without it the core has no coolant");
+    }
+    if (transient) {
+        reporter.add(root_object_path(plant.root_path),
+                     "this engine version solves no transient with a plant; remove the plant or "
+                     "/settings/transient");
+    }
+    const std::size_t before_network = reporter.count();
+    std::optional<std::vector<Component>> components =
+        read_components(reporter, *plant.root, plant.root_path, heated_length_m);
+    std::vector<Connection> connections =
+        read_connections(reporter, *plant.root, plant.root_path, components);
+    if (!components || reporter.count() > before_network) {
+        return std::nullopt;
+    }
+    LoopNetwork network{.components = std::move(*components),
+                        .connections = std::move(connections)};
+    report_faults(reporter, plant.root_path, network);
+    return reporter.count() == before ? std::optional(std::move(network)) : std::nullopt;
+}
+
+} // namespace nts::problem_detail

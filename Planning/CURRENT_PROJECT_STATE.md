@@ -16,7 +16,7 @@ Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
 | DM3 Second production library | — | Scope proposal of 2026-12-26 ([project plan](PROJECT_PLAN.md) §4, P12); the DM2 comparison it waited for is in, scope and size are the Captain's. No engine milestone waits for it |
 | 2 Coupled steady state | `milestone-2` | **Closed 2026-12-29** (gate §3). Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
 | 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 and 3.2 done 2026-12-27; 3.3 (reactivity and point kinetics) done 2026-12-28; 3.4 (fuel rod in time, decay heat) done 2026-12-28; 3.5 (coolant channels in time) done 2026-12-28; 3.6 (coupled transients) done 2026-12-28; 3.7 (xenon and samarium in time, long steps), 3.7b (power held by boron) and 3.8 (NEACRP benchmark, reference transient, milestone gate) done 2026-12-29. **Closed 2026-12-29**; merged into `main` with milestone 2 |
-| 4 Primary loop | `milestone-4` | [Plan](MILESTONE_4/MILESTONE_4_PLAN.md) approved by the Captain 2026-12-29 (sub-milestones 4.1–4.8), with the Zion data set (§8); Proposals 6–8 stay open, each due at its sub-milestone. Next: 4.1, module borders and plant data |
+| 4 Primary loop | `milestone-4` | [Plan](MILESTONE_4/MILESTONE_4_PLAN.md) approved by the Captain 2026-12-29 (sub-milestones 4.1–4.8), with the Zion data set (§8); Proposals 6–8 stay open, each due at its sub-milestone. 4.1 (module borders and plant data) done 2026-12-29 (§1.2b). Next: 4.2, components and the steady loop, after Proposal 8 and the derived plant data (§2) |
 | 5 Fidelity | — | Not started |
 | 6 Polishing | — | Not started |
 
@@ -57,6 +57,12 @@ Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
 |---|---|---|
 | 3.1 Kinetics with schedules | `milestone-3.1` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.1): transients at stated node states with the finite-difference kernel; rod and boron schedules; transient settings and output, format version 3 kept. Orders of convergence, jumps, null transient and precursor weights within their §5 tolerances; the second core runs a transient. Proposal 6 decided 2026-12-27, built in 3.2 |
 | 3.2 Nodal kernels in time | `milestone-3.2` | Done 2026-12-27, merged into `milestone-3` (plan §3 3.2): transients with every kernel, nodal updates only when the cross sections have moved, the slab and LMW benchmarks. LMW reference and Proposal 2 decided by the Captain |
+
+### 1.2b Milestone 4 sub-milestones
+
+| Sub-milestone | Branch | State |
+|---|---|---|
+| 4.1 Module borders and plant data | `milestone-4.1` | Done 2026-12-29, merged into `milestone-4` (plan §3 4.1): the core border as arguments of the core thermal hydraulics, four layered libraries with the module-borders step of the local CI, the optional plant document (problem input contract §9a, format version 3 kept), read and checked but not solved, the Zion plant with four loops or merged, and a made-up plant of two loops for the second core. The pressurizer comes as a component kind in 4.6 |
 
 ### 1.3 DM1 sub-milestones
 
@@ -130,6 +136,7 @@ States: open, done (with date), waived (by the Captain, with date).
 | 3 | Obtain | Published PARCS or SIMULATE transient results for BEAVRS (optional) | Close | Open |
 | 4 | Obtain | Sources for a generic four-loop PWR | Start | Done 2026-12-29: Zion (safety report, NEA benchmark), completed from NUREG/CR-2401 (milestone 4 plan §8.1) |
 | 4 | Approve data | Generic four-loop data set | Scope 1 | Done 2026-12-29: the Zion data set approved by the Captain (milestone 4 plan §8) |
+| 4 | Approve data | Derived values added to the Zion data set in 4.1 (plan §8.3, marked) | Start of 4.2 | Open |
 | 4 | Decide | Plan Proposal 8: loss coefficients of the vessel | Start of 4.2 | Open |
 | 4 | Decide | Plan Proposal 7: pump friction | Start of 4.4 | Open |
 | 4 | Obtain | Densities and heat capacities of the metals, with sources | Start of 4.5 | Open |
@@ -143,6 +150,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 6 | Decide | Worked scenarios, documentation, Python versions, distribution | Start | Open |
 
 ## 3. Last gate results
+
+Milestone 4 sub-milestone 4.1 (module borders and plant data), 2026-12-29, on snapshot `939154a` of `milestone-4.1`: of two reviewers one did not approve `67c45e6` (one blocker: a plenum with swapped heights gave several diagnostics), both approved `939154a`; after it only planning text. Eleven problems without a plant bit-identical with the engine at `d5c07c9`, with 0 differing datasets outside the provenance (plan §3 4.1). Affected physics tests: the border of the core's thermal hydraulics changed, so every case with feedback, a boron search, poisons or a held power, `ctest --preset physics -R 'CoupledSteady|CoupledTransient|Xenon|CriticalBoron|Beavrs|SecondCore|NullTransient'`, 32 of 32, 486.4 s, on `67c45e6`; since then the engine changed only in the reading and checking of a plant, which these cases do not have. Left out: cases without thermal hydraulics (fundamental mode, IAEA, slab, LMW, point kinetics). `python3 -m tools.ci.local_ci --changed-since d2e4bac` (REV: the DM2 close below) passed all 15 steps in 2647.2 s (`dev-gcc` 265.5 s, `dev-clang` 275.6 s, `asan-ubsan-clang` 842.2 s, `tsan-clang` 926.2 s, `release-gcc` 89.3 s, `clang-tidy` 213.9 s).
 
 DM2 close, 2026-12-29, on snapshot `d2e4bac` (records only: since the milestone 2 gate on `240c29c`, whose physics suite and full local CI stand for the code, only planning text, `.gitignore`, the removal of `.omp/` and a README of the submodule changed). Reference checks: DM2 plan §5. Submodule: 454 Python tests passed on `6648382`; only its README changed since. `python3 -m tools.ci.local_ci --changed-since 240c29c` selected every step because of `.gitignore`; stopped by hand in the first preset as needless: toolchain, license-headers, clang-format, ruff check, ruff format, basedpyright, pytest and dbc passed; the five presets and clang-tidy did not run. No review: records only.
 

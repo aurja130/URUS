@@ -9,6 +9,7 @@
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/io/nodal_library.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/fuel_rod.hpp"
@@ -298,9 +299,15 @@ enum class PoisonOption : std::uint8_t { none, equilibrium, input };
 
 // ----- The problem -------------------------------------------------------------------------
 
-// The four input documents (§2), in the order of the problem input's root table.
-enum class InputDocument : std::uint8_t { reactor, operating_state, control_signals, settings };
-inline constexpr std::size_t input_document_count = 4;
+// The input documents (§2), in the order of the problem input's root table.
+enum class InputDocument : std::uint8_t {
+    reactor,
+    operating_state,
+    control_signals,
+    settings,
+    plant
+};
+inline constexpr std::size_t input_document_count = 5;
 
 struct ProblemInput {
     std::filesystem::path file; // the problem input
@@ -320,6 +327,7 @@ struct ProblemInput {
     bool allow_table_clamps = false;                  // the settings document (§8)
     PoisonOption xenon_samarium = PoisonOption::none; // the settings document (§8)
     std::optional<TransientOptions> transient; // the settings document (§8.1); set for a transient
+    std::optional<plant::LoopNetwork> loop_network; // the plant document (§9a); absent: no loop
 };
 
 // Input composition c is composition `composition` of library.composition_sets[set].

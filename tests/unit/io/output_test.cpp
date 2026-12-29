@@ -46,6 +46,8 @@ namespace {
 // Test reactor: 3 x 2 x 2 positions, position 11 = [z=1][y=1][x=2] excluded, 11 nodes.
 constexpr std::size_t excluded_position = 11;
 constexpr std::size_t position_count = 12;
+// The documents before the plant share two arrays in the output.
+constexpr auto plant_document = static_cast<std::size_t>(nts::InputDocument::plant);
 
 using nts::test::TestDirectory;
 
@@ -127,7 +129,7 @@ nts::RunRecord test_record(const nts::SteadyState& state, const nts::ClampCounts
     record.classification = nts::classify_run(state.convergence, record.adjoint_convergence,
                                               record.options.outer_iteration_limit, clamp_counts);
     record.problem_input = {.file = "/cases/problem.yaml", .sha256 = std::string(64, 'b')};
-    for (std::size_t document = 0; document < nts::input_document_count; ++document) {
+    for (std::size_t document = 0; document < plant_document; ++document) {
         record.documents[document] = {.file =
                                           "/cases/document_" + std::to_string(document) + ".yaml",
                                       .sha256 = std::string(64, static_cast<char>('c' + document))};
@@ -871,13 +873,32 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     EXPECT_EQ(int_dataset(provenance, "threads"), 3);
 
     const std::vector<std::string> document_files =
-        string_array(provenance, "document_files", nts::input_document_count);
+        string_array(provenance, "document_files", plant_document);
     const std::vector<std::string> document_hashes =
-        string_array(provenance, "document_sha256", nts::input_document_count);
-    for (std::size_t document = 0; document < nts::input_document_count; ++document) {
+        string_array(provenance, "document_sha256", plant_document);
+    for (std::size_t document = 0; document < plant_document; ++document) {
         EXPECT_EQ(document_files[document], record.documents[document].file.string());
         EXPECT_EQ(document_hashes[document], record.documents[document].sha256);
     }
+}
+
+// The plant has members of its own, absent without a plant (output contract §6).
+TEST(RunRecord, NamesThePlantDocumentOnlyWhenThereIsOne) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    const TestDirectory scratch;
+    const auto provenance_of = [&](const std::string& name) {
+        const std::filesystem::path path = scratch.path() / name;
+        EXPECT_TRUE(write_test(path, reactor, state, record).has_value());
+        return H5::H5File(path.string(), H5F_ACC_RDONLY).openGroup("/run_record/provenance");
+    };
+    EXPECT_FALSE(provenance_of("without.h5").nameExists("plant_file"));
+    EXPECT_FALSE(provenance_of("without.h5").nameExists("plant_sha256"));
+    record.documents[plant_document] = {.file = "/cases/plant.h5", .sha256 = std::string(64, 'p')};
+    const H5::Group with = provenance_of("with.h5");
+    EXPECT_EQ(string_dataset(with, "plant_file"), "/cases/plant.h5");
+    EXPECT_EQ(string_dataset(with, "plant_sha256"), std::string(64, 'p'));
 }
 
 TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {

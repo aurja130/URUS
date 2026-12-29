@@ -38,6 +38,13 @@ const TransientOptions& options_of(const Problem& problem) {
     return *problem.input.transient;
 }
 
+// The imposed inlet with the boron of the steady state, which a boron search may have moved.
+CoreBoundary steady_boundary(const Problem& problem, const ThermalHydraulicState& steady) {
+    CoreBoundary boundary = imposed_core_boundary(problem);
+    boundary.inlet_boron_ppm = steady.node_states.front().boron_ppm;
+    return boundary;
+}
+
 } // namespace
 
 void set_largest_temperatures(const ThermalHydraulicState& state, kinetics::ThermalLevel& level) {
@@ -57,8 +64,8 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
                                  const ThermalHydraulicState& steady, std::vector<double> power_w,
                                  const Parallelism& parallelism)
     : problem_(&problem), layout_(&layout), parallelism_(&parallelism),
-      boron_ppm_(steady.node_states.front().boron_ppm),
-      start_(thermal_time_state(problem, layout, steady)), committed_(steady),
+      boundary_(steady_boundary(problem, steady)),
+      start_(thermal_time_state(problem, layout, boundary_, steady)), committed_(steady),
       power_w_(std::move(power_w)), steady_power_w_(sum_of(power_w_)),
       coolant_start_j_(coolant_energy_j(layout, start_)), last_(steady) {
     if (options_of(problem).decay_heat) {
@@ -112,13 +119,11 @@ std::expected<ThermalStep, std::string> ThermalFeedback::advance(std::span<const
         decay.change_j += (fission_w - mean_w[node]) * step_s;
         decay.fission_j += fission_w * step_s;
     }
-    std::expected<ThermalStep, ThermalHydraulicFailure> step = advance_thermal_hydraulics(
-        *problem_, *layout_, start_, last_, mean_w, step_s, advance_coolant, *parallelism_);
+    std::expected<ThermalStep, ThermalHydraulicFailure> step =
+        advance_thermal_hydraulics(*problem_, *layout_, boundary_, start_, last_, mean_w, step_s,
+                                   advance_coolant, *parallelism_);
     if (!step) {
         return std::unexpected(std::move(step.error().message));
-    }
-    for (NodeState& state : step->state.node_states) {
-        state.boron_ppm = boron_ppm_; // that of the steady state, a boron search included
     }
     return std::move(*step);
 }

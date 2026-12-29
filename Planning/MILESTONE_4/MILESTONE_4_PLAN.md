@@ -160,6 +160,36 @@ Downward flow in the core belongs to a large break of a cold leg, that is, to ac
 - *Data.* `tools/inputs/zion_plant.py`: the approved values of §8 with source, printed value and conversion; a small second plant for the second core, made up, with two loops.
 **Acceptance.** §5 rows: unchanged runs, module borders, plant input, heights. No loop is solved yet.
 
+*Contract, frozen 2026-12-29* ([problem input contract](../../docs/contracts/problem_input.md) §9a, §10 item 20):
+- Heights are absolute, so the sum around a closed path is zero when both sides of every connection lie at the same height. That is what is checked, since it names the
+  connection at fault; a sum would only say that some path does not close.
+- An end is connected once. What needs more (surge line, upper head) uses the *side* of a pipe, whose place is a fraction of its length and does not move when the
+  pipe is divided more finely. Plena take any number of connections.
+- The one place with imposed pressure is a component, the *pressure boundary*. The pressurizer becomes a kind of its own in 4.6, attached the same way: its data depend on Proposal 6.
+  In 4.5 metal is a group of optional members of each kind. A plenum in quarters gets an optional member `sectors` with ends of its own, `<plenum>.<sector>`, and the core an
+  optional map from channel to sector; the core stays joined to the whole plenum, so no connection rule changes. All are additive: a plant without them keeps its meaning.
+- Data that only a later sub-milestone uses, but that no plant can do without there, are required now: the pump's torque curve, its rated density and its inertia, the enthalpy of water that enters at the pressure boundary.
+- A plant needs feedback. A steady run with a plant gives the result without it and says that the loop is not solved: the operating state gives the core inlet of a steady plant anyway (§2.1).
+  A transient with a plant is rejected until 4.3, since its result would be wrong in silence.
+- The checks add to the list above: at least one steam generator and one pump; components in different numbers in parallel meet only at a plenum or a side; a connection has a pipe, a steam generator or the core on at least one side.
+
+*Result, 2026-12-29.* Built as frozen. Eleven problems without a plant are bit-identical with the engine at the milestone's start (`d5c07c9`), every dataset outside the provenance and
+the printed lines alike: BEAVRS at hot zero and hot full power, with finite differences, at the uniform state and in the reference transient (steps of 0.5 s); the second core steady, without bypass,
+with the boron search and poisons, in time with and without feedback, and with its power held by boron. The Zion plant is accepted with four loops (39 components, 46 connections) and
+merged (15, 16), the second plant with 16 and 17. Not solved, so no number of a loop exists yet.
+
+| Id | Rule | Finding | Correction and test | State |
+|---|---|---|---|---|
+| E1 | Plant input, one diagnostic | A plenum with its heights swapped also gave a fault at each of its connections | Heights are compared only between components whose own geometry is in order; three cases in `loop_network_test.cpp` | Closed |
+| E2 | Module borders | The neutronics see the loop network through the problem input, without an include | The step also refuses the names `plant::` and `loop_network` there. A `using namespace` would still pass; accepted | Closed |
+| E3 | Core border | No test passed a border unlike the operating state | `TheBoundaryDecidesNotTheOperatingState` | Closed |
+| D1 | Frozen contract | It did not say how the vessel's quarters can be added | Said in the contract above; the reviewer finds it additive | Closed |
+| D2 | Frozen contract | The pump torque had no density to refer to | Required member `rated_density`; equation in TM §17.4 | Closed |
+| D3 | Frozen contract | Heights along a pipe and along the tubes were not defined | Problem input contract §9a | Closed |
+| D4, D5 | DBC | `reactor description` and `LoopNetwork` said more than was built | Reworded | Closed |
+
+One reviewer did not approve `67c45e6` for E1; both approved `939154a`.
+
 ### 4.2 Components and the steady loop
 
 **Builds.** The components at steady state, four loops and the upper head among them, the network, its solver, the steady start; the theory manual's §17.1, §17.4, §17.8 and §18.2 rewritten; the loop's part of the output:
@@ -355,6 +385,14 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Upper plenum volume | 23.6 m³ | Flow area times length |
 | Upper head volume | 42.5 m³ | The rest of the vessel's water (Proposal 2) |
 | Mixing fraction, lower and upper plenum | 0.1 and 0.44 | MSLB §5.1: tests at the Oconee plant; there the hot legs differ by half as much as the cold legs, chosen on the cautious side, and 20 % of the exchange happens below the core, 80 % above. Of a difference of 1, 0.1 goes below and 0.4 of the remaining 0.9 above |
+| Suction leg | two pipes that meet at the lowest point, 5.885 and 5.415 m, K 0.18 each | The horizontal length and the loss halved (added 2026-12-29, 4.1) |
+| Lower plenum, depth | 2.69 m below the fuel | A hemisphere of the vessel's inner diameter (173 in, UFSAR 5.3-1) and a cylinder on it that hold its volume (added 2026-12-29) |
+| Upper head, height | 5.22 to 8.03 m | From the legs up, its volume over the vessel's cross section (added 2026-12-29) |
+| Paths of the upper head | from the top of each downcomer quarter, together 11.6 cm²; back into the upper plenum, 0.1 m², K 1.5 each | Openings; the first passes 22.2 kg/s at the vessel's pressure drop (added 2026-12-29) |
+| Pump, density at the rated torque | 761.4 kg/m³ | Water at the rated suction temperature, 554.82 K (539 °F, UFSAR 5.4-1), and the operating pressure: the hydraulic torque goes with the density (added 2026-12-29, review of 4.1) |
+| Surge line | from the middle of the hot leg, 20 m, K 1.5 | Length unknown (§8.5), without effect while the pressure is imposed (added 2026-12-29) |
+| Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
+| Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |
 | Metal, rough | steam generator tubes 194 t, 95 MJ/K; pipes 126 t, 67 MJ/K; vessel and internals 640 t, 339 MJ/K | Tubes and pipes from UFSAR's dimensions; vessel from BEMUSE Tables A.27 to A.40, the two heads from their radii; densities and heat capacities of steel and Inconel from general knowledge, to be sourced before 4.5. Without steam generator shells and pump casings |
 | How fast metal follows | tubes and thin internals: seconds; core barrel: minutes; vessel wall, 22 to 27 cm: half an hour to an hour | Thickness squared over thermal diffusivity |
 
@@ -390,3 +428,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | First draft: one merged loop, forward flow only, standing water and metal left out, imposed pressure, perfect mixing. |
 | 2026-12-29 | Second draft after the Captain's questions. Hers: a pressurizer; the heat load as a knob until a secondary side replaces it; local pressure differences left out for now; mixing in the lower plenum to be modelled if it can. Added on proposal: four loops, reversed flow, upper head, metal. The first draft said no source gives the upper head's flow path; the Zion benchmark does. All table values compared with the printed pages. |
 | 2026-12-29 | Reversed flow in the loops but not in the core: the Captain's decision. IAPWS-IF97 region 3 and the limit of 20 MPa added on her question about the 16.5 MPa limit. **Plan and data set approved by the Captain.** |
+| 2026-12-29 | 4.1 started; its contract frozen (§3 4.1). Derived values added to §8.3 for the plant document, marked there; for the Captain's approval, none is used in a solution before 4.2. |

@@ -391,6 +391,7 @@ members of problem input contract §8.1, defaults included.
 | `problem_input_sha256` | string | SHA-256 of the problem input file, 64 lower-case hexadecimal digits |
 | `document_files` | string `[4]` | the file holding each input document (`reactor`, `operating_state`, `control_signals`, `settings`), absolute; empty for an absent optional document |
 | `document_sha256` | string `[4]` | SHA-256 of each of those files; empty for an absent document |
+| `plant_file`, `plant_sha256` | string | the file holding the plant document (problem input contract §9a), absolute, and its SHA-256; present exactly when the input has a plant |
 | `library` | string | the nodal library's path, absolute |
 | `library_sha256` | string | SHA-256 of the nodal library file |
 | `engine_version` | string | the engine's version (CMake project version) |
@@ -447,3 +448,4 @@ removed member) needs a new format version.
 | 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |
+| 2026-12-29 | Additive, format version 3 kept, milestone 4 sub-milestone 4.1: `provenance/plant_file` and `plant_sha256`, present exactly with a plant document. The loop is not solved yet and has no results. |

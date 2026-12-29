@@ -402,6 +402,12 @@ int run_urus(int argc, char** argv) {
                  state.convergence.converged, state.convergence.outer_iterations,
                  state.convergence.eigenvalue_change);
     print_bracket("", state.convergence);
+    if (problem.input.loop_network) {
+        std::println("plant: {} components and {} connections checked; the loop is not solved, the "
+                     "core inlet is that of the operating state",
+                     problem.input.loop_network->components.size(),
+                     problem.input.loop_network->connections.size());
+    }
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
     if (transient) {

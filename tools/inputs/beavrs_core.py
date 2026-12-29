@@ -19,7 +19,8 @@ feedback, all rods out.
 
 CLI: `python3 -m tools.inputs.beavrs_core --library <file> --output-dir <dir>
 --point {hzp,hfp,uniform} [--kernel K] [--bank NAME=STEP]... [--boron PPM] [--fixed-boron]
-[--target-eigenvalue K] [--inlet-temperature-f T]`, writing `<dir>/problem.h5`.
+[--target-eigenvalue K] [--inlet-temperature-f T] [--plant {four_loops,merged}]`, writing
+`<dir>/problem.h5`.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from typing import Final, Protocol, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from tools.inputs import beavrs
+from tools.inputs import beavrs, zion_plant
 from tools.inputs import beavrs_lattice as lattice
 from tools.inputs import problem_input as pi
 
@@ -66,6 +67,10 @@ BANKS: Final = ("A", "B", "C", "D", "SA", "SB", "SC", "SD", "SE")
 # perimeter is the baffle's outline and the barrel. The guide-tube part of the 5 % is not modelled.
 BARREL_INNER_RADIUS_M: Final = 1.8796
 BAFFLE_WIDTH_M: Final = 0.022225
+
+# The pressure drop of the core channels, bottom to top, that the engine computes for this core at
+# Zion's flow (milestone 4 plan, Proposal 8).
+CORE_DROP_PA: Final = 1.08e5
 
 FACES: Final[Mapping[str, Position]] = {"XM": (-1, 0), "XP": (1, 0), "YM": (0, -1), "YP": (0, 1)}
 
@@ -115,6 +120,7 @@ class CoreCase:
     nodes_per_assembly: int = 1  # §3: fine nodes per side of each assembly node
     transient: pi.TransientOptions | None = None
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
+    plant: str | None = None  # "four_loops" or "merged": the generic four-loop plant
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -408,8 +414,15 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
         schedules = pi.Schedules(
             rod_banks={order.index(name): table for name, table in case.bank_schedules.items()}
         )
+    core = reactor(library, case.nodes_per_assembly)
+    plant = None
+    if case.plant is not None:
+        plant = pi.PlantDocument(
+            zion_plant.plant(pi.heated_length_m(core), CORE_DROP_PA, merged=case.plant == "merged")
+        )
     return pi.ProblemInput(
-        reactor=reactor(library, case.nodes_per_assembly),
+        reactor=core,
+        plant=plant,
         operating_state=pi.OperatingStateDocument(operating_state=_operating_state(case)),
         control_signals=pi.ControlSignalsDocument(
             rod_bank_position=tuple(case.bank_steps.get(name, WITHDRAWN) for name in BANKS),
@@ -488,6 +501,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="solve nodes per side of each assembly node, 1 to 8 (§3)",
     )
     parser.add_argument("--inlet-temperature-f", type=float, metavar="T")
+    parser.add_argument(
+        "--plant",
+        choices=("four_loops", "merged"),
+        help="the generic four-loop plant around the core, or its loops merged into one",
+    )
     args = parser.parse_args(argv)
     if args.reference_transient is not None:
         print(
@@ -503,6 +521,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         boron_ppm=case.boron_ppm if args.boron is None else args.boron,
         critical_boron=case.critical_boron and not args.fixed_boron,
         target_eigenvalue=args.target_eigenvalue,
+        plant=args.plant,
         inlet_temperature_f=(
             case.inlet_temperature_f
             if args.inlet_temperature_f is None
