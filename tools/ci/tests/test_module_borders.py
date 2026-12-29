@@ -47,6 +47,8 @@ def test_a_tree_within_the_borders_passes(tmp_path: Path) -> None:
         ("src/nts/plant/a.cpp", '  #  include "nts/io/problem.hpp"', "plant may not include io"),
         ("src/nts/xs/a.cpp", '#include "nts/plant/pump.hpp"', "xs may not include plant"),
         ("src/nts/kinetics/a.cpp", '#include "nts/plant/p.hpp"', "kinetics may not include plant"),
+        ("src/nts/kinetics/a.cpp", "    plant::Pump pump;", "kinetics may not use plant::"),
+        ("src/nts/xs/a.cpp", "input.loop_network->components", "xs may not use loop_network"),
         ("src/nts/th/a.cpp", '#include "../io/problem.hpp"', "is not of the form"),
         ("src/nts/th/a.cpp", '#include "nts/th/../io/problem.hpp"', "is not of the form"),
         ("src/nts/plant/a.cpp", "#include <../src/nts/io/problem.hpp>", "is not of the form"),
@@ -75,7 +77,7 @@ def test_the_step_fails_on_a_wrong_include(
     assert mb.main([]) == mb.EXIT_FAILED
     out = capsys.readouterr().out
     assert "src/nts/th/a.cpp:1: th may not include io" in out
-    assert "module borders FAILED: 1 includes" in out
+    assert "module borders FAILED: 1 lines" in out
 
 
 def test_a_tree_without_engine_sources_fails(monkeypatch: pytest.MonkeyPatch) -> None:

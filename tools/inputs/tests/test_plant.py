@@ -66,6 +66,7 @@ def test_densities_are_those_of_water_at_the_plant_state() -> None:
     for constant, name in (
         (zion_plant.COLD_DENSITY_KG_M3, "vessel_inlet_temperature"),
         (zion_plant.HOT_DENSITY_KG_M3, "vessel_outlet_temperature"),
+        (zion_plant.PUMP_RATED_DENSITY_KG_M3, "pump_suction_temperature"),
     ):
         temperature = zion_plant.DATA[name].si
         assert water.region1_density(pressure, temperature) == pytest.approx(constant, rel=1e-5)

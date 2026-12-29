@@ -12,12 +12,14 @@ A module is a directory ``src/nts/<module>/``; ``app/`` is the program. The rule
 - ``common`` includes itself alone, ``th`` itself and ``common``, ``plant`` itself, ``th`` and
   ``common`` (``MAY_INCLUDE``);
 - ``plant`` is included by itself, ``couple``, ``io`` and the program alone (``INCLUDED_BY``);
+- a module that may not include ``plant`` does not name ``plant::`` or ``loop_network`` either: it
+  sees the problem input, which holds the loop network;
 - every quoted include names its file from ``src/`` as ``"nts/<module>/<file>"``, so that no
   include escapes these rules by a relative path.
 
 The other modules, those of the neutronics, may include each other.
 
-Exit codes: 0 every include is allowed; 1 one is not, or no engine source was found; 2 usage
+Exit codes: 0 every line is allowed; 1 one is not, or no engine source was found; 2 usage
 error.
 """
 
@@ -41,6 +43,7 @@ MAY_INCLUDE = {
     "plant": {"common", "th", "plant"},
 }
 INCLUDED_BY = {"plant": {"plant", "couple", "io", PROGRAM}}
+PLANT_NAME = re.compile(r"\b(plant::|loop_network\b)")
 INCLUDE = re.compile(r'^\s*#\s*include\s*(["<])([^">]+)[">]')
 ENGINE_HEADER = re.compile(r"nts/([a-z_]+)/[a-z0-9_]+\.hpp")
 
@@ -59,10 +62,13 @@ def module_of(path: str) -> str | None:
             return None
 
 
-def include_problem(module: str, line: str) -> str | None:
+def line_problem(module: str, line: str) -> str | None:
     """Why the source line ``line`` of a file of ``module`` breaks a rule; None when it does not."""
     match = INCLUDE.match(line)
     if match is None:
+        named = PLANT_NAME.search(line)
+        if named is not None and module not in INCLUDED_BY["plant"]:
+            return f"{module} may not use {named.group(1)}"
         return None
     quote, target = match.group(1), match.group(2)
     header = ENGINE_HEADER.fullmatch(target)
@@ -91,7 +97,7 @@ def check_files(root: Path, paths: Iterable[str]) -> tuple[int, list[str]]:
         checked += 1
         text = (root / path).read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), start=1):
-            problem = include_problem(module, line)
+            problem = line_problem(module, line)
             if problem is not None:
                 problems.append(f"{path}:{number}: {problem}")
     return checked, problems
@@ -111,7 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for problem in problems:
         print(problem)
     if problems:
-        print(f"module borders FAILED: {len(problems)} includes")
+        print(f"module borders FAILED: {len(problems)} lines")
         return EXIT_FAILED
     if checked == 0:
         print("module borders FAILED: no engine source found; nothing was checked")

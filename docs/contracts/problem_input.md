@@ -546,7 +546,8 @@ identical ones in parallel; its data are those of one.
 | | `rated_head` | float64 | `m` | > 0 |
 | | `rated_flow` | float64 | `m^3 s^-1` | > 0 |
 | | `rated_speed` | float64 | `rad s^-1` | > 0 |
-| | `rated_torque` | float64 | `N m` | > 0 |
+| | `rated_torque` | float64 | `N m` | > 0: hydraulic, at the rated point and the rated density |
+| | `rated_density` | float64 | `kg m^-3` | > 0: the torque goes with the density of the water over this one; the head in m does not depend on it |
 | | `inertia` | float64 | `kg m^2` | > 0: the rotor with its motor |
 | | `head_curve`, `torque_curve` | groups | — | the homologous curves, below |
 | `core` | — | | | the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
@@ -556,13 +557,16 @@ identical ones in parallel; its data are those of one.
 n ≥ 2, `units` = `1`, every value finite; a row is an argument and a value, linear between rows. The arguments rise strictly from the first to the
 last of the table.
 
-| Branch | Argument | From, to | Value: head or torque over its rated value, divided by |
+| Branch | Argument | From, to | Value: head over the rated head, or torque over the rated torque times density / rated density; divided by |
 |---|---|---|---|
 | `by_speed` | ν | −1, 1 | (speed / rated speed)² |
 | `by_forward_flow` | 1/ν, flow forward | 0, 1 | (flow / rated flow)² |
 | `by_reversed_flow` | 1/ν, flow reversed | −1, 0 | (flow / rated flow)² |
 
 At the rated point, argument 1 of `by_speed`, the value is 1. The branches meet: `by_forward_flow` has the same value as `by_speed` at 1, and `by_reversed_flow` at −1.
+
+**Heights between the ends.** Along a pipe the height goes linearly from inlet to outlet, so a `side` lies at inlet + `side_position` × (outlet − inlet). In the tubes of a steam
+generator it rises linearly from the tube sheet to the top over the first half of `tube_length` and falls back over the second.
 
 `/connections/` holds `from` and `to`, each string `[M]`; connection n joins `from[n]` to `to[n]`, and positive flow goes that way. An **end** is written
 `<component>.inlet` or `<component>.outlet`, for a pipe also `<component>.side`; a plenum and a pressure boundary have no ends and are written with their name alone.
@@ -668,7 +672,8 @@ not listed. The rules checked, in this order, all of them on every run:
 20. Plant (§9a): at the document's root, `feedback` 0 or a transient; the group names, kinds, members and values of the
     components; the lists of the connections, each end that names no component or no end of it as `index <n>`, unless the
     kind of a component is unknown. When all of that holds, the rules of the network: a component's own geometry and its ends
-    at `/plant/components/<name>`, a connection at `/plant/connections` as `index <n>` with the first rule it breaks, the
+    at `/plant/components/<name>`, a connection at `/plant/connections` as `index <n>` with the first rule it breaks (its heights only when the
+    geometry of both components is in order), the
     number of components of a kind at `/plant/components`; and when every connection and end is in order, the paths. The height
     of the core's outlet is not compared when §6 is unusable.
 

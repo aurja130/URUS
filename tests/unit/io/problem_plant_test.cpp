@@ -110,6 +110,7 @@ FixtureGroup pump() {
     group.datasets["rated_flow"] = float64_scalar(1.6, "m^3 s^-1");
     group.datasets["rated_speed"] = float64_scalar(150.0, "rad s^-1");
     group.datasets["rated_torque"] = float64_scalar(5000.0, "N m");
+    group.datasets["rated_density"] = float64_scalar(750.0, "kg m^-3");
     group.datasets["inertia"] = float64_scalar(200.0, "kg m^2");
     group.groups["head_curve"] = curve(-1.0);
     group.groups["torque_curve"] = curve(-0.75);
@@ -204,6 +205,7 @@ TEST_F(PlantTest, EveryValueReachesItsPlace) {
     EXPECT_EQ(pump_data.rated_flow_m3_per_s, 1.6);
     EXPECT_EQ(pump_data.rated_speed_rad_per_s, 150.0);
     EXPECT_EQ(pump_data.rated_torque_n_m, 5000.0);
+    EXPECT_EQ(pump_data.rated_density_kg_per_m3, 750.0);
     EXPECT_EQ(pump_data.inertia_kg_m2, 200.0);
     using Points = std::vector<nts::plant::CurvePoint>;
     EXPECT_EQ(pump_data.head.by_speed, (Points{{-1.0, 3.0}, {0.0, 1.5}, {1.0, 1.0}}));
@@ -335,6 +337,7 @@ INSTANTIATE_TEST_SUITE_P(
         wrong_number("pump", "rated_flow", 0.0, "m^3 s^-1", "is not finite and positive"),
         wrong_number("pump", "rated_speed", 0.0, "rad s^-1", "is not finite and positive"),
         wrong_number("pump", "rated_torque", 0.0, "N m", "is not finite and positive"),
+        wrong_number("pump", "rated_density", 0.0, "kg m^-3", "is not finite and positive"),
         wrong_number("pump", "inertia", 0.0, "kg m^2", "is not finite and positive"),
         wrong_number("pressure", "insurge_enthalpy", 0.0, "J kg^-1", "is not finite and positive")),
     [](const testing::TestParamInfo<BrokenRule>& param_info) { return param_info.param.name; });

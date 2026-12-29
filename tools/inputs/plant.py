@@ -84,6 +84,7 @@ class Pump:
     rated_flow_m3_s: float = field(metadata=_stored("rated_flow", "m^3 s^-1"))
     rated_speed_rad_s: float = field(metadata=_stored("rated_speed", "rad s^-1"))
     rated_torque_n_m: float = field(metadata=_stored("rated_torque", "N m"))
+    rated_density_kg_m3: float = field(metadata=_stored("rated_density", "kg m^-3"))
     inertia_kg_m2: float = field(metadata=_stored("inertia", "kg m^2"))
     head_curve: HomologousCurve = field(metadata=_stored("head_curve", "1"))
     torque_curve: HomologousCurve = field(metadata=_stored("torque_curve", "1"))

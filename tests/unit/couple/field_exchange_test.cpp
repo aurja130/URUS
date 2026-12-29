@@ -256,6 +256,63 @@ TEST_F(FieldExchangeTest, CoolantHeatMatchesNodePowerAndEdgesCarryTheirStates) {
     }
 }
 
+// The core takes flow, inlet enthalpy, boron and pressure from its boundary, not from the operating
+// state: two problems whose operating states differ in all four give the same states, bit for bit,
+// at one boundary, in a steady pass and in a time step.
+TEST_F(FieldExchangeTest, TheBoundaryDecidesNotTheOperatingState) {
+    const Problem problem = make_problem(directory_.path());
+    const Problem other = test::make_coupled_problem(directory_.path(), [](auto& root) {
+        auto& state = root.groups["operating_state"].datasets;
+        state["system_pressure"].numbers = {15.0e6};
+        state["inlet_temperature"].numbers = {555.0};
+        state["core_flow"].numbers = {1000.0};
+        state["boron"].numbers = {600.0};
+    });
+    const CoreLayout layout = make_core_layout(problem);
+    const auto powers = initial_node_power(problem, layout, InitialPowerShape::cosine);
+    const CoreBoundary before = imposed_core_boundary(problem);
+    const CoreBoundary boundary = imposed_core_boundary(other);
+    ASSERT_NE(boundary.inlet_enthalpy_j_per_kg, before.inlet_enthalpy_j_per_kg);
+    const auto expect_same = [&](const ThermalHydraulicState& a, const ThermalHydraulicState& b) {
+        double flow = a.flow.bypass_mass_flow_kg_per_s;
+        for (const double channel : a.flow.mass_flow_kg_per_s) {
+            flow += channel;
+        }
+        EXPECT_NEAR(flow, 1000.0, 1e-6);
+        EXPECT_EQ(a.inlet_enthalpy_j_per_kg, boundary.inlet_enthalpy_j_per_kg);
+        EXPECT_EQ(a.flow.mass_flow_kg_per_s, b.flow.mass_flow_kg_per_s);
+        for (std::size_t n = 0; n < a.node_states.size(); ++n) {
+            EXPECT_EQ(a.node_states[n].boron_ppm, 600.0);
+            EXPECT_EQ(a.node_states[n].moderator_temperature_k,
+                      b.node_states[n].moderator_temperature_k);
+            EXPECT_EQ(a.node_states[n].moderator_density_kg_m3,
+                      b.node_states[n].moderator_density_kg_m3);
+            EXPECT_EQ(a.node_states[n].doppler_temperature_k,
+                      b.node_states[n].doppler_temperature_k);
+        }
+    };
+
+    const auto steady =
+        solve_thermal_hydraulics(problem, layout, boundary, powers, nullptr, Parallelism(1));
+    const auto steady_of_other =
+        solve_thermal_hydraulics(other, layout, boundary, powers, nullptr, Parallelism(1));
+    ASSERT_TRUE(steady.has_value() && steady_of_other.has_value());
+    expect_same(checked(steady), checked(steady_of_other));
+
+    const auto old =
+        solve_thermal_hydraulics(problem, layout, before, powers, nullptr, Parallelism(1));
+    ASSERT_TRUE(old.has_value());
+    const ThermalTimeState start = thermal_time_state(problem, layout, before, checked(old));
+    const auto advance = [&](const Problem& of) {
+        return advance_thermal_hydraulics(of, layout, boundary, start, checked(old), powers, 100.0,
+                                          true, Parallelism(1));
+    };
+    const auto step = advance(problem);
+    const auto step_of_other = advance(other);
+    ASSERT_TRUE(step.has_value() && step_of_other.has_value());
+    expect_same(checked(step).state, checked(step_of_other).state);
+}
+
 TEST_F(FieldExchangeTest, RestartFromPreviousRingsReturnsTheSameStates) {
     const Problem problem = make_problem(directory_.path());
     const CoreLayout layout = make_core_layout(problem);

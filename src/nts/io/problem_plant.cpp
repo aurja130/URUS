@@ -53,9 +53,9 @@ constexpr std::array<std::string_view, 12> steam_generator_members{
     "count",       "tube_count",          "tube_inner_diameter",  "tube_length",
     "tube_cells",  "inlet_plenum_volume", "outlet_plenum_volume", "loss_coefficient",
     "conductance", "nozzle_elevation",    "tube_sheet_elevation", "tube_top_elevation"};
-constexpr std::array<std::string_view, 10> pump_members{
-    "count",       "elevation",    "volume",  "rated_head", "rated_flow",
-    "rated_speed", "rated_torque", "inertia", "head_curve", "torque_curve"};
+constexpr std::array<std::string_view, 11> pump_members{
+    "count",        "elevation",     "volume",  "rated_head", "rated_flow",  "rated_speed",
+    "rated_torque", "rated_density", "inertia", "head_curve", "torque_curve"};
 constexpr std::array<std::string_view, 3> curve_members{"by_speed", "by_forward_flow",
                                                         "by_reversed_flow"};
 constexpr std::array<std::string_view, 0> core_members{};
@@ -235,6 +235,7 @@ ComponentData read_pump(const ComponentReader& read) {
         .rated_flow_m3_per_s = read.number("rated_flow", unit_m3_per_s, positive_rule),
         .rated_speed_rad_per_s = read.number("rated_speed", unit_rad_per_s, positive_rule),
         .rated_torque_n_m = read.number("rated_torque", unit_newton_metre, positive_rule),
+        .rated_density_kg_per_m3 = read.number("rated_density", unit_kg_per_m3, positive_rule),
         .inertia_kg_m2 = read.number("inertia", unit_kg_m2, positive_rule),
         .head = read.curve("head_curve"),
         .torque = read.curve("torque_curve")};

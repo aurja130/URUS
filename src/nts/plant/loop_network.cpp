@@ -89,15 +89,19 @@ template <typename Data> std::optional<std::string> geometry_problem(const Data&
     return std::nullopt;
 }
 
-void check_components(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+// Per component, whether its own geometry is in order.
+std::vector<char> check_components(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+    std::vector<char> sound(network.components.size(), 1);
     for (std::size_t c = 0; c < network.components.size(); ++c) {
         std::optional<std::string> problem = std::visit(
             [](const auto& data) { return geometry_problem(data); }, network.components[c].data);
         if (problem) {
+            sound[c] = 0;
             faults.push_back(NetworkFault{
                 .component = c, .connection = std::nullopt, .message = std::move(*problem)});
         }
     }
+    return sound;
 }
 
 // ----- The number of each kind --------------------------------------------------------------
@@ -198,9 +202,11 @@ bool takes_any_count(const ComponentEnd& end, const Component& component) {
     return holds<Plenum>(component) || end.kind == EndKind::side;
 }
 
-// The first broken rule of a connection, so that one mistake gives one fault.
+// The first broken rule of a connection, so that one mistake gives one fault. Without
+// `heights_known`, the geometry of a component beside it is at fault already, and the heights are
+// not compared.
 std::optional<std::string> connection_problem(const LoopNetwork& network,
-                                              const Connection& connection) {
+                                              const Connection& connection, bool heights_known) {
     const Component& from = network.components[connection.from.component];
     const Component& to = network.components[connection.to.component];
     if (connection.from.kind == EndKind::inlet) {
@@ -222,12 +228,16 @@ std::optional<std::string> connection_problem(const LoopNetwork& network,
                            "only at a plenum or a side",
                            from.name, from.count, to.name, to.count);
     }
-    return height_problem(network, connection);
+    return heights_known ? height_problem(network, connection) : std::nullopt;
 }
 
-void check_connections(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+void check_connections(const LoopNetwork& network, const std::vector<char>& sound,
+                       std::vector<NetworkFault>& faults) {
     for (std::size_t n = 0; n < network.connections.size(); ++n) {
-        std::optional<std::string> problem = connection_problem(network, network.connections[n]);
+        const Connection& connection = network.connections[n];
+        std::optional<std::string> problem = connection_problem(
+            network, connection,
+            sound[connection.from.component] != 0 && sound[connection.to.component] != 0);
         if (problem) {
             faults.push_back(NetworkFault{
                 .component = std::nullopt, .connection = n, .message = std::move(*problem)});
@@ -362,10 +372,10 @@ std::expected<ComponentEnd, std::string> find_end(std::span<const Component> com
 
 std::vector<NetworkFault> check_network(const LoopNetwork& network) {
     std::vector<NetworkFault> faults;
-    check_components(network, faults);
+    const std::vector<char> sound = check_components(network, faults);
     check_numbers(network, faults);
     const std::size_t before_ends = faults.size();
-    check_connections(network, faults);
+    check_connections(network, sound, faults);
     check_ends(network, faults);
     if (faults.size() == before_ends && number_of<Core>(network) == 1) {
         check_paths(network, faults);

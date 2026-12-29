@@ -100,6 +100,7 @@ DATA: Final[Mapping[str, Printed]] = {
     "pump_head": Printed(267.0, "ft", "UFSAR Table 5.4-1"),
     "pump_flow": Printed(87500.0, "gal/min", "UFSAR Table 5.4-1"),
     "pump_speed": Printed(1190.0, "rpm", "UFSAR Table 5.4-1"),
+    "pump_suction_temperature": Printed(539.0, "degF", "UFSAR Table 5.4-1"),
     "pump_inertia": Printed(82000.0, "lb ft^2", "UFSAR Table 5.4-1"),
     "pump_volume": Printed(56.0, "ft^3", "UFSAR Table 5.4-1"),
     "motor_power": Printed(6000.0, "hp", "UFSAR Table 5.4-1"),
@@ -139,10 +140,11 @@ DATA: Final[Mapping[str, Printed]] = {
 LOOPS: Final = 4
 
 # Water at the operating pressure (IAPWS-IF97 region 1): at the vessel's inlet and outlet
-# temperature, their mean, and saturated.
+# temperature, their mean, at the pumps' rated suction temperature, and saturated.
 COLD_DENSITY_KG_M3: Final = 769.837
 HOT_DENSITY_KG_M3: Final = 699.342
 MEAN_DENSITY_KG_M3: Final = 0.5 * (COLD_DENSITY_KG_M3 + HOT_DENSITY_KG_M3)
+PUMP_RATED_DENSITY_KG_M3: Final = 761.383
 SATURATED_ENTHALPY_J_KG: Final = 1.6303e6
 
 # BEMUSE Tables A.41 and A.42 (RELAP5's Westinghouse pump), octants 3 and 1, 2, and 4: the rotor
@@ -296,6 +298,7 @@ def _pump(count: int) -> loop.Pump:
         rated_flow_m3_s=_si("pump_flow"),
         rated_speed_rad_s=speed,
         rated_torque_n_m=_si("motor_power") / speed,  # the motor's rating (plan §8.3)
+        rated_density_kg_m3=PUMP_RATED_DENSITY_KG_M3,
         inertia_kg_m2=_si("pump_inertia"),
         head_curve=HEAD_CURVE,
         torque_curve=TORQUE_CURVE,

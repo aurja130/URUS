@@ -201,6 +201,21 @@ std::vector<Mistake> mistakes() {
             [](LoopNetwork& n) { data_of<Plenum>(n, "bottom").bottom_elevation_m = 0.0; }, "bottom",
             "bottom_elevation 0 m is not below top_elevation 0 m"),
         at_component(
+            "PlenumUpsideDown",
+            [](LoopNetwork& n) {
+                std::swap(data_of<Plenum>(n, "bottom").bottom_elevation_m,
+                          data_of<Plenum>(n, "bottom").top_elevation_m);
+            },
+            "bottom", "bottom_elevation 0 m is not below top_elevation -1 m"),
+        at_component(
+            "TubesAndNozzleOutOfOrder",
+            [](LoopNetwork& n) { data_of<SteamGenerator>(n, "boiler").nozzle_elevation_m = 5.5; },
+            "boiler", "the heights do not rise"),
+        at_component(
+            "PipeWithAnEndFarOff",
+            [](LoopNetwork& n) { data_of<Pipe>(n, "suction").outlet_elevation_m = -40.0; },
+            "suction", "length 8 m is shorter than the 44.5 m"),
+        at_component(
             "TubeSheetAboveTheTop",
             [](LoopNetwork& n) { data_of<SteamGenerator>(n, "boiler").tube_top_elevation_m = 5.0; },
             "boiler", "the heights do not rise"),

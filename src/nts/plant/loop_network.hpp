@@ -21,7 +21,8 @@
 
 namespace nts::plant {
 
-// A pipe divided into equal cells: hot leg, suction leg, cold leg, downcomer, surge line.
+// A pipe divided into equal cells, its height linear along it: hot leg, suction leg, cold leg,
+// downcomer, surge line.
 struct Pipe {
     double length_m = 0.0;
     double flow_area_m2 = 0.0;
@@ -41,7 +42,8 @@ struct Plenum {
     double top_elevation_m = 0.0;
 };
 
-// The primary side: inlet plenum, U-tubes in cells, outlet plenum.
+// The primary side: inlet plenum, U-tubes in cells, outlet plenum. The height is linear along the
+// first half of the tubes, up, and along the second, down.
 struct SteamGenerator {
     std::size_t tube_count = 0;
     double tube_inner_diameter_m = 0.0;
@@ -75,9 +77,10 @@ struct Pump {
     double rated_flow_m3_per_s = 0.0;
     double rated_speed_rad_per_s = 0.0;
     double rated_torque_n_m = 0.0;
+    double rated_density_kg_per_m3 = 0.0; // of the water at the rated torque
     double inertia_kg_m2 = 0.0;
     HomologousCurve head;   // over the rated head
-    HomologousCurve torque; // over the rated torque
+    HomologousCurve torque; // over the rated torque times density / rated density
 };
 
 // The channels and the bypass of the reactor, whose data the reactor document holds.

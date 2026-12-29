@@ -22,7 +22,7 @@ Code links to [CONCEPTS](CONCEPTS.md), [DEFINITIONS](DEFINITIONS.md), [TESTS](TE
 | `PhysicsSuite` | `CMakePresets.json` `physics` | The test preset that runs the tests labelled `physics` on the `release-gcc` build; `-R` selects individual ones. |
 | `LocalCi` | `tests/unit/common/test_directory.hpp` `nts::test::TestDirectory` | A scratch directory unique to one test and process, removed when the test ends. |
 | `LocalCi` | `tools/ci/license_headers.py` `header_problem` `candidate_files` `check_files` | The license-header step. |
-| `LocalCi` | `tools/ci/module_borders.py` `MAY_INCLUDE` `INCLUDED_BY` `module_of` `include_problem` `check_files` | The module-borders step: the include rules between the engine's directories; a wrong include is named with its line. |
+| `LocalCi` | `tools/ci/module_borders.py` `MAY_INCLUDE` `INCLUDED_BY` `module_of` `line_problem` `check_files` | The module-borders step: the include rules between the engine's directories; a wrong include is named with its line. |
 | `LocalCi` | `tools/ci/__init__.py` `repository_files` | The files of ours: tracked plus untracked, not ignored. |
 | `LocalCi` | `.clang-format` | Formatting rules the clang-format step enforces. |
 | `LocalCi` | `.clang-tidy` | Static-analysis checks the clang-tidy step enforces; each exclusion carries its reason. |

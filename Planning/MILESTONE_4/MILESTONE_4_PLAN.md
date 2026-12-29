@@ -166,8 +166,9 @@ Downward flow in the core belongs to a large break of a cold leg, that is, to ac
 - An end is connected once. What needs more (surge line, upper head) uses the *side* of a pipe, whose place is a fraction of its length and does not move when the
   pipe is divided more finely. Plena take any number of connections.
 - The one place with imposed pressure is a component, the *pressure boundary*. The pressurizer becomes a kind of its own in 4.6, attached the same way: its data depend on Proposal 6.
-  Metal (4.5) and mixing fraction (4.5) are optional members then. All are additive.
-- Data that only a later sub-milestone uses, but that no plant can do without there, are required now: the pump's torque curve and inertia, the enthalpy of water that enters at the pressure boundary.
+  In 4.5 metal is a group of optional members of each kind. A plenum in quarters gets an optional member `sectors` with ends of its own, `<plenum>.<sector>`, and the core an
+  optional map from channel to sector; the core stays joined to the whole plenum, so no connection rule changes. All are additive: a plant without them keeps its meaning.
+- Data that only a later sub-milestone uses, but that no plant can do without there, are required now: the pump's torque curve, its rated density and its inertia, the enthalpy of water that enters at the pressure boundary.
 - A plant needs feedback. A steady run with a plant gives the result without it and says that the loop is not solved: the operating state gives the core inlet of a steady plant anyway (§2.1).
   A transient with a plant is rejected until 4.3, since its result would be wrong in silence.
 - The checks add to the list above: at least one steam generator and one pump; components in different numbers in parallel meet only at a plenum or a side; a connection has a pipe, a steam generator or the core on at least one side.
@@ -371,6 +372,7 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Lower plenum, depth | 2.69 m below the fuel | A hemisphere of the vessel's inner diameter (173 in, UFSAR 5.3-1) and a cylinder on it that hold its volume (added 2026-12-29) |
 | Upper head, height | 5.22 to 8.03 m | From the legs up, its volume over the vessel's cross section (added 2026-12-29) |
 | Paths of the upper head | from the top of each downcomer quarter, together 11.6 cm²; back into the upper plenum, 0.1 m², K 1.5 each | Openings; the first passes 22.2 kg/s at the vessel's pressure drop (added 2026-12-29) |
+| Pump, density at the rated torque | 761.4 kg/m³ | Water at the rated suction temperature, 554.82 K (539 °F, UFSAR 5.4-1), and the operating pressure: the hydraulic torque goes with the density (added 2026-12-29, review of 4.1) |
 | Surge line | from the middle of the hot leg, 20 m, K 1.5 | Length unknown (§8.5), without effect while the pressure is imposed (added 2026-12-29) |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
 | Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |

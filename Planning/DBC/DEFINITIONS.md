@@ -250,7 +250,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | problem input | The HDF5 file a run is started from: it holds the input documents, each written in it or in a document file it links to. Changed 2026-11-20; was "The single HDF5 file that defines a run." | Vision §1; Problem input contract §2, 2026-11-20 |
-| reactor description | Geometry, composition map, boundary conditions, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine. Changed 2026-11-19; was "Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine." | Vision §5; Problem input contract §3–§4, 2026-11-19 |
+| reactor description | Geometry, composition map, boundary conditions, rod banks and channels of the reactor; nothing about BEAVRS is built into the engine. Changed 2026-12-29: the loop is in the plant document; was "… channels and loop of the reactor; …". Changed 2026-11-19; was "Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine." | Vision §5; Problem input contract §3–§4, 2026-11-19 |
 | composition map | The node-by-node assignment of compositions. A position may be excluded, outside the domain, so a core need not be rectangular. | Vision §5; Milestone 1 plan §3 |
 | excluded position | A position of the composition map that lies outside the domain: it has no node, no node state and no data. | Problem input contract §3, 2026-11-19 |
 | bounding face | One of the six faces of the box the composition map fills; a node face lying on it takes its boundary condition. | Problem input contract §4, 2026-11-19 |

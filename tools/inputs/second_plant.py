@@ -72,6 +72,7 @@ def _loop(name: str) -> dict[str, loop.Component]:
             rated_flow_m3_s=3.4,
             rated_speed_rad_s=155.0,
             rated_torque_n_m=1.1e4,
+            rated_density_kg_m3=750.0,
             inertia_kg_m2=900.0,
             head_curve=HEAD_CURVE,
             torque_curve=TORQUE_CURVE,
