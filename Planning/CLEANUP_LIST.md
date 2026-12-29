@@ -50,7 +50,7 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 | C23 | No committed test repeats the engine against the prototype on the BEAVRS slice (1 pcm, 0.02 %), nor BEAVRS problems bit-identical without the correction data | A change that breaks only these passes every gate | A physics test on a small library cut from `beavrs.h5` |
 | C24 | The BEAVRS and NEACRP comparisons are run by hand; no gate runs them | A later change could worsen them unnoticed | Run both at every milestone gate and record them; decide at the next gate |
 | C25 | `reflector_check` takes runs at the nominal state only; the full-core runs are at another | It had not been run on the final data before 2026-12-29 | A state option for the command |
-| C26 | Runs, libraries and references exist only on the laptop and partly on banyan | A lost disk costs weeks of runs | The Zenodo record, or a backup before it |
+| C26 | Runs, libraries and references existed only on the laptop and partly on banyan. **Backed up 2026-12-29** to banyan, `~/urus-backup/2026-12-29` (10.6 GB, seven archives, unpacked there and every one of 183,884 files checked; its README says how to restore), without `Resources/` and the chat sessions | The disks behind the home folders of banyan have no redundancy, and later work is not in it | A third copy (thumb drive, or the shared pool of banyan if its owner agrees); a new backup at every milestone close; the Zenodo record |
 
 ## 5. Paperwork
 
