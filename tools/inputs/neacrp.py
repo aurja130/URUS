@@ -243,8 +243,8 @@ class Numerics:
     """The mesh and the steps of a run [OURS]."""
 
     nodes_per_assembly: int = 2
-    layer_limit_cm: float = 30.0  # the layers are divided into equal parts of at most this height
-    step_s: float = 0.0025  # up to one second, then ten times as long
+    layer_limit_cm: float = 10.0  # the layers are divided into equal parts of at most this height
+    step_s: float = 0.005  # up to one second, then ten times as long
     tolerance: float = 1.0e-7
     transient: bool = True
 

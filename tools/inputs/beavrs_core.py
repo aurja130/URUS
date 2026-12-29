@@ -113,6 +113,8 @@ class CoreCase:
     allow_table_clamps: bool = False  # else a stated state outside the tables is rejected
     kernel: pi.KernelChoice = pi.KernelChoice.HYBRID
     nodes_per_assembly: int = 1  # §3: fine nodes per side of each assembly node
+    transient: pi.TransientOptions | None = None
+    bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -134,6 +136,18 @@ POINTS: Final[Mapping[Point, CoreCase]] = {
         thermal_power_w=beavrs.THERMAL_POWER_W, boron_ppm=975.0, fixed_state=UniformState()
     ),
 }
+
+
+def reference_transient(step_s: float = 0.1) -> CoreCase:
+    """The reference transient, whose run time every milestone gate records (milestone 3 plan §3
+    3.8): bank D withdrawn at 72 steps per minute for 10 s from hot zero power."""
+    return replace(
+        POINTS[Point.HOT_ZERO_POWER],
+        bank_steps={"D": 120.0},
+        nodes_per_assembly=2,
+        transient=pi.TransientOptions(step_end_time_s=(10.0,), step_size_s=(step_s,)),
+        bank_schedules={"D": pi.KnobTable(time=(0.0, 10.0), value=(120.0, 132.0))},
+    )
 
 
 class _RodPositions(Protocol):
@@ -388,11 +402,18 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
     unknown = sorted(set(case.bank_steps) - set(BANKS))
     if unknown:
         raise ValueError(f"unknown rod bank {', '.join(unknown)}; the banks are {', '.join(BANKS)}")
+    schedules = None
+    if case.transient is not None:
+        order: list[str] = list(BANKS)
+        schedules = pi.Schedules(
+            rod_banks={order.index(name): table for name, table in case.bank_schedules.items()}
+        )
     return pi.ProblemInput(
         reactor=reactor(library, case.nodes_per_assembly),
         operating_state=pi.OperatingStateDocument(operating_state=_operating_state(case)),
         control_signals=pi.ControlSignalsDocument(
-            rod_bank_position=tuple(case.bank_steps.get(name, WITHDRAWN) for name in BANKS)
+            rod_bank_position=tuple(case.bank_steps.get(name, WITHDRAWN) for name in BANKS),
+            schedules=schedules,
         ),
         settings=pi.SettingsDocument(
             solver_options=pi.SolverOptions(kernel=case.kernel),
@@ -408,6 +429,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
             ),
             allow_table_clamps=case.allow_table_clamps,
             xenon_samarium=_poison_option(case),
+            transient=case.transient,
         ),
     )
 
@@ -434,7 +456,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--library", type=Path, required=True, help="nodal library file")
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--point", type=Point, choices=list(Point), required=True)
+    start = parser.add_mutually_exclusive_group(required=True)
+    start.add_argument("--point", type=Point, choices=list(Point))
+    start.add_argument(
+        "--reference-transient",
+        type=float,
+        nargs="?",
+        const=0.1,
+        metavar="STEP_S",
+        help="the reference transient, in steps of STEP_S (0.1); only --library and --output-dir "
+        "act with it",
+    )
     parser.add_argument(
         "--kernel", type=pi.KernelChoice, choices=list(pi.KernelChoice), default="hybrid"
     )
@@ -457,6 +489,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--inlet-temperature-f", type=float, metavar="T")
     args = parser.parse_args(argv)
+    if args.reference_transient is not None:
+        print(
+            write_case(args.output_dir, args.library, reference_transient(args.reference_transient))
+        )
+        return 0
     case = POINTS[args.point]
     case = replace(
         case,

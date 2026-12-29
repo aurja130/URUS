@@ -44,7 +44,7 @@ def test_the_table_meets_the_formula_between_its_points() -> None:
 @pytest.mark.parametrize("case", sorted(neacrp.CASES))
 def test_every_rod_stands_over_a_fuel_it_can_change(case: str, tmp_path: Path) -> None:
     problem = pi.read_problem_input(neacrp.write_case(case, tmp_path, neacrp.Numerics()))
-    core = problem.reactor.reactor.composition_map[8]
+    core = problem.reactor.reactor.composition_map[20]
     names = neacrp.composition_names()
     positions = [place for bank in problem.reactor.rod_banks for place in bank.assembly_positions]
     assert len(positions) == len(set(positions)) == 49
@@ -69,3 +69,22 @@ def test_the_core_has_157_assemblies_of_the_height_given(tmp_path: Path) -> None
     heated = widths[hydraulics.first_heated_layer : hydraulics.last_heated_layer + 1]
     assert sum(heated) == pytest.approx(367.3)
     assert max(widths) <= 5.0
+
+
+def test_table_entries_and_ejections_are_those_of_the_specification(tmp_path: Path) -> None:
+    """By hand from Tables 2.6.4, 2.6.11 and 2.5.1 and from Figures 3.1 to 3.6."""
+    at_reference = (1200.2, 579.75, 0.7125, 891.45)
+    assert neacrp.cross_sections("4", *at_reference)[7] == pytest.approx(0.0839026)
+    assert neacrp.cross_sections("4+CA1", *at_reference)[6] == pytest.approx(0.0652550 + 0.0255875)
+    hotter = neacrp.cross_sections("11", 1200.2, 579.75, 0.8125, 891.45)[1]
+    assert hotter == pytest.approx(0.0166175 + 0.1 * 0.0278259)
+    centre, edge = (8, 8), (14, 8)
+    ejections = {"A1": (centre, 0.0), "A2": (centre, 100.0), "B1": (edge, 0.0),
+                 "B2": (edge, 150.0), "C1": (edge, 0.0), "C2": (edge, 100.0)}  # fmt: skip
+    for case, (place, step) in ejections.items():
+        problem = pi.read_problem_input(neacrp.write_case(case, tmp_path, neacrp.Numerics()))
+        signals = problem.control_signals
+        assert signals is not None and signals.schedules is not None
+        ((bank, table),) = signals.schedules.rod_banks.items()
+        assert place in problem.reactor.rod_banks[bank].assembly_positions
+        assert (table.time, table.value) == ((0.0, 0.1), (step, 228.0)), case

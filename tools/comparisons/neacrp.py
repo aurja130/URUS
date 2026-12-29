@@ -38,6 +38,7 @@ class Row(NamedTuple):
 _UNITS: Final[Mapping[str, str]] = {
     "critical boron": "ppm",
     "ejected worth": "pcm",
+    "ejected worth, temperatures held": "pcm",
     "peak power": "%",
     "time of the peak": "s",
     "power at 5 s": "%",
@@ -63,16 +64,19 @@ REFERENCES: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = {
 
 
 def rows(case: str) -> list[Row]:
+    boron, worth, *transient = REFERENCES[case]
+    pairs = (boron, worth, (worth[0], None), *transient)
     return [
         Row(quantity, unit, *pair)
-        for (quantity, unit), pair in zip(_UNITS.items(), REFERENCES[case], strict=True)
+        for (quantity, unit), pair in zip(_UNITS.items(), pairs, strict=True)
     ]
 
 
 def peak(time: NDArray[np.float64], power: NDArray[np.float64]) -> tuple[float, float]:
     """The maximum and its time, by the parabola through the highest point and its neighbours."""
     top = int(power.argmax())
-    if top in (0, len(power) - 1):
+    # No parabola across the kink at the end of the ejection.
+    if top in (0, len(power) - 1) or abs(time[top] - neacrp.EJECTION_S) < 1.0e-9:
         return float(power[top]), float(time[top])
     (left, middle, right) = (float(time[n] - time[top]) for n in (top - 1, top, top + 1))
     rise = float(power[top] - power[top - 1]) / (middle - left)
@@ -96,10 +100,13 @@ def _run(urus: Path, problem: Path, threads: int) -> Path:
     return output
 
 
-def _worth_pcm(urus: Path, problem: Path, output: Path, threads: int) -> float:
-    """1/k before less 1/k after the ejection, at the boron of the start and its constant power, the
-    temperatures settled after it as before it: the only reading with which the full-power worths
-    of the reference agree with its own powers (milestone 3 plan §3 3.8)."""
+def _worths_pcm(urus: Path, problem: Path, output: Path, threads: int) -> tuple[float, float]:
+    """1/k before less 1/k after the ejection at the boron and power of the start: with the
+    temperatures settled after it, and with those of the start held.
+
+    The reference does not define its worth. The settled one is judged [INFERENCE: it alone fits the
+    reference's own powers at full power; milestone 3 plan §3 3.8]; at zero power they are equal.
+    """
     base = pi.read_problem_input(problem)
     signals = base.control_signals
     settings = base.settings
@@ -111,19 +118,37 @@ def _worth_pcm(urus: Path, problem: Path, output: Path, threads: int) -> float:
     with h5py.File(str(output)) as file:
         boron = float(_array(file, "critical_boron/boron"))
         start = float(_array(file, "eigenvalue/k_eff"))
-    state = dataclasses.replace(base.operating_state.operating_state, boron_ppm=boron)
-    ejected = dataclasses.replace(
-        base,
-        operating_state=pi.OperatingStateDocument(operating_state=state),
-        control_signals=pi.ControlSignalsDocument(rod_bank_position=after),
-        settings=dataclasses.replace(
-            settings, transient=None, critical_boron_options=pi.CriticalBoronOptions()
-        ),
+        # Outside the map the fields hold NaN, which the input may not.
+        doppler, density, moderator = (
+            np.nan_to_num(_array(file, f"fields/{name}"), nan=600.0)
+            for name in ("doppler_temperature", "moderator_density", "moderator_temperature")
+        )
+    settled = dataclasses.replace(base.operating_state.operating_state, boron_ppm=boron)
+    held = pi.OperatingState(
+        thermal_power_w=settled.thermal_power_w,
+        boron_ppm=boron,
+        doppler_temperature_k=doppler,
+        moderator_density_kg_m3=density,
+        moderator_temperature_k=moderator,
     )
-    path = problem.with_name("ejected.h5")
-    pi.write_problem_input(ejected, path)
-    with h5py.File(str(_run(urus, path, threads))) as file:
-        return 1.0e5 * (1.0 / start - 1.0 / float(_array(file, "eigenvalue/k_eff")))
+    worths: list[float] = []
+    for name, state, coupling in (
+        ("settled", settled, settings.coupling_options),
+        ("held", held, pi.CouplingOptions(feedback=False)),
+    ):
+        ejected = dataclasses.replace(
+            base,
+            operating_state=pi.OperatingStateDocument(operating_state=state),
+            control_signals=pi.ControlSignalsDocument(rod_bank_position=after),
+            settings=pi.SettingsDocument(
+                solver_options=settings.solver_options, coupling_options=coupling
+            ),
+        )
+        path = problem.with_name(f"{name}.h5")
+        pi.write_problem_input(ejected, path)
+        with h5py.File(str(_run(urus, path, threads))) as file:
+            worths.append(1.0e5 * (1.0 / start - 1.0 / float(_array(file, "eigenvalue/k_eff"))))
+    return worths[0], worths[1]
 
 
 def evaluate(urus: Path, case: str, directory: Path, numerics: neacrp.Numerics,
@@ -142,9 +167,9 @@ def evaluate(urus: Path, case: str, directory: Path, numerics: neacrp.Numerics,
         height = _array(file, "reactor/geometry/width_z")
     volume = np.broadcast_to(height[:, None, None], fuel.shape)[fuel]
     mean = float(np.average(doppler[fuel], weights=volume))
-    worth = _worth_pcm(urus, problem, output, threads)
+    worths = _worths_pcm(urus, problem, output, threads)
     zero = 273.15
-    return [boron, worth, *peak(time, power), float(power[-1]), mean - zero,
+    return [boron, *worths, *peak(time, power), float(power[-1]), mean - zero,
             float(centre[-1]) - zero]  # fmt: skip
 
 
@@ -153,9 +178,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--urus", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--cases", nargs="+", choices=sorted(REFERENCES), default=list(REFERENCES))
-    parser.add_argument("--nodes-per-assembly", type=int, default=2)
-    parser.add_argument("--layer-limit", type=float, default=30.0, metavar="CM")
-    parser.add_argument("--step", type=float, default=0.005, metavar="S")
+    parser.add_argument(
+        "--nodes-per-assembly", type=int, default=neacrp.Numerics.nodes_per_assembly
+    )
+    parser.add_argument(
+        "--layer-limit", type=float, default=neacrp.Numerics.layer_limit_cm, metavar="CM"
+    )
+    parser.add_argument("--step", type=float, default=neacrp.Numerics.step_s, metavar="S")
     parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args(argv)
     numerics = neacrp.Numerics(

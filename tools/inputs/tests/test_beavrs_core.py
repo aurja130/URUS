@@ -193,3 +193,18 @@ def test_an_unknown_bank_is_rejected(library: Path) -> None:
     case = replace(beavrs_core.POINTS[beavrs_core.Point.UNIFORM], bank_steps={"E": 0.0})
     with pytest.raises(ValueError, match="unknown rod bank E"):
         beavrs_core.problem(library, case)
+
+
+def test_the_reference_transient_withdraws_bank_d_from_zero_power(library: Path) -> None:
+    problem = beavrs_core.problem(library, beavrs_core.reference_transient(0.05))
+    signals = problem.control_signals
+    settings = problem.settings
+    assert signals is not None and signals.schedules is not None and signals.rod_bank_position
+    assert settings is not None and settings.transient is not None
+    ((bank, table),) = signals.schedules.rod_banks.items()
+    assert problem.reactor.rod_banks[bank].name == "D"
+    assert (table.time, table.value) == ((0.0, 10.0), (120.0, 132.0))
+    assert signals.rod_bank_position[bank] == 120.0
+    assert {step for n, step in enumerate(signals.rod_bank_position) if n != bank} == {228.0}
+    assert settings.transient.step_size_s == (0.05,)
+    assert problem.operating_state.operating_state.thermal_power_w == 25.0e6
