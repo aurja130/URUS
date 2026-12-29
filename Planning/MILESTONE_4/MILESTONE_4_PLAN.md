@@ -1,7 +1,7 @@
 # Milestone 4 Plan · Primary loop
 
-**Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 stay open,
-each decided by its due point. Each sub-milestone's contract freezes when its session starts (§4).
+**Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 decided the same day (§1.2).
+Open: how the loops' water is shared among the core's assemblies when loops differ (4.5). Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow, pressure and boron, so that all four knobs act
 where they act in a plant: load changes, pump speed changes and coastdown, one pump of four tripped, boron injection with its delay, rod moves with
@@ -68,8 +68,8 @@ uniform boron first), O14 (heat load shared by conductance).
 | Proposal 3: reversed flow. **Decided 2026-12-29 by the Captain: in the loops, not in the core** | Allowed everywhere in the loop: each connection carries the water of the side it comes from, and the pump curve covers a stopped rotor with flow from either side (Table A.41, octants 2 and 4). A ratchet keeps the rotor from turning backwards (UFSAR §5.4.1.8). In the core channels flow stays upward (§2.3) | Forward only: a run with one pump tripped stops just when it gets interesting | Approval |
 | Proposal 4: mixing in the vessel. **Approved 2026-12-29** | Downcomer, lower and upper plenum in four quarters, one per loop, joined so that water moves between them as the flows demand, and with a *mixing fraction*: the part of the temperature or boron difference between quarters that a plenum evens out. The core channels take the water of their quarter. Values of §8.3, from tests at another plant type: 0.1 below the core, 0.44 above. Input; 1 means perfect mixing. Each result with unequal loops is run at 0.1 and 1, so that its dependence is known | Perfect mixing: one inlet temperature for the whole core. The tests say the opposite is nearer the truth. A resolved flow field needs a CFD code | Approval |
 | Proposal 5: heat in the metal. **Approved 2026-12-29** | Each component carries the metal that touches its water: one temperature for thin parts, a few layers for the vessel wall. Rough size (§8.3): 500 MJ/K against the water's 1106. Changes TM §17.2, which neglects it. No heat loss to the outside | Neglect: slow heating and cooling is then some 45 % too fast | Approval |
-| Proposal 6: pressurizer model | Two regions, water and steam, each with its own temperature, at one pressure; boiling and condensation as soon as a region passes saturation; spray condenses steam until it is saturated itself; heaters in the water; relief valves. Heaters, spray and valves follow the pressure set points of §8.2, or a schedule | One region at saturation: too soft when water surges in. Several water layers: later, behind the same connections | Start of 4.6 |
-| Proposal 7: pump friction | No friction torque beyond the hydraulic one, since no source gives it; the NEA steam line break benchmark also takes 0. The end of a coastdown is then a rotor turned slowly by the flow. A friction torque can be given in the input | A made-up value | Start of 4.4 |
+| Proposal 6: pressurizer model. **Decided 2026-12-29 by the Captain: two regions** | Two regions, water and steam, each with its own temperature, at one pressure; boiling and condensation as soon as a region passes saturation; spray condenses steam until it is saturated itself; heaters in the water; relief valves. Heaters, spray and valves follow the pressure set points of §8.2, or a schedule | One region at saturation: too soft when water surges in. Several water layers: later, behind the same connections | Start of 4.6 |
+| Proposal 7: pump friction. **Decided 2026-12-29 by the Captain: none** | No friction torque beyond the hydraulic one, since no source gives it; the NEA steam line break benchmark also takes 0. The end of a coastdown is then a rotor turned slowly by the flow. A friction torque can be given in the input | A made-up value | Start of 4.4 |
 | Proposal 8: loss coefficients of the vessel. **Decided 2026-12-29 by the Captain: from BEMUSE** | The pressures along the loop in BEMUSE Table A.2, a RELAP5 model of Zion, less what height and speed do to them, give the loss of each part: 103 kPa from the cold leg to the lower plenum, 35 from there to the fuel, 39 from the fuel to the hot leg (§8.3). The core's own losses are the engine's | The first proposal: 359 kPa of the UFSAR less 108 kPa of the core, all in the downcomer. It said that no source gives the parts, which was wrong; it also took off the weight of the water in the core, some 26 of the 108 kPa, as if it were a loss | Done |
 
 ### 1.3 Prerequisites
@@ -237,6 +237,8 @@ Core solves are the cost: the number per pass is measured on BEAVRS and reported
 
 ### 4.5 Vessel mixing and metal
 
+**Open, for the Captain** (2026-12-29): within the quarters, A, their average for every assembly; C, A with the water sorted by where it came from; or B, sectors that widen and narrow with the loops' flows. Measured at ROCOM (FLOMIX-R D10,
+§B.1.3, a 1:5 model of a four-loop vessel): with four equal loops each loop's water covers a sector of 90°, at most 94 % of it unmixed at the core inlet; with two pumps running, sectors of half the vessel. Until then 4.6 goes first.
 **Builds.** The vessel quarters with their mixing fractions; inlet enthalpy per core channel; where the loops enter, as an input, since BEAVRS does not say; metal in every component; TM §17.1 and §17.2 changed.
 **Acceptance.** §5 rows: quarters, mixing fraction, metal, energy again.
 
@@ -319,7 +321,7 @@ before the run. The estimates use the data of §8 and the masses of §8.4.
 | Boron | Clean water at 4.7 kg/s into the cold legs | M/W_ch = 11.5 h; at 900 ppm the boron falls by 1.3 ppm per minute. First sign at the core after about 3 s |
 | Rods | Bank D partly inserted, heat load constant | The power dips and returns to the load; the coolant settles colder by the rods' reactivity over the temperature coefficient. With the inlet held, as today, the power stays low |
 
-The charging flow of 4.7 kg/s (75 US gallons per minute) is a typical value from general knowledge, not from our sources: a scenario input, not plant data.
+The charging flow of 4.7 kg/s (75 US gallons per minute) and where it enters: §8.3 (sourced 2026-12-29).
 
 ## 6. Gate
 
@@ -421,7 +423,11 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Upper head, height | 5.22 to 8.03 m | From the legs up, its volume over the vessel's cross section (added 2026-12-29) |
 | Paths of the upper head | from the top of each downcomer quarter, together 19.4 cm²; back into the upper plenum, 0.1 m², K 1.5 each | Openings; the first passes 22.2 kg/s at what downcomer, core inlet and core lose in BEMUSE, 134.6 kPa (added 2026-12-29; 11.6 cm² before Proposal 8 was decided) |
 | Pump, density at the rated torque | 761.4 kg/m³ | Water at the rated suction temperature, 554.82 K (539 °F, UFSAR 5.4-1), and the operating pressure: the hydraulic torque goes with the density (added 2026-12-29, review of 4.1) |
-| Surge line | from the middle of the hot leg, 20 m, K 1.5 | Length unknown (§8.5), without effect while the pressure is imposed (added 2026-12-29) |
+| Surge line | from the middle of the hot leg, 20.2 m, K 1.5 | Length from the areas and radii of BEMUSE Table A.26: 18.53 m² at 0.146 m inside and 28.18 m² at 0.222 m outside both give 20.20 m. It leaves the hot leg of loop 4 (Zion system sourcebook, SAIC 89/1532, table of the RCS interfaces). Approved by the Captain 2026-12-29; was 20 m, estimated, on loop 1 |
+| Pressurizer heaters | 18 proportional, 415 kW; 60 backup, 1385 kW | Division from the NRC's Westinghouse Technology Systems Manual §3.2 (78 heaters: 414 and 1380 kW); 1800 kW / 78 is the 23.08 kW per heater of the footnote to UFSAR 5.4-22. Approved 2026-12-29 |
+| Steady spray | 1 gal/min, 0.05 kg/s | Same manual, §10.2: the bypass flow round the spray valves. It takes some 15 to 20 kW of the 208 kW that the proportional heaters give at the operating pressure. Approved 2026-12-29 |
+| Charging and letdown | charging 55 gal/min (3.47 kg/s) into the cold leg of loop 3; 5 gal/min (0.32 kg/s) through the seals of each pump; letdown 75 gal/min (4.73 kg/s) from the cold leg of loop 3, before the charging [OURS] | Flows: same manual, §4.1. Places: Zion system sourcebook. Zion's seals: 8 gal/min in, 3 back, UFSAR 5.4-1. Gallons of cold water. Approved 2026-12-29 |
+| Metal properties | conductivity and heat capacity of stainless steel 304 and Inconel 600 | BEMUSE Tables A.7 to A.10. Like BEMUSE all steel counts as stainless, also the vessel's wall, which is low-alloy steel. Approved 2026-12-29 |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
 | Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |
 | Metal, rough | steam generator tubes 194 t, 95 MJ/K; pipes 126 t, 67 MJ/K; vessel and internals 640 t, 339 MJ/K | Tubes and pipes from UFSAR's dimensions; vessel from BEMUSE Tables A.27 to A.40, the two heads from their radii; densities and heat capacities of steel and Inconel from general knowledge, to be sourced before 4.5. Without steam generator shells and pump casings |
@@ -450,8 +456,9 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 
 - A plant at BEAVRS's own power and temperatures: Zion's pumps and steam generators are run 5 % above their power, with an inlet 16.6 K hotter.
 - The secondary side and heat losses.
-- How the heaters divide into proportional and backup ones, the size of the steady spray, and the surge line's length: due before 4.6.
-- Where the four loops enter BEAVRS's vessel relative to its core map (an input, §3 4.5).
+- The heat the pressurizer loses to its surroundings: set so that it balances the heaters at the operating pressure together with the steady spray, about 190 kW [OURS], approved by the Captain 2026-12-29 as an
+  exception to Proposal 5's "no heat loss to the outside".
+- Which loop feeds which quadrant of BEAVRS's core map (an input, §3 4.5).
 - Mixing in a Westinghouse vessel: better data are welcome (`PAPER_WISHLIST.md`).
 - Pump friction torque (Proposal 7).
 
@@ -466,3 +473,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | Proposal 8 decided by the Captain: the losses in the vessel from BEMUSE, part by part, in place of one coefficient in the downcomer. §8.3 to §8.5 and the Zion plant changed. The pump's rated density (§8.3) approved by her. |
 | 2026-12-29 | Derived values of §8.3 approved by the Captain. 4.2 started; its contract frozen (§3 4.2) with the theory manual's §17.1, §17.4 and §17.8. |
 | 2026-12-29 | §5, Zion check: 10 % in place of 5 %, decided by the Captain after the result was known (§3 4.2). |
+| 2026-12-29 | The Captain decides what 4.3 to 4.7 need: no pump friction, a pressurizer of two regions, the real steady spray with a constant heat loss of the pressurizer, and the data on heaters, metal, surge line and charging (§8.3), after a search for sources in place of our estimates. Open: 4.5, the water within the quarters. Sub-milestones 4.3 to 4.7 may run in one session, each closed and merged as usual; 4.8 waits for her. A check that is not met keeps its tolerance and is reported. |
