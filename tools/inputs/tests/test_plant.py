@@ -61,6 +61,18 @@ def test_printed_values_convert_to_the_approved_si_values(name: str) -> None:
     assert zion_plant.DATA[name].si == pytest.approx(PLAN_SI[name], rel=2e-3)
 
 
+def _temperature(pressure_pa: float, enthalpy: float) -> float:
+    """The temperature of water of this enthalpy, by bisection."""
+    low, high = 500.0, 615.0
+    for _ in range(60):
+        middle = 0.5 * (low + high)
+        if water.region1_enthalpy(pressure_pa, middle) < enthalpy:
+            low = middle
+        else:
+            high = middle
+    return low
+
+
 def test_densities_are_those_of_water_at_the_plant_state() -> None:
     pressure = zion_plant.DATA["operating_pressure"].si
     for constant, name in (
@@ -70,6 +82,28 @@ def test_densities_are_those_of_water_at_the_plant_state() -> None:
     ):
         temperature = zion_plant.DATA[name].si
         assert water.region1_density(pressure, temperature) == pytest.approx(constant, rel=1e-5)
+    # BEMUSE: the core's outlet temperature is printed; the core's flow and the whole flow take up
+    # the same power from the same inlet.
+    data = zion_plant.DATA
+    flow, power = data["bemuse_coolant_flow"].si, data["thermal_power"].si
+    fuel_flow = flow - data["bemuse_core_bypass_flow"].si - data["upper_head_flow"].si
+    top_pressure = data["bemuse_core_top_pressure"].si
+    top = data["bemuse_core_outlet_temperature"].si
+    inlet = water.region1_enthalpy(top_pressure, top) - power / fuel_flow
+    assert water.region1_density(top_pressure, top) == pytest.approx(
+        zion_plant.BEMUSE_CORE_TOP_DENSITY_KG_M3, rel=1e-5
+    )
+    for constant, name, enthalpy in (
+        (zion_plant.BEMUSE_COLD_DENSITY_KG_M3, "bemuse_cold_leg_outlet_pressure", inlet),
+        (
+            zion_plant.BEMUSE_HOT_DENSITY_KG_M3,
+            "bemuse_hot_leg_inlet_pressure",
+            inlet + power / flow,
+        ),
+    ):
+        at = data[name].si
+        temperature = _temperature(at, enthalpy)
+        assert water.region1_density(at, temperature) == pytest.approx(constant, rel=1e-5)
     saturated = water.region1_enthalpy(pressure, water.saturation_temperature_k(pressure))
     assert pytest.approx(saturated, rel=1e-4) == zion_plant.SATURATED_ENTHALPY_J_KG
 
@@ -81,7 +115,7 @@ def _component[C: loop.Component](plant: loop.Plant, name: str, kind: type[C]) -
 
 
 def test_derived_values_are_those_of_the_approved_data_set() -> None:
-    plant = zion_plant.plant(3.6576, 1.08e5)
+    plant = zion_plant.plant(3.6576)
     generator = _component(plant, "steam_generator_1", loop.SteamGenerator)
     assert generator.tube_length_m == pytest.approx(20.23, abs=0.005)
     assert generator.inlet_plenum_volume_m3 == pytest.approx(4.86, abs=0.005)
@@ -92,10 +126,10 @@ def test_derived_values_are_those_of_the_approved_data_set() -> None:
         35.9e3, rel=2e-3
     )
     assert _component(plant, "hot_leg_1", loop.Pipe).loss_coefficient == pytest.approx(
-        0.29, abs=0.005
+        0.78, abs=0.005
     )
     assert _component(plant, "cold_leg_1", loop.Pipe).loss_coefficient == pytest.approx(
-        0.33, abs=0.005
+        1.21, abs=0.005
     )
     down = _component(plant, "suction_down_1", loop.Pipe)
     up = _component(plant, "suction_up_1", loop.Pipe)
@@ -107,15 +141,67 @@ def test_derived_values_are_those_of_the_approved_data_set() -> None:
     assert 4 * downcomer.flow_area_m2 * downcomer.length_m == pytest.approx(25.3, abs=0.05)
 
 
-def test_the_upper_head_paths_pass_their_flow_at_the_vessel_pressure_drop() -> None:
-    plant = zion_plant.plant(3.6576, 1.08e5)
+def test_the_vessel_losses_are_bemuse_pressures_without_height_and_speed() -> None:
+    """Hand-computed from Tables A.1, A.2, A.4 and A.5: 103, 35, 74 and 39 kPa."""
+    losses = zion_plant.vessel_losses()
+    assert losses.cold_leg_to_plenum_pa == pytest.approx(103.0e3, abs=100.0)
+    assert losses.plenum_to_core_pa == pytest.approx(34.6e3, abs=100.0)
+    assert losses.core_pa == pytest.approx(74.3e3, abs=100.0)
+    assert losses.core_to_hot_leg_pa == pytest.approx(39.1e3, abs=100.0)
+
+
+def test_the_plant_repeats_the_bemuse_pressures() -> None:
+    """Bernoulli along the plant's own pipes at BEMUSE's flow and densities, less the losses of the
+    legs, which BEMUSE's points leave out, gives its pressures back."""
+    plant = zion_plant.plant(3.6576)
+    data = zion_plant.DATA
+    flow = data["bemuse_coolant_flow"].si
+    leg = data["leg_elevation"].si
+    cold, hot = zion_plant.BEMUSE_COLD_DENSITY_KG_M3, zion_plant.BEMUSE_HOT_DENSITY_KG_M3
+    g = 9.80665
+
+    def loss(name: str, mass_flow: float, density: float, less: float = 0.0) -> float:
+        pipe = _component(plant, name, loop.Pipe)
+        return (pipe.loss_coefficient - less) * head(pipe, mass_flow, density)
+
+    def head(pipe: loop.Pipe, mass_flow: float, density: float) -> float:
+        return mass_flow**2 / (2.0 * density * pipe.flow_area_m2**2)
+
+    cold_leg = _component(plant, "cold_leg_1", loop.Pipe)
+    hot_leg = _component(plant, "hot_leg_1", loop.Pipe)
+    own_cold = 2.0 * zion_plant.COLD_DENSITY_KG_M3 * data["cold_leg_drop"].si
+    own_cold *= (cold_leg.flow_area_m2 / (data["coolant_flow"].si / 4)) ** 2
+    own_hot = 2.0 * zion_plant.HOT_DENSITY_KG_M3 * data["hot_leg_drop"].si
+    own_hot *= (hot_leg.flow_area_m2 / (data["coolant_flow"].si / 4)) ** 2
+    lower = _component(plant, "lower_plenum", loop.Plenum).bottom_elevation_m + 0.2
+
+    pressure = data["bemuse_cold_leg_outlet_pressure"].si + head(cold_leg, flow / 4, cold)
+    pressure -= loss("cold_leg_1", flow / 4, cold, own_cold) + loss("downcomer_1", flow / 4, cold)
+    pressure += cold * g * (leg - lower)
+    assert pressure == pytest.approx(15.81e6, abs=10.0)
+
+    fuel_flow = flow - 22.2 - 220.7
+    pressure -= loss("core_inlet", flow - 22.2, cold) - cold * g * lower
+    pressure -= head(_component(plant, "core_inlet", loop.Pipe), fuel_flow, cold)
+    assert pressure == pytest.approx(15.75e6, abs=10.0)
+
+    top = _component(plant, "core_inlet", loop.Pipe)
+    pressure = 15.65e6 + head(top, fuel_flow, zion_plant.BEMUSE_CORE_TOP_DENSITY_KG_M3)
+    pressure -= loss("hot_leg_1", flow / 4, hot, own_hot) + head(hot_leg, flow / 4, hot)
+    pressure -= hot * g * (leg - 3.6576)
+    assert pressure == pytest.approx(15.53e6, abs=10.0)
+
+
+def test_the_upper_head_paths_pass_their_flow_past_downcomer_and_core() -> None:
+    plant = zion_plant.plant(3.6576)
     inlets = [
         _component(plant, name, loop.Pipe) for name in plant.components if "head_inlet" in name
     ]
-    drop = zion_plant.DATA["vessel_drop"].si
+    losses = zion_plant.vessel_losses()
+    drop = 0.25 * losses.cold_leg_to_plenum_pa + losses.plenum_to_core_pa + losses.core_pa
     flow = sum(
         pipe.flow_area_m2
-        * math.sqrt(2.0 * zion_plant.COLD_DENSITY_KG_M3 * drop / pipe.loss_coefficient)
+        * math.sqrt(2.0 * zion_plant.BEMUSE_COLD_DENSITY_KG_M3 * drop / pipe.loss_coefficient)
         for pipe in inlets
     )
     assert len(inlets) == 4
@@ -136,6 +222,6 @@ def test_the_merged_plant_holds_the_same_water_and_tubes_as_the_four_loops() -> 
         )
         return volume, area, tubes
 
-    four = totals(zion_plant.plant(3.6576, 1.08e5))
-    merged = totals(zion_plant.plant(3.6576, 1.08e5, merged=True))
+    four = totals(zion_plant.plant(3.6576))
+    merged = totals(zion_plant.plant(3.6576, merged=True))
     assert merged == pytest.approx(four)

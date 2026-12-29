@@ -70,7 +70,7 @@ uniform boron first), O14 (heat load shared by conductance).
 | Proposal 5: heat in the metal. **Approved 2026-12-29** | Each component carries the metal that touches its water: one temperature for thin parts, a few layers for the vessel wall. Rough size (§8.3): 500 MJ/K against the water's 1106. Changes TM §17.2, which neglects it. No heat loss to the outside | Neglect: slow heating and cooling is then some 45 % too fast | Approval |
 | Proposal 6: pressurizer model | Two regions, water and steam, each with its own temperature, at one pressure; boiling and condensation as soon as a region passes saturation; spray condenses steam until it is saturated itself; heaters in the water; relief valves. Heaters, spray and valves follow the pressure set points of §8.2, or a schedule | One region at saturation: too soft when water surges in. Several water layers: later, behind the same connections | Start of 4.6 |
 | Proposal 7: pump friction | No friction torque beyond the hydraulic one, since no source gives it; the NEA steam line break benchmark also takes 0. The end of a coastdown is then a rotor turned slowly by the flow. A friction torque can be given in the input | A made-up value | Start of 4.4 |
-| Proposal 8: loss coefficients of the vessel | Zion's estimated drop over the vessel is 359 kPa; the engine computes 108 kPa of it in the BEAVRS core channels. The rest is put into the downcomer and lower plenum as one loss coefficient, fixed at Zion's flow [OURS] | Coefficients of each part: no source found | Start of 4.2 |
+| Proposal 8: loss coefficients of the vessel. **Decided 2026-12-29 by the Captain: from BEMUSE** | The pressures along the loop in BEMUSE Table A.2, a RELAP5 model of Zion, less what height and speed do to them, give the loss of each part: 103 kPa from the cold leg to the lower plenum, 35 from there to the fuel, 39 from the fuel to the hot leg (§8.3). The core's own losses are the engine's | The first proposal: 359 kPa of the UFSAR less 108 kPa of the core, all in the downcomer. It said that no source gives the parts, which was wrong; it also took off the weight of the water in the core, some 26 of the 108 kPa, as if it were a loss | Done |
 
 ### 1.3 Prerequisites
 
@@ -168,6 +168,8 @@ Downward flow in the core belongs to a large break of a cold leg, that is, to ac
 - The one place with imposed pressure is a component, the *pressure boundary*. The pressurizer becomes a kind of its own in 4.6, attached the same way: its data depend on Proposal 6.
   In 4.5 metal is a group of optional members of each kind. A plenum in quarters gets an optional member `sectors` with ends of its own, `<plenum>.<sector>`, and the core an
   optional map from channel to sector; the core stays joined to the whole plenum, so no connection rule changes. All are additive: a plant without them keeps its meaning.
+  Since 2026-12-29 the Zion plant has a pipe `core_inlet` between lower plenum and core for the loss there. One pipe would mix the quarters again, so in 4.5 this loss
+  has to move, for example to an optional member of the core.
 - Data that only a later sub-milestone uses, but that no plant can do without there, are required now: the pump's torque curve, its rated density and its inertia, the enthalpy of water that enters at the pressure boundary.
 - A plant needs feedback. A steady run with a plant gives the result without it and says that the loop is not solved: the operating state gives the core inlet of a steady plant anyway (§2.1).
   A transient with a plant is rejected until 4.3, since its result would be wrong in silence.
@@ -176,7 +178,7 @@ Downward flow in the core belongs to a large break of a cold leg, that is, to ac
 *Result, 2026-12-29.* Built as frozen. Eleven problems without a plant are bit-identical with the engine at the milestone's start (`d5c07c9`), every dataset outside the provenance and
 the printed lines alike: BEAVRS at hot zero and hot full power, with finite differences, at the uniform state and in the reference transient (steps of 0.5 s); the second core steady, without bypass,
 with the boron search and poisons, in time with and without feedback, and with its power held by boron. The Zion plant is accepted with four loops (39 components, 46 connections) and
-merged (15, 16), the second plant with 16 and 17. Not solved, so no number of a loop exists yet.
+merged (15, 16), the second plant with 16 and 17; since Proposal 8 was decided Zion has one component and one connection more. Not solved, so no number of a loop exists yet.
 
 | Id | Rule | Finding | Correction and test | State |
 |---|---|---|---|---|
@@ -381,6 +383,9 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Steam generator conductance UA | 29.8 MW/K each | Heat removed over the logarithmic mean of 27.3 K. It shapes the heat along the tubes and sets the reported secondary temperature, not the total heat |
 | Rated pump torque | 35.9 kN m | The motor's nameplate, 6000 hp (4474 kW), at rated speed. No source prints the torque. The pump's efficiency then is 0.75; the MSLB pump has 0.76 |
 | Loss coefficients on each part's own area | hot leg 0.29; steam generator 17.9 on the tube area; suction leg 0.36; cold leg 0.33 | The pressure drops above. FLECHT prints 0.308 for its hot leg |
+| Losses in the vessel outside the fuel, at BEMUSE's flow (Proposal 8) | cold leg to lower plenum 103.0 kPa; to the bottom of the fuel 34.6; top of the fuel to hot leg 39.1; together 176.7 | Differences of p + ρgz + ½ρv² between the points of BEMUSE Table A.2: 15.77, 15.81, 15.75, 15.65, 15.53 MPa at 17,357 kg/s, 603 K above the core, 3250 MW. The table is printed to 10 kPa, so each is good to about ±10 kPa. The fuel itself loses 74.3 kPa there; not used, for comparison with the engine's core (added 2026-12-29) |
+| Their loss coefficients | vessel inlet nozzle 0.88, on the cold leg's area and in the cold leg, which then has 1.21; downcomer 2.93; core inlet 4.46 on the core's 5.15 m²; outlet nozzle 0.49, on the hot leg's area and in the hot leg, which then has 0.78 | From the losses. BEMUSE does not divide the first one: three quarters at the nozzle, as at Doel 2 (0.372 and 0.124 bar, NUREG/IA-0008 Table 4.4). Plausible: 1.18 in all on the cold leg's area against 1 for a jet that loses all its speed, 0.49 against 0.5 for a sharp entrance (added 2026-12-29) |
+| Core inlet | a pipe of 0.2 m between lower plenum and core, its 1.03 m³ taken from the plenum | The flows of all loops have joined there, so the loss goes with the total flow (added 2026-12-29) |
 | Downcomer volume | 25.3 m³ | Flow area times the height from the fuel's bottom to the legs |
 | Upper plenum volume | 23.6 m³ | Flow area times length |
 | Upper head volume | 42.5 m³ | The rest of the vessel's water (Proposal 2) |
@@ -388,7 +393,7 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Suction leg | two pipes that meet at the lowest point, 5.885 and 5.415 m, K 0.18 each | The horizontal length and the loss halved (added 2026-12-29, 4.1) |
 | Lower plenum, depth | 2.69 m below the fuel | A hemisphere of the vessel's inner diameter (173 in, UFSAR 5.3-1) and a cylinder on it that hold its volume (added 2026-12-29) |
 | Upper head, height | 5.22 to 8.03 m | From the legs up, its volume over the vessel's cross section (added 2026-12-29) |
-| Paths of the upper head | from the top of each downcomer quarter, together 11.6 cm²; back into the upper plenum, 0.1 m², K 1.5 each | Openings; the first passes 22.2 kg/s at the vessel's pressure drop (added 2026-12-29) |
+| Paths of the upper head | from the top of each downcomer quarter, together 19.4 cm²; back into the upper plenum, 0.1 m², K 1.5 each | Openings; the first passes 22.2 kg/s at what downcomer, core inlet and core lose in BEMUSE, 134.6 kPa (added 2026-12-29; 11.6 cm² before Proposal 8 was decided) |
 | Pump, density at the rated torque | 761.4 kg/m³ | Water at the rated suction temperature, 554.82 K (539 °F, UFSAR 5.4-1), and the operating pressure: the hydraulic torque goes with the density (added 2026-12-29, review of 4.1) |
 | Surge line | from the middle of the hot leg, 20 m, K 1.5 | Length unknown (§8.5), without effect while the pressure is imposed (added 2026-12-29) |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
@@ -405,12 +410,15 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Four pumps at their rating, against the coolant flow | 16,999 kg/s against 17,010, −0.1 % |
 | Sum of the five pressure drops, against the printed total | 91.5 psi (630.9 kPa), equal |
 | That total, against the rated head at the pump's temperature | 630.9 against 607.6 kPa, +4 %: the losses are the designers' estimates |
+| Loss over the vessel, UFSAR against BEMUSE | 358.5 against 250.9 kPa, of which 74.3 in the fuel: they disagree, and BEMUSE is used (Proposal 8) |
+| Pump speed for UFSAR's flow with BEMUSE's vessel, our core (82 kPa without the water's weight) and UFSAR's other parts | 0.95 of the rated speed, or at rated speed some 5 % more flow than UFSAR's |
+| Pump speed for BEMUSE's flow, with its core | 1.01 of the rated speed against BEMUSE's own 0.963 (120.06 rad/s): UFSAR's losses of the legs and steam generators are larger than BEMUSE's |
 | Tubes per steam generator in UFSAR and in BEMUSE | 3388 in both |
 | Steam generators, pumps, piping (43.75 m³), vessel and pressurizer (50.97 m³), against the system volume | 363.4 against 359.9 m³, +1.0 % |
 | Our legs (UFSAR diameters, FLECHT lengths), against UFSAR's piping volume | 46.6 against 43.7 m³, +6 %, the surge line being in the smaller number: FLECHT's plant has somewhat longer pipes. 0.8 % of the system volume |
 
 With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core), 194 t of water, one turn in 11.3 s at full flow, heat capacity 1106 MJ/K. BEAVRS needs
-17,083 kg/s of water at 566.5 K, 4.6 % more volume per pump than rated and 636 kPa; by the pump curve that is 1.04 times the rated speed.
+17,083 kg/s of water at 566.5 K, 4.6 % more volume per pump than rated and about 540 kPa; by the pump curve that is 0.99 times the rated speed (1.04 and 636 kPa before Proposal 8 was decided).
 
 ### 8.5 What the set does not give
 
@@ -419,7 +427,7 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 - How the heaters divide into proportional and backup ones, the size of the steady spray, and the surge line's length: due before 4.6.
 - Where the four loops enter BEAVRS's vessel relative to its core map (an input, §3 4.5).
 - Mixing in a Westinghouse vessel: better data are welcome (`PAPER_WISHLIST.md`).
-- Pump friction torque (Proposal 7) and flow resistance by vessel part (Proposal 8).
+- Pump friction torque (Proposal 7).
 
 ## 9. Changes
 
@@ -429,3 +437,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | Second draft after the Captain's questions. Hers: a pressurizer; the heat load as a knob until a secondary side replaces it; local pressure differences left out for now; mixing in the lower plenum to be modelled if it can. Added on proposal: four loops, reversed flow, upper head, metal. The first draft said no source gives the upper head's flow path; the Zion benchmark does. All table values compared with the printed pages. |
 | 2026-12-29 | Reversed flow in the loops but not in the core: the Captain's decision. IAPWS-IF97 region 3 and the limit of 20 MPa added on her question about the 16.5 MPa limit. **Plan and data set approved by the Captain.** |
 | 2026-12-29 | 4.1 started; its contract frozen (§3 4.1). Derived values added to §8.3 for the plant document, marked there; for the Captain's approval, none is used in a solution before 4.2. |
+| 2026-12-29 | Proposal 8 decided by the Captain: the losses in the vessel from BEMUSE, part by part, in place of one coefficient in the downcomer. §8.3 to §8.5 and the Zion plant changed. The pump's rated density (§8.3) approved by her. |

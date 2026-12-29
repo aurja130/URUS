@@ -68,10 +68,6 @@ BANKS: Final = ("A", "B", "C", "D", "SA", "SB", "SC", "SD", "SE")
 BARREL_INNER_RADIUS_M: Final = 1.8796
 BAFFLE_WIDTH_M: Final = 0.022225
 
-# The pressure drop of the core channels, bottom to top, that the engine computes for this core at
-# Zion's flow (milestone 4 plan, Proposal 8).
-CORE_DROP_PA: Final = 1.08e5
-
 FACES: Final[Mapping[str, Position]] = {"XM": (-1, 0), "XP": (1, 0), "YM": (0, -1), "YP": (0, 1)}
 
 
@@ -418,7 +414,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
     plant = None
     if case.plant is not None:
         plant = pi.PlantDocument(
-            zion_plant.plant(pi.heated_length_m(core), CORE_DROP_PA, merged=case.plant == "merged")
+            zion_plant.plant(pi.heated_length_m(core), merged=case.plant == "merged")
         )
     return pi.ProblemInput(
         reactor=core,

@@ -9,7 +9,8 @@ plant document from them for a core of a given heated length. What no source giv
 with the way it was derived (plan §8.3).
 
 Sources: UFSAR, Zion Station Updated Final Safety Analysis Report, volume 3 (ML081370016); BEMUSE,
-NEA/CSNI/R(2008)6/VOL2; FLECHT, NUREG/CR-2401 (a like plant); MSLB, NEA/NSC/DOC(99)8.
+NEA/CSNI/R(2008)6/VOL2, a RELAP5 model of Zion; FLECHT, NUREG/CR-2401 (a like plant); MSLB,
+NEA/NSC/DOC(99)8.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ PSI_PA: Final = 6894.757293168
 ATMOSPHERE_PA: Final = 101325.0
 BTU_J: Final = 1055.05585262
 HORSEPOWER_W: Final = 745.6998715822702
+GRAVITY_M_S2: Final = 9.80665
 HOUR_S: Final = 3600.0
 MINUTE_S: Final = 60.0
 
@@ -38,6 +40,8 @@ UNIT_SI: Final[Mapping[str, tuple[float, float]]] = {
     "m": (1.0, 0.0),
     "m^2": (1.0, 0.0),
     "kg/s": (1.0, 0.0),
+    "K": (1.0, 0.0),
+    "MPa": (1.0e6, 0.0),
     "MW": (1.0e6, 0.0),
     "kW": (1.0e3, 0.0),
     "in": (INCH_M, 0.0),
@@ -133,7 +137,17 @@ DATA: Final[Mapping[str, Printed]] = {
     "steam_generator_drop": Printed(30.1, "psi", "UFSAR Table 5.3-2"),
     "suction_leg_drop": Printed(2.6, "psi", "UFSAR Table 5.3-2"),
     "cold_leg_drop": Printed(3.8, "psi", "UFSAR Table 5.3-2, pump discharge leg"),
-    "vessel_drop": Printed(52.0, "psi", "UFSAR Table 5.3-2"),
+    "vessel_drop": Printed(52.0, "psi", "UFSAR Table 5.3-2; not used, see plan Proposal 8"),
+    # The same plant in BEMUSE's steady state, for the losses in the vessel.
+    "bemuse_coolant_flow": Printed(17357.0, "kg/s", "BEMUSE Table A.1"),
+    "bemuse_core_outlet_temperature": Printed(603.0, "K", "BEMUSE Table A.1"),
+    "bemuse_core_bypass_flow": Printed(220.7, "kg/s", "BEMUSE Table A.4"),
+    "bemuse_cold_leg_outlet_pressure": Printed(15.77, "MPa", "BEMUSE Table A.2"),
+    "bemuse_lower_plenum_pressure": Printed(15.81, "MPa", "BEMUSE Table A.2"),
+    "bemuse_core_bottom_pressure": Printed(15.75, "MPa", "BEMUSE Table A.2"),
+    "bemuse_core_top_pressure": Printed(15.65, "MPa", "BEMUSE Table A.2"),
+    "bemuse_hot_leg_inlet_pressure": Printed(15.53, "MPa", "BEMUSE Table A.2"),
+    "bemuse_lower_plenum_height": Printed(0.2, "m", "BEMUSE Table A.2, above the vessel's bottom"),
     "system_volume": Printed(12710.0, "ft^3", "UFSAR Table 5.1-1"),
 }
 
@@ -145,6 +159,11 @@ COLD_DENSITY_KG_M3: Final = 769.837
 HOT_DENSITY_KG_M3: Final = 699.342
 MEAN_DENSITY_KG_M3: Final = 0.5 * (COLD_DENSITY_KG_M3 + HOT_DENSITY_KG_M3)
 PUMP_RATED_DENSITY_KG_M3: Final = 761.383
+# Water in BEMUSE's steady state: in the cold leg, at the top of the core, and in the hot leg behind
+# the mixing with the bypass; the first and the last from the heat balance.
+BEMUSE_COLD_DENSITY_KG_M3: Final = 731.374
+BEMUSE_CORE_TOP_DENSITY_KG_M3: Final = 652.558
+BEMUSE_HOT_DENSITY_KG_M3: Final = 653.501
 SATURATED_ENTHALPY_J_KG: Final = 1.6303e6
 
 # BEMUSE Tables A.41 and A.42 (RELAP5's Westinghouse pump), octants 3 and 1, 2, and 4: the rotor
@@ -242,6 +261,11 @@ SURGE_LINE_LOSS: Final = 1.5
 OPENING_LOSS: Final = 1.5
 OPENING_LENGTH_M: Final = 0.2
 HEAD_OUTLET_AREA_M2: Final = 0.1
+# Zion's core, whose water volume and height give its flow area.
+ZION_HEATED_LENGTH_M: Final = 3.6576
+# Of the loss from the cold leg to the lower plenum, the part at the inlet nozzle; the rest is the
+# downcomer's: 0.372 and 0.124 bar at Doel 2, NUREG/IA-0008 Table 4.4. BEMUSE does not divide it.
+INLET_NOZZLE_SHARE: Final = 0.75
 
 
 def _si(name: str) -> float:
@@ -255,6 +279,96 @@ def circle_area(diameter_m: float) -> float:
 def loss_coefficient(drop_pa: float, flow_kg_s: float, area_m2: float, density: float) -> float:
     """K of drop = K W^2 / (2 rho A^2)."""
     return 2.0 * density * area_m2**2 * drop_pa / flow_kg_s**2
+
+
+@dataclass(frozen=True)
+class VesselLosses:
+    """Pressure lost in the vessel outside the fuel in BEMUSE's steady state, Pa, and the loss
+    coefficients that follow (plan §8.3)."""
+
+    cold_leg_to_plenum_pa: float
+    plenum_to_core_pa: float
+    core_pa: float
+    core_to_hot_leg_pa: float
+    inlet_nozzle: float  # on the cold leg's area
+    downcomer: float  # on the downcomer's area
+    core_inlet: float  # on the core's flow area
+    outlet_nozzle: float  # on the hot leg's area
+
+
+def _core_flow_area() -> float:
+    return _si("core_water_volume") / ZION_HEATED_LENGTH_M
+
+
+def _lower_plenum_depth() -> float:
+    """[OURS] The lower plenum is the hemispherical bottom and a cylinder on it."""
+    radius = 0.5 * _si("vessel_diameter")
+    cylinder = _si("lower_plenum_volume") - 2.0 / 3.0 * math.pi * radius**3
+    return radius + cylinder / circle_area(_si("vessel_diameter"))
+
+
+def vessel_losses() -> VesselLosses:
+    """The losses between BEMUSE's points: the difference of pressure + rho g z + rho v^2 / 2.
+    What height and speed do to the pressure is thereby left out; the engine computes it itself."""
+    flow = _si("bemuse_coolant_flow")
+    through_core = flow - _si("upper_head_flow")
+    through_fuel = through_core - _si("bemuse_core_bypass_flow")
+    cold, top, hot = (
+        BEMUSE_COLD_DENSITY_KG_M3,
+        BEMUSE_CORE_TOP_DENSITY_KG_M3,
+        BEMUSE_HOT_DENSITY_KG_M3,
+    )
+    cold_area = LOOPS * circle_area(_si("cold_leg_diameter"))
+    hot_area = LOOPS * circle_area(_si("hot_leg_diameter"))
+    core_area = _core_flow_area()
+
+    def velocity_head(mass_flow: float, density: float, area: float) -> float:
+        return mass_flow**2 / (2.0 * density * area**2)
+
+    def weight(density: float, height: float) -> float:
+        return density * GRAVITY_M_S2 * height
+
+    leg = _si("leg_elevation")
+    plenum = _si("bemuse_lower_plenum_height") - _lower_plenum_depth()
+    bottom_head = velocity_head(through_fuel, cold, core_area)
+    top_head = velocity_head(through_fuel, top, core_area)
+    to_plenum = (
+        _si("bemuse_cold_leg_outlet_pressure")
+        - _si("bemuse_lower_plenum_pressure")
+        + velocity_head(flow, cold, cold_area)
+        + weight(cold, leg - plenum)
+    )
+    to_core = (
+        _si("bemuse_lower_plenum_pressure")
+        - _si("bemuse_core_bottom_pressure")
+        - bottom_head
+        + weight(cold, plenum)
+    )
+    in_core = (
+        _si("bemuse_core_bottom_pressure")
+        - _si("bemuse_core_top_pressure")
+        + bottom_head
+        - top_head
+        - weight(0.5 * (cold + top), ZION_HEATED_LENGTH_M)
+    )
+    to_hot_leg = (
+        _si("bemuse_core_top_pressure")
+        - _si("bemuse_hot_leg_inlet_pressure")
+        + top_head
+        - velocity_head(flow, hot, hot_area)
+        - weight(hot, leg - ZION_HEATED_LENGTH_M)
+    )
+    nozzle = INLET_NOZZLE_SHARE * to_plenum
+    return VesselLosses(
+        cold_leg_to_plenum_pa=to_plenum,
+        plenum_to_core_pa=to_core,
+        core_pa=in_core,
+        core_to_hot_leg_pa=to_hot_leg,
+        inlet_nozzle=nozzle / velocity_head(flow, cold, cold_area),
+        downcomer=(to_plenum - nozzle) / velocity_head(flow, cold, _si("downcomer_area")),
+        core_inlet=to_core / velocity_head(through_core, cold, core_area),
+        outlet_nozzle=to_hot_leg / velocity_head(flow, hot, hot_area),
+    )
 
 
 def _steam_generator(loop_flow: float, count: int) -> loop.SteamGenerator:
@@ -306,7 +420,7 @@ def _pump(count: int) -> loop.Pump:
     )
 
 
-def _loop_components(suffix: str, core_drop_pa: float, count: int) -> dict[str, loop.Component]:
+def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
     """One loop with its quarter of the downcomer, or `count` equal ones."""
     flow = _si("coolant_flow") / LOOPS
     leg, low = _si("leg_elevation"), _si("suction_leg_lowest_elevation")
@@ -325,14 +439,22 @@ def _loop_components(suffix: str, core_drop_pa: float, count: int) -> dict[str, 
         _si("cold_leg_length_one_loop") + (LOOPS - 1) * _si("cold_leg_length_three_loops")
     ) / LOOPS
     head_flow = _si("upper_head_flow") / LOOPS
-    opening = head_flow * math.sqrt(OPENING_LOSS / (2.0 * COLD_DENSITY_KG_M3 * _si("vessel_drop")))
+    losses = vessel_losses()
+    # From the top of the downcomer to the upper plenum, past the upper head: the downcomer, the
+    # core's inlet and the core. The flow and the losses are both BEMUSE's.
+    across = (
+        (1.0 - INLET_NOZZLE_SHARE) * losses.cold_leg_to_plenum_pa
+        + losses.plenum_to_core_pa
+        + losses.core_pa
+    )
+    opening = head_flow * math.sqrt(OPENING_LOSS / (2.0 * BEMUSE_COLD_DENSITY_KG_M3 * across))
     return {
         f"hot_leg{suffix}": loop.Pipe(
             length_m=_si("hot_leg_length"),
             flow_area_m2=hot_area,
-            loss_coefficient=loss_coefficient(
-                _si("hot_leg_drop"), flow, hot_area, HOT_DENSITY_KG_M3
-            ),
+            # The vessel's outlet nozzle and the leg.
+            loss_coefficient=losses.outlet_nozzle
+            + loss_coefficient(_si("hot_leg_drop"), flow, hot_area, HOT_DENSITY_KG_M3),
             inlet_elevation_m=leg,
             outlet_elevation_m=nozzle,
             cells=HOT_LEG_CELLS,
@@ -361,9 +483,11 @@ def _loop_components(suffix: str, core_drop_pa: float, count: int) -> dict[str, 
         f"cold_leg{suffix}": loop.Pipe(
             length_m=cold_length,
             flow_area_m2=cold_area,
+            # The leg and the vessel's inlet nozzle.
             loss_coefficient=loss_coefficient(
                 _si("cold_leg_drop"), flow, cold_area, COLD_DENSITY_KG_M3
-            ),
+            )
+            + losses.inlet_nozzle,
             inlet_elevation_m=leg,
             outlet_elevation_m=leg,
             cells=COLD_LEG_CELLS,
@@ -372,9 +496,7 @@ def _loop_components(suffix: str, core_drop_pa: float, count: int) -> dict[str, 
         f"downcomer{suffix}": loop.Pipe(
             length_m=leg,
             flow_area_m2=downcomer_area,
-            loss_coefficient=loss_coefficient(
-                _si("vessel_drop") - core_drop_pa, flow, downcomer_area, COLD_DENSITY_KG_M3
-            ),
+            loss_coefficient=losses.downcomer,
             inlet_elevation_m=leg,
             outlet_elevation_m=0.0,
             cells=DOWNCOMER_CELLS,
@@ -397,10 +519,16 @@ def _shared_components(heated_length_m: float) -> dict[str, loop.Component]:
     """The vessel's plena, the upper head's outlet, the surge line and the pressure boundary."""
     leg = _si("leg_elevation")
     vessel_area = circle_area(_si("vessel_diameter"))
-    radius = 0.5 * _si("vessel_diameter")
     lower_volume = _si("lower_plenum_volume")
-    # [OURS] The lower plenum is the hemispherical bottom and a cylinder on it.
-    lower_depth = radius + (lower_volume - 2.0 / 3.0 * math.pi * radius**3) / vessel_area
+    # [OURS] The last piece of the way to the core, where the flows of all loops have joined.
+    core_inlet = loop.Pipe(
+        length_m=OPENING_LENGTH_M,
+        flow_area_m2=_core_flow_area(),
+        loss_coefficient=vessel_losses().core_inlet,
+        inlet_elevation_m=-OPENING_LENGTH_M,
+        outlet_elevation_m=0.0,
+        cells=1,
+    )
     upper_volume = _si("upper_plenum_area") * _si("upper_plenum_length")
     upper_top = heated_length_m + _si("upper_plenum_length")
     # The upper head is all vessel water outside the flow path (plan, Proposal 2).
@@ -409,7 +537,12 @@ def _shared_components(heated_length_m: float) -> dict[str, loop.Component]:
     )
     surge_height = leg + SURGE_POSITION * (_si("steam_generator_plenum_elevation") - leg)
     return {
-        "lower_plenum": loop.Plenum(lower_volume, -lower_depth, 0.0),
+        "lower_plenum": loop.Plenum(
+            lower_volume - core_inlet.flow_area_m2 * core_inlet.length_m,
+            -_lower_plenum_depth(),
+            0.0,
+        ),
+        "core_inlet": core_inlet,
         "core": loop.Core(),
         "upper_plenum": loop.Plenum(upper_volume, heated_length_m, upper_top),
         # [OURS] From the legs' height up, as high as its water stands in the vessel.
@@ -434,19 +567,15 @@ def _shared_components(heated_length_m: float) -> dict[str, loop.Component]:
     }
 
 
-def plant(heated_length_m: float, core_drop_pa: float, *, merged: bool = False) -> loop.Plant:
+def plant(heated_length_m: float, *, merged: bool = False) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
-    four.
-
-    `core_drop_pa` is the part of the vessel's pressure drop that the engine computes itself, in the
-    core channels, at Zion's flow; the rest goes into the downcomer (plan, Proposal 8, open).
-    """
+    four. The losses of the core itself are the engine's (plan, Proposal 8)."""
     components = _shared_components(heated_length_m)
-    connections = loop.chain("=lower_plenum", "core", "=upper_plenum")
+    connections = loop.chain("=lower_plenum", "core_inlet", "core", "=upper_plenum")
     connections += loop.chain("=upper_head", "head_outlet", "=upper_plenum")
     suffixes = [""] if merged else [f"_{number}" for number in range(1, LOOPS + 1)]
     for suffix in suffixes:
-        components |= _loop_components(suffix, core_drop_pa, LOOPS if merged else 1)
+        components |= _loop_components(suffix, LOOPS if merged else 1)
         around = ("hot_leg", "steam_generator", "suction_down", "suction_up", "pump", "cold_leg")
         names = [f"{name}{suffix}" for name in (*around, "downcomer")]
         connections += loop.chain("=upper_plenum", *names, "=lower_plenum")

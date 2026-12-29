@@ -758,7 +758,7 @@ pi.write_problem_input(
         reactor=reactor,
         settings=dataclasses.replace(problem.settings, solver_options=options),
         plant=pi.PlantDocument(
-            zion_plant.plant(pi.heated_length_m(reactor), 1.08e5, merged=merged)
+            zion_plant.plant(pi.heated_length_m(reactor), merged=merged)
         ),
     ),
     target,
@@ -766,8 +766,8 @@ pi.write_problem_input(
 )PY";
     }
     const std::vector<std::pair<std::string, std::string>> plants{
-        {"four", "plant: 39 components and 46 connections checked"},
-        {"merged", "plant: 15 components and 16 connections checked"}};
+        {"four", "plant: 40 components and 47 connections checked"},
+        {"merged", "plant: 16 components and 17 connections checked"}};
     for (const auto& [name, message] : plants) {
         const std::string python =
             std::format("PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),

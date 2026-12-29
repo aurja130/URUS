@@ -125,7 +125,7 @@ CRITICAL_BORON_KEYS = {
     "boron_step_limit",
     "boron_tolerance",
 }
-PLANT = pi.PlantDocument(zion_plant.plant(3.6576, 1.08e5, merged=True))
+PLANT = pi.PlantDocument(zion_plant.plant(3.6576, merged=True))
 # Every subset of the documents may be linked; the rest are written in place.
 LINKED_CASES: list[tuple[pi.DocumentKind, ...]] = [
     subset
@@ -1298,7 +1298,7 @@ def test_one_reactor_document_serves_two_problem_inputs(tmp_path: Path) -> None:
 
 
 def test_the_plant_document_holds_every_component_and_connection(tmp_path: Path) -> None:
-    plant = zion_plant.plant(3.6576, 1.08e5)
+    plant = zion_plant.plant(3.6576)
     path = tmp_path / "plant.h5"
     pi.write_document(pi.PlantDocument(plant), path)
     with h5py.File(str(path), "r") as file:
