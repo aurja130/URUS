@@ -14,10 +14,13 @@
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/power_held.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -164,6 +167,8 @@ struct Forward {
     std::optional<std::vector<nts::NodeState>> boron_node_states = std::nullopt;
     // The poison densities (TM §10.2), present exactly when the poison option is not none.
     std::optional<nts::PoisonDensities> poisons = std::nullopt;
+    // The primary loop, with a plant and a converged steady state (output contract §5d).
+    std::optional<nts::plant::SteadyLoop> loop = std::nullopt;
 };
 
 // The forward solve (output contract §5, §6): the steady state with the stated node states, or
@@ -230,12 +235,23 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
         std::println(stderr, "urus: thermal-hydraulic failure: {}", coupled.error().message);
         return std::unexpected(exit_thermal_hydraulic_failure);
     }
+    std::optional<nts::plant::SteadyLoop> loop;
+    if (problem.input.loop_network && coupled->steady.convergence.converged) {
+        std::expected<nts::plant::SteadyLoop, nts::couple::ThermalHydraulicFailure> solved =
+            nts::couple::initialize_loop(problem, coupled->thermal_hydraulics);
+        if (!solved) {
+            std::println(stderr, "urus: thermal-hydraulic failure: {}", solved.error().message);
+            return std::unexpected(exit_thermal_hydraulic_failure);
+        }
+        loop = std::move(*solved);
+    }
     return Forward{.state = std::move(coupled->steady),
                    .clamp_counts = coupled->cross_sections.clamp_counts,
                    .layout = std::move(layout),
                    .thermal_hydraulics = std::move(coupled->thermal_hydraulics),
                    .boron_search = std::move(coupled->boron_search),
-                   .poisons = std::move(coupled->poisons)};
+                   .poisons = std::move(coupled->poisons),
+                   .loop = std::move(loop)};
 }
 
 // The node states the output records and a transient starts from (output contract §5): those of
@@ -287,6 +303,24 @@ void print_transient(const nts::kinetics::Transient& transient, bool decay_heat)
     if (last.thermal && !decay_heat) {
         std::println("decay heat off: the thermal power is the fission power");
     }
+}
+
+void print_loop(const nts::plant::LoopNetwork& network,
+                const std::optional<nts::plant::SteadyLoop>& loop) {
+    std::println("plant: {} components and {} connections{}", network.components.size(),
+                 network.connections.size(),
+                 loop ? "" : "; the loop is not solved, since the steady state did not converge");
+    if (!loop) {
+        return;
+    }
+    std::println("primary loop: heat load = {:.6e} W, of it pump power = {:.6e} W, pump speed = "
+                 "{:.6f} of the rated one, secondary temperature = {:.3f} K",
+                 loop->heat_load_w, loop->pump_power_w, loop->relative_speed,
+                 loop->secondary_temperature_k);
+    std::println("loop iterations = {}, residuals: mass = {:.3e}, energy = {:.3e}, momentum = "
+                 "{:.3e}, tolerance = {:.0e}",
+                 loop->iterations, loop->mass_residual, loop->energy_residual,
+                 loop->momentum_residual, nts::plant::network_tolerance);
 }
 
 int run_urus(int argc, char** argv) {
@@ -373,9 +407,15 @@ int run_urus(int argc, char** argv) {
         transient_output.emplace(nts::TransientOutput{
             .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
     }
+    std::optional<nts::LoopOutput> loop_output;
+    if (forward->loop) {
+        loop_output.emplace(nts::LoopOutput{.network = *problem.input.loop_network,
+                                            .loop = *forward->loop,
+                                            .boron_ppm = node_states.front().boron_ppm});
+    }
     const std::expected<void, std::string> written = nts::write_output(
         output_file, problem.input.reactor, state, node_states, record, thermal_output, rods,
-        forward->boron_search, forward->poisons, transient_output);
+        forward->boron_search, forward->poisons, transient_output, loop_output);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
@@ -403,10 +443,7 @@ int run_urus(int argc, char** argv) {
                  state.convergence.eigenvalue_change);
     print_bracket("", state.convergence);
     if (problem.input.loop_network) {
-        std::println("plant: {} components and {} connections checked; the loop is not solved, the "
-                     "core inlet is that of the operating state",
-                     problem.input.loop_network->components.size(),
-                     problem.input.loop_network->connections.size());
+        print_loop(*problem.input.loop_network, forward->loop);
     }
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);

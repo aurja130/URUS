@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+// The steady primary loop against tools/references/primary_loop.py, which solves the equations of
+// TM §17 by nested roots around the ring (milestone 4 plan §5): the merged Zion loop with its upper
+// head, and two unequal loops; and four loops against the merged one.
+
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/steady_loop.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace nts::plant; // NOLINT(google-build-using-namespace): the test is about this module
+
+constexpr double verification_tolerance = 1.0e-12;
+constexpr double agreement = 1.0e-9; // plan §5, steady loop and four loops as one
+
+// One case of the reference: object -> member -> values in the order of their index.
+class ReferenceCase {
+public:
+    explicit ReferenceCase(const std::string& name) {
+        std::ifstream file(NTS_PRIMARY_LOOP_REFERENCE);
+        std::string line;
+        std::getline(file, line);
+        EXPECT_EQ(line, "case,object,member,index,value");
+        while (std::getline(file, line)) {
+            std::istringstream fields(line);
+            std::string own;
+            std::string object;
+            std::string member;
+            std::string index;
+            std::string value;
+            std::getline(fields, own, ',');
+            std::getline(fields, object, ',');
+            std::getline(fields, member, ',');
+            std::getline(fields, index, ',');
+            std::getline(fields, value);
+            if (own != name) {
+                continue;
+            }
+            if (!values_.contains(object)) {
+                objects_.push_back(object);
+            }
+            std::vector<std::string>& row = values_[object][member];
+            EXPECT_EQ(index, std::to_string(row.size())) << line;
+            row.push_back(value);
+        }
+        EXPECT_FALSE(objects_.empty()) << name;
+    }
+
+    [[nodiscard]] bool has(const std::string& object, const std::string& member) const {
+        return values_.contains(object) && values_.at(object).contains(member);
+    }
+    [[nodiscard]] const std::vector<std::string>& texts(const std::string& object,
+                                                        const std::string& member) const {
+        return values_.at(object).at(member);
+    }
+    [[nodiscard]] std::vector<double> numbers(const std::string& object,
+                                              const std::string& member) const {
+        std::vector<double> result;
+        for (const std::string& text : texts(object, member)) {
+            double value = 0.0;
+            const auto read = std::from_chars(text.data(), text.data() + text.size(), value);
+            EXPECT_EQ(read.ptr, text.data() + text.size()) << text;
+            result.push_back(value);
+        }
+        return result;
+    }
+    [[nodiscard]] double number(const std::string& object, const std::string& member) const {
+        return numbers(object, member).front();
+    }
+    [[nodiscard]] std::size_t integer(const std::string& object, const std::string& member) const {
+        return static_cast<std::size_t>(number(object, member));
+    }
+
+    [[nodiscard]] LoopNetwork network() const {
+        LoopNetwork result;
+        for (const std::string& object : objects_) {
+            if (has(object, "kind")) {
+                result.components.push_back(Component{
+                    .name = object, .count = integer(object, "count"), .data = data(object)});
+            }
+        }
+        const std::vector<std::string>& from = texts("connections", "from");
+        const std::vector<std::string>& to = texts("connections", "to");
+        for (std::size_t n = 0; n < from.size(); ++n) {
+            result.connections.push_back(
+                Connection{.from = find_end(result.components, from[n]).value(),
+                           .to = find_end(result.components, to[n]).value()});
+        }
+        EXPECT_TRUE(check_network(result).empty());
+        return result;
+    }
+
+    [[nodiscard]] SteadyCore core() const {
+        return SteadyCore{.system_pressure_pa = number("core_state", "system_pressure"),
+                          .inlet_enthalpy_j_per_kg = number("core_state", "inlet_enthalpy"),
+                          .flow_kg_per_s = number("core_state", "flow"),
+                          .heat_w = number("core_state", "heat"),
+                          .pressure_drop_pa = number("core_state", "pressure_drop")};
+    }
+
+private:
+    [[nodiscard]] std::vector<CurvePoint> branch(const std::string& object,
+                                                 const std::string& member) const {
+        const std::vector<double> flat = numbers(object, member);
+        std::vector<CurvePoint> points;
+        for (std::size_t n = 0; n + 1 < flat.size(); n += 2) {
+            points.push_back({flat[n], flat[n + 1]});
+        }
+        return points;
+    }
+    [[nodiscard]] HomologousCurve curve(const std::string& object, const std::string& name) const {
+        return HomologousCurve{.by_speed = branch(object, name + "/by_speed"),
+                               .by_forward_flow = branch(object, name + "/by_forward_flow"),
+                               .by_reversed_flow = branch(object, name + "/by_reversed_flow")};
+    }
+    [[nodiscard]] ComponentData data(const std::string& object) const {
+        const std::string& kind = texts(object, "kind").front();
+        const auto value = [&](const char* member) { return number(object, member); };
+        if (kind == "pipe") {
+            return Pipe{.length_m = value("length"),
+                        .flow_area_m2 = value("flow_area"),
+                        .loss_coefficient = value("loss_coefficient"),
+                        .inlet_elevation_m = value("inlet_elevation"),
+                        .outlet_elevation_m = value("outlet_elevation"),
+                        .cells = integer(object, "cells"),
+                        .side_position = has(object, "side_position")
+                                             ? std::optional(value("side_position"))
+                                             : std::nullopt};
+        }
+        if (kind == "plenum") {
+            return Plenum{.volume_m3 = value("volume"),
+                          .bottom_elevation_m = value("bottom_elevation"),
+                          .top_elevation_m = value("top_elevation")};
+        }
+        if (kind == "steam_generator") {
+            return SteamGenerator{.tube_count = integer(object, "tube_count"),
+                                  .tube_inner_diameter_m = value("tube_inner_diameter"),
+                                  .tube_length_m = value("tube_length"),
+                                  .tube_cells = integer(object, "tube_cells"),
+                                  .inlet_plenum_volume_m3 = value("inlet_plenum_volume"),
+                                  .outlet_plenum_volume_m3 = value("outlet_plenum_volume"),
+                                  .loss_coefficient = value("loss_coefficient"),
+                                  .conductance_w_per_k = value("conductance"),
+                                  .nozzle_elevation_m = value("nozzle_elevation"),
+                                  .tube_sheet_elevation_m = value("tube_sheet_elevation"),
+                                  .tube_top_elevation_m = value("tube_top_elevation")};
+        }
+        if (kind == "pump") {
+            return Pump{.elevation_m = value("elevation"),
+                        .volume_m3 = value("volume"),
+                        .rated_head_m = value("rated_head"),
+                        .rated_flow_m3_per_s = value("rated_flow"),
+                        .rated_speed_rad_per_s = value("rated_speed"),
+                        .rated_torque_n_m = value("rated_torque"),
+                        .rated_density_kg_per_m3 = value("rated_density"),
+                        .inertia_kg_m2 = value("inertia"),
+                        .head = curve(object, "head_curve"),
+                        .torque = curve(object, "torque_curve")};
+        }
+        if (kind == "core") {
+            return Core{.outlet_elevation_m = number("core_state", "heated_length")};
+        }
+        EXPECT_EQ(kind, "pressure_boundary");
+        return PressureBoundary{.insurge_enthalpy_j_per_kg = value("insurge_enthalpy")};
+    }
+
+    std::vector<std::string> objects_; // in the order of the file
+    std::map<std::string, std::map<std::string, std::vector<std::string>>> values_;
+};
+
+SteadyLoop solved(const LoopNetwork& network, const SteadyCore& core) {
+    const auto loop = solve_steady_loop(network, core, verification_tolerance);
+    EXPECT_TRUE(loop.has_value()) << (loop ? "" : loop.error());
+    return loop.value_or(SteadyLoop{});
+}
+
+void expect_close(double actual, double expected, double scale, const std::string& what) {
+    EXPECT_NEAR(actual, expected, agreement * scale) << what;
+}
+
+class PrimaryLoopReference : public testing::TestWithParam<const char*> {};
+
+TEST_P(PrimaryLoopReference, SteadyLoop) {
+    const ReferenceCase reference(GetParam());
+    const LoopNetwork network = reference.network();
+    const SteadyCore core = reference.core();
+    const SteadyLoop loop = solved(network, core);
+    ASSERT_EQ(loop.cells.size(), network.components.size());
+
+    const auto scalar = [&](const char* member, double actual) {
+        const double expected = reference.number("result", member);
+        expect_close(actual, expected, std::abs(expected), member);
+    };
+    scalar("relative_speed", loop.relative_speed);
+    scalar("secondary_temperature", loop.secondary_temperature_k);
+    scalar("heat_load", loop.heat_load_w);
+    scalar("pump_power", loop.pump_power_w);
+
+    std::size_t compared = 0;
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const std::string object = "result/" + network.components[c].name;
+        if (!reference.has(object, "enthalpy")) {
+            continue;
+        }
+        for (const auto& [member, field] :
+             {std::pair{"enthalpy", &LoopCellState::enthalpy_j_per_kg},
+              std::pair{"temperature", &LoopCellState::temperature_k},
+              std::pair{"density", &LoopCellState::density_kg_per_m3},
+              std::pair{"pressure", &LoopCellState::pressure_pa}}) {
+            const std::vector<double> expected = reference.numbers(object, member);
+            ASSERT_EQ(loop.cells[c].size(), expected.size()) << object;
+            for (std::size_t k = 0; k < expected.size(); ++k) {
+                expect_close(loop.cells[c][k].*field, expected[k], expected[k],
+                             std::format("{} {} {}", object, member, k));
+            }
+            ++compared;
+        }
+    }
+    EXPECT_EQ(compared, 4 * (network.components.size() - 2)); // all but core and boundary
+
+    // A flow is compared on its own size, that of the water at rest on the core's.
+    const std::vector<double> flow = reference.numbers("result/connections", "flow");
+    ASSERT_EQ(flow.size(), loop.connection_flow_kg_per_s.size());
+    for (std::size_t n = 0; n < flow.size(); ++n) {
+        expect_close(loop.connection_flow_kg_per_s[n], flow[n],
+                     flow[n] == 0.0 ? core.flow_kg_per_s : std::abs(flow[n]),
+                     std::format("flow {}", n));
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, PrimaryLoopReference,
+                         testing::Values("zion_merged", "unequal_loops"),
+                         [](const auto& tested) { return std::string(tested.param); });
+
+// The network with every component that stands for n written n times; the surge line stays at the
+// first loop.
+LoopNetwork written_out(const LoopNetwork& merged) {
+    LoopNetwork result;
+    std::vector<std::size_t> first; // the first copy of each component
+    for (const Component& component : merged.components) {
+        first.push_back(result.components.size());
+        for (std::size_t copy = 0; copy < component.count; ++copy) {
+            Component one = component;
+            one.count = 1;
+            one.name =
+                component.count == 1 ? component.name : std::format("{}_{}", component.name, copy);
+            result.components.push_back(std::move(one));
+        }
+    }
+    for (const Connection& connection : merged.connections) {
+        const std::size_t from = merged.components[connection.from.component].count;
+        const std::size_t to = merged.components[connection.to.component].count;
+        const bool surge = connection.from.kind == EndKind::side && from > to;
+        for (std::size_t copy = 0; copy < std::max(from, to); ++copy) {
+            if (surge && copy > 0) {
+                std::get<Pipe>(result.components[first[connection.from.component] + copy].data)
+                    .side_position.reset();
+                continue;
+            }
+            Connection one = connection;
+            one.from.component = first[connection.from.component] + (from > 1 ? copy : 0);
+            one.to.component = first[connection.to.component] + (to > 1 ? copy : 0);
+            result.connections.push_back(one);
+        }
+    }
+    EXPECT_TRUE(check_network(result).empty());
+    return result;
+}
+
+TEST(PrimaryLoop, FourLoopsAreTheMergedOne) {
+    const ReferenceCase reference("zion_merged");
+    const LoopNetwork merged = reference.network();
+    const LoopNetwork four = written_out(merged);
+    ASSERT_GT(four.components.size(), 2 * merged.components.size());
+    const SteadyLoop one = solved(merged, reference.core());
+    const SteadyLoop many = solved(four, reference.core());
+    ASSERT_EQ(many.cells.size(), four.components.size());
+    expect_close(many.relative_speed, one.relative_speed, 1.0, "speed");
+    expect_close(many.secondary_temperature_k, one.secondary_temperature_k, 500.0, "secondary");
+    expect_close(many.heat_load_w, one.heat_load_w, one.heat_load_w, "heat load");
+    expect_close(many.pump_power_w, one.pump_power_w, one.pump_power_w, "pump power");
+    std::size_t next = 0;
+    for (std::size_t c = 0; c < merged.components.size(); ++c) {
+        for (std::size_t copy = 0; copy < merged.components[c].count; ++copy, ++next) {
+            ASSERT_EQ(many.cells[next].size(), one.cells[c].size());
+            for (std::size_t k = 0; k < one.cells[c].size(); ++k) {
+                const std::string what = std::format("{} {}", four.components[next].name, k);
+                expect_close(many.cells[next][k].temperature_k, one.cells[c][k].temperature_k,
+                             one.cells[c][k].temperature_k, what);
+                expect_close(many.cells[next][k].pressure_pa, one.cells[c][k].pressure_pa,
+                             one.cells[c][k].pressure_pa, what);
+            }
+        }
+    }
+}
+
+} // namespace

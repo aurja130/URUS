@@ -12,6 +12,8 @@
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/reactivity.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -38,6 +40,7 @@
 #include <system_error>
 #include <unistd.h>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts {
@@ -56,6 +59,7 @@ constexpr std::string_view boron_units = "ppm";
 constexpr std::string_view mass_flow_units = "kg s^-1";
 constexpr std::string_view enthalpy_units = "J kg^-1";
 constexpr std::string_view pressure_units = "Pa";
+constexpr std::string_view speed_units = "rad s^-1";
 constexpr std::string_view length_units = "cm";
 constexpr std::string_view number_density_units = "cm^-3";
 constexpr std::string_view rod_mixing_method =
@@ -611,6 +615,71 @@ void write_thermal_hydraulics(const H5::H5File& file, const ReactorDescription& 
     write_scalar_double(balance, "relative_imbalance",
                         (state.coolant_heat_w - state.node_power_w) / state.node_power_w,
                         dimensionless_units);
+}
+
+// Output contract §5d, primary_loop/: the cells of every component, the flows of the connections,
+// and what the loop as a whole needs.
+void write_loop(const H5::H5File& file, const LoopOutput& output) {
+    const plant::LoopNetwork& network = output.network;
+    const plant::SteadyLoop& loop = output.loop;
+    const H5::Group group = file.createGroup("primary_loop");
+    write_scalar_double(group, "heat_load", loop.heat_load_w, power_units);
+    write_scalar_double(group, "pump_power", loop.pump_power_w, power_units);
+    write_scalar_double(group, "relative_pump_speed", loop.relative_speed, dimensionless_units);
+    write_scalar_double(group, "secondary_temperature", loop.secondary_temperature_k,
+                        temperature_units);
+
+    const H5::Group components = group.createGroup("components");
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const plant::Component& component = network.components[c];
+        const std::vector<plant::LoopCellState>& cells = loop.cells[c];
+        if (cells.empty()) {
+            continue;
+        }
+        const H5::Group own = components.createGroup(component.name);
+        const std::vector<hsize_t> dims{static_cast<hsize_t>(cells.size())};
+        const auto write = [&](const std::string& name, double plant::LoopCellState::* member,
+                               std::string_view units) {
+            std::vector<double> values;
+            for (const plant::LoopCellState& cell : cells) {
+                values.push_back(cell.*member);
+            }
+            write_double_array(own, name, values, dims, units);
+        };
+        write("enthalpy", &plant::LoopCellState::enthalpy_j_per_kg, enthalpy_units);
+        write("temperature", &plant::LoopCellState::temperature_k, temperature_units);
+        write("density", &plant::LoopCellState::density_kg_per_m3, density_units);
+        write("pressure", &plant::LoopCellState::pressure_pa, pressure_units);
+        write_double_array(own, "boron", std::vector<double>(cells.size(), output.boron_ppm), dims,
+                           boron_units);
+        if (const auto* pump = std::get_if<plant::Pump>(&component.data)) {
+            write_scalar_double(own, "speed", loop.relative_speed * pump->rated_speed_rad_per_s,
+                                speed_units);
+        }
+    }
+
+    const H5::Group connections = group.createGroup("connections");
+    std::vector<std::string> from;
+    std::vector<std::string> to;
+    for (const plant::Connection& connection : network.connections) {
+        from.push_back(plant::to_text(network, connection.from));
+        to.push_back(plant::to_text(network, connection.to));
+    }
+    write_string_array(connections, "from", from);
+    write_string_array(connections, "to", to);
+    write_double_array(connections, "flow", loop.connection_flow_kg_per_s,
+                       {static_cast<hsize_t>(loop.connection_flow_kg_per_s.size())},
+                       mass_flow_units);
+}
+
+// Output contract §6, loop_convergence/, present as primary_loop/.
+void write_loop_convergence(const H5::Group& run_record, const plant::SteadyLoop& loop) {
+    const H5::Group group = run_record.createGroup("loop_convergence");
+    write_scalar_int(group, "iterations", static_cast<std::int64_t>(loop.iterations));
+    write_scalar_double(group, "mass_residual", loop.mass_residual, dimensionless_units);
+    write_scalar_double(group, "energy_residual", loop.energy_residual, dimensionless_units);
+    write_scalar_double(group, "momentum_residual", loop.momentum_residual, dimensionless_units);
+    write_scalar_double(group, "tolerance", plant::network_tolerance, dimensionless_units);
 }
 
 // Output contract §6, coupled_convergence/ (feedback 1): the coupled fields of the forward
@@ -1245,15 +1314,14 @@ RunClassification classify_run_with_transient(const RunClassification& steady,
     return steady;
 }
 
-std::expected<void, std::string>
-write_output(const std::filesystem::path& file, const ReactorDescription& reactor,
-             const SteadyState& state, std::span<const NodeState> node_states,
-             const RunRecord& record,
-             const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
-             const std::optional<RodOutput>& rods,
-             const std::optional<couple::CriticalBoronResult>& boron_search,
-             const std::optional<PoisonDensities>& poisons,
-             const std::optional<TransientOutput>& transient) {
+std::expected<void, std::string> write_output(
+    const std::filesystem::path& file, const ReactorDescription& reactor, const SteadyState& state,
+    std::span<const NodeState> node_states, const RunRecord& record,
+    const std::optional<ThermalHydraulicOutput>& thermal_hydraulics,
+    const std::optional<RodOutput>& rods,
+    const std::optional<couple::CriticalBoronResult>& boron_search,
+    const std::optional<PoisonDensities>& poisons, const std::optional<TransientOutput>& transient,
+    const std::optional<LoopOutput>& loop) {
     NTS_ASSERT(!rods || !rods->banks.empty(), "write_output: rod output present without rod banks");
     NTS_ASSERT(state.flux.size() == energy_group_count * reactor.node_count(),
                "write_output: flux is not in unknown_index layout");
@@ -1294,6 +1362,9 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
                "write_output: the transient and the record's transient settings disagree, or the "
                "steady state did not converge");
 
+    NTS_ASSERT(!loop || state.convergence.converged,
+               "write_output: a primary loop around a steady state that did not converge");
+
     const std::filesystem::path directory =
         file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
     std::error_code error;
@@ -1328,6 +1399,10 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
         }
         write_run_record(output, record, reactor.nodes_per_assembly, thermal_hydraulics, rods,
                          transient);
+        if (loop) {
+            write_loop(output, *loop);
+            write_loop_convergence(output.openGroup("run_record"), loop->loop);
+        }
         output.close();
         std::filesystem::rename(temporary, file);
     } catch (const H5::Exception& exception) {

@@ -47,7 +47,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
-| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
+| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8); or the primary loop of a plant has no steady state or none was found (TM §17.8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel, the node or the loop component. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
 
 When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The output is written
 to a temporary file in the output's directory and renamed onto `<output>` when complete, so
@@ -64,6 +64,7 @@ or 5 an existing `<output>` is left untouched.
 | `thermal_hydraulics` | group, present exactly when the setting `feedback` is 1 | §5 |
 | `rods` | group, present exactly when the reactor has rod banks | §5a |
 | `critical_boron` | group, present exactly when the setting `critical_boron_search` is 1 | §5b |
+| `primary_loop` | group, present exactly when the input has a plant and the steady state converged | §5d |
 | `run_record` | group | §6 |
 
 ## 4. Eigenvalue
@@ -249,6 +250,23 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
 
+## 5d. Primary loop
+
+`/primary_loop/`, the steady loop around the converged core (TM §17.8). The operating state imposes what enters the core, so every other result is that of the run without a plant. All in SI units.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)) |
+| `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
+| `relative_pump_speed` | float64 scalar | `1` | the speed of every pump over its rated speed, such that the core gets its flow |
+| `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
+| `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
+| `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
+| `connections/from`, `connections/to` | string `[M]` | — | the ends each connection of the plant document joins, in its order |
+| `connections/flow` | float64 `[M]` | `kg s^-1` | the flow, positive from `from` to `to`, of all parallel ones together |
+
+The pressure is the static pressure and ½ρv² together, at the middle of the cell; the density is that at the system pressure (TM §17.4).
+
 ## 6. Run record
 
 `/run_record/` carries the attributes
@@ -326,6 +344,9 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `thom_out_of_range` | integer | — | cells outside Thom's range (TM §16.3) |
 | `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |
 | `nucleate_boiling_cells` | integer | — | cells whose wall is in nucleate boiling (TM §16.3) |
+
+**`loop_convergence/`**, present as `/primary_loop/` (§5d): `iterations` (integer), the Newton steps of the network solver; `mass_residual`, `energy_residual` and `momentum_residual` (float64, `1`), the largest
+residuals of TM (17.9) and (17.5) over the core flow, the core's heat plus the rated power of the pumps, and the largest rated pressure rise of a pump; `tolerance` (float64, `1`), which all three meet.
 
 **`transient_convergence/`**, present as `/transient/` (§5c):
 
@@ -449,3 +470,4 @@ removed member) needs a new format version.
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |
 | 2026-12-29 | Additive, format version 3 kept, milestone 4 sub-milestone 4.1: `provenance/plant_file` and `plant_sha256`, present exactly with a plant document. The loop is not solved yet and has no results. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.2 (milestone 4 plan §3 4.2): the root group `primary_loop/` (§5d) and `run_record/loop_convergence/`; exit status 5 also when the loop has no steady state. |

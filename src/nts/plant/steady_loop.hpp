@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The steady state of the primary loop around a core whose inlet is imposed (TM §17.8). SI units.
+
+#include "nts/plant/loop_network.hpp"
+
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace nts::plant {
+
+// What the loop needs to know of the core at steady state.
+struct SteadyCore {
+    double system_pressure_pa = 0.0;
+    double inlet_enthalpy_j_per_kg = 0.0;
+    double flow_kg_per_s = 0.0;    // channels and bypass, > 0
+    double heat_w = 0.0;           // to the coolant, >= 0
+    double pressure_drop_pa = 0.0; // from the lower to the upper plenum, weight included
+};
+
+struct LoopCellState {
+    double enthalpy_j_per_kg = 0.0;
+    double temperature_k = 0.0;
+    double density_kg_per_m3 = 0.0; // at the system pressure
+    double pressure_pa = 0.0;       // static and velocity head, at the middle of the cell
+};
+
+struct SteadyLoop {
+    // Per component of the network its cells in flow order; that of the core holds the state at its
+    // outlet and the pressure at its inlet; none for the pressure boundary.
+    std::vector<std::vector<LoopCellState>> cells;
+    std::vector<double> connection_flow_kg_per_s; // of all parallel ones together
+    double relative_speed = 0.0;                  // of every pump, over its rated speed
+    double secondary_temperature_k = 0.0;
+    double heat_load_w = 0.0;  // of all steam generators
+    double pump_power_w = 0.0; // shaft power of all pumps, all of it heat of the coolant
+    // The convergence state: Newton steps and the largest residuals of TM (17.9) and (17.5) over
+    // the core flow, the core's heat with the rated power of the pumps, and their largest rated
+    // pressure rise.
+    std::size_t iterations = 0;
+    double mass_residual = 0.0;
+    double energy_residual = 0.0;
+    double momentum_residual = 0.0;
+};
+
+inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, production
+
+// Precondition: check_network finds no fault. The error says why the loop has no steady state or
+// was not found: water outside the liquid region, a branch with a closed path, no convergence.
+[[nodiscard]] std::expected<SteadyLoop, std::string>
+solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
+                  double tolerance = network_tolerance);
+
+// The secondary temperature at which cells of these temperatures and conductances give off
+// `heat_w` > 0 together, none of them taking heat up (TM (17.7)).
+[[nodiscard]] double secondary_temperature_k(std::span<const double> temperature_k,
+                                             std::span<const double> conductance_w_per_k,
+                                             double heat_w);
+
+} // namespace nts::plant

@@ -43,11 +43,6 @@ std::string_view end_name(EndKind kind) {
     std::unreachable();
 }
 
-std::string end_text(const LoopNetwork& network, const ComponentEnd& end) {
-    const std::string& name = network.components[end.component].name;
-    return end.kind == EndKind::volume ? name : std::format("{}.{}", name, end_name(end.kind));
-}
-
 // ----- The geometry of one component --------------------------------------------------------
 
 std::optional<std::string> geometry_problem(const Pipe& pipe) {
@@ -180,8 +175,8 @@ std::optional<std::string> height_problem(const LoopNetwork& network,
     const std::optional<double> to_height = end_elevation(to, connection.to.kind);
     if (from_height && to_height) {
         if (std::abs(*from_height - *to_height) > elevation_tolerance_m) {
-            return std::format("{} lies at {} m and {} at {} m", end_text(network, connection.from),
-                               *from_height, end_text(network, connection.to), *to_height);
+            return std::format("{} lies at {} m and {} at {} m", to_text(network, connection.from),
+                               *from_height, to_text(network, connection.to), *to_height);
         }
         return std::nullopt;
     }
@@ -211,11 +206,11 @@ std::optional<std::string> connection_problem(const LoopNetwork& network,
     const Component& to = network.components[connection.to.component];
     if (connection.from.kind == EndKind::inlet) {
         return std::format("from names {}; an inlet belongs in to",
-                           end_text(network, connection.from));
+                           to_text(network, connection.from));
     }
     if (connection.to.kind == EndKind::outlet) {
         return std::format("to names {}; an outlet belongs in from",
-                           end_text(network, connection.to));
+                           to_text(network, connection.to));
     }
     if (!has_length(from) && !has_length(to)) {
         return std::format("{} and {} are joined directly; one end must be a pipe, a steam "
@@ -338,6 +333,11 @@ void check_paths(const LoopNetwork& network, std::vector<NetworkFault>& faults) 
 }
 
 } // namespace
+
+std::string to_text(const LoopNetwork& network, const ComponentEnd& end) {
+    const std::string& name = network.components[end.component].name;
+    return end.kind == EndKind::volume ? name : std::format("{}.{}", name, end_name(end.kind));
+}
 
 std::expected<ComponentEnd, std::string> find_end(std::span<const Component> components,
                                                   std::string_view text) {

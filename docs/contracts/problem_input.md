@@ -513,8 +513,8 @@ The plant document describes the primary loop: its **loop components** and the *
 optional; without it the core inlet is the one of §7, in a transient too. It needs `feedback` 1. All quantities are in SI
 units. **Elevations** are heights in m above the bottom of the core's heated length (§6), positive upwards.
 
-This engine version reads and checks the plant and does not solve it: a steady run gives the result it gives without the
-plant, and says so on standard output; a transient (§8.1) with a plant is rejected.
+A steady run solves the loop around the converged core (TM §17.8): §7 still gives the core inlet, so the core's results are those without the
+plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). A transient (§8.1) with a plant is rejected.
 
 `/components/` holds one group per component. The group's name is the component's name, any text without a `.`; its string
 attribute `kind` is one of those below, and its members are those of its kind and no other. A quantity called *finite* may be
@@ -733,3 +733,4 @@ changes and of the problem input.
 | 2026-12-29 | Format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `transient/power_control` and `schedules/power`. A transient with moving xenon now holds its power by default. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.8 (milestone 3 plan §3 3.8): the fuel conductivity model `neacrp`. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.1 (milestone 4 plan §3 4.1): the optional document `plant` (§9a) and validation item 20. An input without it keeps its meaning and its result bit for bit; the diagnostic for a misplaced external link says "only the documents" where it said "only the four documents". The pressurizer, the metal and the mixing in the vessel follow in 4.5 and 4.6 as new kinds and optional members. |
+| 2026-12-29 | Text only, milestone 4 sub-milestone 4.2: a steady run solves the plant (§9a). |
