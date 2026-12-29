@@ -367,7 +367,22 @@ Proposal 7, accepted by the Captain 2026-12-29: "build it the KOMODO way", with 
 - *Materials.* A fuel conductivity model `neacrp` with its heat capacity (TM §14.7), from the specification's §2.7. Its Zircaloy conductivity is MATPRO's, which the engine has; its heat capacity is within 1.1 % of the engine's (Kelly) up to 900 K, which is kept. The dishing of 1.248 % lowers the pellet density.
 - *Model.* Doppler weight 0.3 (the specification's α = 0.7 is the weight of the surface), 1.9 % direct heat, gap 10⁴ W/(m² K), equal flow per channel, no bypass, zero flux outside the reflector, physical delayed fractions in six of the eight groups, IAPWS-IF97 water, the whole core in every case (the octant cases too).
 - *Runs.* The critical boron search at the start; the rod out in 0.1 s; 5 s. Mesh and steps refined until neither halving the nodes, across and along, nor halving the steps moves a judged number by more than a quarter of its tolerance; where that costs too much, the size of the last change is stated with the result.
+- *Added 2026-12-29, after a first result:* the ejected worth is 1/k before less 1/k after at the start's boron and constant power, the temperatures settled. The report does not define it. Read with the temperatures held, the full-power worths came out as 54, 37 and 52 pcm against 92, 99 and 79; but the reference's own powers contradict that reading: 92 pcm at once would give a peak near 114 %, not 108, and B2 has the larger worth with the smaller peak. Tolerance unchanged.
 - *Not our choice.* A tip inside a node is mixed without correction (Proposal 2).
+
+**First results, 2026-12-29** (`python3 -m tools.comparisons.neacrp`, 2 × 2 nodes, layers of at most 10 cm, steps of 5 ms, 50 ms after 1 s; every run converged; not yet reviewed): of 39 judged numbers 35 pass. Critical boron within 3.3 ppm (zero power 0.2), worths within 4.8 pcm.
+
+| Case | Peak power (%), reference | Its time (s), reference | Power at 5 s (%), reference |
+|---|---|---|---|
+| A1 | 129.9, 117.9 | 0.545, 0.560 | 20.1, 19.6 |
+| A2 | 108.3, 108.0 | listed | **103.63, 103.5** |
+| B1 | 239.4, 244.1 | 0.529, 0.517 | 32.8, 32.0 |
+| B2 | **106.61, 106.3** | listed | 104.1, 103.8 |
+| C1 | 462.6, 477.3 | 0.274, 0.268 | 15.1, 14.6 |
+| C2 | 107.6, 107.1 | listed | **103.24, 103.0** |
+
+Outside, all at full power and by little: power at 5 s of A2 (+0.13, tolerance 0.10) and C2 (+0.24, 0.20), peak of B2 (+0.31, 0.30), centre temperature of A2 (+20.7 K, 19.8). The three limits on power are of the size of the reference's own rounding (0.1).
+*Refinement.* Half the step: 0.3 points in the peaks of A1 and C1, 0.002 in the power at 5 s of A2. Layers of 5 instead of 10 cm: boron of A2 +0.3 ppm, peak −0.05. 4 × 4 nodes (30 cm layers): peak of A1 134 instead of 131, final powers at full power within 0.004. On the benchmark's own 30 cm layers the peaks of A2 and C2 are 0.3 higher, the smeared tip, and outside.
 
 ## 4. Contract freeze and status flips
 

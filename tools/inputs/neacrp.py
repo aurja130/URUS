@@ -184,13 +184,13 @@ FINAL_TIME_S: Final = 5.0
 UO2_DENSITY_KG_M3: Final = 10412.0 * (1.0 - 0.01248)  # §2.7, less the dishing
 
 # The table's axes [OURS]. The formula is linear in boron, moderator temperature, density and the
-# root of the Doppler temperature, and so is the engine's interpolation; the many points of density
-# and boron are for D = 1/(3 Sigma_tr) alone.
+# root of the Doppler temperature, and so is the engine's interpolation; more than two points
+# per axis are for D = 1/(3 Sigma_tr) alone.
 AXES: Final[Mapping[str, tuple[NDArray[np.float64], str]]] = {
-    "fuel_temperature": (np.array([300.0, 3200.0]), "K"),
+    "fuel_temperature": (np.array([300.0, 1450.0, 3200.0]), "K"),
     "moderator_density": (np.arange(500.0, 801.0, 10.0), "kg m^-3"),
-    "moderator_temperature": (np.array([540.0, 630.0]), "K"),
-    "boron": (np.arange(400.0, 1401.0, 50.0), "ppm"),
+    "moderator_temperature": (np.array([540.0, 585.0, 630.0]), "K"),
+    "boron": (np.arange(400.0, 1401.0, 25.0), "ppm"),
 }
 _COMPOSITION_SET: Final = "neacrp"
 
@@ -318,7 +318,7 @@ def write_library(path: Path) -> None:
         _quantities(cross_sections(name, boron, moderator, density / 1000.0, doppler))
         for name in names
     ]
-    with h5py.File(path, "w") as file:
+    with h5py.File(str(path), "w") as file:
         file.attrs["format_version"] = np.int64(2)
         file.attrs["energy_groups"] = np.int64(2)
         file.attrs["delayed_groups"] = np.int64(8)
