@@ -1754,7 +1754,8 @@ exactly. On the first step there is no $\psi^{n-2}$ and the source is taken line
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
 which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
 than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola would extrapolate
-the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
+the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. A step with θ = 1 takes it too [OURS, 2026-12-29]: such steps are first order anyway, and where the power falls by thousands in one long step the parabola
+through the next one dips below 0 and makes a negative source. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -3067,7 +3068,7 @@ The next power is A x with $c x^2+(b-c)x=\varepsilon$, a deficit that grows by $
 coolant are repeated until the node states belong to the powers alone. A step is long when ε < 10⁻³ in its first pass, about a minute or more. It is accepted when the powers tried next differ from those tried by the pass tolerance at most, the node states likewise, and
 |μ − 1| ≤ 10⁻⁸. In a short step μ = 1 exactly and the powers found are compared, as before.
 
-**Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources and residual are
+**Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources, residual, the node powers and the poison rates at the start of the next step are
 multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.
 
 The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is

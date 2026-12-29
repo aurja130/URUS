@@ -301,12 +301,12 @@ and a boron ramp; a scram from power with decay heat to 1,000 s; a library witho
 **Acceptance.** §5 rows: one-step closed form, shutdown peak, equilibrium from zero, very long steps.
 
 **Contract, frozen 2026-12-29** (TM §10.3, §18.3; input contract §7, §8.1; output contract §5c, §6; a prototype first, `build/interim/long37.py`).
-- *Option.* `transient/xenon_samarium`: `frozen` (default, every earlier run unchanged) or `transient`. `transient` starts from the equilibrium of the steady state, or with `input` from four stated densities; the iodine and promethium densities are new inputs.
+- *Option.* `transient/xenon_samarium`: `frozen` (default; what else changes for earlier inputs stands under Changed after the freeze) or `transient`. `transient` starts from the equilibrium of the steady state, or with `input` from four stated densities; the iodine and promethium densities are new inputs.
 - *In a pass.* The four densities follow (10.5)–(10.8) from the committed ones with the rates (1 − θ) r_start + θ r_end, r_end from the flux and cross sections of the pass before; the change of N_Xe joins the pass test. Accepted: once more with the final rates, then
   committed. Without thermal feedback a step is then iterated the same way.
 - *Passes in long steps.* Handing the new powers straight on diverges from steps of about 10 s: the core is nearly critical, and its power has a pole in the power it was given. The core power comes from the line of 1/B over the last two passes, the shape is relaxed by
-  Aitken's rule. A pass whose core power is not positive is refused as a solution (before, one was accepted).
-- *θ.* The heat of a step follows its θ like the neutronics: mean (1 − θ) P_start + θ P_end; for θ = 1/2 this is (18.1) as before, so only steps after a jump change. `theta` may be given per interval of `step_end_time`: 1/2 for seconds, 1 for minutes and longer.
+  Aitken's rule. A step whose core power is not positive cannot be accepted (before, one was).
+- *θ.* The heat of a step follows its θ like the neutronics: mean (1 − θ) P_start + θ P_end; for θ = 1/2 this is (18.1) as before, so steps after a jump and every input with another θ change. `theta` may be given per interval of `step_end_time`: 1/2 for seconds, 1 for minutes and longer.
 - *Low power.* A core shut down for days would pass the smallest number a computer holds. A real one stays at the level its neutron source keeps. When the core power falls below 1e-12 of the steady state's, the whole neutronic state is scaled up to that level, and the steps where it happens are counted.
 - *Output.* Mean densities over the nodes with fission in every entry of the history, the four fields at the field times, the part of the reactivity from xenon and samarium.
 - *Tests.* The §5 rows; the null transient with moving poisons; a scram with rods in the core at the start (left from 3.6); a step of 3,600 s with feedback.
@@ -314,7 +314,8 @@ and a boron ramp; a scram from power with decay heat to 1,000 s; a library witho
 **Changed after the freeze, 2026-12-29, while it was built.** (a) *Passes in long steps.* The line of 1/B with a relaxed shape failed as soon as xenon moved: near the pole a change of the shape alone throws the power. Replaced by a solve at the power tried, with a multiplier of
 the fission source near 1 as what is left to bring to 1, and Anderson's method (TM §18.3). (b) The acceptance of a long step: |μ − 1| ≤ 1e-8 and the change of the powers tried, not of those found; the latter would ask for a reactivity to 2e-10. (c) The poison rates of a pass belong to the powers
 tried. (d) Steps with θ = 1 take the fission source linear in time: after a fall by thousands the parabola of (11.5) goes below 0. (e) The prediction of the powers never falls below a tenth and is left out in a step more than `transform_step_ratio_limit` longer than the last. (f) §5 rows added: a shutdown in
-the core, hour-long steps against the steady solver. (g) A test of 3.6 provoked a negative power to see a message; that no longer happens, another change does it now.
+the core, hour-long steps against the steady solver. (h) Earlier inputs: with θ = 1 the fission source is linear in every step; with feedback and θ ≠ 1/2 the heat follows θ; with feedback the powers move within the pass tolerance, since the passes are searched otherwise. θ = 1/2 without feedback and with xenon frozen: bit for bit as before.
+(g) A test of 3.6 provoked a negative power to see a message; that no longer happens, another change does it now.
 
 **A core whose power nobody holds is unstable with xenon.** BEAVRS at full power, no change of any knob, xenon moving: the core power swings, 13-fold more every 18 h. An iodine-xenon model of one point with the core's own burnout rate and power coefficient grows alike (0.13 to 0.21 per hour, engine 0.14).
 Less power means more xenon. A plant holds the power with boron and rods; the engine cannot yet: proposal to the Captain, a boron that holds a given power in time.

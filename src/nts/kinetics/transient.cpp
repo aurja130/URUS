@@ -739,12 +739,7 @@ public:
                 continue; // no fission: no poisons either
             }
             const double factor = tried_power_w[node] / flux_power_w[node];
-            PoisonRates& rates = rates_end_[node];
-            rates.iodine_source *= factor;
-            rates.xenon_source *= factor;
-            rates.promethium_source *= factor;
-            rates.xenon_absorption_per_s *= factor;
-            rates.samarium_absorption_per_s *= factor;
+            scale(rates_end_[node], factor);
         }
     }
     // Once more with the rates of the final flux, those the next step starts from.
@@ -754,10 +749,25 @@ public:
         std::swap(rates_start_, rates_end_);
     }
 
+    // The state the next step starts from, with every flux times `factor`.
+    void scale_start(double factor) {
+        for (PoisonRates& rates : rates_start_) {
+            scale(rates, factor);
+        }
+    }
+
     [[nodiscard]] const PoisonDensities& committed() const { return start_; }
     [[nodiscard]] const PoisonDensities& at_end() const { return end_; }
 
 private:
+    static void scale(PoisonRates& rates, double factor) {
+        rates.iodine_source *= factor;
+        rates.xenon_source *= factor;
+        rates.promethium_source *= factor;
+        rates.xenon_absorption_per_s *= factor;
+        rates.samarium_absorption_per_s *= factor;
+    }
+
     const DecayChains* chains_;
     PoisonDensities start_;
     std::vector<PoisonRates> rates_start_;
@@ -1375,6 +1385,9 @@ private:
             for (double& value : *power) {
                 value *= factor;
             }
+        }
+        if (poisons_) {
+            poisons_->scale_start(factor);
         }
         ++result_.source_level_steps;
     }

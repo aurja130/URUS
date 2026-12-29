@@ -228,7 +228,7 @@ the steady state, entry n the end of step n. At the time of a jump a knob has it
 | `history/point_kinetics/generation_time` | float64 `[S+1]` | `s` | Λ of TM Eq. (9.4) |
 | `history/point_kinetics/amplitude` | float64 `[S+1]` | `1` | F(t_n)/F(0) of TM Eq. (9.4); where it is 0 the other edits of the level are NaN |
 | `history/coupled_passes` | integer `[S+1]` | — | passes of the step (TM §18.3); this and the rows down to `fuel_centre_temperature` are present with `feedback` 1, `coupled_passes` and the two changes also with moving xenon; 0 at entry 0 |
-| `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass; 0 at entry 0 |
+| `history/pass_power_change` | float64 `[S+1]` | `1` | the largest relative change of a node's power by the last pass, in a long step (TM §18.3) between the powers it tried and those tried next; 0 at entry 0 |
 | `history/pass_state_change` | float64 `[S+1]` | `1` | the same of T_D and ρ_m, and of N_Xe with moving xenon |
 | `history/thermal_power` | float64 `[S+1]` | `W` | q_T of TM Eq. (12.1) at t_n; the fission power with decay heat off |
 | `history/coolant_heat` | float64 `[S+1]` | `W` | the heat the coolant received, mean over the step: from the rods and direct; at entry 0 that of the steady state |
