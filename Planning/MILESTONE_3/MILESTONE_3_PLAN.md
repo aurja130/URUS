@@ -317,8 +317,8 @@ tried. (d) Steps with θ = 1 take the fission source linear in time: after a fal
 the core, hour-long steps against the steady solver. (h) Earlier inputs: with θ = 1 the fission source is linear in every step; with feedback and θ ≠ 1/2 the heat follows θ; with feedback the powers move within the pass tolerance, since the passes are searched otherwise. θ = 1/2 without feedback and with xenon frozen: bit for bit as before.
 (g) A test of 3.6 provoked a negative power to see a message; that no longer happens, another change does it now.
 
-**A core whose power nobody holds is unstable with xenon.** BEAVRS at full power, no change of any knob, xenon moving: the core power swings, 13-fold more every 18 h. An iodine-xenon model of one point with the core's own burnout rate and power coefficient grows alike (0.13 to 0.21 per hour, engine 0.14).
-Less power means more xenon. A plant holds the power with boron and rods; the engine cannot yet: proposal to the Captain, a boron that holds a given power in time.
+**A core whose power nobody holds is unstable with xenon, in the engine; whether a real one is, is open** (2026-12-29: Westinghouse safety reports call PWR cores inherently stable to oscillations in total power, for their negative power coefficient, and discuss xenon only at constant power; the model below shares the engine's power coefficient and its fixed inlet temperature, so it checks the time integration, not the claim; `Planning/PAPER_WISHLIST.md`). BEAVRS at full power, no change of any knob, xenon moving: the core power swings, 13-fold more every 18 h. An iodine-xenon model of one point with the core's own burnout rate and power coefficient grows alike (0.13 to 0.21 per hour, engine 0.14).
+Less power means more xenon. A plant holds the power with boron and rods; the engine cannot yet: proposal to the Captain, a boron that holds a given power in time; her answer 2026-12-29: literature first.
 
 **Prototype, 2026-12-29** (BEAVRS at full power, xenon frozen, +1 ppm boron over the first step, unreviewed): core power over the start after 1, 2, … steps:
 
