@@ -247,6 +247,10 @@ Core solves are the cost: the number per pass is measured on BEAVRS and reported
 - *Cost on BEAVRS* (two by two nodes, four loops, steps of 1 s through a load drop, first version): 12 to 14 solves of the core's channels per step, 3.5 to 4 per pass, against one without a plant; with the derivatives kept from step to step and a looser tolerance within passes, 3.3 per pass at steps of 60 s.
 - *Xenon* (clean-up list C18): at constant heat load the swing of the free core is gone.
 - The four loops equal the merged one in time only when the surge line hangs on a part they share; on one hot leg its flow makes that loop differ, which is right. The test puts it on the upper plenum.
+- *An imposed flow below what passes pumps at rest* has no solution, since the cold side's weight alone drives more; the run stops and says so.
+
+*Blockers, 4.3* (two reviewers on `09489ba`): B1, new, found by both (the code reviewer as a remark): with a plant, a predicted power below a tenth of the one that balances the heat load was replaced by the latter at every step length, against TM §18.3; after a shutdown with the heat load held every step began at full power, two passes more per step.
+Corrected: only the reach of 10 K decides, and the first power is above 0. Test `WithAPlantAShutdownIsNotHeldAtTheHeatLoad`, which fails on the old code (6 passes against 4).
 
 ### 4.4 Pumps and reversed flow
 
