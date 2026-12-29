@@ -609,8 +609,8 @@ TimeStepControl["Time-step control"] -->|step size| TransientStep
 SteadyCoupledSolve -->|one solve per time level| PowerHeld["Power held by boron"]
 ConvergenceTest["Convergence test"] -.->|ends the passes| SteadyCoupledSolve
 ConvergenceTest -.->|ends the passes| TransientStep
-class TransientStep,PowerHeld partial
-class TimeStepControl implemented
+class TransientStep partial
+class TimeStepControl,PowerHeld implemented
 class FieldExchange implemented
 class SteadyCoupledSolve,ConvergenceTest partial
 ```
@@ -620,7 +620,7 @@ class SteadyCoupledSolve,ConvergenceTest partial
 | `FieldExchange` | What the solvers hand each other: node power and the step-mean heat to the fuel and channels; Doppler temperature, moderator density and boron to the cross sections, at reflector nodes from the coolant next to them. Changed 2026-12-06; was "… boron to the cross sections." | field exchange, node power, step-mean heat, heated node, reflector node | implemented |
 | `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | partial |
 | `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | partial |
-| `PowerHeld` | A long transient at a given power: every time level is a steady state with its critical boron, and only xenon, samarium and their parents remember the time before. Added 2026-12-29. | power held by boron, critical boron, moving xenon | partial |
+| `PowerHeld` | A long transient at a given power: every time level is a steady state with its critical boron, and only xenon, samarium and their parents remember the time before. Added 2026-12-29. | power held by boron, critical boron, moving xenon | implemented |
 | `TimeStepControl` | The size of each step: the schedule's discontinuities, and optional halving when a step does not converge or changes the core power too much, with doubling after easy steps. Changed 2026-12-28; was "… optional halving when a step's error estimate is too large". | time-step control, time step | implemented |
 | `ConvergenceTest` | The criteria that end a coupled iteration: changes of node power, Doppler temperature and moderator density, and the neutronic residual, each below its tolerance; at steady state the field test after a coupled pass, then the eigenvalue tests, and with the critical boron search the boron test. Changed 2026-12-17; was without the boron test. Changed 2026-12-06; was "… each below its tolerance." | convergence state, tolerance, field test, boron test | partial |
 
