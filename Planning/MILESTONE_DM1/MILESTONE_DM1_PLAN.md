@@ -1,13 +1,14 @@
 # Data milestone DM1 Plan · Single-assembly library
 
-**Status.** Approved by the Captain, 2026-12-01, as a working plan, with the proposals of §1.2;
+**Status.** **Done 2026-12-29**, without its Zenodo record, which the Captain moved to DM3 (§8).
+Approved by the Captain, 2026-12-01, as a working plan, with the proposals of §1.2;
 problems found during the work are corrected through §11. The scope-1 decisions in §1.1 are
 hers, made 2026-11-19 to 2026-12-01. Each sub-milestone's contract freezes when its session
 starts (§6). The approval releases the OpenMC runs of §6 in their order, each on machine time
 the Captain grants. DM1.1 started 2026-12-01; DM1.1 and DM1.2 done 2026-12-06; DM1.3 started
 2026-12-06, its contract frozen (§6), and done 2026-12-06 with one decision open (§6 DM1.3).
 DM1.4 started 2026-12-07 and done 2026-12-15. DM1.5 started 2026-12-15, its contract frozen
-(§6); its code done and the production campaign running on banyan since 2026-12-15.
+(§6); DM1.5, DM1.6 and DM1.7 done 2026-12-29.
 
 **Outcome** (Project plan §4). A BEAVRS nodal library from single-assembly OpenMC lattice
 calculations, one per assembly composition and branch state, plus reflector models for the
@@ -17,7 +18,8 @@ radial, top and bottom reflectors, written under the library contract. Work happ
 **Closes on** (Project plan §4, made precise in §7). The library passes the engine's input
 validation; at every branch state the infinite-medium eigenvalue from the library's data
 reproduces the lattice calculation's eigenvalue within its tally uncertainty; every entry
-carries its uncertainty and validity flag. The statepoints are on Zenodo with the DOI recorded.
+carries its uncertainty and validity flag. (2026-12-29, the Captain: the statepoints on Zenodo with
+the DOI recorded, a condition until then, moved to the close of DM3.)
 
 **Sub-milestones** (§6 gives each one's contract, acceptance and state):
 
@@ -86,11 +88,11 @@ DM1.3 and runs after DM1.5 on the same machine.
 | Obtain | The decay-heat curve and its group fits (PARCS §9.5 Reference [24], Dunn 1989, or a decay-heat standard) | Start of DM1.3 | Done 2026-12-06: ANSI/ANS-5.1-1979 (the standard itself is not free) with its 23 groups per isotope kept, U-235 (thermal) and U-238 (fast) mixed by fission share. Amplitudes and decay constants from Schrock 1979, Table 1 (INIS 10455380), the same as JAERI-M 8998 Table 1. Both PDFs are in `Resources/`. Summing the transcribed groups reproduces Schrock's Table 2 within 0.05 %, the rounding of its 4 digits. The RELAP5/MOD3 and SCDAP/RELAP5 manuals print no constants |
 | Approve data | The decay-heat group constants (L8): energy fractions with κ from ENDF/B-VII.1 (U-235 193.405 MeV at 0.0253 eV, U-238 197.266 MeV at 500 keV); equilibrium start; no capture correction | DM1.3 | Done 2026-12-06: approved by the Captain (equilibrium start, no capture correction) |
 | Obtain | Fission yields of I-135, Xe-135, Pm-149 and Sm-149 and their decay constants for U-235 and U-238 (L7): ENDF/B-VII.1 fission-yield and decay files, which are not on the laptop; the JEFF-4.0 depletion chain on the laptop is the fallback, at the cost of mixing libraries | Start of DM1.3 | Done 2026-12-06: ENDF/B-VII.1 fission-yield and decay sublibraries from NNDC, MD5 and SHA1 match NNDC's, unpacked in `~/Nuclear_Software/endf-b-vii.1/`. Yields of U-235 at 0.0253 eV and U-238 at 500 keV (approved 2026-12-06) |
-| Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | With this plan |
+| Run | The run list of the production runs: compositions, branch grid, statistics, tallies, compute estimate (§2) | DM1.4 | Done 2026-12-01: approved with this plan |
 | Run | Machine time for the pilot (2 runs, under 1 h) | DM1.4 | Done 2026-12-08: 2 runs on banyan, 2 runners × 16 threads, none failed |
 | Run | Machine time for the production runs (16,200 runs, about 10.8 days on banyan [INFERENCE]; 7.6 days at the pilot's rate, §2.5) and the reflector models (868 runs and one full-core run, about 1 day [INFERENCE]; 872 runs from the DM1.6 freeze, about 15 hours plus the full-core run's 20, §6 DM1.6) | DM1.5, DM1.6 | Granted 2026-12-15 by the Captain |
 | Decide | Where the production library file lives: committed to the submodule if it compresses below 50 MB, else on Zenodo with its checksum in the submodule | DM1.5 | Done 2026-12-15: the Captain chose Zenodo, CC-BY-4.0, a record of its own, apart from the statepoints. The library does not compress below 50 MB: the development library (15 compositions × 1,152 states) is 159 MB, already gzip-compressed inside HDF5 (an external gzip gives 155 MB), so the production library is projected at about 209 MB. Nothing is uploaded until the Captain ships a real production version; until then the library stays on local disk (`~/Programming/OpenMC_inputs/DM1_production/libraries/`) and the submodule records its sha256 and size. The DOI and the fetch step are worked out and added at the upload |
-| Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | DM1.7 | Open; no upload until the Captain ships a real production version (her instruction 2026-12-15). DM1's close criterion "statepoints on Zenodo with the DOI recorded" and the DM1.7 acceptance wait on it |
+| Obtain | Zenodo record of the DM1 statepoints and the 72 present statepoints, DOI recorded | Close of DM3 (was DM1.7) | Moved to DM3 by the Captain, 2026-12-29: it waits for the second production library. Before: no upload until she ships a real production version (her instruction 2026-12-15) |
 
 ## 2. The production runs
 
@@ -1084,13 +1086,14 @@ converged, largest residual 2.5e-10. Rod worth of the engine against OpenMC:
 
 ### DM1.7 Closing checks and archive
 
-- **Acceptance.** C1–C4 on the final library file; the Zenodo DOI recorded in the library
-  provenance and CURRENT_PROJECT_STATE; the DBC current; the gate of §8.
+- **Acceptance.** C1–C4 on the final library file; the DBC current; the gate of §8. (The Zenodo DOI,
+  part of it until 2026-12-29, moved to DM3.)
 - **State, 2026-12-29.** C1–C4 hold on the final library `beavrs.h5`: C1, the engine reads it and solves the 50 runs of
   the milestone 2 comparison; C2, of the assembly data in `production.h5` (C2 passed, DM1.5) only D1 and D2 are
   changed, and flux slope, leakage and reflector-face coefficients are added; none enters the infinite-medium eigenvalue; C3, 0 of 22,680 entries invalid (reflectors 0 of 2,376); C4,
-  its reflector set is that of `reflectors.h5` bit for bit, and the writer refuses a set above 1e-10. **Open, the
-  Captain's:** the Zenodo record, and with it the gate of §8. **Decided 2026-12-29:** the record waits for the second production library (DM3) and closes with it; DM1 is done without it.
+  its reflector set is that of `reflectors.h5` bit for bit, and the writer refuses a set above 1e-10. The submodule's
+  Python tests, run after the close: 454 passed on its final commit `6648382`. **Decided by the Captain, 2026-12-29:**
+  the Zenodo record waits for the second production library (DM3) and closes with it; DM1 is done without it.
 
 ## 7. Checks, references and tolerances
 
@@ -1108,8 +1111,8 @@ accuracy criterion.
 
 DM1 closes when C1–C4 pass on the final library, the submodule's Python tests and the
 engine's affected tests pass in the local CI, reviewers have approved the writer and reader
-changes (AGENTS.md, Review), the Zenodo DOI is recorded, the DBC checker passes and Planning is
-updated.
+changes (AGENTS.md, Review), the DBC checker passes and Planning is updated. (2026-12-29, the
+Captain: the recorded Zenodo DOI, a condition until then, moved to the close of DM3.)
 
 ## 9. Workflow
 
@@ -1156,6 +1159,7 @@ updated.
 | 2026-12-23 | DM1.6 started; its contract frozen (§6): the four models as windows of the BEAVRS builder's core (§3.1), the `reflector-nominal`, `reflector` and `fullcore` campaigns with their own required pin, the tallies, the reflector writer and `albedo` (library contract §3.3, §6, §7.6, additive), the reader change, the full-core check. Freeze-time changes, each with its reason in place: no neutron shield in the flat-face model and 60 cm of water past the axial nodes (§3.1); the two constants from the fuel-face current and the node flux, the outer current compared as a balance z (§3.2, C4); 8 nominal runs instead of 4 sensitivity runs (§3.1). |
 | 2026-12-26 | The Captain asks for every hole in the data to be logged for a second production library: §12. |
 | 2026-12-26 | The Captain approves the factor matrix and its contract (§6 DM1.6), and that work goes on with the present data and a simple correction factor on the fast diffusion coefficient; runs are redone later if necessary. |
+| 2026-12-29 | The Captain closes DM1 without the Zenodo record, which waits for the second production library and moves to the close of DM3 (§1.3, §6 DM1.7, §8). |
 
 ## 12. Holes in the data, for the second production library (DM3)
 
