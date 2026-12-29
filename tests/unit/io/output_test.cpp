@@ -1931,6 +1931,7 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .nodal_updates = 2,
                             .rod_bank_position = {},
                             .thermal = std::nullopt,
+                            .poisons = std::nullopt,
                             .edits = std::nullopt};
     transient.history[2] = {.time_s = 0.75,
                             .power_w = 1.2e6,
@@ -1941,12 +1942,14 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                             .nodal_updates = 1,
                             .rod_bank_position = {},
                             .thermal = std::nullopt,
+                            .poisons = std::nullopt,
                             .edits = std::nullopt};
     transient.fields.push_back(
         nts::kinetics::TransientFields{.time_s = 0.75,
                                        .power_w = std::vector<double>(reactor.node_count(), 2.0e6),
                                        .flux = std::vector<double>(2 * reactor.node_count(), 1.5),
-                                       .node_states = {}});
+                                       .node_states = {},
+                                       .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
     const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
     record.classification = nts::classify_run_with_transient(record.classification, transient);
@@ -1994,6 +1997,73 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
     EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_threshold"), 0.0);
     EXPECT_DOUBLE_EQ(double_dataset(settings, "nodal_update_tolerance"), 1.0e-7);
     EXPECT_EQ(int_dataset(settings, "nodal_update_limit"), 3);
+}
+
+// Output contract §5c: moving poisons in the history, the fields and the options.
+TEST(TransientOutput, WritesTheMovingPoisons) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    nts::TransientOptions options;
+    options.step_end_time_s = {1.0, 2.0};
+    options.step_size_s = {1.0, 1.0};
+    options.field_time_s = {1.0};
+    options.theta = {0.5, 1.0};
+    options.moving_poisons = true;
+    record.transient = options;
+    nts::kinetics::Transient transient;
+    transient.converged = true;
+    transient.source_level_steps = 6;
+    transient.history.resize(2);
+    for (std::size_t n = 0; n < 2; ++n) {
+        const double shift = 10.0 * static_cast<double>(n);
+        nts::kinetics::TransientLevel& level = transient.history[n];
+        level.time_s = static_cast<double>(n);
+        level.coupled_passes = 3;
+        level.poisons = nts::kinetics::PoisonMeans{.iodine_per_cm3 = 1.0 + shift,
+                                                   .xenon_per_cm3 = 2.0 + shift,
+                                                   .promethium_per_cm3 = 3.0 + shift,
+                                                   .samarium_per_cm3 = 4.0 + shift};
+    }
+    const std::size_t count = reactor.node_count();
+    transient.fields.push_back(nts::kinetics::TransientFields{
+        .time_s = 1.0,
+        .power_w = std::vector<double>(count, 1.0),
+        .flux = std::vector<double>(2 * count, 1.0),
+        .node_states = {},
+        .poisons = nts::PoisonDensities{.iodine_per_cm3 = std::vector<double>(count, 5.0),
+                                        .xenon_per_cm3 = std::vector<double>(count, 6.0),
+                                        .promethium_per_cm3 = std::vector<double>(count, 7.0),
+                                        .samarium_per_cm3 = std::vector<double>(count, 8.0)}});
+    const std::vector<double> ratios{1.0, 1.0};
+    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                  std::nullopt, std::nullopt, output)
+                    .has_value());
+
+    const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+    const H5::Group history = h5.openGroup("transient").openGroup("history");
+    EXPECT_EQ(double_array(history, "iodine_density", 2), (std::vector<double>{1.0, 11.0}));
+    EXPECT_EQ(double_array(history, "xenon_density", 2), (std::vector<double>{2.0, 12.0}));
+    EXPECT_EQ(double_array(history, "promethium_density", 2), (std::vector<double>{3.0, 13.0}));
+    EXPECT_EQ(double_array(history, "samarium_density", 2), (std::vector<double>{4.0, 14.0}));
+    EXPECT_EQ(int_array(history, "coupled_passes", 2), (std::vector<std::int64_t>{3, 3}));
+    EXPECT_FALSE(history.nameExists("thermal_power"));
+    const H5::Group fields = h5.openGroup("transient").openGroup("fields");
+    const std::vector<hsize_t> dims{1, static_cast<hsize_t>(reactor.nz()),
+                                    static_cast<hsize_t>(reactor.ny()),
+                                    static_cast<hsize_t>(reactor.nx())};
+    for (const std::string name :
+         {"iodine_density", "xenon_density", "promethium_density", "samarium_density"}) {
+        EXPECT_EQ(dims_of(fields.openDataSet(name)), dims) << name;
+    }
+    const H5::Group run_record = h5.openGroup("run_record");
+    EXPECT_EQ(int_dataset(run_record.openGroup("transient_convergence"), "source_level_steps"), 6);
+    const H5::Group settings = run_record.openGroup("options").openGroup("transient");
+    EXPECT_EQ(double_array(settings, "theta", 2), (std::vector<double>{0.5, 1.0}));
 }
 
 // Output contract §5c: the adjoint-weighted edits, present when the levels hold them, each value in
@@ -2088,7 +2158,8 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
         nts::kinetics::TransientFields{.time_s = 1.0,
                                        .power_w = std::vector<double>(reactor.node_count(), 1.0),
                                        .flux = std::vector<double>(2 * reactor.node_count(), 1.0),
-                                       .node_states = nodes});
+                                       .node_states = nodes,
+                                       .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
     const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
     const TestDirectory scratch;

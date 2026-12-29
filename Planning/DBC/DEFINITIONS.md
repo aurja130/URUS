@@ -198,6 +198,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | node power | The fission power of a node plus its decay heat. | TM §3.3, §12.1 |
 | step-mean heat | The heat delivered to fuel and coolant averaged over a step, so that generated and delivered energy balance. | TM §18.3, Eq. (18.1) |
 | time step | One interval of a transient, from its start to its end. | TM §11, §18.3 |
+| long step | A time step so long that the core must be critical almost exactly at its end, about a minute or more: the neutron sources known at its start are below a thousandth of the fission source. Its passes ask at which power the core is critical. | TM §18.3; [OURS] 2026-12-29 |
+| source level | The power below which a shut-down core does not fall in a transient, 10⁻¹² of its steady power: a stand-in for the neutron source a real core has. | TM §18.3; [OURS] 2026-12-29 |
+| moving xenon | Xenon and samarium densities, with their parents, that change in time during a transient; the other choice keeps those of the steady state (frozen). | TM §10.3, §10.5 |
 | time level | An instant at which a time step ends: the ends of the step-size intervals, every schedule time, every requested field time and the equal divisions between them. | Problem input contract §8.1, 2026-12-27 |
 | time-step control | The choice of each step: the schedule's step sizes and discontinuities, and optionally halving a step that does not converge or changes the core power too much, and doubling it again after easy steps. Changed 2026-12-28; was "… optional halving on an error estimate". | TM §18.5 |
 | rejected step | A time step that the time-step control takes again in halves; nothing of it is kept. | TM §18.5; milestone 3 plan §3 3.6 |

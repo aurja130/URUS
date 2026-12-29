@@ -102,7 +102,7 @@ Case reference_case(const std::string& name) {
 double final_error(const Case& reference, double theta, bool transform, int steps) {
     Problem problem = infinite_medium();
     TransientOptions& options = options_of(problem);
-    options.theta = theta;
+    options.theta = {theta};
     options.exponential_transform = transform;
     options.step_end_time_s = {reference.end_s};
     options.step_size_s = {reference.end_s / static_cast<double>(steps)};
@@ -175,7 +175,7 @@ TEST(InfiniteMediumTransient, JumpsConverge) {
 // terms that cancel in the balance, so round-off keeps the relative residual above some 1e-11.
 TEST(InfiniteMediumTransient, OneVeryLongStepKeepsTheSteadyState) {
     Problem problem = infinite_medium();
-    options_of(problem).theta = 1.0;
+    options_of(problem).theta = {1.0};
     options_of(problem).step_residual_tolerance = 1.0e-10;
     options_of(problem).step_end_time_s = {1.0e5};
     options_of(problem).step_size_s = {1.0e5};
@@ -184,6 +184,27 @@ TEST(InfiniteMediumTransient, OneVeryLongStepKeepsTheSteadyState) {
     ASSERT_EQ(transient.history.size(), 2U);
     EXPECT_GT(transient.history.back().linear_iterations, 0); // the start is not simply kept
     EXPECT_NEAR(transient.history.back().power_w, thermal_power_w, 1.0e-7 * thermal_power_w);
+}
+
+// Hours after a shutdown, θ = 1: the power falls by a large factor in every step and stays
+// positive, because the fission source is taken linear in time (TM §11.3). A parabola through three
+// such levels dips below 0.
+TEST(InfiniteMediumTransient, LongStepsAfterAShutdownStayPositive) {
+    Problem problem = infinite_medium();
+    options_of(problem).theta = {1.0};
+    options_of(problem).step_end_time_s = {10.0, 10.0 + (3.0 * 3600.0)};
+    options_of(problem).step_size_s = {0.1, 3600.0};
+    problem.input.control_signals.schedules.boron_change_ppm =
+        KnobTable{.time_s = {0.0, 10.0}, .value = {0.0, 500.0}};
+    const Transient transient = run(problem);
+    ASSERT_TRUE(transient.converged);
+    EXPECT_EQ(transient.source_level_steps, 0);
+    const std::size_t levels = transient.history.size();
+    for (std::size_t n = levels - 3; n < levels; ++n) {
+        const double ratio = transient.history[n].power_w / transient.history[n - 1].power_w;
+        EXPECT_GT(ratio, 0.0) << n;
+        EXPECT_LT(ratio, 0.1) << n;
+    }
 }
 
 TEST(PrecursorWeightsVerification, EqualTheirIntegrals) {

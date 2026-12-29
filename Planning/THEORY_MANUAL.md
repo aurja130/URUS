@@ -1613,8 +1613,9 @@ That is accurate for the millisecond-to-second steps of a reactivity transient. 
 order, and it is unstable for $\Delta t>2/(\lambda_\text{Xe}+a_\text{Xe})$, a few hours at
 full power. A xenon transient lasts days and is the natural use of long steps in a teaching
 tool. D3 therefore proposes the exact solution of (10.1)–(10.2) for $\mathcal F$, $a_\text{Xe}$,
-$a_\text{Sm}$ constant over the step at their time-centred values (mean of the values at
-both ends once the coupled iteration of §18.3 has them). With
+$a_\text{Sm}$ constant over the step at the values $(1-\theta)r^{n-1}+\theta r^{n}$ of the step's θ
+(2026-12-29; was: always the mean of both ends, which rings in long steps as the power does), the end
+values from the coupled iteration of §18.3. With
 $\lambda^*=\lambda_\text{Xe}+a_\text{Xe}$:
 
 $$
@@ -1642,7 +1643,7 @@ N_\text{Sm}(t+\Delta t)=N_\text{Sm}\,e^{-a_\text{Sm}\Delta t}
 $$
 
 $N_I$, $N_\text{Pm}$ on the right are the values at t. The quotients are evaluated with
-`expm1`-type functions so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
+`expm1`-type functions (with $E(a)=(1-e^{-a\Delta t})/a$ and the symmetric $\Phi(a,b)=(e^{-a\Delta t}-e^{-b\Delta t})/(b-a)$) so that the limits $a_\text{Sm}\to0$ (shutdown: samarium only grows
 from promethium decay), $a_\text{Sm}\to\lambda_\text{Pm}$ and $\lambda^*\to\lambda_I$ are
 finite. (10.5)–(10.8) reproduce (10.3) as $\Delta t\to\infty$ and (10.4) as
 $\Delta t\to0$. **D3 approved 2026-11-16:** the code implements (10.5)–(10.8); (10.4) is
@@ -1753,7 +1754,8 @@ exactly. On the first step there is no $\psi^{n-2}$ and the source is taken line
 $\Omega_k^{\,n-2}=0$, $\Omega_k^{\,n}=x_kE_1(x_k)$, $\Omega_k^{\,n-1}=x_k[E_0(x_k)-E_1(x_k)]$,
 which is the $\gamma\to0$ limit of (11.5). The same linear source is taken on a step longer than the one before by more
 than the step-ratio limit of §11.2 [OURS, the Captain 2026-12-27]: the parabola would extrapolate
-the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. (11.5) is the same quadrature as PARCS's
+the slope of the short step far beyond it. In a test core after a sharp kink of the boron the error of the power one second later falls from 1.1 % to 0.26 % (2026-12-27). One such step keeps second order overall. A step with θ = 1 takes it too [OURS, 2026-12-29]: such steps are first order anyway, and where the power falls by thousands in one long step the parabola
+through the next one dips below 0 and makes a negative source. (11.5) is the same quadrature as PARCS's
 Eq. (2.24), written with functions that stay accurate for small $x_k$ (§19.1 item 3 checks it
 against numerical integration).
 
@@ -3054,6 +3056,20 @@ $\theta q'^{\,n}_w+(1-\theta)q'^{\,n-1}_w$. The power reported at $t_n$ remains 
 After a scram with (12.2) and end-of-step values instead, the fraction
 $x e^{-x}/(1-e^{-x})$ of a group's stored energy would be delivered, 95 % at
 $x=\zeta_i\Delta t=0.1$ (critique `02-thermal-hydraulics-loop-coupling.md`, T-3).
+
+**Long steps [OURS] (3.7, 2026-12-29).** (18.1) holds for θ = 1/2. In general the fission power goes linearly from
+$2(1-\theta)q_f^{\,n-1}+(2\theta-1)q_f^{\,n}$ to $q_f^{\,n}$, so that its mean is $(1-\theta)q_f^{\,n-1}+\theta q_f^{\,n}$, the weights the
+neutronics gives the two ends; the first bracket of (18.1) becomes this mean. With θ = 1/2 a step much longer than the precursors' lives reaches a power whose *mean* with the start is the steady one, and the
+power rings; long steps take θ = 1.
+
+The passes then need care: with the sources known at the start small, the core power a solve of (11.7) gives back has a pole near the solution, and handing it on diverges. Every pass therefore solves (11.7) with the fission source times a multiplier μ, moved until the
+core power is the one the pass was given. Summed over the nodes that solution gives two numbers, both relative to the fission source: the drive ε, the known sources, and the deficit b, what losses exceed the fission by; μ = 1 + b − ε. The step is solved where μ = 1.
+The next power is A x with $c x^2+(b-c)x=\varepsilon$, a deficit that grows by $c=10^{-2}$ per relative power (it only sets the speed); Anderson's method over the last eight passes corrects ln A and the shape of the node powers together. In a pass rods and
+coolant are repeated until the node states belong to the powers alone. A step is long when ε < 10⁻³ in its first pass, about a minute or more. It is accepted when the powers tried next differ from those tried by the pass tolerance at most, the node states likewise, and
+|μ − 1| ≤ 10⁻⁸. In a short step μ = 1 exactly and the powers found are compared, as before.
+
+**Source level [OURS] (3.7).** (11.1) has no external source; a shut-down core would decay without end. When the core power of a step falls below $10^{-12}$ of the steady state's, flux, precursors, fission sources, residual, the node powers and the poison rates at the start of the next step are
+multiplied by one factor that restores that level. The equations are linear in them, so the shape and the ratios stay a solution.
 
 The energy fractions $\alpha_i$ of a node are those of its unrodded composition at its steady state and stay through the transient [OURS]: so the decay heat of the steady state is
 in equilibrium at every node, whatever a rod does later. In pass p the rods come first, with the coolant of pass p − 1 and fully implicit, then the channels with the wall heat these rods release.

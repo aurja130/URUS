@@ -31,9 +31,9 @@ public:
                     const Parallelism& parallelism);
 
     [[nodiscard]] std::expected<std::span<const NodeState>, std::string>
-    propose(std::span<const double> power_w, double step_s) override;
+    propose(std::span<const double> power_w, double step_s, double theta) override;
     [[nodiscard]] std::expected<void, std::string> finish(std::span<const double> power_w,
-                                                          double step_s) override;
+                                                          double step_s, double theta) override;
     void reject() override;
     [[nodiscard]] std::span<const NodeState> node_states() const override {
         return committed_.node_states;
@@ -47,11 +47,12 @@ private:
         // Of the core, summed from the changes: the long-lived groups hold so much energy that the
         // difference of two totals would lose it to round-off.
         double change_j = 0.0;
+        double fission_j = 0.0; // of the core over the step
     };
 
     // The step with these powers at its end.
     [[nodiscard]] std::expected<ThermalStep, std::string> advance(std::span<const double> power_w,
-                                                                  double step_s,
+                                                                  double step_s, double theta,
                                                                   bool advance_coolant,
                                                                   Decay& decay) const;
 

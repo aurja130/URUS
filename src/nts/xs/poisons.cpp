@@ -31,6 +31,33 @@ double absorption_rate(const std::array<double, energy_group_count>& sigma, doub
     return (sigma[0] * fast) + (sigma[1] * thermal);
 }
 
+// E(a) = (1 - e^{-a t}) / a, t at a = 0.
+double decayed_time(double a, double time_s) {
+    return a == 0.0 ? time_s : -std::expm1(-a * time_s) / a;
+}
+
+// Φ(a, b) = (e^{-a t} - e^{-b t}) / (b - a), t e^{-a t} at a = b: from the smaller of the two, so
+// that nothing overflows.
+double chain_time(double a, double b, double time_s) {
+    const double least = std::min(a, b);
+    return std::exp(-least * time_s) * decayed_time(std::max(a, b) - least, time_s);
+}
+
+// A daughter after `time_s`: its own start and source, and the decay of its parent. TM Eqs. (10.6)
+// and (10.8), the source of the parent's part written with E and Φ.
+struct Parent {
+    double start = 0.0;
+    double source = 0.0;
+    double decay_per_s = 0.0;
+};
+double daughter(double start, double source, double loss_per_s, const Parent& parent,
+                double time_s) {
+    const double grown = decayed_time(loss_per_s, time_s);
+    const double fed = chain_time(parent.decay_per_s, loss_per_s, time_s);
+    return (start * std::exp(-loss_per_s * time_s)) + ((source + parent.source) * grown) +
+           (((parent.decay_per_s * parent.start) - parent.source) * fed);
+}
+
 // A flux entry or absorption rate that defines (10.3): positive and finite. Finiteness is tested
 // first: an ordered comparison with NaN raises FE_INVALID, which the debug builds trap.
 bool positive_and_finite(double value) {
@@ -54,6 +81,8 @@ PoisonDensities input_poison_densities(const OperatingState& state) {
     PoisonDensities densities;
     densities.xenon_per_cm3 = state.xenon_density_per_cm3;
     densities.samarium_per_cm3 = state.samarium_density_per_cm3;
+    densities.iodine_per_cm3 = state.iodine_density_per_cm3;
+    densities.promethium_per_cm3 = state.promethium_density_per_cm3;
     return densities;
 }
 
@@ -121,6 +150,71 @@ PoisonUpdateRecord equilibrium_poison_update(std::span<const NodeCrossSections> 
         }
     }
     return record;
+}
+
+std::vector<PoisonRates> poison_rates(std::span<const NodeCrossSections> cross_sections,
+                                      std::span<const double> absolute_flux) {
+    NTS_ASSERT(absolute_flux.size() == energy_group_count * cross_sections.size(),
+               "the absolute flux has two entries per node");
+    std::vector<PoisonRates> rates(cross_sections.size());
+    for (std::size_t node = 0; node < rates.size(); ++node) {
+        const NodeCrossSections& xs = cross_sections[node];
+        NTS_ASSERT(xs.fission_per_cm.has_value() && xs.poison.has_value() &&
+                       xs.poison->fission_yield.has_value(),
+                   "every node has the fission cross section and the poison data with yields");
+        const double fast = absolute_flux[unknown_index(node, 0)];
+        const double thermal = absolute_flux[unknown_index(node, 1)];
+        const double fission = absorption_rate(*xs.fission_per_cm, fast, thermal);
+        const std::array<double, 3>& gamma = *xs.poison->fission_yield;
+        rates[node] =
+            PoisonRates{.iodine_source = gamma[iodine_entry] * fission,
+                        .xenon_source = gamma[xenon_entry] * fission,
+                        .promethium_source = gamma[promethium_entry] * fission,
+                        .xenon_absorption_per_s =
+                            absorption_rate(xs.poison->xenon_absorption_cm2, fast, thermal),
+                        .samarium_absorption_per_s =
+                            absorption_rate(xs.poison->samarium_absorption_cm2, fast, thermal)};
+    }
+    return rates;
+}
+
+PoisonDensities advance_poisons(const PoisonDensities& start, std::span<const PoisonRates> before,
+                                std::span<const PoisonRates> after, double theta, double step_s,
+                                const DecayChains& decay_chains) {
+    const std::size_t node_count = start.xenon_per_cm3.size();
+    NTS_ASSERT(start.iodine_per_cm3.size() == node_count &&
+                   start.promethium_per_cm3.size() == node_count &&
+                   start.samarium_per_cm3.size() == node_count && before.size() == node_count &&
+                   after.size() == node_count,
+               "the four densities and the rates have one entry per node");
+    const double iodine_decay = decay_chains.decay_constant[iodine_entry];
+    const double xenon_decay = decay_chains.decay_constant[xenon_entry];
+    const double promethium_decay = decay_chains.decay_constant[promethium_entry];
+    PoisonDensities end = zero_poison_densities(node_count);
+    for (std::size_t node = 0; node < node_count; ++node) {
+        const auto mean = [&](double PoisonRates::* rate) {
+            return ((1.0 - theta) * (before[node].*rate)) + (theta * (after[node].*rate));
+        };
+        const Parent iodine{.start = start.iodine_per_cm3[node],
+                            .source = mean(&PoisonRates::iodine_source),
+                            .decay_per_s = iodine_decay};
+        const Parent promethium{.start = start.promethium_per_cm3[node],
+                                .source = mean(&PoisonRates::promethium_source),
+                                .decay_per_s = promethium_decay};
+        const auto remaining = [step_s](const Parent& parent) {
+            return (parent.start * std::exp(-parent.decay_per_s * step_s)) +
+                   (parent.source * decayed_time(parent.decay_per_s, step_s));
+        };
+        end.iodine_per_cm3[node] = remaining(iodine);
+        end.promethium_per_cm3[node] = remaining(promethium);
+        end.xenon_per_cm3[node] =
+            daughter(start.xenon_per_cm3[node], mean(&PoisonRates::xenon_source),
+                     xenon_decay + mean(&PoisonRates::xenon_absorption_per_s), iodine, step_s);
+        end.samarium_per_cm3[node] =
+            daughter(start.samarium_per_cm3[node], 0.0,
+                     mean(&PoisonRates::samarium_absorption_per_s), promethium, step_s);
+    }
+    return end;
 }
 
 void apply_poison_absorption(std::span<NodeCrossSections> cross_sections,

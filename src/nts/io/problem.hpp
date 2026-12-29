@@ -161,6 +161,9 @@ struct OperatingState {
     // is `input`.
     std::vector<double> xenon_density_per_cm3;
     std::vector<double> samarium_density_per_cm3;
+    // The same, only with a transient that moves the poisons.
+    std::vector<double> iodine_density_per_cm3;
+    std::vector<double> promethium_density_per_cm3;
 };
 
 // ----- Control signals (§9) ----------------------------------------------------------------
@@ -262,8 +265,9 @@ struct TransientOptions {
     std::vector<double> step_end_time_s; // strictly increasing; the last ends the transient
     std::vector<double> step_size_s;     // per interval, the largest step in it
     std::vector<double> field_time_s;    // strictly increasing; empty when no fields are asked for
-    double theta = 0.5;                  // θ of TM Eq. (11.1)
-    bool exponential_transform = true;   // TM §11.2
+    // θ of TM Eq. (11.1), one for all steps or one per interval.
+    std::vector<double> theta{0.5};
+    bool exponential_transform = true;       // TM §11.2
     double transform_exponent_limit = 1.0;   // the largest |α Δt|
     double transform_step_ratio_limit = 2.0; // the largest step-size ratio with α ≠ 0
     double step_residual_tolerance = 1.0e-6; // ε_r2 of TM Eq. (11.9)
@@ -282,6 +286,7 @@ struct TransientOptions {
     double step_power_change_limit = 0.1; // of the core power over a step
     std::int64_t step_halving_limit = 10; // 0 to 30
     std::int64_t step_easy_count = 3;     // steps before a doubling
+    bool moving_poisons = false;          // `xenon_samarium` transient (TM §10.3), else frozen
 };
 
 // The poison option (§8, TM §10.5): no xenon and samarium, equilibrium (TM Eq. (10.3)) at every

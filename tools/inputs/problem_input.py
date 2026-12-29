@@ -120,6 +120,13 @@ class GapModel(StrEnum):
     GAS = "gas"
 
 
+class PoisonMotion(StrEnum):
+    """The densities of a transient (contract §8.1)."""
+
+    FROZEN = "frozen"
+    TRANSIENT = "transient"
+
+
 class PoisonOption(StrEnum):
     """The poison option of the settings (contract §8, TM §10.5)."""
 
@@ -285,6 +292,8 @@ class OperatingState:
     core_flow_kg_s: float | None = None  # kg s^-1, feedback 1
     xenon_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input (contract §7)
     samarium_density_cm3: NodeValue | None = None  # cm^-3, with xenon_samarium input
+    iodine_density_cm3: NodeValue | None = None  # the same, when the transient moves them
+    promethium_density_cm3: NodeValue | None = None
 
 
 @dataclass(frozen=True)
@@ -347,7 +356,7 @@ class TransientOptions:
     step_end_time_s: tuple[float, ...]  # s, strictly increasing; the last ends the transient
     step_size_s: tuple[float, ...]  # s, the largest step up to each end time
     field_time_s: tuple[float, ...] | None = None  # s, the times whose fields are output
-    theta: float | None = None
+    theta: float | tuple[float, ...] | None = None  # one, or one per step_end_time_s
     exponential_transform: bool | None = None  # written as the integer 0 or 1
     transform_exponent_limit: float | None = None
     transform_step_ratio_limit: float | None = None
@@ -365,6 +374,7 @@ class TransientOptions:
     step_power_change_limit: float | None = None
     step_halving_limit: int | None = None
     step_easy_count: int | None = None
+    xenon_samarium: PoisonMotion | None = None
 
 
 @dataclass(frozen=True)
@@ -817,6 +827,8 @@ def _write_operating_state(root: _Group, state: OperatingState) -> None:
     _put_float_if(root, "core_flow", state.core_flow_kg_s, units="kg s^-1")
     _put_float_if(root, "xenon_density", state.xenon_density_cm3, units="cm^-3")
     _put_float_if(root, "samarium_density", state.samarium_density_cm3, units="cm^-3")
+    _put_float_if(root, "iodine_density", state.iodine_density_cm3, units="cm^-3")
+    _put_float_if(root, "promethium_density", state.promethium_density_cm3, units="cm^-3")
 
 
 def _write_settings(root: _Group, settings: SettingsDocument) -> None:
@@ -925,7 +937,17 @@ def _write_transient(root: _Group, options: TransientOptions) -> None:
     _put_float(group, "step_size", _floats(options.step_size_s))
     if options.field_time_s is not None:
         _put_float(group, "field_time", _floats(options.field_time_s))
-    _put_float_if(group, "theta", options.theta)
+    if isinstance(options.theta, tuple):
+        _put_float(group, "theta", _floats(options.theta))
+    else:
+        _put_float_if(group, "theta", options.theta)
+    if options.xenon_samarium is not None:
+        _put(
+            group,
+            "xenon_samarium",
+            options.xenon_samarium.value,
+            dtype=h5py.string_dtype(),
+        )
     if options.exponential_transform is not None:
         _put(
             group,
@@ -1274,12 +1296,19 @@ def _read_knob(group: _Group, value_name: str) -> KnobTable:
     return KnobTable(time=_float_tuple(group, "time"), value=_float_tuple(group, value_name))
 
 
+def _theta(group: _Group) -> float | tuple[float, ...] | None:
+    if "theta" in group and np.asarray(_dataset(group, "theta")[()]).ndim == 1:
+        return _float_tuple(group, "theta")
+    return _optional_float(group, "theta")
+
+
 def _read_transient(group: _Group) -> TransientOptions:
     return TransientOptions(
         step_end_time_s=_float_tuple(group, "step_end_time"),
         step_size_s=_float_tuple(group, "step_size"),
         field_time_s=_float_tuple(group, "field_time") if "field_time" in group else None,
-        theta=_optional_float(group, "theta"),
+        theta=_theta(group),
+        xenon_samarium=_optional_enum(group, "xenon_samarium", PoisonMotion),
         exponential_transform=_optional_flag(group, "exponential_transform"),
         transform_exponent_limit=_optional_float(group, "transform_exponent_limit"),
         transform_step_ratio_limit=_optional_float(group, "transform_step_ratio_limit"),
@@ -1312,6 +1341,8 @@ def _read_operating_state(root: _Group) -> OperatingState:
         core_flow_kg_s=_optional_float(root, "core_flow"),
         xenon_density_cm3=_optional_node_value(root, "xenon_density"),
         samarium_density_cm3=_optional_node_value(root, "samarium_density"),
+        iodine_density_cm3=_optional_node_value(root, "iodine_density"),
+        promethium_density_cm3=_optional_node_value(root, "promethium_density"),
     )
 
 

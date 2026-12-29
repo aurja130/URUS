@@ -54,6 +54,7 @@ struct ReactivityOperators {
     const CmfdSystem* boron = nullptr;
     const CmfdSystem* doppler = nullptr;   // T_D
     const CmfdSystem* moderator = nullptr; // T_m and rho_m
+    const CmfdSystem* poisons = nullptr;   // the xenon and samarium densities
     const CmfdSystem* coupling_corrections = nullptr;
 };
 
@@ -63,9 +64,10 @@ struct Reactivity {
     double boron = 0.0;                //
     double doppler = 0.0;              //
     double moderator = 0.0;            //
+    double poisons = 0.0;              //
     double coupling_corrections = 0.0; // ... of D̂
     double initial_operator = 0.0;     // ρ_NULL
-    double remainder = 0.0;            // total − the six above
+    double remainder = 0.0;            // total − the others
 };
 
 // `weighted_fission_source` is F of the same flux with the current cross sections; every part is

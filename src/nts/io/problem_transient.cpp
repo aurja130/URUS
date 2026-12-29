@@ -26,7 +26,7 @@
 namespace nts::problem_detail {
 namespace {
 
-constexpr std::array<std::string_view, 21> transient_members{"step_end_time",
+constexpr std::array<std::string_view, 22> transient_members{"step_end_time",
                                                              "step_size",
                                                              "field_time",
                                                              "theta",
@@ -46,7 +46,8 @@ constexpr std::array<std::string_view, 21> transient_members{"step_end_time",
                                                              "step_control",
                                                              "step_power_change_limit",
                                                              "step_halving_limit",
-                                                             "step_easy_count"};
+                                                             "step_easy_count",
+                                                             "xenon_samarium"};
 constexpr std::array<std::string_view, 2> schedules_members{"rod_banks", "boron"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
@@ -429,6 +430,26 @@ double composition_ratio(const CompositionSet& set, std::size_t composition) {
     return count == 0 ? 1.0 : sum / static_cast<double>(count);
 }
 
+std::string_view poison_motion_name(bool moving) {
+    return moving ? "transient" : "frozen";
+}
+
+// θ (§8.1): one for all steps, or one per interval.
+bool read_theta(Reporter& reporter, const H5::Group& group, const std::string& path,
+                TransientOptions& options) {
+    const std::string name = "theta";
+    if (is_child(group, name, H5O_TYPE_DATASET) && !dimensions(group.openDataSet(name)).empty()) {
+        std::optional<std::vector<double>> values =
+            read_series(reporter, group, path, name, std::nullopt, options.step_end_time_s.size());
+        if (!values || !check_elements(reporter, child_location(path, name), *values, theta_rule)) {
+            return false;
+        }
+        options.theta = std::move(*values);
+        return true;
+    }
+    return read_setting_float(reporter, group, path, name, theta_rule, options.theta.front());
+}
+
 // The coupled passes of a step (§8.1).
 bool read_feedback_settings(Reporter& reporter, const H5::Group& group, const std::string& path,
                             TransientOptions& options) {
@@ -682,6 +703,12 @@ const AxisPoints* boron_axis(const CompositionSet& set) {
 
 } // namespace
 
+void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
+                         bool& moving) {
+    read_named_choice(reporter, group, path, "xenon_samarium", std::array{false, true},
+                      poison_motion_name, "'frozen' or 'transient'", moving);
+}
+
 std::optional<TransientOptions>
 read_transient(Reporter& reporter, const Document& settings, const ProblemInput& input,
                const std::optional<NodalLibrary>& library,
@@ -701,7 +728,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
     ok = read_end_times(reporter, *group, path, options) && ok;
     ok = read_step_sizes(reporter, *group, path, options) && ok;
     ok = read_field_times(reporter, *group, path, options) && ok;
-    ok = read_setting_float(reporter, *group, path, "theta", theta_rule, options.theta) && ok;
+    ok = read_theta(reporter, *group, path, options) && ok;
     read_flag(reporter, *group, path, "exponential_transform", options.exponential_transform);
     ok = read_setting_float(reporter, *group, path, "transform_exponent_limit", positive_rule,
                             options.transform_exponent_limit) &&
@@ -732,6 +759,12 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
     ok = read_feedback_settings(reporter, *group, path, options) && ok;
     ok = read_decay_heat(reporter, *group, path, input, library, compositions, options) && ok;
     ok = read_step_control(reporter, *group, path, options) && ok;
+    read_moving_poisons(reporter, *group, path, options.moving_poisons);
+    if (options.moving_poisons && input.xenon_samarium == PoisonOption::none) {
+        reporter.add(child_location(path, "xenon_samarium"),
+                     "transient needs the setting xenon_samarium equilibrium or input");
+        ok = false;
+    }
     if (!ok) {
         return std::nullopt;
     }

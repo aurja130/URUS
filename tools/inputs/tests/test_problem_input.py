@@ -1490,6 +1490,7 @@ def _transient_options() -> pi.TransientOptions:
         step_power_change_limit=0.05,
         step_halving_limit=0,
         step_easy_count=2,
+        xenon_samarium=pi.PoisonMotion.TRANSIENT,
     )
 
 
@@ -1613,6 +1614,18 @@ def test_transient_and_schedules_are_written_only_when_given(tmp_path: Path) -> 
     assert not {"step_end_time", "step_size", "time", "position", "change"} & set(
         _dataset_names(path)
     )
+
+
+def test_theta_per_interval_round_trips(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    options = pi.TransientOptions(
+        step_end_time_s=(10.0, 7200.0), step_size_s=(0.1, 3600.0), theta=(0.5, 1.0)
+    )
+    pi.write_problem_input(_transient_problem(options, None), path)
+    settings = pi.read_problem_input(path).settings
+    assert settings is not None
+    assert settings.transient is not None
+    assert settings.transient.theta == (0.5, 1.0)
 
 
 def test_optional_transient_members_are_written_only_when_given(tmp_path: Path) -> None:

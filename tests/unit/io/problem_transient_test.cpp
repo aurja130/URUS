@@ -132,7 +132,7 @@ TEST_F(TransientTest, ReadsTheTransientWithItsDefaults) {
     EXPECT_EQ(read->step_end_time_s, (std::vector<double>{1.0, 10.0}));
     EXPECT_EQ(read->step_size_s, (std::vector<double>{0.1, 1.0}));
     EXPECT_TRUE(read->field_time_s.empty());
-    EXPECT_EQ(read->theta, 0.5);
+    EXPECT_EQ(read->theta, std::vector<double>{0.5});
     EXPECT_TRUE(read->exponential_transform);
     EXPECT_EQ(read->transform_exponent_limit, 1.0);
     EXPECT_EQ(read->transform_step_ratio_limit, 2.0);
@@ -209,7 +209,7 @@ TEST_F(TransientTest, ReadsEveryOption) {
     }
     const TransientOptions& read = *loaded.input.transient;
     EXPECT_EQ(read.field_time_s, (std::vector<double>{0.5, 10.0}));
-    EXPECT_EQ(read.theta, 1.0);
+    EXPECT_EQ(read.theta, std::vector<double>{1.0});
     EXPECT_FALSE(read.exponential_transform);
     EXPECT_EQ(read.transform_exponent_limit, 0.25);
     EXPECT_EQ(read.transform_step_ratio_limit, 1.0);
@@ -234,6 +234,52 @@ TEST_F(TransientTest, ReadsEveryOption) {
 // Composition 0 has Σβ_eff / Σβ = 0.9, 1.0, 1.1 and 1.4 at its four states. Composition 1, without
 // delayed neutrons, keeps 1. Composition 2 is bound but used by no node, so that its last state may
 // be invalid and hold anything: it does not count.
+TEST_F(TransientTest, ReadsOneThetaPerInterval) {
+    transient({1.0, 10.0}, {0.1, 1.0});
+    set("theta", setting({0.5, 1.0}));
+    const Problem loaded = accepted();
+    if (!loaded.input.transient) {
+        FAIL() << "the transient was not read";
+    }
+    EXPECT_EQ(loaded.input.transient->theta, (std::vector<double>{0.5, 1.0}));
+
+    set("theta", setting({0.5, 1.0, 1.0}));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/theta"));
+    set("theta", setting({0.5, 0.4}));
+    EXPECT_TRUE(
+        has_entry_diagnostic(rejected(), "/settings/transient/theta", "index 1", "in [0.5, 1]"));
+}
+
+TEST_F(TransientTest, MovingPoisonsNeedDensitiesToStartFrom) {
+    transient({1.0}, {0.1});
+    const auto moving = [this] {
+        const Problem loaded = accepted();
+        return loaded.input.transient.has_value() && loaded.input.transient->moving_poisons;
+    };
+    EXPECT_FALSE(moving());
+    set("xenon_samarium", string_scalar("frozen"));
+    EXPECT_FALSE(moving());
+    set("xenon_samarium", string_scalar("transient"));
+    EXPECT_TRUE(has_location(rejected(), "/settings/transient/xenon_samarium"));
+
+    settings().datasets["xenon_samarium"] = string_scalar("equilibrium");
+    EXPECT_TRUE(moving());
+
+    // With stated densities all four are needed; without moving poisons only two are allowed.
+    settings().datasets["xenon_samarium"] = string_scalar("input");
+    operating_state().datasets["xenon_density"] = float64_scalar(1.0e15, "cm^-3");
+    operating_state().datasets["samarium_density"] = float64_scalar(2.0e15, "cm^-3");
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/iodine_density"));
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/promethium_density"));
+    operating_state().datasets["iodine_density"] = float64_scalar(3.0e15, "cm^-3");
+    operating_state().datasets["promethium_density"] = float64_scalar(4.0e15, "cm^-3");
+    const Problem loaded = accepted();
+    EXPECT_EQ(loaded.input.operating_state.iodine_density_per_cm3.front(), 3.0e15);
+    EXPECT_EQ(loaded.input.operating_state.promethium_density_per_cm3.front(), 4.0e15);
+    set("xenon_samarium", string_scalar("frozen"));
+    EXPECT_TRUE(has_location(rejected(), "/operating_state/iodine_density"));
+}
+
 TEST_F(TransientTest, TheDelayedFractionRatioIsTheMeanOverTheValidStates) {
     library() = nts::test::make_valid_v2_fixture(3);
     nts::test::FixtureSet& tables = library().sets[0];

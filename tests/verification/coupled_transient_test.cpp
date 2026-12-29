@@ -14,6 +14,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
 
@@ -21,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -145,8 +147,16 @@ void set_boron(Problem& problem, KnobTable change) {
     problem.input.control_signals.schedules.boron_change_ppm = std::move(change);
 }
 
-// A bank of each core that has one, part of the way in.
-std::string_view bank_option(std::string_view name) {
+// The case the writer knows by this name, without what the test adds to it.
+std::string_view written_name(std::string_view name) {
+    return name.substr(0, name.find(' '));
+}
+
+// A bank of each core that has one, part of the way in, and the poisons.
+std::string_view case_options(std::string_view name) {
+    if (name == "verification_core xenon") {
+        return "--xenon-samarium equilibrium";
+    }
     if (name == "verification_core_rod_bank") {
         return "--bank-position CTR=60";
     }
@@ -171,9 +181,9 @@ public:
         if (const auto found = cases.find(std::string(name)); found != cases.end()) {
             return found->second;
         }
-        const std::filesystem::path dir = case_root / name;
+        const std::filesystem::path dir = case_root / std::to_string(cases.size());
         // The bank stands inside a layer, so that its tip crosses no node edge when it moves.
-        write_case(name, bank_option(name), dir);
+        write_case(written_name(name), case_options(name), dir);
         Problem problem = load_or_fail(dir / "problem.h5");
         add_decay_heat(problem.library);
         problem.delayed_fraction_ratio.assign(problem.compositions.size(), 1.0);
@@ -234,6 +244,13 @@ const kinetics::ThermalLevel& thermal_of(const kinetics::TransientLevel& level) 
         fail("the level has no thermal side");
     }
     return *level.thermal;
+}
+
+const kinetics::PoisonMeans& poisons_of(const kinetics::TransientLevel& level) {
+    if (!level.poisons) {
+        fail("the level has no poisons");
+    }
+    return *level.poisons;
 }
 
 double largest_energy_defect(const kinetics::Transient& transient) {
@@ -415,14 +432,8 @@ void expect_same(const kinetics::Transient& a, const kinetics::Transient& b) {
 
 // Steps cut by the step control against a schedule that asks for the steps it ended up with: a
 // rejected step must leave no trace. Halves of 0.5 s are exact in binary.
-TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
-    const Case& from = case_of("verification_core_rod_bank");
-    Problem problem = from.problem;
-    set_steps(problem, 2.0, 0.5);
-    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
-    options_of(problem).nodal_update_threshold = 0.0; // nodal updates in rejected steps too
+void expect_no_trace_of_rejected_steps(Problem problem, const Case& from) {
     options_of(problem).step_control = true;
-    options_of(problem).step_power_change_limit = 0.03;
     const kinetics::Transient controlled = run(problem, from);
     ASSERT_TRUE(controlled.converged) << controlled.failure;
     ASSERT_GT(controlled.rejected_steps, 1);
@@ -431,7 +442,7 @@ TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
     options.step_end_time_s.clear();
     options.step_size_s.clear();
     double largest_change = 0.0;
-    double smallest = 1.0;
+    double smallest = controlled.history[1].step_s;
     double largest = 0.0;
     for (std::size_t n = 1; n < controlled.history.size(); ++n) {
         const kinetics::TransientLevel& level = controlled.history[n];
@@ -445,9 +456,32 @@ TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
     }
     std::cout << controlled.rejected_steps << " steps rejected, " << controlled.history.size() - 1
               << " taken, from " << smallest << " to " << largest << " s\n";
-    EXPECT_LE(largest_change, 0.03);
+    EXPECT_LE(largest_change, options.step_power_change_limit);
     EXPECT_LT(smallest, largest); // doubled again when the ramp was over
     expect_same(controlled, run(problem, from));
+}
+
+TEST_F(CoupledTransient, ARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core_rod_bank");
+    Problem problem = from.problem;
+    set_steps(problem, 2.0, 0.5);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).nodal_update_threshold = 0.0; // nodal updates in rejected steps too
+    options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// The same in steps of an hour with moving xenon.
+TEST_F(CoupledTransient, ARejectedLongStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core xenon");
+    Problem problem = from.problem;
+    set_steps(problem, 4.0 * 3600.0, 3600.0);
+    set_boron(problem, {.time_s = {0.0, 3600.0, 4.0 * 3600.0}, .value = {0.0, 0.5, 0.5}});
+    options_of(problem).theta = {1.0};
+    options_of(problem).moving_poisons = true;
+    options_of(problem).coupled_tolerance = 1.0e-7;
+    options_of(problem).step_power_change_limit = 0.003;
+    expect_no_trace_of_rejected_steps(problem, from);
 }
 
 TEST_F(CoupledTransient, TheThreadCountDoesNotChangeTheResult) {
@@ -462,8 +496,7 @@ TEST_F(CoupledTransient, TheThreadCountDoesNotChangeTheResult) {
 
 // Boron that shuts the core down in 1 s; after 1,000 s only decay heat is left. The precursors are
 // gone too, and the groups that stood in equilibrium at P_0 release Σ α_i P_0 e^{-ζ_i t}.
-TEST_F(CoupledTransient, AScramLeavesTheDecayHeat) {
-    const Case& from = case_of("verification_core");
+void expect_decay_heat_after_a_scram(const Case& from) {
     Problem problem = from.problem;
     set_boron(problem, {.time_s = {0.0, 1.0}, .value = {0.0, 1000.0}});
     options_of(problem).step_end_time_s = {1.0, 10.0, 100.0, 1000.0};
@@ -501,6 +534,153 @@ TEST_F(CoupledTransient, AScramLeavesTheDecayHeat) {
                 1.0, 1.0e-12);
 }
 
+TEST_F(CoupledTransient, AScramLeavesTheDecayHeat) {
+    expect_decay_heat_after_a_scram(case_of("verification_core"));
+}
+
+// With a bank in the core at the start: the energy fractions are those of the composition the map
+// holds, not of the rodded one, which has others here.
+TEST_F(CoupledTransient, AScramLeavesTheDecayHeatWithRodsInTheCore) {
+    expect_decay_heat_after_a_scram(case_of("verification_core_rod_bank"));
+}
+
+// The steady state of `from` at another power and boron.
+couple::CoupledSteadyState steady_at(const Case& from, double power_w, double boron_change_ppm) {
+    Problem problem = from.problem;
+    problem.input.operating_state.thermal_power_w = power_w;
+    if (!problem.input.operating_state.core_conditions) {
+        fail("the case has no core conditions");
+    }
+    problem.input.operating_state.core_conditions->boron_ppm += boron_change_ppm;
+    const Parallelism parallelism(worker_threads);
+    auto start = couple::start_coupled_steady_state(problem, parallelism);
+    if (!start) {
+        fail(start.error().message);
+    }
+    auto steady = couple::solve_coupled_steady_state(problem, std::move(*start), parallelism);
+    if (!steady || !steady->steady.convergence.converged) {
+        fail("the steady state at the new power did not converge");
+    }
+    return std::move(*steady);
+}
+
+// Hours after a small boron change the core stands at the power where the steady state has the
+// eigenvalue of the start again: two solvers, one state. `step_s` far beyond the precursors.
+void expect_new_steady_state(const Case& from, double step_s, double end_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    set_boron(problem, {.time_s = {0.0, step_s}, .value = {0.0, 2.0}});
+    options_of(problem).theta = {1.0};
+    options_of(problem).coupled_tolerance = 1.0e-7;
+    options_of(problem).nodal_update_threshold = 0.0; // as the steady state
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+    const kinetics::TransientLevel& end = transient.history.back();
+    const double before_w = transient.history[transient.history.size() - 2].power_w;
+    const couple::CoupledSteadyState expected = steady_at(from, end.power_w, 2.0);
+    std::int64_t passes = 0;
+    for (const kinetics::TransientLevel& level : transient.history) {
+        passes = std::max(passes, level.coupled_passes);
+    }
+    std::cout << "power " << end.power_w / transient.history.front().power_w
+              << " of the start, change of the last step " << relative(before_w, end.power_w)
+              << ", k less that of the start " << expected.steady.k_eff - from.steady.steady.k_eff
+              << ", most passes " << passes << "\n";
+    EXPECT_LT(end.power_w, 0.999 * transient.history.front().power_w);
+    EXPECT_LE(relative(before_w, end.power_w), 1.0e-6);
+    EXPECT_LE(std::abs(expected.steady.k_eff - from.steady.steady.k_eff), 1.0e-7);
+    EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+}
+
+TEST_F(CoupledTransient, HourLongStepsReachTheSteadyStateOfTheNewPower) {
+    Case from = case_of("verification_core");
+    options_of(from.problem).decay_heat = false; // slow groups take months
+    expect_new_steady_state(from, 3600.0, 40.0 * 3600.0);
+}
+
+TEST_F(CoupledTransient, MovingPoisonsKeepTheSteadyState) {
+    const Case& from = case_of("verification_core xenon");
+    Problem problem = from.problem;
+    options_of(problem).moving_poisons = true;
+    options_of(problem).theta = {0.5, 1.0};
+    options_of(problem).step_end_time_s = {10.0, 10.0 + (10.0 * 3600.0)};
+    options_of(problem).step_size_s = {0.1, 3600.0};
+    options_of(problem).coupled_tolerance = 1.0e-7;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+    double power = 0.0;
+    double xenon = 0.0;
+    const kinetics::TransientLevel& first = transient.history.front();
+    for (const kinetics::TransientLevel& level : transient.history) {
+        power = std::max(power, relative(level.power_w, first.power_w));
+        xenon = std::max(
+            xenon, relative(poisons_of(level).xenon_per_cm3, poisons_of(first).xenon_per_cm3));
+    }
+    std::cout << "largest change: power " << power << ", xenon " << xenon << "\n";
+    EXPECT_EQ(transient.history[1].theta, 0.5);
+    EXPECT_EQ(transient.history.back().theta, 1.0);
+    EXPECT_LE(power, 1.0e-5);
+    EXPECT_LE(xenon, 1.0e-5);
+}
+
+// A shutdown followed for three days. Without fission the poisons follow their decay alone, which
+// the reference solves node by node; the core stays at the source level.
+TEST_F(CoupledTransient, ShutdownXenonDecaysAndTheCoreStaysAtItsSourceLevel) {
+    const Case& from = case_of("verification_core xenon");
+    Problem problem = from.problem;
+    options_of(problem).moving_poisons = true;
+    options_of(problem).decay_heat = false;
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    options_of(problem).step_end_time_s = {5.0, 600.0, 72.0 * 3600.0};
+    options_of(problem).step_size_s = {0.1, 10.0, 3600.0};
+    options_of(problem).theta = {0.5, 1.0, 1.0};
+    set_boron(problem, {.time_s = {0.0, 5.0}, .value = {0.0, 1000.0}});
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure << " step " << transient.failed_step;
+    EXPECT_GT(transient.source_level_steps, 0);
+    const double start_w = transient.history.front().power_w;
+    EXPECT_NEAR(transient.history.back().power_w / start_w, 1.0e-12, 1.0e-15);
+
+    // From the level at 600 s on, by the chain at zero flux: its mean obeys the same equations.
+    const auto start =
+        std::ranges::find_if(transient.history, [](const kinetics::TransientLevel& level) {
+            return level.time_s >= 600.0;
+        });
+    if (start == transient.history.end()) {
+        fail("no level at 600 s");
+    }
+    const kinetics::PoisonMeans& given = poisons_of(*start);
+    const std::optional<DecayChains>& library_chains = problem.library.decay_chains;
+    if (!library_chains) {
+        fail("no decay chains");
+    }
+    const DecayChains& chains = *library_chains;
+    const PoisonDensities at_start{.iodine_per_cm3 = {given.iodine_per_cm3},
+                                   .xenon_per_cm3 = {given.xenon_per_cm3},
+                                   .promethium_per_cm3 = {given.promethium_per_cm3},
+                                   .samarium_per_cm3 = {given.samarium_per_cm3}};
+    const std::vector<PoisonRates> none(1);
+    double largest = 0.0;
+    double peak = 0.0;
+    double peak_s = 0.0;
+    for (auto level = start; level != transient.history.end(); ++level) {
+        const kinetics::PoisonMeans& means = poisons_of(*level);
+        const PoisonDensities expected =
+            advance_poisons(at_start, none, none, 1.0, level->time_s - start->time_s, chains);
+        largest = std::max({largest, relative(means.xenon_per_cm3, expected.xenon_per_cm3[0]),
+                            relative(means.samarium_per_cm3, expected.samarium_per_cm3[0])});
+        if (means.xenon_per_cm3 > peak) {
+            peak = means.xenon_per_cm3;
+            peak_s = level->time_s;
+        }
+    }
+    std::cout << "xenon peak " << peak / poisons_of(transient.history.front()).xenon_per_cm3
+              << " of the start after " << peak_s / 3600.0 << " h; largest difference to the chain "
+              << largest << "\n";
+    // The fission left at 600 s, 1e-5 of full power and falling, is all that differs.
+    EXPECT_LE(largest, 1.0e-6);
+}
+
 // A step that does not hold ends the transient with the steps before it.
 TEST_F(CoupledTransient, AStepThatFailsEndsTheTransient) {
     const Case& from = case_of("verification_core");
@@ -512,11 +692,12 @@ TEST_F(CoupledTransient, AStepThatFailsEndsTheTransient) {
     EXPECT_EQ(passes.history.size(), 1U);
     EXPECT_TRUE(passes.failure.empty());
 
-    // Less boron, far above prompt critical, in steps too long for it: the implicit step gives
-    // negative powers, which the rods refuse. The message comes back.
+    // Less boron at full power in one long step: the power that would hold the core critical is
+    // beyond what the rods or the channels can solve. Their message comes back.
     problem = from.problem;
-    set_steps(problem, 1.0, 0.05);
-    set_boron(problem, {.time_s = {0.0, 0.5}, .value = {0.0, -900.0}});
+    set_steps(problem, 1000.0, 1000.0);
+    options_of(problem).theta = {1.0};
+    set_boron(problem, {.time_s = {0.0, 1000.0}, .value = {0.0, -300.0}});
     const kinetics::Transient excursion = run(problem, from);
     EXPECT_FALSE(excursion.converged);
     EXPECT_FALSE(excursion.failure.empty());

@@ -22,6 +22,7 @@
 #include "nts/xs/poisons.hpp"
 
 #include <Eigen/Core>
+#include <Eigen/QR>
 #include <Eigen/SparseCore>
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -90,7 +92,7 @@ public:
              const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
              const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states.begin(), node_states.end()),
-          poisons_(&poisons), steady_(&steady), parallelism_(&parallelism),
+          poisons_(poisons), steady_(&steady), parallelism_(&parallelism),
           steady_kernel_history_(steady.kernel_history) {
         coupling_.d_hat = steady.coupling_corrections;
     }
@@ -105,6 +107,12 @@ public:
     void set_state(const Knobs& knobs, std::span<const NodeState> node_states) {
         node_states_.assign(node_states.begin(), node_states.end());
         evaluate(knobs);
+    }
+
+    // The densities of the next evaluation.
+    void set_poisons(const PoisonDensities& poisons) {
+        poisons_ = poisons;
+        stale_ = true;
     }
 
     // What the nodal updates of a step change, kept so that a rejected step leaves no trace.
@@ -154,6 +162,9 @@ public:
     }
 
     [[nodiscard]] std::span<const NodeCrossSections> nodes() const { return nodes_; }
+    // Per node of the input.
+    [[nodiscard]] std::span<const NodeCrossSections> input_nodes() const { return coarse_.nodes; }
+    [[nodiscard]] const std::optional<PoisonDensities>& poisons() const { return poisons_; }
     [[nodiscard]] std::span<const NodeState> node_states() const { return node_states_; }
     [[nodiscard]] const CmfdSystem& system() const { return system_; }
     [[nodiscard]] const std::vector<double>& coupling_corrections() const {
@@ -169,7 +180,7 @@ public:
 
 private:
     void evaluate(const Knobs& knobs) {
-        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
+        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, poisons_, knobs);
         nodes_ = mesh_->expand(coarse_.nodes, expanded_);
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
         if (!coupling_.d_hat.empty()) {
@@ -196,7 +207,7 @@ private:
     const Problem* problem_;
     const NodalMesh* mesh_;
     std::vector<NodeState> node_states_;
-    const std::optional<PoisonDensities>* poisons_;
+    std::optional<PoisonDensities> poisons_;
     const SteadyState* steady_;
     const Parallelism* parallelism_;
     std::span<const NodeKernelHistory> steady_kernel_history_;
@@ -241,11 +252,13 @@ struct StepRule {
     bool guess = false;      // the first guess grows with α of TM Eq. (11.3)
     bool transform = false;  // α enters the equations too, else 0 there
     double step_ratio = 0.0; // γ of TM Eq. (11.5); 0 for the linear source
+    bool near = false;       // no more than the ratio limit longer than the step before
 };
 
-StepRule step_rule(const TransientOptions& options, double step_s, double step_before_s,
-                   bool after_jump) {
-    StepRule rule{.step_s = step_s, .theta = after_jump ? 1.0 : options.theta};
+// `theta`: that of the interval the step lies in.
+StepRule step_rule(const TransientOptions& options, double theta, double step_s,
+                   double step_before_s, bool after_jump) {
+    StepRule rule{.step_s = step_s, .theta = after_jump ? 1.0 : theta};
     if (after_jump || step_before_s == 0.0) {
         return rule;
     }
@@ -255,9 +268,12 @@ StepRule step_rule(const TransientOptions& options, double step_s, double step_b
     constexpr double round_off = 1.0e-9;
     const double limit = options.transform_step_ratio_limit * (1.0 + round_off);
     rule.transform = options.exponential_transform && std::max(ratio, 1.0 / ratio) <= limit;
+    rule.near = ratio <= limit;
     // A step that is so much longer takes the linear source: the parabola would extrapolate the
     // slope of the short step far beyond it (TM §11.3).
-    rule.step_ratio = ratio <= limit ? ratio : 0.0;
+    // So does one with θ = 1: over a long step in which the power falls far, the parabola would dip
+    // below 0.
+    rule.step_ratio = ratio <= limit && rule.theta < 1.0 ? ratio : 0.0;
     return rule;
 }
 
@@ -538,6 +554,7 @@ public:
                const std::optional<PoisonDensities>& poisons, const SteadyState& steady,
                const CoreData& core, Knobs start, const Parallelism& parallelism)
         : problem_(&problem), mesh_(&mesh), node_states_(node_states), poisons_(&poisons),
+          moving_poisons_(problem.input.transient && problem.input.transient->moving_poisons),
           steady_(&steady), parallelism_(&parallelism), inverse_k_(1.0 / steady.k_eff),
           start_(std::move(start)), start_nodes_(core.nodes().begin(), core.nodes().end()),
           initial_(core.system()), start_corrections_(core.coupling_corrections()),
@@ -566,6 +583,12 @@ public:
             doppler_ = thermal_cause(core.node_states(), true);
             moderator_ = thermal_cause(core.node_states(), false);
         }
+        if (moving_poisons_) {
+            const CrossSectionField field =
+                cross_sections_at(*problem_, node_states_, *steady_, core.poisons(), start_);
+            std::vector<NodeCrossSections> storage;
+            moved_poisons_ = system_of(mesh_->expand(field.nodes, storage), start_corrections_);
+        }
         if (corrections_moved) {
             corrections_ = system_of(start_nodes_, core.coupling_corrections());
         }
@@ -586,6 +609,7 @@ public:
                                                .boron = pointer(boron_),
                                                .doppler = pointer(doppler_),
                                                .moderator = pointer(moderator_),
+                                               .poisons = pointer(moved_poisons_),
                                                .coupling_corrections = pointer(corrections_)},
                            inverse_k_, flux, parameters.weighted_fission_source, *parallelism_),
             .point_kinetics = parameters,
@@ -639,6 +663,7 @@ private:
     const NodalMesh* mesh_;
     std::span<const NodeState> node_states_;
     const std::optional<PoisonDensities>* poisons_;
+    bool moving_poisons_;
     const SteadyState* steady_;
     const Parallelism* parallelism_;
     double inverse_k_;
@@ -652,6 +677,7 @@ private:
     std::optional<CmfdSystem> boron_;
     std::optional<CmfdSystem> doppler_;
     std::optional<CmfdSystem> moderator_;
+    std::optional<CmfdSystem> moved_poisons_;
     std::optional<CmfdSystem> corrections_;
     Eigen::VectorXd weight_;
     double start_source_ = 0.0; // F(0)
@@ -683,19 +709,87 @@ double largest_change(std::span<const NodeState> before, std::span<const NodeSta
     return largest;
 }
 
+// The moving poison densities (TM §10.3): committed at the start of the step with the rates there,
+// and those of the passes at its end.
+class PoisonMotion {
+public:
+    // `chains` outlives the object.
+    PoisonMotion(const DecayChains& chains, PoisonDensities start, std::vector<PoisonRates> rates)
+        : chains_(&chains), start_(std::move(start)), rates_start_(std::move(rates)) {}
+
+    void start_step() {
+        rates_end_ = rates_start_;
+        end_ = start_;
+    }
+    // The densities at the end of the step with the end rates; the largest relative change of N_Xe
+    // against those of the pass before.
+    double advance(const StepRule& rule) {
+        PoisonDensities next =
+            advance_poisons(start_, rates_start_, rates_end_, rule.theta, rule.step_s, *chains_);
+        const double change = largest_change(end_.xenon_per_cm3, next.xenon_per_cm3);
+        end_ = std::move(next);
+        return change;
+    }
+    void set_end_rates(std::vector<PoisonRates> rates) { rates_end_ = std::move(rates); }
+    // The end rates at the powers the next pass tries, from those at the powers of the last flux.
+    void scale_end_rates(std::span<const double> flux_power_w,
+                         std::span<const double> tried_power_w) {
+        for (std::size_t node = 0; node < flux_power_w.size(); ++node) {
+            if (flux_power_w[node] == 0.0) {
+                continue; // no fission: no poisons either
+            }
+            const double factor = tried_power_w[node] / flux_power_w[node];
+            scale(rates_end_[node], factor);
+        }
+    }
+    // Once more with the rates of the final flux, those the next step starts from.
+    void commit(const StepRule& rule) {
+        static_cast<void>(advance(rule));
+        std::swap(start_, end_);
+        std::swap(rates_start_, rates_end_);
+    }
+
+    // The state the next step starts from, with every flux times `factor`.
+    void scale_start(double factor) {
+        for (PoisonRates& rates : rates_start_) {
+            scale(rates, factor);
+        }
+    }
+
+    [[nodiscard]] const PoisonDensities& committed() const { return start_; }
+    [[nodiscard]] const PoisonDensities& at_end() const { return end_; }
+
+private:
+    static void scale(PoisonRates& rates, double factor) {
+        rates.iodine_source *= factor;
+        rates.xenon_source *= factor;
+        rates.promethium_source *= factor;
+        rates.xenon_absorption_per_s *= factor;
+        rates.samarium_absorption_per_s *= factor;
+    }
+
+    const DecayChains* chains_;
+    PoisonDensities start_;
+    std::vector<PoisonRates> rates_start_;
+    PoisonDensities end_;
+    std::vector<PoisonRates> rates_end_;
+};
+
 // The node powers at the last two levels and what they predict for the next (TM §18.3 step 3).
 struct PassPowers {
     std::vector<double> now;
     std::vector<double> before; // empty after the start
     double step_before_s = 0.0;
 
-    // Linear in time, never below 0; the last powers after the start and after a jump.
+    // Linear in time, never below a tenth of the last powers; these themselves after the start,
+    // after a jump and in a step so much longer than the one before that the line says nothing.
     [[nodiscard]] std::vector<double> predicted(const StepRule& rule) const {
         std::vector<double> power_w = now;
-        if (rule.guess && !before.empty()) {
+        if (rule.guess && rule.near && !before.empty()) {
             const double ratio = rule.step_s / step_before_s;
             for (std::size_t node = 0; node < power_w.size(); ++node) {
-                power_w[node] = std::max(0.0, now[node] + (ratio * (now[node] - before[node])));
+                power_w[node] =
+                    std::max(0.1 * now[node], now[node] + (ratio * (now[node] - before[node])));
             }
         }
         return power_w;
@@ -768,12 +862,144 @@ private:
     std::int64_t easy_ = 0;
 };
 
+// How far the core is from holding a core power A over a step (TM §18.3, long steps): the step is
+// solved with its fission source times a multiplier μ, and the balance of that solution, of core
+// power B, tells the rest. In a long step the solution at μ = 1 has a pole near the wanted one; the
+// multiplier that gives A is always near 1.
+struct PowerBalance {
+    double drive = 0.0;   // ε = the known sources over the fission source at A, > 0
+    double deficit = 0.0; // b = what the losses exceed the fission source by, over it
+
+    // Of a long step the sources known at its start hardly matter; the first pass tells, for all
+    // passes of the step.
+    std::optional<bool> long_step;
+    // From a solution at `at` with the known sources over the fission source `known` and `ratio`
+    // times the power A.
+    void set(double known, double ratio, double at) {
+        drive = known * ratio;
+        deficit = (at - 1.0) + known;
+        if (!long_step) {
+            constexpr double small_drive = 1.0e-3;
+            long_step = drive < small_drive;
+        }
+    }
+
+    // μ at which the core power is A.
+    [[nodiscard]] double multiplier() const { return 1.0 + deficit - drive; }
+
+    // x for the core power A x where the drive makes up for the deficit, c x^2 + (b - c) x = ε: in
+    // a long step with a coefficient c of the deficit per relative power typical of a reactor,
+    // which only sets how fast the passes converge; in a short one c = 0, x = B / A.
+    [[nodiscard]] double next_factor() const {
+        const double coefficient = long_step.value_or(false) ? 1.0e-2 : 0.0;
+        const double linear = deficit - coefficient;
+        const double root = std::sqrt((linear * linear) + (4.0 * coefficient * drive));
+        constexpr double largest = 1.0e2; // a supercritical short step holds no power
+        return linear + root > 0.0 ? std::min(2.0 * drive / (linear + root), largest) : largest;
+    }
+};
+
+// The node powers to try in the next pass of a step (TM §18.3): Anderson's method on the logarithm
+// of the core power and the shares of the nodes together, since each moves the other.
+class PassSearch {
+public:
+    // `given` and `found`: the powers a pass was given and those of its flux, the latter replaced
+    // by the powers to try next; `low`: the core power is far below that of the steady state.
+    void next(std::span<const double> given, double given_w, std::span<double> found,
+              double found_w, const PowerBalance& balance, bool low) {
+        const auto nodes = static_cast<Eigen::Index>(given.size());
+        Point point{.unknown = Eigen::VectorXd(nodes + 1), .residual = Eigen::VectorXd(nodes + 1)};
+        // The shares weigh by their mean, so that both residuals are relative.
+        const auto count = static_cast<double>(nodes);
+        for (Eigen::Index node = 0; node < nodes; ++node) {
+            const auto index = static_cast<std::size_t>(node);
+            point.unknown(node) = count * given[index] / given_w;
+            point.residual(node) = (count * found[index] / found_w) - point.unknown(node);
+        }
+        point.unknown(nodes) = std::log(given_w);
+        point.residual(nodes) = std::log(balance.next_factor());
+        if (last_) {
+            if (changes_.size() == depth) {
+                changes_.erase(changes_.begin());
+            }
+            changes_.push_back(Point{.unknown = point.unknown - last_->unknown,
+                                     .residual = point.residual - last_->residual});
+        }
+        Eigen::VectorXd step = combined_step(point.residual);
+        const double largest_rise = low ? 3.0 : 0.3;
+        const double change = std::clamp(step(nodes), -largest_fall, largest_rise);
+        double sum = 0.0;
+        for (Eigen::Index node = 0; node < nodes; ++node) {
+            // No share falls to less than a tenth in one pass.
+            const double before = point.unknown(node);
+            const double share = std::max(0.1 * before, before + step(node));
+            found[static_cast<std::size_t>(node)] = share;
+            sum += share;
+        }
+        const double scale = given_w * std::exp(change) / sum;
+        for (double& power : found) {
+            power *= scale;
+        }
+        last_ = std::move(point);
+    }
+
+private:
+    struct Point {
+        Eigen::VectorXd unknown;
+        Eigen::VectorXd residual;
+    };
+    static constexpr std::size_t depth = 8;
+    static constexpr double largest_fall = 14.0;
+
+    [[nodiscard]] Eigen::VectorXd combined_step(const Eigen::VectorXd& residual) const {
+        Eigen::VectorXd step = residual;
+        if (changes_.empty()) {
+            return step;
+        }
+        Eigen::MatrixXd columns(residual.size(), static_cast<Eigen::Index>(changes_.size()));
+        for (std::size_t column = 0; column < changes_.size(); ++column) {
+            columns.col(static_cast<Eigen::Index>(column)) = changes_[column].residual;
+        }
+        Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factors;
+        // Directions the passes have hardly explored tell only round-off.
+        factors.setThreshold(1.0e-8);
+        factors.compute(columns);
+        const Eigen::VectorXd weight = factors.solve(residual);
+        for (std::size_t column = 0; column < changes_.size(); ++column) {
+            step -= weight(static_cast<Eigen::Index>(column)) *
+                    (changes_[column].residual + changes_[column].unknown);
+        }
+        return step;
+    }
+
+    std::vector<Point> changes_; // from pass to pass, the oldest first
+    std::optional<Point> last_;
+};
+
+// What the first pass of a step takes over from the step before (TM §18.3, long steps).
+struct StepKind {
+    bool long_step = false;
+    double first_offset = 0.0; // |μ − 1| in its first pass
+};
+
+// The passes of one step.
+struct Passes {
+    PassSearch search;
+    PowerBalance balance;
+    double multiplier = 1.0; // μ
+    Eigen::VectorXd guess;   // of the flux; empty before the first pass
+    std::vector<NodeState> last_states;
+    double xenon_change = 0.0;
+    bool held = false;
+};
+
 // A step taken from the committed state, not committed yet.
 struct Attempt {
     StepSolution solution;
     std::vector<double> power_w; // per node of the input, with feedback
     TransientLevel entry;        // what the passes record
     std::string failure;
+    StepKind kind;
 };
 
 // The transient while it runs: the committed state of the core and what is recorded of it.
@@ -794,9 +1020,15 @@ public:
         if (steady.adjoint && steady.adjoint->convergence.converged) {
             edits_.emplace(problem, mesh_, node_states, poisons, steady, core_, start, parallelism);
         }
-        if (feedback_ != nullptr) {
+        if (iterated()) {
             powers_.now = input_powers(state_.flux);
         }
+        if (options.moving_poisons) {
+            NTS_ASSERT(poisons.has_value() && problem.library.decay_chains.has_value(),
+                       "moving poisons start from densities");
+            poisons_.emplace(*problem.library.decay_chains, *poisons, rates_of(state_.flux));
+        }
+        steady_power_w_ = total_power(solve_node_powers(mesh_.solve(), core_.nodes(), state_.flux));
         record(TimeLevel{}, start, {});
     }
 
@@ -806,12 +1038,15 @@ public:
         while (!cutting.done()) {
             const double end_s =
                 cutting.last() ? level.time_s : before.time_s + cutting.end_offset_s();
-            const StepRule rule = step_rule(*options_, cutting.step_s(), state_.step_before_s,
-                                            before.jump && cutting.first());
+            const double theta = options_->theta.size() == 1 ? options_->theta.front()
+                                                             : options_->theta[level.interval];
+            const StepRule rule = step_rule(*options_, theta, cutting.step_s(),
+                                            state_.step_before_s, before.jump && cutting.first());
             const Knobs knobs = knobs_at(*problem_, *schedules_, end_s);
             if (options_->step_control) {
                 core_.save();
             }
+            const StepKind committed_kind = kind_;
             Attempt attempt = take(rule, knobs);
             const double power_change = relative_power_change(attempt);
             if (!accept(rule, power_change, cutting.exhausted(), attempt)) {
@@ -825,6 +1060,7 @@ public:
                     return false;
                 }
                 core_.restore();
+                kind_ = committed_kind;
                 cutting.halve();
                 ++result_.rejected_steps;
                 continue;
@@ -843,6 +1079,31 @@ public:
     }
 
 private:
+    // Whether the steps take passes.
+    [[nodiscard]] bool iterated() const { return feedback_ != nullptr || options_->moving_poisons; }
+
+    [[nodiscard]] std::vector<PoisonRates> rates_of(const Eigen::VectorXd& flux) const {
+        const std::span<const double> values(flux.data(), static_cast<std::size_t>(flux.size()));
+        return poison_rates(core_.input_nodes(), mesh_.average_flux(values));
+    }
+
+    // The node states at these powers. A proposal takes the rods with the coolant of the one
+    // before; where that matters, in a long step, it is repeated until the states are those of the
+    // powers alone, as the search for the powers takes them to be.
+    [[nodiscard]] std::expected<std::span<const NodeState>, std::string>
+    proposed_states(std::span<const double> power_w, const StepRule& rule) {
+        auto states = feedback_->propose(power_w, rule.step_s, rule.theta);
+        constexpr int repeats = 20;
+        for (int repeat = 0; kind_.long_step && repeat < repeats && states; ++repeat) {
+            const std::vector<NodeState> before(states->begin(), states->end());
+            states = feedback_->propose(power_w, rule.step_s, rule.theta);
+            if (states && largest_change(before, *states) <= 0.1 * options_->coupled_tolerance) {
+                break;
+            }
+        }
+        return states;
+    }
+
     [[nodiscard]] std::vector<double> input_powers(const Eigen::VectorXd& flux) const {
         return mesh_.sum_parts(solve_node_powers(mesh_.solve(), core_.nodes(), flux));
     }
@@ -859,49 +1120,186 @@ private:
         return solve_step(core_, step_, *options_, inverse_k_, *parallelism_);
     }
 
+    // The step with the fission source times the multiplier of the passes, which is moved until the
+    // core power is that given in a long step, else within a factor of 2 of it.
+    StepSolution solve_near(const StepRule& rule, double given_w, Passes& passes) {
+        step_ = make_step(core_, state_, rule, options_->transform_exponent_limit, inverse_k_,
+                          *parallelism_);
+        if (passes.guess.size() > 0) {
+            step_.guess = passes.guess;
+        }
+        const StepProblem plain = step_;
+        const double known = parallel_sum(plain.right_hand_side);
+        constexpr int tries = 8;
+        NodalUpdateSummary nodal;
+        std::int64_t iterations = 0;
+        for (int attempt = 0;; ++attempt) {
+            scale_fission(plain, passes.multiplier);
+            StepSolution solution = solve_step(core_, step_, *options_, inverse_k_, *parallelism_);
+            nodal.add(solution.nodal);
+            iterations += solution.iterations;
+            solution.nodal = nodal;
+            solution.iterations = iterations;
+            const double found_w =
+                solution.accepted ? total_power(input_powers(solution.flux)) : 0.0;
+            if (found_w == 0.0) {
+                if (attempt == tries) {
+                    return solution;
+                }
+                // Too near the pole or beyond it for the linear solve.
+                constexpr double retreat = 1.0e-4;
+                passes.multiplier -= retreat * static_cast<double>(1 << attempt);
+                step_.guess = plain.guess;
+                continue;
+            }
+            const double ratio = found_w / given_w;
+            passes.balance.set(known / fission_sum(solution.flux), ratio, passes.multiplier);
+            const double allowed =
+                passes.balance.long_step.value_or(false) ? options_->coupled_tolerance : 1.0;
+            if (std::abs(ratio - 1.0) <= allowed || attempt == tries) {
+                return solution;
+            }
+            passes.multiplier = passes.balance.multiplier();
+            step_.guess = solution.flux / ratio;
+        }
+    }
+
+    // The fission source of `plain` times `multiplier`.
+    void scale_fission(const StepProblem& plain, double multiplier) {
+        const double shift = (1.0 - multiplier) * inverse_k_;
+        for (std::size_t node = 0; node < core_.nodes().size(); ++node) {
+            const Eigen::Index fast = row_of(node, 0);
+            step_.prompt(fast) = plain.prompt(fast) - shift;
+            step_.held_back(fast) = plain.held_back(fast) + shift;
+        }
+    }
+
+    [[nodiscard]] double parallel_sum(const Eigen::VectorXd& values) const {
+        return deterministic_sum(
+            *parallelism_, static_cast<std::size_t>(values.size()), vector_block_size,
+            [&values](std::size_t row) { return values(static_cast<Eigen::Index>(row)); });
+    }
+
+    // Σ λ_0 F φ over the rows of the step's system.
+    [[nodiscard]] double fission_sum(const Eigen::VectorXd& flux) const {
+        const std::span<const NodeCrossSections> nodes = core_.nodes();
+        return deterministic_sum(
+            *parallelism_, nodes.size(), node_block_size,
+            [&](std::size_t node) { return fission_source(nodes[node], flux, node, inverse_k_); });
+    }
+
     Attempt take(const StepRule& rule, const Knobs& knobs) {
-        if (feedback_ != nullptr) {
+        if (iterated()) {
             return iterate(rule, knobs);
         }
         core_.set_knobs(knobs);
-        return Attempt{.solution = solve(rule), .power_w = {}, .entry = {}, .failure = {}};
+        return Attempt{
+            .solution = solve(rule), .power_w = {}, .entry = {}, .failure = {}, .kind = {}};
     }
 
     // TM §18.3 step 5.
     Attempt iterate(const StepRule& rule, const Knobs& knobs) {
         Attempt attempt;
-        TransientLevel& entry = attempt.entry;
         attempt.power_w = powers_.predicted(rule);
         NodalUpdateSummary nodal; // of all passes, and their linear iterations
         std::int64_t iterations = 0;
-        std::vector<NodeState> last;
-        bool held = false;
-        while (!held && entry.coupled_passes < options_->coupled_pass_limit) {
-            const auto states = feedback_->propose(attempt.power_w, rule.step_s);
-            if (!states) {
-                attempt.failure = states.error();
+        Passes passes;
+        passes.multiplier = 1.0 - kind_.first_offset;
+        if (poisons_) {
+            poisons_->start_step();
+        }
+        while (!passes.held && attempt.entry.coupled_passes < options_->coupled_pass_limit) {
+            if (!set_pass_data(rule, knobs, attempt, passes)) {
                 break;
             }
-            core_.set_state(knobs, *states);
-            attempt.solution = solve(rule);
+            attempt.solution = solve_near(rule, total_power(attempt.power_w), passes);
             nodal.add(attempt.solution.nodal);
             iterations += attempt.solution.iterations;
-            ++entry.coupled_passes;
+            ++attempt.entry.coupled_passes;
             if (!attempt.solution.accepted) {
                 break;
             }
-            std::vector<double> now = input_powers(attempt.solution.flux);
-            entry.pass_power_change = largest_change(attempt.power_w, now);
-            entry.pass_state_change = last.empty() ? 1.0 : largest_change(last, *states);
-            held = entry.pass_power_change <= options_->coupled_tolerance &&
-                   entry.pass_state_change <= options_->coupled_tolerance;
-            last.assign(states->begin(), states->end());
-            attempt.power_w = std::move(now);
+            finish_pass(attempt, passes);
         }
         attempt.solution.nodal = nodal;
         attempt.solution.iterations = iterations;
-        attempt.solution.accepted = attempt.solution.accepted && held;
+        attempt.solution.accepted = attempt.solution.accepted && passes.held;
         return attempt;
+    }
+
+    // The cross sections of a pass: the poisons and the node states at the powers it tries. False
+    // with the message of a sub-solve that failed.
+    bool set_pass_data(const StepRule& rule, const Knobs& knobs, Attempt& attempt, Passes& passes) {
+        if (poisons_) {
+            passes.xenon_change = poisons_->advance(rule);
+            core_.set_poisons(poisons_->at_end());
+        }
+        if (feedback_ == nullptr) {
+            core_.set_knobs(knobs);
+            return true;
+        }
+        const auto states = proposed_states(attempt.power_w, rule);
+        if (!states) {
+            attempt.failure = states.error();
+            return false;
+        }
+        core_.set_state(knobs, *states);
+        return true;
+    }
+
+    // Judges the pass and, unless it holds the step, chooses the powers of the next.
+    void finish_pass(Attempt& attempt, Passes& passes) {
+        TransientLevel& entry = attempt.entry;
+        std::vector<double> now = input_powers(attempt.solution.flux);
+        const double given_w = total_power(attempt.power_w);
+        const double found_w = total_power(now);
+        const std::span<const NodeState> states = core_.node_states();
+        entry.pass_state_change =
+            passes.last_states.empty()
+                ? 1.0
+                : std::max(passes.xenon_change, largest_change(passes.last_states, states));
+        passes.last_states.assign(states.begin(), states.end());
+        if (poisons_) {
+            poisons_->set_end_rates(rates_of(attempt.solution.flux));
+        }
+        const bool long_step = passes.balance.long_step.value_or(false);
+        // In a long step the change of what is tried: the power it gives back says little.
+        entry.pass_power_change =
+            long_step
+                ? largest_change(attempt.power_w,
+                                 scaled(now, given_w * passes.balance.next_factor() / found_w))
+                : largest_change(attempt.power_w, now);
+        // There the fission source is right to a reactivity of 1e-8, far below what moves the power
+        // by the tolerance; else exactly.
+        constexpr double reactivity_tolerance = 1.0e-8;
+        passes.held =
+            std::abs(passes.multiplier - 1.0) <= (long_step ? reactivity_tolerance : 0.0) &&
+            entry.pass_power_change <= options_->coupled_tolerance &&
+            entry.pass_state_change <= options_->coupled_tolerance;
+        const double wanted = long_step ? passes.balance.multiplier() : 1.0;
+        if (entry.coupled_passes == 1) {
+            attempt.kind = StepKind{.long_step = long_step, .first_offset = std::abs(wanted - 1.0)};
+            kind_.long_step = long_step;
+        }
+        if (!passes.held) {
+            const std::vector<double> flux_power_w = now;
+            constexpr double low_power = 1.0e-2; // of the steady one
+            passes.search.next(attempt.power_w, given_w, now, found_w, passes.balance,
+                               given_w < low_power * steady_power_w_);
+            passes.guess = attempt.solution.flux * (total_power(now) / found_w);
+            passes.multiplier = wanted;
+            if (poisons_) {
+                poisons_->scale_end_rates(flux_power_w, now);
+            }
+        }
+        attempt.power_w = std::move(now);
+    }
+
+    [[nodiscard]] static std::vector<double> scaled(std::vector<double> values, double factor) {
+        for (double& value : values) {
+            value *= factor;
+        }
+        return values;
     }
 
     // Of the core over the step, against its power at the start of the step; only the step control
@@ -913,6 +1311,10 @@ private:
         const double power_w =
             total_power(solve_node_powers(mesh_.solve(), core_.nodes(), attempt.solution.flux));
         const double before_w = result_.history.back().power_w;
+        // At the source level the power is not that of the step.
+        if (before_w <= 1.001 * source_level * steady_power_w_ && power_w < before_w) {
+            return 0.0;
+        }
         return std::abs((power_w - before_w) / before_w);
     }
 
@@ -927,7 +1329,7 @@ private:
             return false;
         }
         if (feedback_ != nullptr) {
-            auto finished = feedback_->finish(attempt.power_w, rule.step_s);
+            auto finished = feedback_->finish(attempt.power_w, rule.step_s, rule.theta);
             if (!finished) {
                 attempt.failure = std::move(finished.error());
                 return false;
@@ -951,8 +1353,67 @@ private:
             std::max(result_.largest_coupling_correction_ratio, solution.nodal.largest_ratio);
         result_.largest_nodal_power_change =
             std::max(result_.largest_nodal_power_change, solution.nodal.power_change);
+        if (poisons_) {
+            poisons_->commit(rule);
+        }
+        kind_ = attempt.kind;
         powers_.commit(std::move(attempt.power_w), rule.step_s);
         commit(core_, step_, rule, inverse_k_, std::move(solution), state_, *parallelism_);
+        hold_source_level();
+    }
+
+    // TM §18.3, source level: a shut-down core stays where its neutron source would keep it.
+    void hold_source_level() {
+        const double power_w =
+            total_power(solve_node_powers(mesh_.solve(), core_.nodes(), state_.flux));
+        const double level_w = source_level * steady_power_w_;
+        if (!(power_w > 0.0) || power_w >= level_w) {
+            return;
+        }
+        const double factor = level_w / power_w;
+        state_.flux *= factor;
+        state_.flux_before *= factor;
+        state_.residual *= factor;
+        for (std::size_t node = 0; node < state_.source.size(); ++node) {
+            state_.source[node].before_previous *= factor;
+            state_.source[node].previous *= factor;
+            for (double& density : state_.precursors[node]) {
+                density *= factor;
+            }
+        }
+        for (std::vector<double>* power : {&powers_.now, &powers_.before}) {
+            for (double& value : *power) {
+                value *= factor;
+            }
+        }
+        if (poisons_) {
+            poisons_->scale_start(factor);
+        }
+        ++result_.source_level_steps;
+    }
+
+    // Volume means over the nodes with fission.
+    [[nodiscard]] PoisonMeans poison_means(const PoisonDensities& densities) const {
+        const std::span<const NodeCrossSections> nodes = core_.input_nodes();
+        PoisonMeans sums;
+        double volume_cm3 = 0.0;
+        for (std::size_t node = 0; node < nodes.size(); ++node) {
+            const std::optional<std::array<double, energy_group_count>>& fission =
+                nodes[node].fission_per_cm;
+            if (!fission || ((*fission)[0] == 0.0 && (*fission)[1] == 0.0)) {
+                continue;
+            }
+            const double volume = node_volume_cm3(mesh_.coarse(), node);
+            volume_cm3 += volume;
+            sums.iodine_per_cm3 += volume * densities.iodine_per_cm3[node];
+            sums.xenon_per_cm3 += volume * densities.xenon_per_cm3[node];
+            sums.promethium_per_cm3 += volume * densities.promethium_per_cm3[node];
+            sums.samarium_per_cm3 += volume * densities.samarium_per_cm3[node];
+        }
+        return PoisonMeans{.iodine_per_cm3 = sums.iodine_per_cm3 / volume_cm3,
+                           .xenon_per_cm3 = sums.xenon_per_cm3 / volume_cm3,
+                           .promethium_per_cm3 = sums.promethium_per_cm3 / volume_cm3,
+                           .samarium_per_cm3 = sums.samarium_per_cm3 / volume_cm3};
     }
 
     // Writes the committed state down as the level.
@@ -962,6 +1423,9 @@ private:
         entry.power_w = total_power(power_w);
         if (feedback_ != nullptr) {
             entry.thermal = feedback_->level();
+        }
+        if (poisons_) {
+            entry.poisons = poison_means(poisons_->committed());
         }
         entry.clamped_nodes = core_.clamped_nodes();
         entry.boron_change_ppm = knobs.boron_change_ppm;
@@ -978,13 +1442,19 @@ private:
         TransientFields fields{.time_s = level.time_s,
                                .power_w = mesh_.sum_parts(std::move(power_w)),
                                .flux = mesh_.average_flux(flux),
-                               .node_states = {}};
+                               .node_states = {},
+                               .poisons = {}};
+        if (poisons_) {
+            fields.poisons = poisons_->committed();
+        }
         if (feedback_ != nullptr) {
             const std::span<const NodeState> states = feedback_->node_states();
             fields.node_states.assign(states.begin(), states.end());
         }
         result_.fields.push_back(std::move(fields));
     }
+
+    static constexpr double source_level = 1.0e-12; // of the steady power (TM §18.3)
 
     const Problem* problem_;
     const KnobSchedules* schedules_;
@@ -997,6 +1467,9 @@ private:
     KineticState state_;
     std::optional<LevelEdits> edits_;
     PassPowers powers_;
+    StepKind kind_;                       // of the last step
+    std::optional<PoisonMotion> poisons_; // with moving poisons
+    double steady_power_w_ = 0.0;
     StepProblem step_; // the last one taken
     Transient result_;
 };

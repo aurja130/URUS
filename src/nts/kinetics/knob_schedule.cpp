@@ -130,9 +130,11 @@ TimeGrid time_grid(const TransientOptions& options, const KnobSchedules& schedul
             static_cast<std::size_t>(std::max(1.0, std::ceil(exact * (1.0 - step_excess))));
         for (std::size_t step = 1; step < steps; ++step) {
             const double fraction = static_cast<double>(step) / static_cast<double>(steps);
-            grid.levels.push_back(TimeLevel{.time_s = start + (fraction * (end - start))});
+            grid.levels.push_back(
+                TimeLevel{.time_s = start + (fraction * (end - start)), .interval = interval});
         }
         grid.levels.push_back(level_at(end));
+        grid.levels.back().interval = interval;
     }
     return grid;
 }

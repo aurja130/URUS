@@ -53,11 +53,11 @@ public:
 
     // One pass. The span holds until the next call.
     [[nodiscard]] virtual std::expected<std::span<const NodeState>, std::string>
-    propose(std::span<const double> power_w, double step_s) = 0;
+    propose(std::span<const double> power_w, double step_s, double theta) = 0;
     // Advances the step with its final powers, so that its energy balances, and commits it. After
     // an error nothing is committed.
     [[nodiscard]] virtual std::expected<void, std::string> finish(std::span<const double> power_w,
-                                                                  double step_s) = 0;
+                                                                  double step_s, double theta) = 0;
     // Drops the proposals of a step that is not accepted.
     virtual void reject() = 0;
 
@@ -73,6 +73,14 @@ struct AdjointEdits {
     double amplitude = 0.0; // F(t_n) / F(0)
 };
 
+// The poison densities of a level, atoms cm^-3: volume means over the nodes with fission.
+struct PoisonMeans {
+    double iodine_per_cm3 = 0.0;
+    double xenon_per_cm3 = 0.0;
+    double promethium_per_cm3 = 0.0;
+    double samarium_per_cm3 = 0.0;
+};
+
 // Entry n of the history (output contract §5c): entry 0 is the steady state, entry n the end of
 // step n. Knob values are those before a jump at that time.
 struct TransientLevel {
@@ -86,10 +94,11 @@ struct TransientLevel {
     std::int64_t clamped_nodes = 0;     // node-axis clamps at the node states of this level
     double boron_change_ppm = 0.0;
     std::vector<double> rod_bank_position; // steps, per rod bank; empty without banks
-    std::int64_t coupled_passes = 0;       // of the step; 0 without feedback
+    std::int64_t coupled_passes = 0;       // of the step; 0 without feedback and moving poisons
     double pass_power_change = 0.0;        // the largest relative one of a node, last pass
-    double pass_state_change = 0.0;        // of T_D and rho_m
+    double pass_state_change = 0.0;        // of T_D, rho_m and moving N_Xe
     std::optional<ThermalLevel> thermal;   // with feedback
+    std::optional<PoisonMeans> poisons;    // with moving poisons
     // Present in every entry or in none: with a converged adjoint of the steady state.
     std::optional<AdjointEdits> edits;
 };
@@ -97,9 +106,10 @@ struct TransientLevel {
 // The fields at a requested time, per node of the input (problem input contract §3).
 struct TransientFields {
     double time_s = 0.0;
-    std::vector<double> power_w;        // per node
-    std::vector<double> flux;           // unknown_index layout, cm^-2 s^-1
-    std::vector<NodeState> node_states; // with feedback, else empty
+    std::vector<double> power_w;            // per node
+    std::vector<double> flux;               // unknown_index layout, cm^-2 s^-1
+    std::vector<NodeState> node_states;     // with feedback, else empty
+    std::optional<PoisonDensities> poisons; // with moving poisons
 };
 
 struct Transient {
@@ -109,8 +119,9 @@ struct Transient {
     // The step that was not accepted and the time it would have ended at; 0 when converged.
     std::int64_t failed_step = 0;
     double failed_time_s = 0.0;
-    std::string failure;             // the message of the sub-solve that failed, else empty
-    std::int64_t rejected_steps = 0; // taken again in halves (TM §18.5)
+    std::string failure;                 // the message of the sub-solve that failed, else empty
+    std::int64_t rejected_steps = 0;     // taken again in halves (TM §18.5)
+    std::int64_t source_level_steps = 0; // held at the source level (TM §18.3)
     std::int64_t non_positive_flux_steps = 0; // accepted steps with a flux entry <= 0
     // Over the nodal updates of the accepted steps (output contract §6).
     std::int64_t skipped_face_updates = 0;
@@ -122,30 +133,31 @@ struct Transient {
 // Advances the core from `steady` through the time levels of the problem's transient options.
 // Every step: knobs at the level; the node states `node_states` with the boron change added; cross
 // sections there with the delayed-fraction ratios (Problem::delayed_fraction_ratio) and the poison
-// densities `poisons` held fixed; TM Eq. (11.7) on the nodal mesh with the current D̂, solved by
-// solve_inner from φ^{n-1} e^{αΔt} until δ_2 <= step_residual_tolerance (at once when it holds
-// already). With a nodal kernel and removal cross sections that have changed by
-// nodal_update_threshold since the last update, new D̂ by TM §11.6 and the system solved again until
-// no node power changes by more than nodal_update_tolerance. Then R^n by (11.8) with the defect of
-// the solve and the precursors by (11.4).
-// A step after a jump takes θ = 1; it and the first step take α = 0 and the linear source. α = 0
-// also after a step whose size differs from the one before by more than transform_step_ratio_limit,
-// and the linear source when it is longer by more.
-// A step ends the transient, not converged, and nothing of it is kept: when its residual stays
-// above the tolerance after step_iteration_limit iterations of one solve, when its node powers
-// still change after nodal_update_limit updates, or when a flux entry is not finite. Bit-for-bit
-// the same for every thread count.
-// With `feedback` every step is iterated (TM §18.3 step 5): node states from the powers of the last
-// pass, cross sections and the step from its start, until powers, T_D and ρ_m change by at most
-// coupled_tolerance; then feedback->finish. A failed sub-solve or coupled_pass_limit passes: not
-// accepted. With step_control a step that is not accepted, changes the core power by more than
-// step_power_change_limit or meets the exponent limit is taken again in halves, from the same
-// state, bit for bit as if the schedule had asked for the smaller step; after step_halving_limit
-// halvings a step that converged is accepted whatever its size. Preconditions:
-// problem.input.transient is set, feedback is given exactly with the setting;
-// steady.convergence.converged, with coupling_corrections and kernel_history exactly with a nodal
-// kernel; node_states holds one state per node, those the steady state was solved at; poisons is
-// present exactly when the poison option is not none.
+// densities `poisons`, held fixed unless the options move them; TM Eq. (11.7) on the nodal mesh
+// with the current D̂, solved by solve_inner from φ^{n-1} e^{αΔt} until δ_2 <=
+// step_residual_tolerance (at once when it holds already). With a nodal kernel and removal cross
+// sections that have changed by nodal_update_threshold since the last update, new D̂ by TM §11.6 and
+// the system solved again until no node power changes by more than nodal_update_tolerance. Then R^n
+// by (11.8) with the defect of the solve and the precursors by (11.4). A step after a jump takes θ
+// = 1; it and the first step take α = 0 and the linear source. α = 0 also after a step whose size
+// differs from the one before by more than transform_step_ratio_limit, and the linear source when
+// it is longer by more. A step ends the transient, not converged, and nothing of it is kept: when
+// its residual stays above the tolerance after step_iteration_limit iterations of one solve, when
+// its node powers still change after nodal_update_limit updates, or when a flux entry is not
+// finite. Bit-for-bit the same for every thread count. With `feedback` every step is iterated (TM
+// §18.3 step 5): node states from the powers of the last pass, cross sections and the step from its
+// start, until powers, T_D and ρ_m change by at most coupled_tolerance; then feedback->finish. A
+// failed sub-solve or coupled_pass_limit passes: not accepted. Moving poisons take part in the
+// passes, which they need also without feedback, with the rates of the last pass (TM §10.3). In the
+// passes the core power follows the line of TM §18.3 and the shape Aitken's rule. A core power that
+// falls below 1e-12 of the steady one is held there (TM §18.3, source level). With step_control a
+// step that is not accepted, changes the core power by more than step_power_change_limit or meets
+// the exponent limit is taken again in halves, from the same state, bit for bit as if the schedule
+// had asked for the smaller step; after step_halving_limit halvings a step that converged is
+// accepted whatever its size. Preconditions: problem.input.transient is set, feedback is given
+// exactly with the setting; steady.convergence.converged, with coupling_corrections and
+// kernel_history exactly with a nodal kernel; node_states holds one state per node, those the
+// steady state was solved at; poisons is present exactly when the poison option is not none.
 [[nodiscard]] Transient solve_transient(const Problem& problem, const SteadyState& steady,
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,
