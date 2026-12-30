@@ -60,6 +60,8 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 FAILURE_TAIL_LINES = 60
 PRESETS = ("dev-gcc", "dev-clang", "asan-ubsan-clang", "tsan-clang", "release-gcc")
+# Left out of the change selection: they run in the full local CI that closes a milestone.
+MILESTONE_PRESETS = ("asan-ubsan-clang", "tsan-clang")
 PRESETS_SHORTHAND = "presets"
 TIDY_BUILD_DIR = "build/dev-clang"
 TIDY_HINT = "rerun cmake --preset dev-clang"
@@ -346,13 +348,14 @@ def changed_files(rev: str, root: Path) -> tuple[list[str], list[tuple[str, str]
 def steps_for_changes(
     paths: Sequence[str], submodule_paths: Sequence[tuple[str, str]]
 ) -> frozenset[str]:
-    """ALWAYS_STEPS and the steps each changed repository and submodule file concerns."""
+    """ALWAYS_STEPS and the steps each changed repository and submodule file concerns, but for the
+    sanitizer presets, whatever changed: they run at the close of a milestone."""
     steps = set(ALWAYS_STEPS)
     for path in paths:
         steps |= steps_for_path(path)
     for _submodule, path in submodule_paths:
         steps |= steps_for_submodule_path(path)
-    return frozenset(steps)
+    return frozenset(steps) - {preset_step_name(preset) for preset in MILESTONE_PRESETS}
 
 
 def run_step(step: Step) -> StepResult:
@@ -427,7 +430,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     selection.add_argument(
         "--changed-since",
         metavar="REV",
-        help="run only the steps the files changed since commit REV concern",
+        help="run only the steps the files changed since commit REV concern, never the sanitizer "
+        "presets, which the full local CI at the close of a milestone runs",
     )
     parser.add_argument(
         "--jobs",
@@ -450,7 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{len(paths) + len(submodule_paths)} file(s) changed since {rev}", flush=True)
         for path in paths:
             if steps_for_path(path) == EVERY_STEP:
-                print(f"    every step: {path}", flush=True)
+                print(f"    every step but the sanitizers: {path}", flush=True)
     jobs: int | None = args.jobs
     steps = STEPS if jobs is None else build_steps(jobs)
     selected = select_steps(names, steps)
