@@ -516,3 +516,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | 4.3 started; its contract frozen (§3 4.3) with the theory manual's §17.8. |
 | 2026-12-30 | 4.3 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.4 started; its contract frozen (§3 4.4) with the theory manual's §17.4 and §17.8. |
+| 2026-12-30 | 4.4 done; gate in `CURRENT_PROJECT_STATE.md` §3. The work stops here for her decision on 4.5. |
