@@ -397,6 +397,8 @@ The Westinghouse manual (§10.2) expects the spray alone to hold a load drop of 
 Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling only inside the pressurizer", §7), not for want of a model. It gets that of the core channels, water and steam in equilibrium at one speed, in every cell; the output counts the cells with steam at every level and names the place with most steam, and the run says so and names where it first appeared. Not right in it, and said where it is reported: a bubble that collects in the upper head, the head a pump loses in steam, steam that rises faster than the water.
 **Acceptance.** Without steam every result keeps its bits. The balances of a step hold with steam, 1e-9; the density of the mixture against its closed form; steam in a hot leg, the upper head and a pump each end a run neither by an error nor in silence; steam alone, without water, still stops the run.
 
+**Result** (2026-12-30). Under falling pressure hot legs, upper plenum and then the pump boil on the small network, down to 5.5 MPa in three to four Newton steps each; back at 0.25 MPa/s the steam is gone, all balances within 1e-9. A return at 0.5 MPa/s from a loop that boils nearly everywhere finds no solution and ends the run with that reason. Without steam six runs of the second core with its plant are bit-identical with 4.6.
+
 ### 4.7 Boron through the loop
 
 *Decided by the Captain, 2026-12-30:* the knob is the charging flow and the boron of the charged water, both over time; the uniform boron change stays as a second choice, not both in one run. The heat of charging and seal water counts, also at the steady state. The pressurizer's water has its own boron: surge and spray bring it, steam carries none. Runs to show: 30 minutes of clean water at constant heat load, and the same with borated water. Data approved: charging 55 gal/min (3.47 kg/s) at 533 K (500 °F), seal water 5 gal/min (0.32 kg/s) into each pump at 328 K (130 °F), letdown at the temperature of its cold leg; borated water 7000 ppm (4 % boric acid by weight); Westinghouse manual §4.1 (ML11223A214). Input and output in SI.
@@ -650,3 +652,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | The Captain decides 4.7 and adds 4.6-x1 (§3); both are to be built unattended after 4.6. |
 | 2026-12-30 | 4.6 started; its contract frozen (§3 4.6) with the theory manual's §16.1 and §17.3. The Captain adds the relief tank and decides the water content. |
 | 2026-12-30 | 4.6 closed: results in §3; reviews and gate in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | 4.6-x1 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
