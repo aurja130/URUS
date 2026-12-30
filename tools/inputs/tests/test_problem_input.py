@@ -18,7 +18,7 @@ from numpy.testing import assert_array_equal
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
-from tools.inputs import zion_plant
+from tools.inputs import second_plant, zion_plant
 
 # B009: attribute access would fail basedpyright, since the stubs lack `ExternalLink`.
 _EXTERNAL_LINK = cast(Callable[[str, str], object], getattr(h5py, "ExternalLink"))  # noqa: B009
@@ -1593,6 +1593,10 @@ SCHEDULE_CASES: list[pi.Schedules] = [
         pressurizer_spray=pi.KnobTable(time=(0.0, 4.0), value=(0.0, 0.5)),
         pressurizer_relief_valves=pi.KnobTable(time=(0.0,), value=(0.0,)),
     ),
+    pi.Schedules(
+        charging_flow_kg_s=pi.KnobTable(time=(0.0, 4.0), value=(3.47, 6.0)),
+        charged_boron_ppm=pi.KnobTable(time=(1.0,), value=(7000.0,)),
+    ),
     _schedules(),
 ]
 
@@ -1669,6 +1673,14 @@ def test_the_devices_of_the_pressurizer_have_a_schedule_each(tmp_path: Path) -> 
         vessel = _group(file, "plant/components/pressurizer")
         assert _attr(vessel, "kind") == "pressurizer"
         assert set(_group(vessel, "spray").keys()) == {"capacity", "none_at", "full_at", "from"}
+
+
+def test_a_plant_with_charging_round_trips(tmp_path: Path) -> None:
+    plant = second_plant.plant(3.6576, charging=True)
+    expected = dataclasses.replace(_minimal_problem(), plant=pi.PlantDocument(plant))
+    read = _round_trip(tmp_path, expected)
+    assert read.plant is not None
+    assert read.plant.plant.charging == second_plant.CHARGING
 
 
 def test_transient_and_schedules_are_written_only_when_given(tmp_path: Path) -> None:

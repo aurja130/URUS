@@ -32,7 +32,8 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
     for (auto* table :
          {&schedules.boron_change_ppm, &schedules.power_fraction, &schedules.heat_load_fraction,
           &schedules.flow_fraction, &schedules.pressure_change_pa, &schedules.pressurizer_heaters,
-          &schedules.pressurizer_spray, &schedules.pressurizer_relief_valves}) {
+          &schedules.pressurizer_spray, &schedules.pressurizer_relief_valves,
+          &schedules.charging_flow_kg_per_s, &schedules.charged_boron_ppm}) {
         if (*table) {
             visit(**table);
         }

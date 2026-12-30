@@ -222,6 +222,21 @@ COMPONENT_KINDS: Final[Mapping[str, type[Component]]] = {
 
 
 @dataclass(frozen=True)
+class Charging:
+    """Water that comes into the loop from outside, and as much that leaves it (TM 17.7)."""
+
+    into: str = field(metadata=_stored("into", None))  # a pipe, into its last cell
+    letdown_from: str = field(metadata=_stored("letdown_from", None))  # a pipe, its first cell
+    flow_kg_s: float = field(metadata=_stored("flow", "kg s^-1"))
+    temperature_k: float = field(metadata=_stored("temperature", "K"))
+    # Into every single pump, on top of the flow.
+    seal_flow_kg_s: float | None = field(default=None, metadata=_stored("seal_flow", "kg s^-1"))
+    seal_temperature_k: float | None = field(
+        default=None, metadata=_stored("seal_temperature", "K")
+    )
+
+
+@dataclass(frozen=True)
 class Plant:
     """Components by name, and connections as (from, to) pairs of ends: `name` for a plenum, a
     pressure boundary or a pressurizer, else `name.inlet`, `name.outlet` or, for a pipe,
@@ -229,6 +244,7 @@ class Plant:
 
     components: Mapping[str, Component]
     connections: tuple[tuple[str, str], ...]
+    charging: Charging | None = None
 
 
 def chain(*names: str) -> list[tuple[str, str]]:

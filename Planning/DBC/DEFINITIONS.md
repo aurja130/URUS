@@ -164,7 +164,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | BWR | Boiling water reactor: the coolant boils in bulk inside the core, so void is the main feedback and control is by blades and recirculation flow. Not in scope; proposed for later, **Open:** decision P9. | Project plan §6 P9, 2026-11-26 |
 | critical power ratio | The BWR thermal margin: the assembly power at which dryout would begin, over the actual power; plays the role the DNB ratio plays for a PWR. | Project plan §6 P9, 2026-11-26 |
 | void history | The void fraction a BWR node's fuel was depleted at; a library axis beside the instantaneous void. | Project plan §6 P9, 2026-11-26 |
-| boron transport | Boron carried with the coolant through channels and loop, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
+| boron transport | Boron carried with the coolant through channels, loop and pressurizer, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
 | primary loop | The coolant path outside the core: plena, hot leg, steam generator, pump, cold leg, as one merged loop or several, as the input lists them. Not in PARCS or SIMULATE-5. Changed 2026-12-29; was "… in one equivalent loop: …". | Vision §2.2; TM §17; the Captain, 2026-12-29 |
 | secondary loop | The water and steam between the steam generators and the turbine and back as feedwater. Not modelled: the heat load stands for it. | The Captain, 2026-12-30; project plan P10 |
 | tertiary loop | The cooling water that takes the condenser's heat to a lake, river or cooling tower. Not modelled. | The Captain, 2026-12-30; project plan P14 |
@@ -188,6 +188,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. It is driven by the flow of its cold leg and stops with it. Changed 2026-12-30; was without the second sentence. | TM §17.3, 2026-12-30 |
 | surge line | The pipe that joins the pressurizer to one hot leg. Saturated water from the pressurizer boils in it when the pressure falls while it is under way. Changed 2026-12-30 (4.6-x1); was the only place of the loop where water may boil. | TM §17.3, 2026-12-30 |
 | quality | The part of the mass of water and steam in equilibrium that is steam: 0 for water, 1 for saturated steam. | TM §15.2, §17.3, 2026-12-30 |
+| charging flow | Water pumped into a cold leg from outside the loop, whose flow and boron the operator chooses. | The Captain, 2026-12-30; TM §17.7 |
+| charged water | All water that comes into the loop from outside: the charging flow and the seal water. It has one boron. | TM §17.7, 2026-12-30 |
+| seal water | A small steady flow of cold water into each pump, which keeps the coolant from its shaft seals. | Milestone 4 plan §8.3; TM §17.7, 2026-12-30 |
+| letdown | The water that leaves the loop for outside, as much as comes in, so that the content does not change. | The Captain, 2026-12-30; TM §17.7 |
 | set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
 | relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
 | rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |

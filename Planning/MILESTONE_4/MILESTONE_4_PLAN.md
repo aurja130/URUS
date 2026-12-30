@@ -393,6 +393,8 @@ Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling o
 Uniform boron stays available. The boron of a run that holds the power by boron stays uniform.
 **Acceptance.** §5 rows: boron front, boron mass, dilution, uniform boron unchanged.
 
+*Changed while building, 2026-12-30.* (1) The schedule of the charged boron may start later than the run: until then the charged water has the loop's own boron, which a boron search only finds. (2) A node takes the boron of its cell's water, not the mean with the cell below, so that what the core sees is what the balance holds (TM §15.7).
+
 ### 4.8 Scenarios and milestone gate
 
 **Builds.** The scenarios of §5.1 on BEAVRS with the Zion loops, and each knob on the second core with its own loops; run times; the gate.

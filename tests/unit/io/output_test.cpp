@@ -2313,6 +2313,67 @@ TEST(TransientOutput, WritesThePressurizerOfEveryLevel) {
                      .nameExists("pressurizer"));
 }
 
+// The charging and the moving boron of every level under their names.
+TEST(TransientOutput, WritesChargingAndBoronOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient =
+        nts::TransientOptions{.step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    nts::kinetics::Transient transient;
+    transient.history.resize(2);
+    using Charging = nts::kinetics::ChargingLevel;
+    using Boron = nts::kinetics::BoronLevel;
+    const auto set = [&transient](std::size_t level, const std::optional<Charging>& charging,
+                                  const std::optional<Boron>& boron) {
+        nts::kinetics::LoopLevel& loop = transient.history[level].thermal.emplace().loop.emplace();
+        loop.charging = charging;
+        loop.boron = boron;
+    };
+    set(0, Charging{}, Boron{.pressurizer_ppm = 0.0});
+    set(1, Charging{.flow_kg_per_s = 1.0, .seal_flow_kg_per_s = 2.0, .heat_loss_w = 3.0},
+        Boron{.charged_ppm = 4.0,
+              .core_inlet_ppm = 5.0,
+              .lowest_inlet_ppm = 6.0,
+              .highest_inlet_ppm = 7.0,
+              .core_ppm = 8.0,
+              .loop_ppm = 9.0,
+              .pressurizer_ppm = 10.0,
+              .mass_kg = 11.0,
+              .defect = 12.0});
+    const std::vector<double> ratios{1.0, 1.0};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const auto write = [&] {
+        const nts::TransientOutput output{
+            .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
+        return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                 std::nullopt, std::nullopt, output)
+            .has_value();
+    };
+    ASSERT_TRUE(write());
+    {
+        const H5::Group group =
+            H5::H5File(file.string(), H5F_ACC_RDONLY).openGroup("transient/history");
+        const std::vector<std::pair<const char*, double>> expected{
+            {"charging/flow", 1.0},       {"charging/seal_flow", 2.0}, {"charging/heat_loss", 3.0},
+            {"boron/charged", 4.0},       {"boron/core_inlet", 5.0},   {"boron/lowest_inlet", 6.0},
+            {"boron/highest_inlet", 7.0}, {"boron/core", 8.0},         {"boron/loop", 9.0},
+            {"boron/pressurizer", 10.0},  {"boron/mass", 11.0},        {"boron/defect", 12.0}};
+        for (const auto& [name, value] : expected) {
+            EXPECT_EQ(double_array(group, name, 2), (std::vector<double>{0.0, value})) << name;
+        }
+    }
+    set(0, std::nullopt, std::nullopt);
+    set(1, std::nullopt, std::nullopt);
+    ASSERT_TRUE(write());
+    const H5::Group group =
+        H5::H5File(file.string(), H5F_ACC_RDONLY).openGroup("transient/history");
+    EXPECT_FALSE(group.nameExists("charging"));
+    EXPECT_FALSE(group.nameExists("boron"));
+}
+
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
     nts::kinetics::Transient transient;
     transient.failed_step = 4;

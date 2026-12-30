@@ -838,6 +838,83 @@ TEST_F(PlantTest, APressurizersMistakesAreNamed) {
         "/relief_valves", "is below the system_pressure of the operating state");
 }
 
+// Charging for the fixture's plant: into its cold leg, out of its hot one.
+FixtureGroup charging() {
+    FixtureGroup group;
+    group.datasets["into"] = string_scalar("cold");
+    group.datasets["letdown_from"] = string_scalar("hot");
+    group.datasets["flow"] = float64_scalar(3.5, "kg s^-1");
+    group.datasets["temperature"] = float64_scalar(533.0, "K");
+    group.datasets["seal_flow"] = float64_scalar(0.3, "kg s^-1");
+    group.datasets["seal_temperature"] = float64_scalar(328.0, "K");
+    return group;
+}
+
+TEST_F(PlantTest, ChargingIsRead) {
+    FixtureGroup& plant = problem().groups["plant"];
+    plant.groups["charging"] = charging();
+    const Problem loaded = accepted();
+    const nts::plant::Charging read =
+        loaded.input.loop_network.value_or(LoopNetwork{}).charging.value_or(nts::plant::Charging{});
+    EXPECT_EQ(read.into, "cold");
+    EXPECT_EQ(read.letdown_from, "hot");
+    EXPECT_EQ(read.flow_kg_per_s, 3.5);
+    EXPECT_EQ(read.seal_flow_kg_per_s, 0.3);
+    // At the 15.5 MPa of the operating state, from another program (iapws, Python).
+    EXPECT_NEAR(read.enthalpy_j_per_kg, 1133092.9, 1.0);
+    EXPECT_NEAR(read.seal_enthalpy_j_per_kg, 242764.6, 1.0);
+
+    const std::string at = "/plant/charging";
+    const auto broken = [&](const std::function<void(FixtureGroup&)>& change,
+                            const std::string& location, const std::string& message) {
+        plant.groups["charging"] = charging();
+        change(plant.groups["charging"]);
+        expect_one(rejected(), at + location, message);
+    };
+    broken([](FixtureGroup& c) { c.datasets["into"] = string_scalar("pump"); }, "/into",
+           "pump is not a pipe of the plant");
+    broken([](FixtureGroup& c) { c.datasets["letdown_from"] = string_scalar("no"); },
+           "/letdown_from", "no is not a pipe of the plant");
+    broken([](FixtureGroup& c) { c.datasets.erase("flow"); }, "/flow", "missing");
+    broken([](FixtureGroup& c) { c.datasets["flow"] = float64_scalar(-1.0, "kg s^-1"); }, "/flow",
+           "is not finite and non-negative");
+    broken([](FixtureGroup& c) { c.datasets["temperature"] = float64_scalar(640.0, "K"); },
+           "/temperature", "above saturation");
+    broken([](FixtureGroup& c) { c.datasets.erase("seal_temperature"); }, "", "are given together");
+    broken([](FixtureGroup& c) { c.datasets["boron"] = float64_scalar(1.0, "ppm"); }, "/boron",
+           "not a member");
+}
+
+TEST_F(PlantTest, ChargingHasSchedules) {
+    add_transient(settings());
+    problem().groups["plant"].groups["charging"] = charging();
+    FixtureGroup& schedules = control_signals().groups["schedules"];
+    FixtureGroup& own = schedules.groups["charging"];
+    own.groups["flow"].datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+    own.groups["flow"].datasets["flow"] = float64_array({3.5, 7.0}, {2}, "kg s^-1");
+    own.groups["boron"].datasets["time"] = float64_array({0.5}, {1}, "s");
+    own.groups["boron"].datasets["boron"] = float64_array({0.0}, {1}, "ppm");
+    const Problem loaded = accepted();
+    const nts::KnobSchedules& read = loaded.input.control_signals.schedules;
+    EXPECT_EQ(read.charging_flow_kg_per_s.value_or(nts::KnobTable{}).value,
+              (std::vector<double>{3.5, 7.0}));
+    EXPECT_EQ(read.charged_boron_ppm.value_or(nts::KnobTable{}).time_s, std::vector<double>{0.5});
+
+    const std::string at = "/control_signals/schedules/charging";
+    own.groups["flow"].datasets["flow"] = float64_array({3.0, 7.0}, {2}, "kg s^-1");
+    expect_one(rejected(), at + "/flow/flow", "the first value 3 is not 3.5");
+    own.groups.erase("flow");
+    own.groups["boron"].datasets["time"] = float64_array({-0.5}, {1}, "s");
+    expect_one(rejected(), at + "/boron/time", "is negative");
+    own.groups["boron"].datasets["time"] = float64_array({0.0}, {1}, "s");
+    schedules.groups["boron"].datasets["time"] = float64_array({0.0}, {1}, "s");
+    schedules.groups["boron"].datasets["change"] = float64_array({0.0}, {1}, "ppm");
+    expect_one(rejected(), at + "/boron", "rejected with schedules/boron");
+    schedules.groups.erase("boron");
+    problem().groups["plant"].groups.erase("charging");
+    expect_one(rejected(), at, "needs a plant with charging");
+}
+
 TEST_F(PlantTest, ThePressurizersDevicesAreWorkedByHand) {
     add_transient(settings());
     components()["pressure"] = pressurizer();

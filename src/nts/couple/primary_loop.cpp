@@ -8,6 +8,7 @@
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_boron.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
@@ -16,6 +17,7 @@
 #include "nts/plant/pressurized_step.hpp"
 #include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/th/boron_transport.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 
@@ -81,6 +83,17 @@ plant::SteadyCore::Streams streams_of(const CoreLayout& layout,
         add_gain(*flow.bypass);
     }
     return streams;
+}
+
+std::optional<kinetics::ChargingLevel> charging_level(const plant::ChargedWater& water,
+                                                      double heat_w) {
+    if (water.enters.empty()) {
+        return std::nullopt;
+    }
+    const double flow = water.enters.front().flow_kg_per_s; // the charging flow, then seal water
+    return kinetics::ChargingLevel{.flow_kg_per_s = flow,
+                                   .seal_flow_kg_per_s = water.letdown_kg_per_s - flow,
+                                   .heat_loss_w = -heat_w};
 }
 
 } // namespace
@@ -169,6 +182,75 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     if (!mesh_.walls.empty()) {
         level_.metal_energy_j = 0.0;
     }
+    level_.charging = charging_level(steady.charged, steady.charging_w);
+}
+
+void LoopInTime::carry_boron(double ppm) {
+    steady_boron_ppm_ = ppm;
+    committed_boron_ =
+        plant::LoopBoron{.cell_ppm = std::vector<double>(mesh_.cells.size(), ppm),
+                         .stream_inlet_ppm = std::vector<double>(streams_.size(), ppm),
+                         .core_inlet_ppm = ppm};
+    set_boron_level();
+}
+
+double LoopInTime::charged_ppm() const {
+    return charged_boron_ppm_.value_or(steady_boron_ppm_);
+}
+
+std::expected<const plant::LoopBoron*, std::string>
+LoopInTime::advance_boron(const plant::CoreBoron& core, double step_s) {
+    NTS_ASSERT(committed_boron_ && last_, "the loop has taken a step and carries boron");
+    plant::VesselWater vessel;
+    if (committed_vessel_ && last_vessel_) {
+        vessel = {.start_kg = committed_vessel_->water_mass_kg,
+                  .end_kg = last_vessel_->end.water_mass_kg};
+    }
+    std::expected<plant::LoopBoron, std::string> boron =
+        plant::advance_boron(*network_, mesh_, committed_, *last_, step_s,
+                             committed_boron_->cell_ppm, charged_ppm(), core, streams_, vessel);
+    if (!boron) {
+        return std::unexpected(std::format("primary loop: boron: {}", boron.error()));
+    }
+    last_boron_ = std::move(*boron);
+    return &*last_boron_;
+}
+
+double LoopInTime::boron_received_kg(double step_s) const {
+    NTS_ASSERT(last_boron_ && last_, "the boron of a step is known before what it received");
+    return plant::boron_received_kg(mesh_, *last_, step_s, *last_boron_, charged_ppm(),
+                                    committed_vessel_.has_value());
+}
+
+double LoopInTime::boron_held_kg() const {
+    const std::optional<plant::LoopBoron>& boron = last_boron_ ? last_boron_ : committed_boron_;
+    NTS_ASSERT(boron.has_value(), "the loop carries boron");
+    const plant::LoopTimeState& state = last_ ? last_->end : committed_;
+    double held = plant::loop_boron_kg(mesh_, state, boron->cell_ppm);
+    if (committed_vessel_) {
+        const plant::PressurizerState& vessel =
+            last_vessel_ ? last_vessel_->end : *committed_vessel_;
+        held += th::ppm_mass_fraction * vessel.water_mass_kg * boron->cell_ppm[mesh_.boundary];
+    }
+    return held;
+}
+
+void LoopInTime::set_boron_level() {
+    if (!committed_boron_) {
+        return;
+    }
+    const auto [lowest, highest] =
+        std::ranges::minmax(std::span(committed_boron_->stream_inlet_ppm).first(channels_));
+    level_.boron = kinetics::BoronLevel{
+        .charged_ppm = charged_ppm(),
+        .core_inlet_ppm = committed_boron_->core_inlet_ppm,
+        .lowest_inlet_ppm = lowest,
+        .highest_inlet_ppm = highest,
+        .loop_ppm = plant::loop_boron_kg(mesh_, committed_, committed_boron_->cell_ppm) /
+                    (th::ppm_mass_fraction * plant::loop_mass_kg(mesh_, committed_)),
+        .pressurizer_ppm = committed_vessel_.transform([this](const plant::PressurizerState&) {
+            return committed_boron_->cell_ppm[mesh_.boundary];
+        })};
 }
 
 void LoopInTime::set_steam_level(const plant::LoopSteam& steam) {
@@ -216,6 +298,7 @@ void LoopInTime::forget_step() {
                .held_back_kg_per_pa = committed_held_back_};
     last_.reset();
     last_vessel_.reset();
+    last_boron_.reset();
     iterations_ = 0;
     core_solves_ = 0;
 }
@@ -249,7 +332,9 @@ void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
         .core_flow_kg_per_s = steady_core_flow_kg_per_s_ * knobs.flow_fraction.value_or(1.0),
         .pumps = pump_conditions(knobs),
         .core_streams = streams_,
-        .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_}};
+        .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_},
+        .charging_kg_per_s = knobs.charging_flow_kg_per_s};
+    charged_boron_ppm_ = knobs.charged_boron_ppm;
     devices_ = {
         .heaters = knobs.heaters, .spray = knobs.spray, .relief_valves = knobs.relief_valves};
 }
@@ -330,13 +415,20 @@ void LoopInTime::commit() {
         committed_vessel_ = vessel->end;
         committed_held_back_ = memory_.held_back_kg_per_pa;
     }
+    level_.charging = charging_level(step.charged, step.charging_w);
     committed_ = std::move(step.end);
+    if (committed_boron_) {
+        NTS_ASSERT(last_boron_.has_value(), "the boron of a step is known before it is committed");
+        committed_boron_ = std::move(last_boron_);
+        set_boron_level();
+    }
     committed_derivatives_ = memory_.loop.derivatives;
     forget_step();
 }
 
 double LoopInTime::heat_wanted_w() const {
-    return knobs_.heat_load_w - level_.pump_power_w;
+    return knobs_.heat_load_w - level_.pump_power_w +
+           (level_.charging ? level_.charging->heat_loss_w : 0.0);
 }
 
 double LoopInTime::heat_capacity_j_per_k(double step_s) const {

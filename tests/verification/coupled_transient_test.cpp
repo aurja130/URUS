@@ -189,6 +189,9 @@ std::string_view case_options(std::string_view name) {
     if (name == "second_core_verification plant") {
         return "--bank-position AIC=100 --plant";
     }
+    if (name == "verification_core charging") {
+        return "--plant --plant-sectors --plant-metal --plant-pressurizer --plant-charging";
+    }
     if (name == "verification_core pressurizer") {
         return "--plant --plant-pressurizer";
     }
@@ -501,6 +504,13 @@ void expect_same(const kinetics::Transient& a, const kinetics::Transient& b) {
             EXPECT_EQ(x.pump_flow_kg_per_s, y.pump_flow_kg_per_s);
             EXPECT_EQ(x.surge_flow_kg_per_s, y.surge_flow_kg_per_s);
             EXPECT_EQ(x.core_solves, y.core_solves);
+            ASSERT_EQ(x.boron.has_value(), y.boron.has_value());
+            const kinetics::BoronLevel own = x.boron.value_or(kinetics::BoronLevel{});
+            const kinetics::BoronLevel other = y.boron.value_or(kinetics::BoronLevel{});
+            EXPECT_EQ(own.core_ppm, other.core_ppm);
+            EXPECT_EQ(own.loop_ppm, other.loop_ppm);
+            EXPECT_EQ(own.highest_inlet_ppm, other.highest_inlet_ppm);
+            EXPECT_EQ(own.pressurizer_ppm, other.pressurizer_ppm);
         }
     }
 }
@@ -891,6 +901,90 @@ TEST_F(CoupledTransient, WithAPressurizerARejectedStepLeavesNoTrace) {
     Problem problem = load_change(from, 0.8, 2.0, 0.5);
     set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
     options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// Charged water of `ppm` from `time_s` on, while the heat load falls.
+Problem charged_with(const Case& from, double ppm, double time_s, double end_s, double step_s) {
+    Problem problem = load_change(from, 0.95, end_s, step_s);
+    problem.input.control_signals.schedules.charged_boron_ppm =
+        KnobTable{.time_s = {time_s}, .value = {ppm}};
+    options_of(problem).coupled_tolerance = 1.0e-4;
+    return problem;
+}
+
+// Charging alone, the water with the loop's own boron: steady state and boron stay.
+TEST_F(CoupledTransient, WithChargingTheSteadyStateStays) {
+    const Case& from = case_of("verification_core charging");
+    expect_null(from);
+    Problem problem = from.problem;
+    set_steps(problem, 20.0, 0.5);
+    problem.input.control_signals.schedules.charged_boron_ppm =
+        KnobTable{.time_s = {100.0}, .value = {0.0}}; // after the end
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    const kinetics::TransientLevel& first = transient.history.front();
+    for (const kinetics::TransientLevel& level : transient.history) {
+        EXPECT_NEAR(level.power_w, first.power_w, 1.0e-8 * first.power_w);
+        const kinetics::BoronLevel boron = loop_of(level).boron.value_or(kinetics::BoronLevel{});
+        EXPECT_NEAR(boron.core_ppm, boron.charged_ppm, 1.0e-9 * boron.charged_ppm);
+        EXPECT_NEAR(boron.loop_ppm, boron.charged_ppm, 1.0e-9 * boron.charged_ppm);
+    }
+}
+
+// Clean and borated water into a plant with sectors, metal and a pressurizer whose load falls:
+// boron, mass and energy balance in every step, the charged loop's sector sees it first, and the
+// core's power goes the way of its boron.
+TEST_F(CoupledTransient, WithChargedBoronEveryStepBalances) {
+    const Case& from = case_of("verification_core charging");
+    std::vector<double> power;
+    for (const double ppm : {0.0, 2.0e4}) {
+        const kinetics::Transient transient = run(charged_with(from, ppm, 1.0, 20.0, 0.5), from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        const double start_ppm =
+            loop_of(transient.history.front()).boron.value_or(kinetics::BoronLevel{}).core_ppm;
+        const double sign = ppm > start_ppm ? 1.0 : -1.0;
+        double defect = 0.0;
+        double loop_defect = 0.0;
+        for (const kinetics::TransientLevel& level : transient.history) {
+            const kinetics::LoopLevel& loop = loop_of(level);
+            const kinetics::BoronLevel boron = loop.boron.value_or(kinetics::BoronLevel{});
+            defect = std::max(defect, std::abs(boron.defect));
+            loop_defect =
+                std::max({loop_defect, std::abs(loop.energy_defect), std::abs(loop.mass_defect)});
+            EXPECT_NEAR(boron.charged_ppm, level.time_s > 1.0 ? ppm : start_ppm, 1.0e-9);
+        }
+        const kinetics::BoronLevel end =
+            loop_of(transient.history.back()).boron.value_or(kinetics::BoronLevel{});
+        std::cout << "charged with " << ppm << " ppm: inlets " << end.lowest_inlet_ppm << " to "
+                  << end.highest_inlet_ppm << " ppm, largest defects: boron " << defect << ", loop "
+                  << loop_defect << "\n";
+        EXPECT_LE(defect, 1.0e-10);
+        EXPECT_LE(loop_defect, 1.0e-9);
+        EXPECT_GT(sign * (end.core_ppm - start_ppm), 0.0);
+        EXPECT_GT(end.highest_inlet_ppm - end.lowest_inlet_ppm,
+                  0.3 * std::abs(end.core_inlet_ppm - start_ppm));
+        power.push_back(transient.history.back().power_w);
+    }
+    EXPECT_GT(power[0], 1.02 * power[1]);
+}
+
+TEST_F(CoupledTransient, WithChargedBoronTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core charging");
+    const Problem problem = charged_with(from, 2.0e4, 0.5, 4.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithChargedBoronARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core charging");
+    Problem problem = charged_with(from, 2.0e4, 0.0, 2.0, 0.5);
+    problem.input.control_signals.schedules.heat_load_fraction =
+        KnobTable{.time_s = {0.0, 1.0, 2.0}, .value = {1.0, 0.5, 0.5}};
+    options_of(problem).step_power_change_limit = 1.0e-4;
     expect_no_trace_of_rejected_steps(problem, from);
 }
 

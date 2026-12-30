@@ -80,13 +80,19 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
     const auto by_hand = [time_s](const std::optional<KnobTable>& table) {
         return table.transform([time_s](const KnobTable& own) { return knob_value(own, time_s); });
     };
+    // Up to its first time the charged water has the boron of the loop.
+    const std::optional<KnobTable>& boron = schedules.charged_boron_ppm;
+    const std::optional<double> charged =
+        boron && time_s > boron->time_s.front() ? by_hand(boron) : std::nullopt;
     return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
                       .flow_fraction = by_hand(schedules.flow_fraction),
                       .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
                       .pumps = std::move(pumps),
                       .heaters = by_hand(schedules.pressurizer_heaters),
                       .spray = by_hand(schedules.pressurizer_spray),
-                      .relief_valves = by_hand(schedules.pressurizer_relief_valves)};
+                      .relief_valves = by_hand(schedules.pressurizer_relief_valves),
+                      .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
+                      .charged_boron_ppm = charged};
 }
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change
@@ -606,9 +612,12 @@ public:
         Knobs boron = start_;
         boron.boron_change_ppm = knobs.boron_change_ppm;
         renew(boron, boron_at_, boron_);
+        if (problem_->input.control_signals.schedules.charged_boron_ppm) {
+            boron_ = state_cause(core.node_states(), Cause::boron); // carried by the water
+        }
         if (problem_->input.coupling_options.feedback) {
-            doppler_ = thermal_cause(core.node_states(), true);
-            moderator_ = thermal_cause(core.node_states(), false);
+            doppler_ = state_cause(core.node_states(), Cause::doppler);
+            moderator_ = state_cause(core.node_states(), Cause::moderator);
         }
         if (moving_poisons_) {
             const CrossSectionField field =
@@ -653,15 +662,22 @@ private:
         return assemble_cmfd_system(mesh_->solve(), coupling, nodes, *parallelism_);
     }
 
-    // The operator with T_D alone, or T_m and ρ_m alone, from `now`.
-    [[nodiscard]] CmfdSystem thermal_cause(std::span<const NodeState> now, bool doppler) const {
+    enum class Cause : std::uint8_t { doppler, moderator, boron };
+    // The operator with T_D alone, T_m and ρ_m alone or the boron alone from `now`.
+    [[nodiscard]] CmfdSystem state_cause(std::span<const NodeState> now, Cause cause) const {
         std::vector<NodeState> states(node_states_.begin(), node_states_.end());
         for (std::size_t node = 0; node < states.size(); ++node) {
-            if (doppler) {
+            switch (cause) {
+            case Cause::doppler:
                 states[node].doppler_temperature_k = now[node].doppler_temperature_k;
-            } else {
+                break;
+            case Cause::moderator:
                 states[node].moderator_temperature_k = now[node].moderator_temperature_k;
                 states[node].moderator_density_kg_m3 = now[node].moderator_density_kg_m3;
+                break;
+            case Cause::boron:
+                states[node].boron_ppm = now[node].boron_ppm;
+                break;
             }
         }
         const CrossSectionField field =

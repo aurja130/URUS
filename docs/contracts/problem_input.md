@@ -517,8 +517,12 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of its capacity; the first is 0 |
 | `schedules/pressurizer/relief_valves` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of their capacity, at any pressure; the first is 0 |
+| `schedules/charging/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only for a plant with charging (§9a), as the next one |
+|  | `flow` | float64 `[n]` | `kg s^-1` | finite, ≥ 0: the charging flow; the first is the `flow` of the plant. The seal water stays |
+| `schedules/charging/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below |
+|  | `boron` | float64 `[n]` | `ppm` | finite, ≥ 0: of all water that comes in from outside. Up to the first time it has the boron of the steady state. With this schedule the boron moves with the water (TM §17.7); rejected together with `schedules/boron`, which changes it everywhere at once |
 
-`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
+`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for `schedules/charging/boron`), and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
 first value up to and at that time and the second one after it. Three points at one time are rejected. A knob without a
 schedule is constant. The boron is given as a change, so that it also applies to the boron a critical boron search finds.
@@ -636,6 +640,19 @@ generator it rises linearly from the tube sheet to the top over the first half o
 `/connections/` holds `from` and `to`, each string `[M]`; connection n joins `from[n]` to `to[n]`, and positive flow goes that way. An **end** is written
 `<component>.inlet` or `<component>.outlet`, for a pipe also `<component>.side`; a plenum, a pressure boundary and a pressurizer have no ends and are written with their name alone.
 
+**Charging** (TM §17.7, 4.7). The optional group `/charging/` of the plant document lets water in, and as much out:
+
+| Dataset | Type | Units | Rule |
+|---|---|---|---|
+| `into` | string | — | a pipe with flow at the steady state: the charging flow enters its last cell |
+| `letdown_from` | string | — | such a pipe, which may be the same: the letdown leaves its first cell with the state of the water there |
+| `flow` | float64 | `kg s^-1` | ≥ 0: the charging flow at the steady state |
+| `temperature` | float64 | `K` | liquid water at `system_pressure` (§7) |
+| `seal_flow` | float64 | `kg s^-1` | optional, ≥ 0: into every single pump, one at rest too, constant and on top of `flow` |
+| `seal_temperature` | float64 | `K` | given exactly with `seal_flow`; as `temperature` |
+
+The letdown is the sum of all that comes in. The heat this takes out of the loop counts at the steady state too. Without a schedule for its boron the charged water has that of the loop.
+
 Rules of the network:
 
 - `from` names an outlet, `to` an inlet; a side, a plenum, a pressure boundary or a pressurizer may stand in either.
@@ -727,7 +744,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps` or `pressurizer` without a plant; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
@@ -804,3 +821,4 @@ changes and of the problem input.
 | 2026-12-30 | Format version 3 kept, the Captain's decisions (milestone 4 plan §3 4.4-x1): `pumps_at_rest`; without `schedules/flow` the pumps hold their speeds and the core flow follows (was: the core flow stayed imposed unless a pump had a schedule); a pump's `speed` is a fraction of the running pumps' steady speed. |
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.5 and built there (milestone 4 plan §3 4.5): `sectors` of a plenum, `walls` of a component, the core's `inlet_loss_coefficient` and `inlet_flow_area` (§9a). Changed after the freeze by the Captain: the core takes `walls` too, those that touch the water of the bypass. A plant without them keeps its meaning and its result bit for bit. |
 | 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `system_pressure` up to 20 MPa (was 16.5 MPa), as the water properties now reach it; the component `pressurizer` with its devices and relief tank (§9a); `schedules/pressurizer`, and `schedules/pressure` rejected beside a pressurizer (§9). A plant with a pressure boundary keeps its meaning and its result bit for bit. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |

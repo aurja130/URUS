@@ -200,6 +200,11 @@ struct KnobSchedules {
     std::optional<KnobTable> pressurizer_heaters = std::nullopt;
     std::optional<KnobTable> pressurizer_spray = std::nullopt;
     std::optional<KnobTable> pressurizer_relief_valves = std::nullopt;
+    // With a plant that has charging: the charging flow, whose first value is that of the steady
+    // state, and the boron of all water that comes in, which up to the first time is that of the
+    // steady state. The latter not beside boron_change_ppm.
+    std::optional<KnobTable> charging_flow_kg_per_s = std::nullopt;
+    std::optional<KnobTable> charged_boron_ppm = std::nullopt;
     std::vector<PumpSchedule> pumps; // the others hold their speed; not beside flow_fraction
 };
 

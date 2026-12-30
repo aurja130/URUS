@@ -542,6 +542,33 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
 
 } // namespace
 
+void set_boron(const CoreLayout& layout, const CoreBoronState& boron, std::span<NodeState> states) {
+    for (std::size_t n = 0; n < states.size(); ++n) {
+        const NodePlace& place = layout.nodes[n];
+        if (place.channel == no_index && !layout.bypass) {
+            states[n].boron_ppm = boron.mean_inlet_ppm;
+            continue;
+        }
+        // The bypass is the last stream.
+        const std::size_t stream =
+            place.channel == no_index ? boron.cell_ppm.size() - 1 : place.channel;
+        switch (place.role) {
+        case NodeRole::heated:
+        case NodeRole::radial_heated_layer:
+            states[n].boron_ppm = boron.cell_ppm[stream][place.cell];
+            break;
+        case NodeRole::below_channel:
+        case NodeRole::radial_below:
+            states[n].boron_ppm = boron.inlet_ppm[stream];
+            break;
+        case NodeRole::above_channel:
+        case NodeRole::radial_above:
+            states[n].boron_ppm = boron.cell_ppm[stream].back();
+            break;
+        }
+    }
+}
+
 CoreBoundary imposed_core_boundary(const Problem& problem) {
     const CoreConditions& cc = core_conditions_of(problem);
     const auto inlet = th::water_state_pt(cc.system_pressure_pa, cc.inlet_temperature_k);

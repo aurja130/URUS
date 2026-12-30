@@ -52,6 +52,17 @@ PRESSURIZER: Final = loop.Pressurizer(
     ),
 )
 
+# Charging in proportion to the second plant's water, in the same places as Zion's, but the letdown
+# leaves the suction leg.
+CHARGING: Final = loop.Charging(
+    into="cold_a",
+    letdown_from="suction_a",
+    flow_kg_s=1.2,
+    temperature_k=520.0,
+    seal_flow_kg_s=0.2,
+    seal_temperature_k=330.0,
+)
+
 HEAD_CURVE: Final = loop.HomologousCurve(
     by_speed=((-1.0, 3.2), (0.0, 1.6), (0.5, 1.35), (1.0, 1.0)),
     by_forward_flow=((0.0, -1.0), (0.5, -0.3), (1.0, 1.0)),
@@ -172,11 +183,13 @@ def plant(
     metal: bool = False,
     core_metal: bool = False,
     pressurizer: bool = False,
+    charging: bool = False,
 ) -> loop.Plant:
     """The two loops around a core of `heated_length_m`, at most 4.4 m. With `sectors` each loop has
     its own half of the downcomer and its own part of the plena, opposite to the other's; `metal`
     gives the hot legs, tubes and downcomer walls, `core_metal` the core's bypass, which it must
-    have; `pressurizer` puts one in the place of the pressure boundary."""
+    have; `pressurizer` puts one in the place of the pressure boundary; `charging` lets
+    water in and out."""
 
     def shares(part: str) -> loop.Sectors | None:
         if not sectors:
@@ -222,4 +235,8 @@ def plant(
         else:
             connections += loop.chain("=top", *legs, "=annulus")
     connections.append(("hot_b.side", "pressure"))
-    return loop.Plant(components=components, connections=tuple(connections))
+    return loop.Plant(
+        components=components,
+        connections=tuple(connections),
+        charging=CHARGING if charging else None,
+    )

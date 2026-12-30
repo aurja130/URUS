@@ -34,6 +34,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -665,6 +666,14 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
     write_scalar_double(group, "relative_pump_speed", loop.relative_speed, dimensionless_units);
     write_scalar_double(group, "secondary_temperature", loop.secondary_temperature_k,
                         temperature_units);
+    if (!loop.charged.enters.empty()) {
+        const double flow = loop.charged.enters.front().flow_kg_per_s; // then the seal water
+        const H5::Group charging = group.createGroup("charging");
+        write_scalar_double(charging, "flow", flow, mass_flow_units);
+        write_scalar_double(charging, "seal_flow", loop.charged.letdown_kg_per_s - flow,
+                            mass_flow_units);
+        write_scalar_double(charging, "heat_loss", -loop.charging_w, power_units);
+    }
 
     const std::vector<std::string> pumps = plant::pump_names(network);
     const H5::Group components = group.createGroup("components");
@@ -1018,6 +1027,57 @@ void write_pressurizer_history(const H5::Group& group,
     write_int_array(tank, "broken", broken, dims);
 }
 
+// Output contract §5c: the charging at every level, for a plant that has it, and the boron where it
+// moves with the water.
+void write_charging_history(const H5::Group& group,
+                            std::span<const kinetics::TransientLevel> history) {
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
+    // Of the member `which` of every level's loop, set at all levels or at none.
+    const auto of_loop = [&]<typename Value>(std::optional<Value> kinetics::LoopLevel::* which) {
+        std::vector<Value> values;
+        for (const kinetics::TransientLevel& level : history) {
+            NTS_ASSERT(level.thermal && level.thermal->loop,
+                       "write_charging_history: a level has no loop");
+            if (const std::optional<Value>& own = (*level.thermal->loop).*which; own) {
+                values.push_back(*own);
+            }
+        }
+        return values;
+    };
+    const auto write = [&](const H5::Group& own, const std::string& name, std::string_view units,
+                           const auto& levels, const auto& value) {
+        std::vector<double> values;
+        values.reserve(levels.size());
+        for (const auto& level : levels) {
+            values.push_back(std::invoke(value, level));
+        }
+        write_double_array(own, name, values, dims, units);
+    };
+    if (const auto levels = of_loop(&kinetics::LoopLevel::charging); !levels.empty()) {
+        using Level = kinetics::ChargingLevel;
+        const H5::Group own = group.createGroup("charging");
+        write(own, "flow", mass_flow_units, levels, &Level::flow_kg_per_s);
+        write(own, "seal_flow", mass_flow_units, levels, &Level::seal_flow_kg_per_s);
+        write(own, "heat_loss", power_units, levels, &Level::heat_loss_w);
+    }
+    if (const auto levels = of_loop(&kinetics::LoopLevel::boron); !levels.empty()) {
+        using Level = kinetics::BoronLevel;
+        const H5::Group own = group.createGroup("boron");
+        write(own, "charged", boron_units, levels, &Level::charged_ppm);
+        write(own, "core_inlet", boron_units, levels, &Level::core_inlet_ppm);
+        write(own, "lowest_inlet", boron_units, levels, &Level::lowest_inlet_ppm);
+        write(own, "highest_inlet", boron_units, levels, &Level::highest_inlet_ppm);
+        write(own, "core", boron_units, levels, &Level::core_ppm);
+        write(own, "loop", boron_units, levels, &Level::loop_ppm);
+        write(own, "mass", mass_units, levels, &Level::mass_kg);
+        write(own, "defect", dimensionless_units, levels, &Level::defect);
+        if (levels.front().pressurizer_ppm) {
+            write(own, "pressurizer", boron_units, levels,
+                  [](const Level& level) { return level.pressurizer_ppm.value_or(0.0); });
+        }
+    }
+}
+
 // Output contract §5c: the primary loop at every level, with a plant.
 void write_loop_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history,
                         std::span<const std::string> pump_names) {
@@ -1151,6 +1211,7 @@ void write_transient_history(const H5::Group& group,
         if (history.front().thermal->loop) {
             write_loop_history(group, history, pump_names);
             write_pressurizer_history(group, history);
+            write_charging_history(group, history);
         }
     }
     if (history.front().poisons) {
@@ -1163,8 +1224,9 @@ void write_transient_history(const H5::Group& group,
 
 // Output contract §5c, fields/: node fission power and node-average flux at the field times
 // reached, scattered to the positions of the reactor (excluded positions NaN).
+// `moving_boron`: it moves with the water, so that every node has its own.
 void write_transient_fields(const H5::Group& group, const ReactorDescription& reactor,
-                            std::span<const kinetics::TransientFields> fields) {
+                            std::span<const kinetics::TransientFields> fields, bool moving_boron) {
     std::vector<double> times;
     std::vector<double> power;
     std::vector<double> flux;
@@ -1223,6 +1285,9 @@ void write_transient_fields(const H5::Group& group, const ReactorDescription& re
     write_state("doppler_temperature", &NodeState::doppler_temperature_k, temperature_units);
     write_state("moderator_temperature", &NodeState::moderator_temperature_k, temperature_units);
     write_state("moderator_density", &NodeState::moderator_density_kg_m3, density_units);
+    if (moving_boron) {
+        write_state("boron", &NodeState::boron_ppm, boron_units);
+    }
 }
 
 // Output contract §5c: `/transient/`, the history and, when the input asks for field times, the
@@ -1233,7 +1298,9 @@ void write_transient(const H5::H5File& file, const ReactorDescription& reactor,
     const H5::Group group = file.createGroup("transient");
     write_transient_history(group.createGroup("history"), transient.history, pump_names);
     if (!options.field_time_s.empty()) {
-        write_transient_fields(group.createGroup("fields"), reactor, transient.fields);
+        const std::optional<kinetics::ThermalLevel>& thermal = transient.history.front().thermal;
+        write_transient_fields(group.createGroup("fields"), reactor, transient.fields,
+                               thermal && thermal->loop && thermal->loop->boron);
     }
 }
 

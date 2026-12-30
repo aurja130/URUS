@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -69,8 +70,11 @@ public:
             if (taker == mesh_.core || (taker == mesh_.boundary && !vessel) || flow == 0.0) {
                 continue;
             }
-            if (mesh_.cells[donor].mixing_plane && planes.leaves[j]) {
-                take_mixed(taker, std::abs(flow), *planes.leaves[j]);
+            const std::optional<MixedWater> none;
+            const std::optional<MixedWater>& mixed =
+                mesh_.cells[donor].mixing_plane ? planes.leaves[j] : none;
+            if (mixed) {
+                take_mixed(taker, std::abs(flow), *mixed);
             } else {
                 take_from(taker, std::abs(flow), donor);
             }

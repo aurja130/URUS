@@ -28,6 +28,7 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | Surge line | `LoopLegs` | A pipe with metal on the hot leg of loop 4 | UFSAR; BEMUSE Table A.26; Zion system sourcebook | Its loss; its heights |
 | Pressurizer | `Pressurizer` | Water and steam, each with one temperature, at one pressure; proportional and backup heaters, spray from two cold legs, relief and safety valves, each following the pressure between two set points or worked by hand | UFSAR; volumes, dead band and opening of the safety valves from the Westinghouse manual, §3.2 and §10.2 | Which loops give the spray is a like plant's (SNUPPS); constant heat loss set so that the plant stands still; no heat of the wall |
 | Relief tank | `Pressurizer` | Water and nitrogen at one temperature that condense the steam, until the rupture disks break | UFSAR; nitrogen pressure from the manual | What leaves after the disks break is not followed |
+| Charging, seal water and letdown | `Charging` | Charging flow into the end of the cold leg of loop 3, seal water into every pump, as much out of the start of that leg; flow and boron are knobs | Flows and temperatures from the Westinghouse manual §4.1 | Letdown always equal, so the water level is not controlled; the tanks, heat exchangers and the delay of their pipes left out |
 | Pressure boundary | `SystemPressure` | In the place of the pressurizer, by choice: the pressure imposed at the end of the surge line, constant or by a schedule | UFSAR | For tests and comparisons |
 
 ### 1.2 Modelled phenomena
@@ -47,13 +48,12 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | Core and loop together | `LoopClosure` | Flow, temperatures and pressure drop agree in every step | — |
 | Boiling and condensation in the pressurizer | `Pressurizer` | At once, as soon as a region passes saturation; spray condenses steam until it is saturated itself | No heat passes between water and steam otherwise, nor to the wall: a compression is as stiff as it can be |
 | Boiling in the loop, surge line included | `LoopClosure` | Water and steam in equilibrium at one speed, as in the core channels, where the pressure falls below saturation; the run says where and how much. Steam alone stops it | Real steam collects in the upper head, rises in the surge line, takes head from a pump and outruns the water |
+| Boron moving with the water | `BoronTransport` | With the flow through core, loop and pressurizer, one value per cell; steam carries none out of the pressurizer | The cells blur a sharp front; no boron settles out |
 
 ### 1.3 Components not modelled
 
 | Component | What it would change | When |
 |---|---|---|
-| Charging and letdown | Boron injection; the loop's water content | 4.7, with equal flows |
-| Injection to the pump seals | 0.3 kg/s of cold water per pump | 4.7, as part of the charging flow |
 | Control of the pressurizer's level; cut-off of its heaters at low level | Charging that follows the water level | With automatic control, P10 |
 | Integral and rate parts of the pressure controller; valves that close below the pressure they opened at | How the pressure settles after a disturbance | With automatic control, P10 |
 | Heat of the pressurizer's wall | A slower return of the pressure | When a source gives its thickness |
@@ -67,7 +67,6 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 
 | Phenomenon | What it would change | When |
 |---|---|---|
-| Boron moving with the water | A boron change reaches the core after its travel time, first in one sector | 4.7 |
 | Cross flow between assemblies | Differences between neighbouring channels even out on the way up | Milestone 5, scope 5 |
 | Steam that parts from the water: a bubble in the upper head, layers, pumps that lose head | Loss of coolant; natural circulation with steam | Not planned |
 | Gas that does not condense | Nitrogen from accumulators, hydrogen | Not planned |

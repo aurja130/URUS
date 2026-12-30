@@ -883,6 +883,45 @@ TEST_F(SecondCoreEndToEnd, APressurizerHoldsThePressureOfItsPlant) {
 }
 
 // One pump stands still at the start and is then started: its loop runs backwards, then forwards.
+// Clean water charged into one loop: the core sees it after the way through cold leg, downcomer and
+// lower plenum, on that loop's side first, and its reactivity is counted as the boron's.
+TEST_F(SecondCoreEndToEnd, CleanWaterReachesTheCore) {
+    const std::string options = "--kernel finite_difference --adjoint --plant --plant-sectors "
+                                "--plant-pressurizer --transient-feedback --transient 40 0.5 ";
+    const RunResult result = solve("verification_core", "clean",
+                                   options + "--plant-charging --charged-boron-schedule 0:0 "
+                                             "--charging-schedule 0:1.2,10:12");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "clean.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group steady = file.openGroup("primary_loop/charging");
+    EXPECT_EQ(scalar_double(steady, "flow"), 1.2);
+    EXPECT_NEAR(scalar_double(steady, "seal_flow"), 0.4, 1e-12);
+    EXPECT_GT(scalar_double(steady, "heat_loss"), 0.0);
+    const H5::Group history = file.openGroup("transient/history");
+    EXPECT_EQ(doubles(history, "charging/flow").back(), 12.0);
+    const H5::Group boron = history.openGroup("boron");
+    const std::vector<double> inlet = doubles(boron, "core_inlet");
+    ASSERT_EQ(inlet.size(), 81U);
+    EXPECT_LT(inlet[0] - inlet[2], 0.01); // after 1 s nothing yet
+    EXPECT_GT(inlet[0] - inlet[80], 1.0);
+    EXPECT_LT(doubles(boron, "lowest_inlet").back(), inlet.back());
+    EXPECT_GT(doubles(boron, "highest_inlet").back(), inlet.back());
+    for (const double value : doubles(boron, "defect")) {
+        EXPECT_LE(std::abs(value), 1e-10);
+    }
+    EXPECT_GT(doubles(history, "reactivity/boron").back(), 1.0e-5);
+    EXPECT_LE(std::abs(doubles(history, "reactivity/remainder").back()), 1.0e-5);
+    EXPECT_TRUE(file.openGroup("transient/fields").nameExists("boron"));
+
+    const RunResult none =
+        solve("verification_core", "none", options + "--charged-boron-schedule 0:0");
+    expect_no_output(none, "none.h5", "needs a plant with charging");
+    const RunResult both = solve("verification_core", "both",
+                                 options + "--plant-charging --charged-boron-schedule 0:0 "
+                                           "--boron-schedule 0:0,1:5");
+    expect_no_output(both, "both.h5", "rejected with schedules/boron");
+}
+
 // The pressure is let down until the loop boils: counted, named and said, with every balance held.
 TEST_F(SecondCoreEndToEnd, ALoopThatBoilsSaysSo) {
     const std::string options = "--kernel finite_difference --plant --plant-sectors --plant-metal "

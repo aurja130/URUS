@@ -51,10 +51,12 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 8> schedules_members{
-    "pumps", "rod_banks", "boron", "power", "heat_load", "flow", "pressure", "pressurizer"};
-constexpr std::array<std::string_view, 5> plant_schedules{"heat_load", "flow", "pressure", "pumps",
-                                                          "pressurizer"};
+constexpr std::array<std::string_view, 9> schedules_members{"pumps",    "rod_banks",   "boron",
+                                                            "power",    "heat_load",   "flow",
+                                                            "pressure", "pressurizer", "charging"};
+constexpr std::array<std::string_view, 6> plant_schedules{"heat_load", "flow",        "pressure",
+                                                          "pumps",     "pressurizer", "charging"};
+constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
 constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
                                                                 "relief_valves"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
@@ -182,12 +184,14 @@ bool check_triples(Reporter& reporter, const std::string& location, std::span<co
 // The schedule times (§9): each finite, the first 0, non-decreasing, and no value three times in a
 // row. The ordered checks run only once every value is finite.
 bool check_schedule_times(Reporter& reporter, const std::string& location,
-                          std::span<const double> times) {
+                          std::span<const double> times, bool may_start_later = false) {
     if (!check_elements(reporter, location, times, finite_rule)) {
         return false;
     }
-    if (times.front() != 0.0) {
-        reporter.add(location, "index 0", std::format("first time {} is not 0", times.front()));
+    if (may_start_later ? times.front() < 0.0 : times.front() != 0.0) {
+        reporter.add(location, "index 0",
+                     std::format("first time {} is {}", times.front(),
+                                 may_start_later ? "negative" : "not 0"));
         return false;
     }
     if (!check_order(reporter, location, times, false)) {
@@ -591,11 +595,12 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
 }
 
 // The schedule `name` of `schedules` (§9) as time and a series `values_name`, whose values keep to
-// `rule` and start at `first`, or anywhere without it.
+// `rule` and start at `first`, or anywhere without it; the times start at 0 or, with
+// `may_start_later`, after it.
 void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
                         const std::string& name, const std::string& values_name,
                         std::string_view units, const FloatRule& rule, std::optional<double> first,
-                        std::optional<KnobTable>& knob) {
+                        std::optional<KnobTable>& knob, bool may_start_later = false) {
     if (!schedules.nameExists(name)) {
         return;
     }
@@ -617,7 +622,8 @@ void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const st
         return;
     }
     const std::string location = child_location(knob_path, values_name);
-    bool ok = check_schedule_times(reporter, child_location(knob_path, "time"), *times);
+    bool ok =
+        check_schedule_times(reporter, child_location(knob_path, "time"), *times, may_start_later);
     ok = check_elements(reporter, location, *values, rule) && ok;
     if (ok && first && values->front() != *first) {
         reporter.add(location,
@@ -1070,6 +1076,40 @@ void read_pressurizer_schedules(Reporter& reporter, const Document& control, boo
          std::nullopt, schedules.pressurizer_heaters);
     read("spray", vessel->spray.capacity, 0.0, schedules.pressurizer_spray);
     read("relief_valves", vessel->relief_valves.capacity, 0.0, schedules.pressurizer_relief_valves);
+}
+
+void read_charging_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                             const std::optional<plant::LoopNetwork>& network,
+                             KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group || !group->nameExists("charging")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "charging");
+    if (!network->charging) {
+        reporter.add(own_path, "needs a plant with charging");
+        return;
+    }
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "charging");
+    if (!own) {
+        return;
+    }
+    check_members(reporter, *own, own_path, charging_schedules);
+    read_knob_schedule(reporter, *own, own_path, "flow", "flow", unit_kg_per_s, non_negative_rule,
+                       network->charging->flow_kg_per_s, schedules.charging_flow_kg_per_s);
+    read_knob_schedule(reporter, *own, own_path, "boron", "boron", unit_ppm, non_negative_rule,
+                       std::nullopt, schedules.charged_boron_ppm, /*may_start_later=*/true);
+    if (own->nameExists("boron") && group->nameExists("boron")) {
+        reporter.add(child_location(own_path, "boron"),
+                     "rejected with schedules/boron: the boron moves with the water or changes "
+                     "everywhere at once, not both");
+    }
 }
 
 void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,

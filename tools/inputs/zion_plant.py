@@ -110,6 +110,11 @@ DATA: Final[Mapping[str, Printed]] = {
     "pump_inertia": Printed(82000.0, "lb ft^2", "UFSAR Table 5.4-1"),
     "pump_volume": Printed(56.0, "ft^3", "UFSAR Table 5.4-1"),
     "motor_power": Printed(6000.0, "hp", "UFSAR Table 5.4-1"),
+    # Charging, seal water and letdown (plan §3 4.7).
+    "charging_flow": Printed(55.0, "gal/min", "Westinghouse manual §4.1, into one cold leg"),
+    "charging_temperature": Printed(500.0, "degF", "Westinghouse manual §4.1"),
+    "seal_flow": Printed(5.0, "gal/min", "Westinghouse manual §4.1, into each pump"),
+    "seal_temperature": Printed(130.0, "degF", "Westinghouse manual §4.1"),
     # Vessel.
     "vessel_diameter": Printed(173.0, "in", "UFSAR Table 5.3-1, ID at shell"),
     "lower_plenum_volume": Printed(1050.0, "ft^3", "UFSAR Table 5.3-1"),
@@ -338,6 +343,9 @@ RELIEF_TANK_WATER_SHARE: Final = 0.75
 # [OURS] The spray lines leave the cold legs of loops 1 and 2, as at the SNUPPS plant, whose surge
 # line is on loop 4 too (OSTI 6980402).
 SPRAY_LOOPS: Final = (1, 2)
+CHARGING_LOOP: Final = 3
+CHARGED_DENSITY_KG_M3: Final = 1000.0  # of the cold water the manual's gallons measure [OURS]
+BORIC_ACID_TANK_PPM: Final = 7000.0  # 4 % boric acid by weight, Westinghouse manual §4.1
 # [OURS] The upper head's two paths are openings with the loss of a sharp entrance and an exit; the
 # inlet's area follows from its flow. Their lengths are only an inertia.
 OPENING_LOSS: Final = 1.5
@@ -977,6 +985,18 @@ def _pressurizer(spray_from: tuple[str, ...]) -> loop.Pressurizer:
     )
 
 
+def _charging(leg: str) -> loop.Charging:
+    """The flows of the manual, whose gallons are of cold water; the letdown takes the same."""
+    return loop.Charging(
+        into=leg,
+        letdown_from=leg,
+        flow_kg_s=_si("charging_flow") * CHARGED_DENSITY_KG_M3,
+        temperature_k=_si("charging_temperature"),
+        seal_flow_kg_s=_si("seal_flow") * CHARGED_DENSITY_KG_M3,
+        seal_temperature_k=_si("seal_temperature"),
+    )
+
+
 def _sectors(directions: tuple[float, ...], name: str, mixing_width: float) -> loop.Sectors:
     """The loop-own parts of a plenum: `name_n` at the direction of loop n."""
     return loop.Sectors(
@@ -994,12 +1014,14 @@ def plant(
     metal: bool = True,
     sectors: bool = True,
     pressurizer: bool = True,
+    charging: bool = True,
 ) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
     four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
     are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
     plant is merged. Without the `pressurizer` the pressure is imposed at the end of the surge
-    line."""
+    line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and as much
+    leaves the start of that leg."""
     split = sectors and not merged
     spray_from = ("cold_leg",) if merged else tuple(f"cold_leg_{number}" for number in SPRAY_LOOPS)
     end = "pressurizer" if pressurizer else "pressure_boundary"
@@ -1030,4 +1052,9 @@ def plant(
     components[surge_leg] = replace(leg, side_position=SURGE_POSITION)
     connections.append((f"{surge_leg}.side", "surge_line.inlet"))
     connections += loop.chain("surge_line", f"={end}")
-    return loop.Plant(components=components, connections=tuple(connections))
+    charged_leg = "cold_leg" if merged else f"cold_leg_{CHARGING_LOOP}"
+    return loop.Plant(
+        components=components,
+        connections=tuple(connections),
+        charging=_charging(charged_leg) if charging else None,
+    )
