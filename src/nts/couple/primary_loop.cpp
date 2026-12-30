@@ -174,8 +174,8 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
 void LoopInTime::set_steam_level(const plant::LoopSteam& steam) {
     level_.steam_cells = static_cast<std::int64_t>(steam.cells);
     level_.steam_quality = steam.quality;
-    level_.steam_component =
-        steam.component ? network_->components[*steam.component].name : std::string();
+    level_.steam_component = steam.component.transform(
+        [&](std::size_t component) { return network_->components[component].name; });
 }
 
 void LoopInTime::set_channel_inlets() {

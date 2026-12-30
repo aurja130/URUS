@@ -1082,7 +1082,11 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     }
     write("loop_steam_quality", &Level::steam_quality, dimensionless_units);
     write_int_array(group, "loop_steam_cells", of_all(&Level::steam_cells), dims);
-    write_string_array(group, "loop_steam_component", of_all(&Level::steam_component));
+    std::vector<std::string> steam_component;
+    for (const std::optional<std::string>& name : of_all(&Level::steam_component)) {
+        steam_component.push_back(name.value_or(""));
+    }
+    write_string_array(group, "loop_steam_component", steam_component);
     write_int_array(group, "loop_iterations", of_all(&Level::iterations), dims);
     write_int_array(group, "loop_core_solves", of_all(&Level::core_solves), dims);
 }
@@ -1529,7 +1533,7 @@ std::optional<std::string> loop_steam_note(const LoopOutput& loop,
         for (const kinetics::TransientLevel& level : transient->history) {
             NTS_ASSERT(level.thermal && level.thermal->loop, "a level with a plant has a loop");
             see(level.time_s, level.thermal->loop->steam_quality,
-                level.thermal->loop->steam_component);
+                level.thermal->loop->steam_component.value_or(""));
         }
     } else if (const plant::LoopSteam& steam = loop.loop.steam; steam.component) {
         see(0.0, steam.quality, loop.network.components[*steam.component].name);

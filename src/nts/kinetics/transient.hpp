@@ -93,10 +93,10 @@ struct LoopLevel {
     std::optional<double> metal_energy_j = std::nullopt;
     std::optional<PressurizerLevel> pressurizer = std::nullopt; // for a plant that has one
     // Steam outside the core and the branch to a pressurizer: cells, and the largest part of the
-    // mass with its component, empty without steam.
+    // mass with its component, unset without steam.
     std::int64_t steam_cells = 0;
     double steam_quality = 0.0;
-    std::string steam_component = {};
+    std::optional<std::string> steam_component = std::nullopt;
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

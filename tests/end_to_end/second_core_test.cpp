@@ -913,7 +913,6 @@ TEST_F(SecondCoreEndToEnd, ALoopThatBoilsSaysSo) {
             EXPECT_LE(std::abs(value), 1e-9) << defect;
         }
     }
-    std::cout << note << "\n";
 }
 
 TEST_F(SecondCoreEndToEnd, APumpAtRestIsStarted) {
