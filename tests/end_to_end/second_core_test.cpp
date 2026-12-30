@@ -809,7 +809,7 @@ TEST_F(SecondCoreEndToEnd, SectorsAndMetalAreInTheOutput) {
         solve("verification_core", "sectors",
               "--kernel finite_difference --plant --plant-sectors --plant-metal "
               "--pump-at-rest pump_a --transient-feedback --transient 5 0.5 "
-              "--heat-load 0:1,5:0.9");
+              "--heat-load-schedule 0:1,5:0.9");
     ASSERT_EQ(result.status, status_ok) << result.err;
     const H5::H5File file((root_ / "sectors.h5").string(), H5F_ACC_RDONLY);
     const H5::Group thermal = file.openGroup("thermal_hydraulics");
@@ -913,8 +913,8 @@ pi.write_problem_input(
 )PY";
     }
     const std::vector<std::pair<std::string, std::string>> plants{
-        {"four", "plant: 40 components and 47 connections; the loop is not solved"},
-        {"merged", "plant: 16 components and 17 connections; the loop is not solved"}};
+        {"four", "plant: 39 components and 46 connections; the loop is not solved"},
+        {"merged", "plant: 15 components and 16 connections; the loop is not solved"}};
     for (const auto& [name, message] : plants) {
         const std::string python =
             std::format("PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
