@@ -2762,14 +2762,47 @@ $$
 
 $Q_j$ is the heat added to the volume: negative in the steam generator tubes (§17.5), the
 pump heat in the pump volume, zero elsewhere. The pump heat is the shaft power (§17.4); its
-dissipation along the loop is what (15.5) and (17.2) leave out. Heat capacity of the metal structures and heat losses are neglected. $S_{B,j}$
+dissipation along the loop is what (15.5) and (17.2) leave out. Heat losses are neglected. A component may carry metal (4.5, frozen 2026-12-30; was neglected), whose heat (17.2b) adds to $Q_j$. $S_{B,j}$
 is the boron source of §17.7. The surge term acts only in the volume `s` where the pressure
 boundary is attached.
 
 The core stands for the channels and the bypass. The upper plenum
 receives the sum of the channel outflows with their enthalpies and boron concentrations and
-the bypass flow; the lower plenum state is the inlet state of every channel. A non-uniform
-inlet temperature or boron distribution is outside the model.
+the bypass flow; the lower plenum state is the inlet state of every channel, unless the plena have sectors (§17.2a).
+
+*Metal* [OURS, 4.5]. A wall is a slab of area $A$ and thickness $s$ in $m$ equal layers, touched by the water of its component on one side and insulated on the other. With $T_1$ the layer at the water, layer thickness $d=s/m$, conductivity $\lambda$ and volumetric heat capacity $c$ at the layer temperatures of the start of the step:
+
+$$
+Ad\,c_i\frac{T_i^n-T_i^{n-1}}{\Delta t}=G_{i-1/2}\left(T_{i-1}^n-T_i^n\right)-G_{i+1/2}\left(T_i^n-T_{i+1}^n\right),\qquad
+G_{1/2}=\frac{A}{1/\alpha+d/2\lambda_1},\quad G_{i+1/2}=\frac{2A/d}{1/\lambda_i+1/\lambda_{i+1}},\quad G_{m+1/2}=0,\quad T_0=T_\text{water}.
+\tag{17.2b}
+$$
+
+The layers are eliminated from the inside outwards, so that the heat to the water, $-G_{1/2}(T_0^n-T_1^n)$, is linear in the water's temperature and adds no unknown to Newton's system. The heat stored is counted with the same $c_i$, so the balance of a step closes to round-off. In a pipe or in tubes the area is divided equally among the cells. At steady state every layer has the temperature of its water.
+
+### 17.2a Mixing in the vessel [OURS, 4.5, frozen 2026-12-30]
+
+Tests on a 1:5 model of a four-loop vessel (ROCOM, FLOMIX-R D10 §B.1.3) show that each loop's water reaches the core in a sector as wide as its share of the flow; when two loops change, only their common border moves. DYN3D/ATHLET shares the loops' water in this way (V1000CT-2 Vol. 4, Appendix G).
+
+A plenum with sectors has for every loop $l$ named there a part of the same fixed volume, with its own enthalpy and boron; the pressure is common. Between the parts and the core lies the **mixing plane**, which holds no water. Streams $i$ enter it and streams $j$ leave it: below the core the loops enter and the channels and the bypass leave; above, the other way round; a loop that runs backwards changes sides, and any other connection of the plenum takes part on the side its flow puts it. The flow $T_{ij}\ge0$ from $i$ to $j$ is
+
+$$
+T_{ij}=u_iv_j\exp\!\left(\frac{\mathbf e_i\cdot\mathbf e_j}{\delta}\right),\qquad \sum_jT_{ij}=W_i,\qquad \sum_iT_{ij}=W_j ,
+\tag{17.3a}
+$$
+
+with $\mathbf e$ the unit vector of a loop's direction in the plane of the core, the position of a channel over the core radius $R=\sqrt{N_\text{ch}p^2/\pi}$, and 0 for the bypass and any connection without a direction. $\delta$ is the **mixing width**. The factors $u,v>0$ are fixed by the two sums but for one common factor, and exist whenever the inflows equal the outflows. Each leaving stream has
+
+$$
+h_j=\frac{1}{W_j}\sum_iT_{ij}h_i ,\qquad C_j\ \text{likewise.}
+\tag{17.3b}
+$$
+
+So flow, enthalpy and boron balance exactly at every width. For $\delta\to\infty$ every stream leaves with the mean: one mixed plenum. For $\delta\to0$ the assemblies divide into sectors with straight borders, that between loops $k$ and $l$ perpendicular to $\mathbf e_k-\mathbf e_l$ and shifted until the flows are met. A loop whose flow goes to zero has a sector that closes without a jump. Among all ways of meeting the two sums (17.3a) is the one that carries water the shortest way, blurred by $\delta$ (entropic optimal transport); it is solved for the factors of the few loops by Newton's method on their logarithms.
+
+*In the network's equations* the shares are those of the last iterate's flows and of the channel flows of the last core solve; the matrix leaves their change out. The energy balance of the mixing plane with the present flows is part of the residual, so a converged step has consistent shares. The core answers with the outlet enthalpy and flow of every channel; its derivatives by the inlet enthalpy are taken with one common change of all inlets, channel by channel, so that sectors cost no more core solves for them than one mixed plenum.
+
+*Limits.* The width is fitted to one test with four equal loops. With fewer loops the tests mix more, and with two opposite loops the pattern is turned by an angle that does not follow from the nozzles (milestone 4 plan §3 4.5). Sinking cold water at low flow and swirl are not modelled.
 
 ### 17.3 Pressure and the surge flow
 

@@ -144,7 +144,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 4 | Decide | Plan Proposal 7: pump friction | Start of 4.4 | Done 2026-12-29: none |
 | 4 | Obtain | Densities and heat capacities of the metals, with sources | Start of 4.5 | Done 2026-12-29: BEMUSE Tables A.7 to A.10, approved |
 | 4 | Decide | Plan Proposal 6: pressurizer model | Start of 4.6 | Done 2026-12-29: two regions |
-| 4 | Decide | How the loops' water is shared among the assemblies of a vessel quarter (plan §3 4.5: A, B or C) | Start of 4.5 | Open |
+| 4 | Decide | How the loops' water is shared among the assemblies (plan §3 4.5: A, B or C) | Start of 4.5 | Done 2026-12-30: B, sectors that follow the loop flows |
+| 4 | Approve data | Mixing width 0.2 below and above the core for Zion, results with unequal loops also at 0.5; directions of the loops in BEAVRS's core map (plan §3 4.5) | Before results of 4.5 are shown | Open |
 | 4 | Approve data | Charging and letdown: flows and places (plan §8.3) | Start of 4.7 | Done 2026-12-29 |
 | 4 | Obtain | Division of the pressurizer heaters, steady spray, surge line length | Start of 4.6 | Done 2026-12-29, sources and approval in plan §8.3 |
 | 4 | Obtain | The Zion safety report and NUREG/CR-2401 as PDF, to check the values read from extracted text | Close of 4.1 | Done 2026-12-29: downloaded by the Captain; every table used compared with its page, all values equal (milestone 4 plan §1.3) |
