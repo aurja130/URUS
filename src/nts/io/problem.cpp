@@ -2653,7 +2653,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                        heated_length_m(input.reactor, input.thermal_hydraulics));
         reporter.append(plant_reporter.take());
         Reporter pump_reporter(control_file.string());
-        read_pump_schedules(pump_reporter, control_signals, input.loop_network,
+        read_pump_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
                             input.control_signals.schedules.pumps);
         reporter.append(pump_reporter.take());
 

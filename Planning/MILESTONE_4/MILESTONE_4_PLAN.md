@@ -266,11 +266,12 @@ Corrected: only the reach of 10 K decides, and the first power is above 0. Test 
 - The history holds speed and flow of every pump in the place of 4.3's one speed.
 
 *As built, 2026-12-30.*
-- *Pump at rest* (reference): Zion at full core flow with one of four pumps standing, 1,239 kg/s backwards through it, the other three at 1.308 of the rated speed. *Natural circulation* (reference): 711, 821 and 986 kg/s at 2, 3 and 5 % of full power, within 2 % of the cube root. §6's hand estimate of 960 kg/s at 3 % was too high.
+- *Pump at rest* (reference): Zion at full core flow with one of four pumps standing, 1,239 kg/s backwards through it, the other three at 1.308 of the rated speed. *Natural circulation* (reference): 711, 821 and 986 kg/s at 2, 3 and 5 % of full power, within 2.2 % of the cube root, with *locked* rotors. The scenario's estimate of 960 kg/s at 3 % (§5) has rotors that the water turns, which resist about a quarter as much; the reviewer's estimate for that is 970 kg/s.
   These three cases have no upper head: without pumps its water stands still, at a temperature that no balance settles.
 - *BEAVRS on four loops*, steps of 0.25 s, then 2 s; trips at 1 s, shutdown by rods from 2 s. One pump tripped: half its speed 12 s later, its loop turns round some 40 s after the trip, the core keeps 71 % of its flow after a minute. All four: half the flow after 13 s, 6.0 % after 10 minutes at 2.2 % decay heat.
   A demonstration with a boundary of ours (a heat load falling to 4 %), no comparison with data.
 - Largest defects of the loop in these runs: energy 6e-10, mass 6e-11 per step. The core's energy defect reached 2.4e-9 at the default tolerance of the fuel rods.
+- *Review* (two reviewers on `1bcc901`): no blocker. Remarks taken up: a trip between two steps tested, no second diagnostic of a group already diagnosed, the steady part of TM §17.8, and a wrong comparison in this paragraph (locked against free rotors).
 - Without a pump knob nothing changed: 4.3's runs keep their results.
 
 ### 4.5 Vessel mixing and metal

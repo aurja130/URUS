@@ -673,7 +673,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure` or `pumps` without a plant; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure` or `pumps` without a plant; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, all of it skipped when the plant is unusable; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What

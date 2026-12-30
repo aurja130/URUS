@@ -908,6 +908,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "the schedules of the bank, the boron, the power, the heat load, the flow, the "
             "pressure and the pumps, and --transient-feedback require --transient"
         )
+    if {name for name, _ in args.pump_speed} & {name for name, _ in args.pump_trip}:
+        parser.error("a pump takes --pump-speed or --pump-trip, not both")
     transient = None
     if args.transient is not None:
         transient = TransientCase(

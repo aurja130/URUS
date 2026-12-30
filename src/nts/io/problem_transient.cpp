@@ -925,15 +925,16 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
     return schedules;
 }
 
-void read_pump_schedules(Reporter& reporter, const Document& control,
+void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
                          std::vector<PumpSchedule>& pumps) {
-    if (!network || !control.root || !control.root->nameExists("schedules")) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
         return;
     }
     const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
     const std::optional<H5::Group> schedules =
-        open_group(reporter, *control.root, control.root_path, "schedules");
+        open_group(silent, *control.root, control.root_path, "schedules");
     if (!schedules || !schedules->nameExists("pumps")) {
         return;
     }

@@ -418,8 +418,9 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
                              std::span<const std::optional<double>> rod_positions);
 
 // Check 18 (§9), in problem_transient.cpp: the schedules and trips of the pumps of `network`, added
-// to `pumps`. Without a usable network nothing is read.
-void read_pump_schedules(Reporter& reporter, const Document& control,
+// to `pumps`. Without a
+// usable network or without a transient nothing is read.
+void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
                          std::vector<PumpSchedule>& pumps);
 

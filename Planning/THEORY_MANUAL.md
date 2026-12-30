@@ -2921,7 +2921,7 @@ $$
 $$
 
 and (17.5) with $dW/dt=0$ along every junction. The core's cell has $W$ in $=W$ out and $h=h_\text{core,out}$. Unknown are $h$ and $p$ of every cell, $W$ of every junction, the secondary temperature
-$T_\text{sec}$, common to all steam generators, and the relative speed $a=N/N_R$, common to all pumps. The two conditions that close the system are the ones the operating state imposes: the enthalpy
+$T_\text{sec}$, common to all steam generators, and the relative speed $a=N/N_R$, common to all running pumps. A pump may stand still instead (4.4); when all do, the flow through the core is a result, driven by the weights alone, and no longer imposed. The two conditions that close the system are the ones the operating state imposes: the enthalpy
 that enters the core and the core flow. The heat load is a result, (17.7) summed, and so equals (17.8).
 
 The core gives its answers from the converged coupled solve: $h_\text{core,out}=h_\text{in}+Q_\text{coolant}/W_\text{core}$ and $\Delta p_\text{core}$. Since the inlet is imposed the loop does not

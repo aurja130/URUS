@@ -184,7 +184,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | mixing fraction | The part of the temperature or boron difference between the vessel quarters that a plenum evens out: 0 none, 1 perfect mixing. For Zion 0.1 below and 0.44 above the core, from tests at another plant type; every result with unequal loops is also run at 1. | Milestone 4 plan, Proposal 4, §8.3, approved 2026-12-29 |
 | heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. | Milestone 4 plan, Proposal 5, approved 2026-12-29; replaces the neglect of TM §17.2 |
 | reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. Supported in the loops, not in the core channels. | The Captain, 2026-12-29; milestone 4 plan, Proposal 3 |
-| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped. | TM §17.4, §17.9 |
+| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped; their rotors stand locked or, without a motor, are turned by the water, which leaves more flow. | TM §17.4, §17.9 |
 | coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
 | pump trip | The motor of a pump switched off: from then on its rotor follows its own balance. | TM §17.4, 2026-12-30 |
 | ratchet | The device on a reactor coolant pump that lets its rotor stand still but not turn backwards. | TM §17.4; milestone 4 plan, Proposal 3 |
