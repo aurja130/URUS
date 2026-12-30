@@ -205,6 +205,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped; their rotors stand locked or, without a motor, are turned by the water, which leaves more flow. | TM §17.4, §17.9 |
 | coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
 | startup test | A measurement made at a new plant before or during its first rise in power, such as a coastdown or natural circulation. Those of Salem 2, McGuire, Catawba and Zion are set beside the loop. | Milestone 4 plan §5.2, 2026-12-30 |
+| progress file | A text file that a transient writes while it runs, one line per accepted step, for plots in real time. A view, not a result. | Output contract §2a, 2026-12-31 |
+| live view | The page that draws transients in a browser from their progress files while they run. | The Captain, 2026-12-31 |
 | scenario | A run of the plant in which a person works one knob or several, judged by a hand estimate and not by a measurement. | Milestone 4 plan §5.1, 2026-12-30 |
 | hand estimate | What a short calculation from masses, flows and coefficients expects of a run, written down before it; the run agrees within 30 % unless said otherwise. | Milestone 4 plan §5.1, 2026-12-30 |
 | pump trip | The motor of a pump switched off: from then on its rotor follows its own balance. | TM §17.4, 2026-12-30 |

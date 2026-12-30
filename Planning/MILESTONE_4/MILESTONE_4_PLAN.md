@@ -430,7 +430,7 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 **Acceptance.** §5.1, §5.2 and §6.
 
 *Contract, frozen 2026-12-30, before any run of 4.8:*
-- No engine code changes. The scenarios are `tools/comparisons/plant_scenarios.py`, the startup tests `tools/comparisons/plant_tests.py`, both in the repository with tests, so that every number can be repeated.
+- No engine code changes but one, asked for by the Captain on 2026-12-31 to follow the runs in real time: `urus --progress <file>` writes a line per accepted step (output contract §2a), and `tools/comparisons/live_view.py` draws it in a browser. No result changes by it. (Was: none.) The scenarios are `tools/comparisons/plant_scenarios.py`, the startup tests `tools/comparisons/plant_tests.py`, both in the repository with tests, so that every number can be repeated.
 - The estimates are those of §5.1, made precise there. The states they rest on (rod worth, coefficients, critical boron against power and along the rise) are solved first, without a plant, by the command `basis`.
 - *Startup tests* (§5.2), added on the Captain's question whether nothing measured exists for such simple exercises. It does: Salem 2, McGuire and Catawba, four-loop plants of the same maker, and three points of Zion's own test. The limits were proposed to her before any run and before the curves were read; she supplied the documents.
 - Runs with unequal loops also at mixing width 0.5: one pump tripped, clean water. The rise to full power has unequal loops only in its first eleven minutes and is run at 0.2 alone.
@@ -697,3 +697,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.6-x1 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.7 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.8 started; its contract frozen (§3 4.8) with the estimates of §5.1 made precise. On the Captain's question whether published data exist for simple exercises: §5.2 added, coastdowns and natural circulation measured at like plants. |
+| 2026-12-31 | 4.8: the Captain asks for plots in real time; the progress file and the live view added (§3 4.8). |
