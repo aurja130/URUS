@@ -593,6 +593,37 @@ TEST_F(PlantTest, APumpHasAScheduleOrATrip) {
     expect_one(rejected(), "/control_signals/schedules/pumps/no pump", "is not a pump");
 }
 
+TEST_F(PlantTest, APumpMayStandStillAtTheStart) {
+    std::vector<std::string> names;
+    for (const auto& [component, group] : document("plant").groups["components"].groups) {
+        if (group.datasets.contains("rated_head")) {
+            names.push_back(component);
+        }
+    }
+    const std::string at = "/control_signals/pumps_at_rest";
+    FixtureDataset& at_rest = control_signals().datasets["pumps_at_rest"];
+    // The schedule, wrong or not beside this list, is not judged by a list that is wrong itself.
+    add_transient(settings());
+    FixtureGroup& pump =
+        control_signals().groups["schedules"].groups["pumps"].groups[names.front()];
+    pump.datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+    pump.datasets["speed"] = float64_array({0.0, 1.0}, {2}, "1");
+    at_rest = string_array({"no pump"});
+    expect_one(rejected(), at, "no pump is not a pump of the plant");
+    at_rest = string_array({"no pump", "no pump"});
+    const nts::Diagnostics twice = rejected();
+    EXPECT_EQ(twice.size(), 2U);
+    EXPECT_TRUE(has_diagnostic(twice, at, "no pump is named twice"));
+    at_rest = string_array(names);
+    expect_one(rejected(), at, "names every pump");
+    at_rest = float64_scalar(1.0, "1");
+    expect_one(rejected(), at, "not a string dataset");
+    control_signals().groups.clear();
+    at_rest = string_array({"no pump"});
+    problem().groups.erase("plant");
+    expect_one(rejected(), at, "needs a plant");
+}
+
 // An unusable description of the core is reported alone: its outlet is then not compared.
 TEST_F(PlantTest, AnUnusableCoreDescriptionAddsNoFaultOfThePlant) {
     reactor().groups["thermal_hydraulics"].datasets["bypass_fraction"] = float64_scalar(1.5, "1");

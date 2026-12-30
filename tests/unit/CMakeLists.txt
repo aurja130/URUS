@@ -71,4 +71,5 @@ target_include_directories(nts_unit_tests PRIVATE
 
 # The thread-count sweeps; every other unit test runs serially.
 nts_discover_tests(nts_unit_tests
-    THREADS ${NTS_THREAD_SWEEP_THREADS} "ParallelTest.*:*ThreadCount*")
+    THREADS ${NTS_THREAD_SWEEP_THREADS} "ParallelTest.*:*ThreadCount*"
+            ${NTS_TEST_THREADS} "CoupledSteadyStateTest.*:FieldExchangeTest.ZeroPower*")

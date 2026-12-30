@@ -2849,6 +2849,8 @@ supported and O3 chooses the default:
   the flow follows from (17.5)–(17.6). The initial speed is the one that gives the requested
   initial flow.
 
+Without a flow schedule the pumps hold their speed, but for those with a schedule or a trip (the Captain, 2026-12-30; was: the core flow stayed imposed unless a pump had one). A pump may stand still from the start; the running ones then give the initial flow, and a speed schedule counts from their speed.
+
 ### 17.5 Steam generator primary side
 
 `VISION.md` §2.2 asks for an imposed heat removal: the knob is the total heat load
@@ -2953,7 +2955,7 @@ h_\text{out}=\frac{\sum_iW_{\text{out},i}h_{\text{out},i}}{\sum_iW_{\text{out},i
 \tag{17.11}
 $$
 
-Two conditions close the system: the heat load $\sum Q=-Q_\text{SG}(t_n)$, for $T_\text{sec}$, and one per pump for its speed. With imposed flow all pumps have the same relative speed, the one at which $W_\text{in}=W_\text{core}(t_n)$; else each speed is imposed or follows (17.6a), and the flow through the core from (17.5). Without a heat load no tube gives heat and $T_\text{sec}$ has no meaning; it is set to 623.15 K, above all water in the tubes. With imposed flow the pumps turn as fast as it asks for [OURS], without inertia.
+Two conditions close the system: the heat load $\sum Q=-Q_\text{SG}(t_n)$, for $T_\text{sec}$, and one per pump for its speed. With imposed flow all running pumps have the same relative speed, the one at which $W_\text{in}=W_\text{core}(t_n)$, and a pump at rest stays at 0; else each speed is imposed or follows (17.6a), and the flow through the core from (17.5). Without a heat load no tube gives heat and $T_\text{sec}$ has no meaning; it is set to 623.15 K, above all water in the tubes. With imposed flow the pumps turn as fast as it asks for [OURS], without inertia.
 
 *Solution.* Newton's method as at steady state. The residuals hold the core's true answers, one solve of all channels per iterate; the matrix holds their derivatives, by differences from two more solves, kept from step to step and renewed
 when an iteration lowers the residual by less than a factor of 10. The loop is so closed in every pass, at every step length. The iterates depend on what was kept from the last accepted step and on the step alone, so that a step taken again gives the same numbers.

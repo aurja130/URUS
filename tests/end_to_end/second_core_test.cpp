@@ -765,7 +765,10 @@ TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheHeatLoadOfItsPlant) {
     EXPECT_EQ(load.front(), scalar_double(file.openGroup("primary_loop"), "heat_load"));
     EXPECT_NEAR(load.back() / load.front(), 0.9, 1e-9);
     EXPECT_NEAR(of("system_pressure").back() - of("system_pressure").front(), -1.0e4, 1e-6);
-    EXPECT_EQ(of("core_flow").front(), of("core_flow").back());
+    // The pump holds its speed, so the flow follows the density of the water.
+    const std::vector<double> speed = doubles(history.openGroup("pumps/pump_a"), "relative_speed");
+    EXPECT_NEAR(speed.back(), speed.front(), 1e-12);
+    EXPECT_LT(of("core_flow").back(), of("core_flow").front());
     EXPECT_GT(of("secondary_temperature").back(), of("secondary_temperature").front());
     EXPECT_GT(of("core_inlet_enthalpy").back(), of("core_inlet_enthalpy").front());
     EXPECT_LT(of("power").back(), of("power").front());
@@ -796,6 +799,38 @@ TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     EXPECT_LT(tripped[3], tripped[2]);
     EXPECT_NEAR(slowed.back(), 0.9 * slowed.front(), 1e-12);
     EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
+}
+
+// One pump stands still at the start and is then started: its loop runs backwards, then forwards.
+TEST_F(SecondCoreEndToEnd, APumpAtRestIsStarted) {
+    const std::string options = "--kernel finite_difference --plant --pump-at-rest pump_a "
+                                "--transient-feedback --transient 20 1 --pump-speed pump_a=";
+    const RunResult result = solve("verification_core", "start", options + "0:0,1:0,11:1");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    EXPECT_TRUE(result.out.contains("pump at rest: pump_a\n")) << result.out;
+    const H5::H5File file((root_ / "start.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group loop = file.openGroup("primary_loop");
+    EXPECT_EQ(scalar_double(loop.openGroup("components/pump_a"), "speed"), 0.0);
+    EXPECT_NEAR(scalar_double(loop.openGroup("components/pump_b"), "speed"),
+                155.0 * scalar_double(loop, "relative_pump_speed"), 1e-9);
+    const H5::Group pumps = file.openGroup("transient/history/pumps");
+    const std::vector<double> flow = doubles(pumps.openGroup("pump_a"), "flow");
+    EXPECT_LT(flow.front(), 0.0);
+    EXPECT_GT(flow.back(), 0.0);
+    EXPECT_NEAR(doubles(pumps.openGroup("pump_a"), "relative_speed").back(),
+                doubles(pumps.openGroup("pump_b"), "relative_speed").back(), 1e-12);
+
+    const RunResult moving = solve("verification_core", "moving", options + "0:1,1:1");
+    expect_no_output(moving, "moving.h5",
+                     "/schedules/pumps/pump_a/speed: the first value 1 is not 0");
+    const RunResult tripped =
+        solve("verification_core", "tripped",
+              "--plant --pump-at-rest pump_a --transient-feedback --transient 5 1 "
+              "--pump-trip pump_a=1");
+    expect_no_output(tripped, "tripped.h5", "a pump at rest has nothing to trip");
+    const RunResult twice =
+        solve("verification_core", "twice", "--plant --pump-at-rest pump_a --pump-at-rest pump_a");
+    expect_no_output(twice, "twice.h5", "pump_a is named twice");
 }
 
 // The generic four-loop plant, with four loops and with one merged loop, around a core of BEAVRS's

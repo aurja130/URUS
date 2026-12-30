@@ -487,6 +487,7 @@ The control signals document holds the knobs: the positions of the rod banks, an
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
 | `rod_bank_position` | float64 `[B]` | `1` | s_b, the position of bank b in steps (§6a); each finite, 0 ≤ s_b ≤ `maximum_step` of its bank; required when the reactor has rod banks, rejected otherwise |
+| `pumps_at_rest` | string `[n]` | — | optional, with a plant (§9a): pumps of the plant that stand still at the start, each named once, not all of them. The others then give the core its `core_flow` |
 
 A reactor with rod banks therefore needs the control signals document. Without rod banks the
 document may be absent or empty.
@@ -504,10 +505,10 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 | `schedules/heat_load` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a plant (§9a), as the next two |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the heat load of all steam generators over that of the steady state; the first is 1 |
 | `schedules/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
-|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1 |
+|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1. With this schedule, also a constant one, the core flow is imposed; without it the pumps hold their speeds and the flow follows |
 | `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; rejected together with `schedules/flow` |
-|  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over that of the steady state; the first is 1 |
-|  | `trip_time` | float64 scalar | `s` | in the place of the other two: ≥ 0; from then on the pump has no motor |
+|  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over the steady state's of the running pumps, which is one; the first is 1, for a pump at rest 0 |
+|  | `trip_time` | float64 scalar | `s` | in the place of the other two: ≥ 0; from then on the pump has no motor; rejected for a pump at rest |
 | `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `change` | float64 `[n]` | `Pa` | finite; the change of the system pressure against `system_pressure`; the first is 0 |
 
@@ -524,7 +525,7 @@ units. **Elevations** are heights in m above the bottom of the core's heated len
 
 A steady run solves the loop around the converged core (TM §17.8): §7 still gives the core inlet, so the core's results are those without the
 plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). In a transient (§8.1) the
-loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. With a schedule for any pump the core flow is no longer imposed: it follows from the speeds of the pumps, those without a schedule keeping theirs, and may run backwards in a loop, not in the core. Else the pumps turn as fast as the flow asks for; a flow below what passes them at rest has no solution, and the run stops with that reason. Without a schedule
+loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. The pumps hold the speeds of the steady state, but for those with a schedule, and the core flow follows from them; it may run backwards in a loop, not in the core. Only `schedules/flow` imposes the core flow: the running pumps then turn as fast as it asks for, one at rest stays at rest, and a flow below what passes them at rest has no solution, so that the run stops with that reason. Without a schedule
 the heat load of the steady state stays. A transient that holds its power by boron (§8.1) with a plant is rejected.
 
 `/components/` holds one group per component. The group's name is the component's name, any text without a `.`; its string
@@ -673,7 +674,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure` or `pumps` without a plant; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, all of it skipped when the plant is unusable; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure` or `pumps` without a plant; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
@@ -747,3 +748,4 @@ changes and of the problem input.
 | 2026-12-29 | Text only, milestone 4 sub-milestone 4.2: a steady run solves the plant (§9a). |
 | 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): `schedules/heat_load`, `schedules/flow`, `schedules/pressure`; a transient with a plant is accepted, except with the power held by boron. |
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `schedules/pumps`. |
+| 2026-12-30 | Format version 3 kept, the Captain's decisions (milestone 4 plan §3 4.4-x1): `pumps_at_rest`; without `schedules/flow` the pumps hold their speeds and the core flow follows (was: the core flow stayed imposed unless a pump had a schedule); a pump's `speed` is a fraction of the running pumps' steady speed. |

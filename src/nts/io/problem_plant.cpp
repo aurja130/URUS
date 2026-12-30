@@ -321,30 +321,6 @@ std::optional<std::vector<Component>> read_components(Reporter& reporter, const 
     return all_known ? std::optional(std::move(components)) : std::nullopt;
 }
 
-// The texts of the string list `name` of the connections; nullopt when unusable (diagnosed).
-std::optional<std::vector<std::string>> read_end_texts(Reporter& reporter, const H5::Group& group,
-                                                       const std::string& path,
-                                                       const std::string& name) {
-    const std::string location = child_location(path, name);
-    const std::optional<H5::DataSet> dataset = open_dataset(reporter, group, path, name);
-    if (!dataset) {
-        return std::nullopt;
-    }
-    if (dataset->getTypeClass() != H5T_STRING) {
-        reporter.add(location, "not a string dataset");
-        return std::nullopt;
-    }
-    if (const std::vector<std::size_t> shape = dimensions(*dataset); shape.size() != 1) {
-        reporter.add(location, std::format("shape {} is not [M]", join(shape)));
-        return std::nullopt;
-    }
-    std::vector<std::string> texts;
-    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
-        return std::nullopt;
-    }
-    return texts;
-}
-
 std::string connection_entry(std::size_t connection) {
     return std::format("index {}", connection);
 }
@@ -379,8 +355,8 @@ std::vector<Connection> read_connections(Reporter& reporter, const H5::Group& ro
     }
     check_members(reporter, *group, path, connection_members);
     const std::optional<std::vector<std::string>> from =
-        read_end_texts(reporter, *group, path, "from");
-    const std::optional<std::vector<std::string>> to = read_end_texts(reporter, *group, path, "to");
+        read_text_list(reporter, *group, path, "from");
+    const std::optional<std::vector<std::string>> to = read_text_list(reporter, *group, path, "to");
     if (!from || !to) {
         return {};
     }
@@ -426,6 +402,29 @@ void report_faults(Reporter& reporter, const std::string& root_path, const LoopN
 }
 
 } // namespace
+
+std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
+                                                       const std::string& path,
+                                                       const std::string& name) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset = open_dataset(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return std::nullopt;
+    }
+    if (const std::vector<std::size_t> shape = dimensions(*dataset); shape.size() != 1) {
+        reporter.add(location, std::format("shape {} is not [M]", join(shape)));
+        return std::nullopt;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return std::nullopt;
+    }
+    return texts;
+}
 
 std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
                                       bool power_held, std::optional<double> heated_length_m) {

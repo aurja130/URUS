@@ -417,12 +417,25 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
                              bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
 
+// Check 18 (§9), in problem_transient.cpp: the pumps at rest at the steady state, components of
+// `network`; without a usable network only the need of a plant and the list's form are checked.
+std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& control,
+                                            bool plant_present,
+                                            const std::optional<plant::LoopNetwork>& network);
+
 // Check 18 (§9), in problem_transient.cpp: the schedules and trips of the pumps of `network`, added
-// to `pumps`. Without a
-// usable network or without a transient nothing is read.
+// to `pumps`; `at_rest` are those that stand still at the start, and `reporter` holds nothing but
+// what is wrong with their list. After a fault there, without a usable network or without a
+// transient nothing is read.
 void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
-                         std::vector<PumpSchedule>& pumps);
+                         std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps);
+
+// In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
+// (diagnosed).
+std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
+                                                       const std::string& path,
+                                                       const std::string& name);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
 // the critical boron search is off and table clamps are not allowed. Each change adds to the stated

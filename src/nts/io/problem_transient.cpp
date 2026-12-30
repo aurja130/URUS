@@ -773,9 +773,19 @@ bool check_poison_motion(Reporter& reporter, const std::string& path, const Prob
     return ok;
 }
 
+// The component of `network` that is the pump `name`.
+std::optional<std::size_t> find_pump(const plant::LoopNetwork& network, const std::string& name) {
+    const auto found = std::ranges::find(network.components, name, &plant::Component::name);
+    if (found == network.components.end() || !std::holds_alternative<plant::Pump>(found->data)) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - network.components.begin());
+}
+
 // One pump's group (§9): `time` and `speed`, or `trip_time`. nullopt when unusable.
 std::optional<PumpSchedule> read_pump_schedule(Reporter& reporter, const H5::Group& pumps,
-                                               const std::string& path, const std::string& name) {
+                                               const std::string& path, const std::string& name,
+                                               bool at_rest) {
     const std::string location = child_location(path, name);
     const std::optional<H5::Group> group = open_group(reporter, pumps, path, name);
     if (!group) {
@@ -783,12 +793,16 @@ std::optional<PumpSchedule> read_pump_schedule(Reporter& reporter, const H5::Gro
     }
     PumpSchedule schedule;
     if (!group->nameExists("trip_time")) {
-        read_knob_schedule(reporter, pumps, path, name, "speed", "1", non_negative_rule, 1.0,
-                           schedule.speed_fraction);
+        read_knob_schedule(reporter, pumps, path, name, "speed", "1", non_negative_rule,
+                           at_rest ? 0.0 : 1.0, schedule.speed_fraction);
         return schedule.speed_fraction ? std::optional(schedule) : std::nullopt;
     }
     if (group->nameExists("time") || group->nameExists("speed")) {
         reporter.add(location, "has a trip_time and a speed; a pump has one of the two");
+        return std::nullopt;
+    }
+    if (at_rest) {
+        reporter.add(child_location(location, "trip_time"), "a pump at rest has nothing to trip");
         return std::nullopt;
     }
     constexpr std::array<std::string_view, 1> trip_members{"trip_time"};
@@ -808,6 +822,43 @@ std::optional<PumpSchedule> read_pump_schedule(Reporter& reporter, const H5::Gro
 }
 
 } // namespace
+
+std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& control,
+                                            bool plant_present,
+                                            const std::optional<plant::LoopNetwork>& network) {
+    const std::string name = "pumps_at_rest";
+    if (!control.root || !control.root->nameExists(name)) {
+        return {};
+    }
+    const std::string location = child_location(control.root_path, name);
+    if (!plant_present) {
+        reporter.add(location, "needs a plant");
+        return {};
+    }
+    const std::optional<std::vector<std::string>> texts =
+        read_text_list(reporter, *control.root, control.root_path, name);
+    if (!texts || !network) {
+        return {};
+    }
+    std::vector<std::size_t> at_rest;
+    for (auto text = texts->begin(); text != texts->end(); ++text) {
+        if (std::find(texts->begin(), text, *text) != text) {
+            reporter.add(location, std::format("{} is named twice", *text));
+        } else if (const std::optional<std::size_t> pump = find_pump(*network, *text)) {
+            at_rest.push_back(*pump);
+        } else {
+            reporter.add(location, std::format("{} is not a pump of the plant", *text));
+        }
+    }
+    const auto pumps =
+        std::ranges::count_if(network->components, [](const plant::Component& component) {
+            return std::holds_alternative<plant::Pump>(component.data);
+        });
+    if (std::cmp_equal(at_rest.size(), pumps)) {
+        reporter.add(location, "names every pump; one must run to give the core its flow");
+    }
+    return at_rest;
+}
 
 void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
                          bool& moving) {
@@ -927,8 +978,11 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
 
 void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
-                         std::vector<PumpSchedule>& pumps) {
-    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+                         std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps) {
+    // The first speed of a pump depends on whether it stands still.
+    const bool at_rest_unusable = reporter.count() > 0;
+    if (!transient_present || !network || at_rest_unusable || !control.root ||
+        !control.root->nameExists("schedules")) {
         return;
     }
     const std::string path = child_location(control.root_path, "schedules");
@@ -948,16 +1002,14 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
         reporter.add(pumps_path, "rejected with schedules/flow, which imposes the core flow");
     }
     for (const std::string& name : names) {
-        const auto component =
-            std::ranges::find(network->components, name, &plant::Component::name);
-        if (component == network->components.end() ||
-            !std::holds_alternative<plant::Pump>(component->data)) {
+        const std::optional<std::size_t> component = find_pump(*network, name);
+        if (!component) {
             reporter.add(child_location(pumps_path, name), "is not a pump of the plant");
             continue;
         }
-        if (std::optional<PumpSchedule> pump =
-                read_pump_schedule(reporter, *group, pumps_path, name)) {
-            pump->component = static_cast<std::size_t>(component - network->components.begin());
+        if (std::optional<PumpSchedule> pump = read_pump_schedule(
+                reporter, *group, pumps_path, name, std::ranges::contains(at_rest, *component))) {
+            pump->component = *component;
             pumps.push_back(std::move(*pump));
         }
     }

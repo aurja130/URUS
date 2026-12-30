@@ -713,11 +713,12 @@ def write_case(
     transient: TransientCase | None = None,
     *,
     plant: bool = False,
+    pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`.
+    `second_plant`, of which `pumps_at_rest` stand still at the start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -730,6 +731,11 @@ def write_case(
         if name not in banks:
             known = ", ".join(sorted(banks)) or "none"
             raise ValueError(f"case {case_name!r} has no rod bank {name!r}; known banks: {known}")
+    if pumps_at_rest:
+        signals = documents.control_signals or pi.ControlSignalsDocument()
+        documents = replace(
+            documents, control_signals=replace(signals, pumps_at_rest=pumps_at_rest)
+        )
     if transient is not None:
         documents = _as_transient(documents, transient)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -877,7 +883,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         type=_bank_schedule,
         metavar="NAME=S:FRACTION,...",
-        help="with --plant: speed of a pump, a fraction of the start's, repeatable",
+        help="with --plant: speed of a pump, a fraction of the running pumps' at the start, "
+        "repeatable",
     )
     parser.add_argument(
         "--pump-trip",
@@ -886,6 +893,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=_bank_position,
         metavar="NAME=S",
         help="with --plant: the time a pump loses its motor, repeatable",
+    )
+    parser.add_argument(
+        "--pump-at-rest",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --plant: a pump that stands still at the start, repeatable",
     )
     parser.add_argument(
         "--plant", action="store_true", help="the made-up plant of two loops around the core"
@@ -945,7 +959,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         print(
             write_case(
-                args.case, args.output_dir, args.library, options, transient, plant=args.plant
+                args.case,
+                args.output_dir,
+                args.library,
+                options,
+                transient,
+                plant=args.plant,
+                pumps_at_rest=tuple(args.pump_at_rest),
             )
         )
     except ValueError as error:
