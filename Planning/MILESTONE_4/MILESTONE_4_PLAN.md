@@ -409,6 +409,21 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 
 *Changed while building, 2026-12-30.* (1) The schedule of the charged boron may start later than the run: until then the charged water has the loop's own boron, which a boron search only finds. (2) A node takes the boron of its cell's water, not the mean with the cell below, so that what the core sees is what the balance holds (TM §15.7).
 
+**Result** (2026-12-30). BEAVRS at hot full power, critical at 627.7 ppm, on four Zion loops with sectors, metal, pressurizer and charging; heat load constant, no operator acting. The charging takes 1.94 MW from the steam generators at the steady state. Core, loop and pressurizer hold 156.3 kg of boron in 249 t of water; boron balances within 4e-12 per step, loop energy within 1.4e-10.
+
+| Clean water, after | 2 s | 1 min | 10 min | 30 min |
+|---|---|---|---|---|
+| Boron entering the core, mean (ppm) | 627.68 | 626.80 | 618.98 | 602.51 |
+| lowest and highest assembly inlet (ppm) | 627.54, 627.73 | 626.15, 627.14 | 618.31, 619.33 | 601.84, 602.86 |
+| Boron in the pressurizer (ppm) | 627.75 | 627.59 | 609.94 | 585.36 |
+| Core inlet enthalpy (kJ/kg) | 1306.2 | 1308.4 | 1334.2 | 1380.4 |
+| Water in the pressurizer (m³) | 30.6 | 30.8 | 36.7 | 48.5 |
+
+- *Clean water.* First sign at the core after 2 s (hand estimate 3 s); 0.84 ppm per minute over 30 minutes, against 0.91 by the estimate of §5.1 taken at 628 ppm, which leaves out part of the water. The power rises by 0.4 % only: the heat load holds it, and the core gets hotter until its temperature takes back the reactivity. The pressurizer is 95 % full at the end; the spray holds 15.71 MPa and thins the water there with condensed steam.
+- *Borated water, 7000 ppm.* The boron rises by 9 ppm per minute. The core cools at constant load, the water shrinks, and after 270 s, at 11.4 MPa and 0.91 of the power, the pressurizer is empty: the run stops there by name and not after 30 minutes. An operator would lower the load or pull rods.
+- *Mixing width 0.5* in the place of 0.2, after 1 min: lowest and highest inlet 626.52 and 626.96 instead of 626.15 and 627.14; the mean is the same.
+- *Refinement.* With steps half as long the first minute changes by at most 0.02 ppm, at the lowest inlet when the front arrives; with steps twice as long by at most 0.033 ppm there, and by 0.009 ppm after 30 minutes. No refinement in space was run: the front is smeared by the cells of leg and downcomer (TM §15.7).
+
 ### 4.8 Scenarios and milestone gate
 
 **Builds.** The scenarios of §5.1 on BEAVRS with the Zion loops, and each knob on the second core with its own loops; run times; the gate.
@@ -655,3 +670,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.6 started; its contract frozen (§3 4.6) with the theory manual's §16.1 and §17.3. The Captain adds the relief tank and decides the water content. |
 | 2026-12-30 | 4.6 closed: results in §3; reviews and gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.6-x1 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | 4.7 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
