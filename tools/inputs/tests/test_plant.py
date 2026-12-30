@@ -259,7 +259,7 @@ def test_the_metal_is_that_of_the_plan() -> None:
         "upper_head": 63.0,
         "surge_line": 3.0,
         "hot_leg": 18.5,
-        "steam_generator": 160.0,
+        "steam_generator": 218.0,
         "pump": 112.0,
         "cold_leg": 20.4,
         "downcomer": 174.0,
@@ -267,7 +267,7 @@ def test_the_metal_is_that_of_the_plan() -> None:
     assert {name: metal[name] for name in expected} == pytest.approx(expected, rel=0.02)
     assert metal["suction_down"] + metal["suction_up"] == pytest.approx(34.6, rel=0.02)
     assert tubes == pytest.approx(101.0, rel=0.02)
-    assert sum(metal.values()) == pytest.approx(688.0, rel=0.01)
+    assert sum(metal.values()) == pytest.approx(746.0, rel=0.01)
     casing = _component(zion_plant.plant(3.6576), "pump_1", loop.Pump).walls["casing"]
     assert 7850.0 * casing.area_m2 * casing.thickness_m == pytest.approx(52.0e3, rel=0.02)
 

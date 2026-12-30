@@ -203,6 +203,7 @@ DATA: Final[Mapping[str, Printed]] = {
     "tube_sheet_thickness": Printed(21.03, "in", "EPRI 1014982 Table 3-11, series 51"),
     "tube_sheet_diameter": Printed(135.00, "in", "EPRI 1014982 Table 3-11, series 51"),
     # Pump casing: a sphere shell of Doel 2's heat structure 1400 (the four layers sum to 0.282 m).
+    "channel_head_inner_radius": Printed(1.5954, "m", "NUREG-1922, inlet plenum of a model 51"),
     "pump_casing_inner_radius": Printed(1.228, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
     "pump_casing_thickness": Printed(0.282, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
     "pump_casing_mass": Printed(52.0, "t", "NUREG/IA-0008 Table 4.2, Doel 2"),
@@ -353,6 +354,9 @@ HEAT_CAPACITY_J_M3_K: Final[Mapping[str, float]] = {
 # [OURS] A wall has layers of at most this thickness, m: half a minute after a step of the water's
 # temperature the heat is then right within 2 %.
 LAYER_M: Final = 0.005
+# [OURS] The channel head of a steam generator, m: the thickness of a model D5 (WCAP-17091), since
+# the reports on the series 51 blank theirs out. Decided by the Captain, 2026-12-30.
+CHANNEL_HEAD_THICKNESS_M: Final = 7.5 * INCH_M
 # [OURS] Natural convection on the upper head and on the surge line, W/(m^2 K).
 NATURAL_CONVECTION_W_M2_K: Final = 1000.0
 # [OURS] The core bypass takes this share of the coolant flow.
@@ -624,15 +628,24 @@ def _steam_generator_walls(
     """The tubes, wetted inside, through both passages of the tube sheet, and the tube sheet, wetted
     in its 2 x tubes holes (plan §8.3). `length` is that of a tube outside the sheet. Inside
     the sheet both walls count the same bore; the tubes follow their water within 0.2 s either way.
-    The sheet's metal is its disc less the holes of the tubes' outer diameter. The channel head is
-    missing: no source gives its thickness yet."""
+    The sheet's metal is its disc less the holes of the tubes' outer diameter. The channel head is a
+    half sphere, half of it on the hot side and half on the cold; its heat is spread along the
+    tubes like that of the sheet."""
     coefficient = _dittus_boelter(loop_flow / flow_area, inner, MEAN_WATER)
     holes = 2.0 * tubes
     sheet = _si("tube_sheet_thickness")
     whole = length + 2.0 * sheet
     tube_metal = tubes * 0.25 * math.pi * (outer**2 - inner**2) * whole
     sheet_metal = (circle_area(_si("tube_sheet_diameter")) - holes * circle_area(outer)) * sheet
+    radius = _si("channel_head_inner_radius")
+    shell = 2.0 / 3.0 * math.pi * ((radius + CHANNEL_HEAD_THICKNESS_M) ** 3 - radius**3)
+    # Each side of the head is half a disc across.
+    half_disc = 0.5 * math.pi * radius**2
+    head = _dittus_boelter(
+        loop_flow / half_disc, 4.0 * half_disc / ((math.pi + 2.0) * radius), MEAN_WATER
+    )
     return {
+        "channel_head": _wall(shell, 2.0 * math.pi * radius**2, STAINLESS, head),
         "tubes": _wall(tube_metal, tubes * math.pi * inner * whole, INCONEL, coefficient),
         "tube_sheet": _wall(sheet_metal, holes * math.pi * inner * sheet, STAINLESS, coefficient),
     }

@@ -1,7 +1,7 @@
 # Milestone 4 Plan · Primary loop
 
 **Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 decided the same day (§1.2).
-Open: the channel heads of the steam generators (§8.3). Each sub-milestone's contract freezes when its session starts (§4).
+Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow, pressure and boron, so that all four knobs act
 where they act in a plant: load changes, pump speed changes and coastdown, one pump of four tripped, boron injection with its delay, rod moves with
@@ -351,6 +351,7 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 | 600 | +6.93 | +6.95 | 0.900 | 0.900 |
 
 *All four pumps trip, scram, heat load down to 4 %:* natural circulation at 5.9 % of the flow after 600 s at 2.2 % of the power; by then the metal has given back 4.3 GJ, since more heat leaves than the core makes.
+- *Channel heads* of the steam generators (§8.3) were added after these runs. The load change run again with them (converged, balances as above): the metal takes up 2.32 GJ instead of 2.24, and the inlet differs by less than 0.01 K at every time of the table.
 - *Cost.* 210 to 270 s for 240 steps with sectors at 6 threads and three runs side by side, against 127 to 142 s alone at 8 threads in 4.4; not a like comparison.
 - The spread at one tripped pump depends on the width by a factor of about two, and no measured map for three loops exists to settle it.
 
@@ -546,8 +547,8 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Metal properties | conductivity and heat capacity of stainless steel 304 and Inconel 600 | BEMUSE Tables A.7 to A.10. Like BEMUSE all steel counts as stainless, also the vessel's wall, which is low-alloy steel. Approved 2026-12-29 |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
 | Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |
-| Metal at 560 K, all loops. Changed 2026-12-30; was a rough sum of 501 MJ/K without tube sheets and pump casings | 688 MJ/K: downcomer 173, steam generators 160 (tubes 101, tube sheets 59), pumps 112, lower plenum 64, upper head 63, suction legs 34, upper plenum 28, cold legs 20, hot legs 18, core 11, surge line 3 | Vessel and internals: BEMUSE Tables A.27 to A.40, the two heads from their radii. Pipes and tubes: UFSAR's dimensions. Tube sheet: 21.03 in thick, 135.00 in across, EPRI 1014982 Table 3-11, its heat spread along the tubes. Pump casing: 52 t, Doel 2, NUREG/IA-0008 Table 4.2; a model 93 casing has nearly the same inner radius, 1.237 m against 1.228 m (WCAP-15363 Fig. 2-1). Thickness of a wall: volume of its metal over the wetted area |
-| Metal left out | channel heads of the steam generators, some 37 to 78 MJ/K, 2 to 4 % of water and metal together | Their thickness is blanked out in the reports on the series 51 (ML041970453 Fig. 4.3-1, ML042920319 Fig. 3-2). Other models: 5 in (F), 7.5 in (D5), 9.7 in (44F), WCAP-17091. **Open for the Captain:** leave out, or take 7.5 in, some 58 MJ/K |
+| Metal at 560 K, all loops. Changed 2026-12-30; was a rough sum of 501 MJ/K without tube sheets and pump casings | 746 MJ/K: downcomer 173, steam generators 218 (tubes 101, tube sheets 59, channel heads 57), pumps 112, lower plenum 64, upper head 63, suction legs 34, upper plenum 28, cold legs 20, hot legs 18, core 11, surge line 3 | Vessel and internals: BEMUSE Tables A.27 to A.40, the two heads from their radii. Pipes and tubes: UFSAR's dimensions. Tube sheet: 21.03 in thick, 135.00 in across, EPRI 1014982 Table 3-11, its heat spread along the tubes. Pump casing: 52 t, Doel 2, NUREG/IA-0008 Table 4.2; a model 93 casing has nearly the same inner radius, 1.237 m against 1.228 m (WCAP-15363 Fig. 2-1). Thickness of a wall: volume of its metal over the wetted area |
+| Channel heads of the steam generators. Decided by the Captain 2026-12-30; were left out | 7.5 in thick [OURS], inner radius 1.5954 m, 57 MJ/K for four | **Our estimate.** The thickness is that of a model D5 (WCAP-17091); 5 in (model F) and 9.7 in (44F) would give 37 and 78 MJ/K. The reports on the series 51 blank it out (ML041970453 Fig. 4.3-1, ML042920319 Fig. 3-2). Radius: NUREG-1922. A half sphere, its heat spread along the tubes like that of the sheets |
 | Heat transfer from metal to water | Dittus-Boelter at full flow; 1000 W/(m² K) in upper head and surge line | §3 4.5; the 1000 is an estimate [OURS] |
 | How fast metal follows | tubes and thin internals: seconds; core barrel: minutes; vessel wall, 22 to 27 cm: half an hour to an hour | Thickness squared over thermal diffusivity |
 
