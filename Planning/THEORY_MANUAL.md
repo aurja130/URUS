@@ -2849,6 +2849,8 @@ supported and O3 chooses the default:
   the flow follows from (17.5)–(17.6). The initial speed is the one that gives the requested
   initial flow.
 
+Without any schedule the pumps hold their speed (the Captain, 2026-12-30; was: the core flow stayed imposed). A pump may stand still from the start; the running ones then give the initial flow, and a speed schedule counts from their speed.
+
 ### 17.5 Steam generator primary side
 
 `VISION.md` §2.2 asks for an imposed heat removal: the knob is the total heat load

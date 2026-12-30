@@ -424,7 +424,7 @@ class KnobTable:
 class PumpSchedule:
     """The knob of one pump (contract §9): the course of its speed or the time of its trip."""
 
-    speed_fraction: KnobTable | None = None  # of the steady state's
+    speed_fraction: KnobTable | None = None  # of the steady speed of the running pumps
     trip_time_s: float | None = None  # exactly one of the two
 
 
@@ -437,7 +437,7 @@ class Schedules:
     power_fraction: KnobTable | None = None  # of the steady state's, with the power held
     # With a plant only.
     heat_load_fraction: KnobTable | None = None  # of the steady state's
-    flow_fraction: KnobTable | None = None  # of the operating state's core flow
+    flow_fraction: KnobTable | None = None  # of the operating state's core flow; imposes it
     pressure_change_pa: KnobTable | None = None  # against the operating state
     pumps: dict[str, PumpSchedule] = field(default_factory=dict[str, PumpSchedule])  # by name
 
@@ -448,6 +448,7 @@ class ControlSignalsDocument:
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
     rod_bank_position: tuple[float, ...] | None = None  # 1, one per rod bank (contract §9)
+    pumps_at_rest: tuple[str, ...] = ()  # with a plant: pumps that stand still at the start
     schedules: Schedules | None = None  # with a transient only (contract §9)
 
 
@@ -695,6 +696,9 @@ def _fill_document(root: _Group, document: Document) -> None:
                     np.asarray(document.rod_bank_position, dtype=np.float64),
                     units="1",
                 )
+            if document.pumps_at_rest:
+                names = np.asarray(document.pumps_at_rest, dtype=object)
+                _put(root, "pumps_at_rest", names, dtype=h5py.string_dtype())
             if document.schedules is not None:
                 _write_schedules(root.create_group("schedules"), document.schedules)
         case PlantDocument():
@@ -1386,6 +1390,7 @@ def _read_control_signals(group: _Group) -> ControlSignalsDocument:
         rod_bank_position=(
             _float_tuple(group, "rod_bank_position") if "rod_bank_position" in group else None
         ),
+        pumps_at_rest=_texts(group, "pumps_at_rest") if "pumps_at_rest" in group else (),
         schedules=(_read_schedules(_group(group, "schedules")) if "schedules" in group else None),
     )
 

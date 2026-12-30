@@ -178,9 +178,10 @@ struct KnobTable {
 
 // A pump of the plant that has a knob: the course of its speed, or the time its motor stops.
 struct PumpSchedule {
-    std::size_t component = 0;                              // of the loop network
-    std::optional<KnobTable> speed_fraction = std::nullopt; // of the steady state's; first 1
-    std::optional<double> trip_time_s = std::nullopt;       // exactly one of the two
+    std::size_t component = 0; // of the loop network
+    // Of the steady speed of the running pumps; the first is 1, or 0 for a pump at rest.
+    std::optional<KnobTable> speed_fraction = std::nullopt;
+    std::optional<double> trip_time_s = std::nullopt; // exactly one of the two
 };
 
 // The knobs that change in a transient (§9); a knob without a table is constant.
@@ -192,14 +193,16 @@ struct KnobSchedules {
     std::optional<KnobTable> power_fraction;   // of the steady state's; the first value is 1
     // With a plant only: of the steady state's, the first value 1; and a change, the first 0.
     std::optional<KnobTable> heat_load_fraction = std::nullopt;
-    std::optional<KnobTable> flow_fraction = std::nullopt;
+    std::optional<KnobTable> flow_fraction = std::nullopt; // imposes the core flow
     std::optional<KnobTable> pressure_change_pa = std::nullopt;
-    std::vector<PumpSchedule> pumps; // with one, the core flow is not imposed
+    std::vector<PumpSchedule> pumps; // the others hold their speed; not beside flow_fraction
 };
 
 struct ControlSignals {
     std::vector<double> rod_bank_position; // s_b in steps, one per rod bank; empty without banks
-    KnobSchedules schedules;               // empty without a transient
+    // Pumps that stand still at the steady state, components of the loop network; never all.
+    std::vector<std::size_t> pumps_at_rest;
+    KnobSchedules schedules; // empty without a transient
 };
 
 // ----- Solver options (§8) -----------------------------------------------------------------

@@ -319,6 +319,12 @@ void print_loop(const nts::plant::LoopNetwork& network,
                  "{:.6f} of the rated one, secondary temperature = {:.3f} K",
                  loop->heat_load_w, loop->pump_power_w, loop->relative_speed,
                  loop->secondary_temperature_k);
+    const std::vector<std::string> pumps = nts::plant::pump_names(network);
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        if (loop->state.x.relative_speed[pump] == 0.0) {
+            std::println("pump at rest: {}", pumps[pump]);
+        }
+    }
     std::println("loop iterations = {}, residuals: mass = {:.3e}, energy = {:.3e}, momentum = "
                  "{:.3e}, tolerance = {:.0e}",
                  loop->iterations, loop->mass_residual, loop->energy_residual,

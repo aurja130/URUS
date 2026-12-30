@@ -259,7 +259,8 @@ constexpr std::array<std::string_view, 37> settings_members{"kernel",
                                                             "neighbour_correction_tolerance",
                                                             "transient"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
-constexpr std::array<std::string_view, 2> control_signals_members{"rod_bank_position", "schedules"};
+constexpr std::array<std::string_view, 3> control_signals_members{"rod_bank_position",
+                                                                  "pumps_at_rest", "schedules"};
 constexpr std::array<std::string_view, 8> rod_bank_members{
     "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
     "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
@@ -2653,7 +2654,10 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                        heated_length_m(input.reactor, input.thermal_hydraulics));
         reporter.append(plant_reporter.take());
         Reporter pump_reporter(control_file.string());
+        input.control_signals.pumps_at_rest = read_pumps_at_rest(
+            pump_reporter, control_signals, plant.root.has_value(), input.loop_network);
         read_pump_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
+                            input.control_signals.pumps_at_rest,
                             input.control_signals.schedules.pumps);
         reporter.append(pump_reporter.take());
 

@@ -259,10 +259,10 @@ Corrected: only the reach of 10 K decides, and the first power is above 0. Test 
 
 *Contract, frozen 2026-12-30* (TM §17.4, §17.8; problem input contract §9, §10; output contract §5c):
 - Knobs per pump, by the name of its component: `schedules/pumps/<name>` holds either `time` and `speed`, a fraction of the pump's steady speed (first value 1), or `trip_time`. A tripped pump has no motor: its rotor follows its own balance, with a ratchet and without friction (Proposal 7). A merged pump trips as one.
-- With a knob for any pump the core flow is no longer imposed: it follows from the pumps, the losses and the weights. A pump without a knob keeps its steady speed. Pump knobs and `schedules/flow` exclude each other. **Choice for the Captain:** without pump knobs a transient still imposes the core flow, as in 4.3; the alternative is that pumps always keep their speed.
+- With a knob for any pump the core flow is no longer imposed: it follows from the pumps, the losses and the weights. A pump without a knob keeps its steady speed. Pump knobs and `schedules/flow` exclude each other. Without pump knobs a transient still imposes the core flow, as in 4.3; **the Captain decides otherwise, 2026-12-30: 4.4-x1.**
 - Flow may run backwards through loops; the core's stays upward (Proposal 3). A core channel that turns stops the run with its name.
 - The loops still meet in one lower plenum: with unequal loops every assembly gets the mixed water until 4.5.
-- The steady solver takes pumps at rest, for the reference cases and as a start; the input has no way to ask for them yet. **Choice for the Captain.**
+- The steady solver takes pumps at rest, for the reference cases and as a start; the input has no way to ask for them yet (**it gets one, the Captain, 2026-12-30: 4.4-x1**).
 - The history holds speed and flow of every pump in the place of 4.3's one speed.
 
 *As built, 2026-12-30.*
@@ -273,6 +273,15 @@ Corrected: only the reach of 10 K decides, and the first power is above 0. Test 
 - Largest defects of the loop in these runs: energy 6e-10, mass 6e-11 per step. The core's energy defect reached 2.4e-9 at the default tolerance of the fuel rods.
 - *Review* (two reviewers on `1bcc901`): no blocker. Remarks taken up: a trip between two steps tested, no second diagnostic of a group already diagnosed, the steady part of TM §17.8, and a wrong comparison in this paragraph (locked against free rotors).
 - Without a pump knob nothing changed: 4.3's runs keep their results.
+
+### 4.4-x1 Pumps that hold their speed, pumps at rest, fewer thread checks
+
+The Captain's three decisions of 2026-12-30, on branch `milestone-4.4-x1`:
+- **Pumps hold their speed** in a transient; the core flow follows. `schedules/flow` alone imposes the core flow. This changes every transient with a plant and without pump knobs; those with a flow schedule keep their results.
+- **The input can start a run with pumps at rest** (`pumps_at_rest`), not with all of them: the operating state gives the core flow, and some pump has to make it. Natural circulation is reached by tripping them all. A speed schedule counts from the steady speed of the running pumps, so a pump at rest starts from 0 and can be started; it cannot trip.
+- **The thread sanitizer runs only the tests that use several threads**, by CTest label. A test that starts threads without being declared now fails in the other presets, so none can fall out of the check unseen. That found 15 undeclared tests.
+
+**Acceptance.** The null transient again, also with a pump at rest; a pump at rest started; runs without a plant bit-identical.
 
 ### 4.5 Vessel mixing and metal
 
@@ -517,3 +526,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.3 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.4 started; its contract frozen (§3 4.4) with the theory manual's §17.4 and §17.8. |
 | 2026-12-30 | 4.4 done; gate in `CURRENT_PROJECT_STATE.md` §3. The work stops here for her decision on 4.5. |
+| 2026-12-30 | The Captain decides after 4.4: pumps hold their speed without a schedule, the input can start with pumps at rest, the thread sanitizer runs only tests with several threads (§3 4.4-x1, done first); 4.5 with sectors that follow the loop flows (B), after a review of other codes and of the ROCOM tests. |

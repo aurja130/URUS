@@ -28,9 +28,11 @@ namespace nts::kinetics {
 // The knobs of the plant at a time level.
 struct PlantKnobs {
     double heat_load_fraction = 1.0; // of the steady state's
-    double flow_fraction = 1.0;      // of the core flow of the operating state
+    // Of the core flow of the operating state, which the running pumps then follow; nullopt: the
+    // pumps hold their speeds and the core flow follows.
+    std::optional<double> flow_fraction;
     double pressure_change_pa = 0.0; // against the operating state
-    // Per pump of KnobSchedules::pumps; without any the core flow is imposed.
+    // Per pump of KnobSchedules::pumps.
     struct PumpKnob {
         std::size_t component = 0;
         double speed_fraction = 1.0; // of the steady state's, while the motor runs

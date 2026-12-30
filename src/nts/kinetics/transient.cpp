@@ -78,7 +78,8 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
             .tripped = pump.trip_time_s && *pump.trip_time_s < time_s});
     }
     return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
-                      .flow_fraction = value(schedules.flow_fraction, 1.0),
+                      .flow_fraction = schedules.flow_fraction.transform(
+                          [time_s](const KnobTable& table) { return knob_value(table, time_s); }),
                       .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
                       .pumps = std::move(pumps)};
 }

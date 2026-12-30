@@ -12,6 +12,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/reactivity.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
@@ -629,6 +630,7 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
     write_scalar_double(group, "secondary_temperature", loop.secondary_temperature_k,
                         temperature_units);
 
+    const std::vector<std::string> pumps = plant::pump_names(network);
     const H5::Group components = group.createGroup("components");
     for (std::size_t c = 0; c < network.components.size(); ++c) {
         const plant::Component& component = network.components[c];
@@ -654,7 +656,10 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         write_double_array(own, "boron", std::vector<double>(cells.size(), output.boron_ppm), dims,
                            boron_units);
         if (const auto* pump = std::get_if<plant::Pump>(&component.data)) {
-            write_scalar_double(own, "speed", loop.relative_speed * pump->rated_speed_rad_per_s,
+            const auto index = std::ranges::find(pumps, component.name) - pumps.begin();
+            write_scalar_double(own, "speed",
+                                loop.state.x.relative_speed.at(static_cast<std::size_t>(index)) *
+                                    pump->rated_speed_rad_per_s,
                                 speed_units);
         }
     }

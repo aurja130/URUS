@@ -269,7 +269,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 |---|---|---|---|
 | `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)) |
 | `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
-| `relative_pump_speed` | float64 scalar | `1` | the speed of every pump over its rated speed, such that the core gets its flow |
+| `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
 | `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
 | `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |

@@ -197,7 +197,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | secondary temperature | The single secondary-side temperature solved so that the tube cells remove exactly the heat load. | TM §17.5 |
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
-| pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
+| pump speed | The rotational speed of the pump, the meaning of the flow knob. Constant without a schedule, except while the core flow is imposed. Changed 2026-12-30; was "… imposed flow comes first." | O3; TM §17.4; the Captain, 2026-12-30 |
+| pump at rest | A pump whose rotor stands still from the start of the run; the others give the core its flow, and water may run backwards through its loop. | The Captain, 2026-12-30 |
 | relative pump speed | The speed of a pump over its rated speed. One value for all running pumps while the core flow is imposed, found so that the core gets it; else each pump has its own. Changed 2026-12-30; was one value for all pumps of a steady loop. | TM §17.8, 2026-12-29 |
 | pump power | The shaft power of the pumps, torque times speed; all of it ends as heat in the coolant. | TM §17.4, 2026-12-29 |
 | loop cell | A piece of a loop component with one enthalpy, one boron concentration and one pressure. | TM §17.1, 2026-12-29 |

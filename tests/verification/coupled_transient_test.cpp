@@ -170,6 +170,9 @@ std::string_view case_options(std::string_view name) {
     if (name == "verification_core plant") {
         return "--plant";
     }
+    if (name == "verification_core one pump at rest") {
+        return "--plant --pump-at-rest pump_a";
+    }
     if (name == "second_core_verification plant") {
         return "--bank-position AIC=100 --plant";
     }
@@ -318,7 +321,7 @@ void expect_null(const Case& from) {
         const double loop =
             std::max({relative(now.inlet_enthalpy_j_per_kg, then.inlet_enthalpy_j_per_kg),
                       relative(now.core_flow_kg_per_s, then.core_flow_kg_per_s),
-                      relative(now.relative_pump_speed.at(0), then.relative_pump_speed.at(0)),
+                      std::abs(now.relative_pump_speed.at(0) - then.relative_pump_speed.at(0)),
                       relative(now.secondary_temperature_k, then.secondary_temperature_k)});
         std::cout << "loop " << loop << "; ";
         EXPECT_LE(loop, 1.0e-9);
@@ -564,6 +567,20 @@ TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysVerificationCore) {
 
 TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysSecondCore) {
     expect_null(case_of("second_core_verification plant"));
+}
+
+TEST_F(CoupledTransient, WithAPumpAtRestTheSteadyStateStays) {
+    const Case& from = case_of("verification_core one pump at rest");
+    expect_null(from);
+    // An imposed flow is the running pump's work.
+    const kinetics::Transient transient = run(load_drop(from, 0.2), from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    const kinetics::LoopLevel& start = loop_of(transient.history.front());
+    const kinetics::LoopLevel& end = loop_of(transient.history.back());
+    EXPECT_NEAR(end.core_flow_kg_per_s / start.core_flow_kg_per_s, 0.95, 1.0e-9);
+    EXPECT_EQ(end.relative_pump_speed.at(0), 0.0);
+    EXPECT_LT(end.relative_pump_speed.at(1), start.relative_pump_speed.at(1));
+    EXPECT_LT(start.pump_flow_kg_per_s.at(0), 0.0);
 }
 
 // The core and the loop each balance in every step, whichever sequence.

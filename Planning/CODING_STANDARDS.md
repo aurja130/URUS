@@ -28,7 +28,7 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 | `dev-gcc` | GCC | Debug | libgomp | on | none |
 | `dev-clang` | Clang | Debug | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
 | `asan-ubsan-clang` | Clang | Debug | libomp, tests with `KMP_AFFINITY=disabled` (libomp's affinity detection leaves a 176-byte allocation the leak checker reports) | on | address and undefined behaviour, no recovery |
-| `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1` |
+| `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1`; its tests are those that use several threads, CTest label `threads` (the Captain's decision, 2026-12-30) |
 | `release-gcc` | GCC | Release (`-O3`) | libgomp | off | none; invariant checks stay on |
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
@@ -136,7 +136,8 @@ individual physics tests.
   `ParallelTest` suite), otherwise `NTS_TEST_THREADS` (4), also as `urus --threads` for a
   problem of more than two work blocks. `tests/CMakeLists.txt` declares the count to CTest
   (`PROCESSORS`) through the THREADS filters of `nts_discover_tests`; a new threaded test
-  outside those filters is added to them.
+  outside those filters is added to them. The filters also give the label `threads`, which selects
+  what the thread sanitizer runs; a test outside them that starts threads fails.
 
 ## 8. Local CI
 
