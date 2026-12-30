@@ -497,3 +497,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | §5, Zion check: 10 % in place of 5 %, decided by the Captain after the result was known (§3 4.2). |
 | 2026-12-29 | The Captain decides what 4.3 to 4.7 need: no pump friction, a pressurizer of two regions, the real steady spray with a constant heat loss of the pressurizer, and the data on heaters, metal, surge line and charging (§8.3), after a search for sources in place of our estimates. Open: 4.5, the water within the quarters. Sub-milestones 4.3 and 4.4 run in this session, each closed and merged as usual; then it stops for her decision on 4.5. A check that is not met keeps its tolerance and is reported. |
 | 2026-12-29 | 4.3 started; its contract frozen (§3 4.3) with the theory manual's §17.8. |
+| 2026-12-30 | 4.3 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
