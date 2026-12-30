@@ -192,7 +192,7 @@ limiting cases.
 5. Boron knob: uniform first, then injection with transport in channels and loop (O6;
    TM §15.7, §17.7).
 6. Heat load knob; a secondary side replaces it later (the Captain, 2026-12-29).
-7. Pressurizer with heaters, spray and relief valves, making the system pressure a result (the
+7. Pressurizer with heaters, spray, relief and safety valves, making the system pressure a result (the
    Captain, 2026-12-29; was the imposed pressure of O4).
 
 **Closes on.** Primary loop checks (TM §17.9, including natural circulation); null transient

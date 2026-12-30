@@ -23,7 +23,7 @@ balances, refinement, limiting cases and closed forms.
 | 4.3 Loop in time | Change the heat load or the imposed flow and watch the reactor follow | `HeatLoadKnob`, `FlowKnob` (imposed flow), `LoopClosure` (in time), `TsSetKnobs`, `TsAdvanceThermal`, `KnobSchedule`; `BalanceChecks` changes |
 | 4.4 Pumps and reversed flow | Change the pump speed, trip one pump or all, and see natural circulation take over | `Pump`, `FlowKnob` |
 | 4.5 Vessel mixing and metal | See loops at different temperatures reach different parts of the core, and the metal slow the plant down | `VesselMixing`, `MetalHeat`; `CoreThermalHydraulics` changes |
-| 4.6 Pressurizer | See the pressure move with the water's expansion, and heaters, spray and relief valves hold it, up to 20 MPa | `Pressurizer`, `SystemPressure`; `WaterProperties` changes |
+| 4.6 Pressurizer | See the pressure move with the water's expansion, and heaters, spray, relief and safety valves hold it, up to 20 MPa | `Pressurizer`, `SystemPressure`; `WaterProperties` changes |
 | 4.7 Boron through the loop | Inject boron or clean water and see it reach the core after its delay | `BoronKnob`; `CoreThermalHydraulics` changes |
 | 4.8 Scenarios and milestone gate | Run one scenario per knob on BEAVRS with the Zion loops | `PrimaryLoop`; every node above `implemented` |
 
@@ -358,7 +358,7 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 
 ### 4.6 Pressurizer
 
-**Builds.** First the water properties, then the two regions, heaters, spray, relief valves, surge line, set points and schedules; the pressure as an unknown of the network; TM §16.1 and §17.3 rewritten.
+**Builds.** First the water properties, then the two regions, heaters, spray, relief valves, safety valves (added by the Captain, 2026-12-30), surge line, set points and schedules; the pressure as an unknown of the network; TM §16.1 and §17.3 rewritten.
 - *Water properties.* The limit of 16.5 MPa came from the regions built so far: from 623.15 K and 16.53 MPa on, saturated water and steam belong to region 3 of IAPWS-IF97, whose equation gives
   pressure and enthalpy from density and temperature (release §7, Eq. (28), Table 30; border to region 2 by Eqs. (5), (6)); it is solved for density. The new limit is 20 MPa, for liquid, steam and
   saturation: above the reactor trip (16.55 MPa) and the safety valves (17.23 MPa), and below the critical point at 22.06 MPa, near which the properties change too steeply for a robust solver.
@@ -411,7 +411,7 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Sector limits | 4.5 | Equal cold legs; width 1e6; four loops 90° apart at width 0.01 | Same water everywhere, 1e-12; perfect mixing, 1e-5 of the difference; each assembly off a border by 0.1 core radii holds more than 0.999 of its own loop's water | Closed forms |
 | Sector reference | 4.5 | `primary_loop.py`: Zion with one loop 10 K colder and with one pump at rest, shares by another method, core channels of given heat | 1e-9 relative in every temperature and flow | As the steady loop |
 | Vanishing loop | 4.5 | One loop's flow through zero from 1e-3 to −1e-3 of the core's | Every assembly's inlet enthalpy changes by less than 2 % of the loops' difference | No jump when a sector closes |
-| ROCOM maps | 4.5 | Loop 1's share at 193 positions, FLOMIX-R D10, runs 01, 06, 07, 08, 09 at width 0.2 | Root mean square 18 points at most; run 05 reported, not judged | **Set with the trial's results known** (§3 4.5), so it guards the code and proves nothing new |
+| ROCOM maps | 4.5 | Loop 1's share at 193 positions, FLOMIX-R D10, runs 01, 04, 06, 07, 08, 09 at width 0.2 | Root mean square 18 points at most; run 05 reported, not judged | **Set with the trial's results known** (§3 4.5), so it guards the code and proves nothing new |
 | Metal | 4.5 | A thin wall: the exponential of two heat capacities; a thick wall: the series solution of a slab | Order 1 ± 0.1 in the step; 2 % in the wall's heat from 30 s on, with layers of 5 mm (3 cm was planned: 20 % off after a minute) | Closed forms |
 | Region 3 of the water properties | 4.6 | The release's verification values, Table 33 and those of Eqs. (5), (6) | All printed digits | IAPWS R7-97(2012) |
 | Saturation above 16.53 MPa | 4.6 | Pressure and Gibbs energy of water and steam at the saturation line, Eq. (30), up to 20 MPa; both sides of the borders between regions | Within the inconsistencies the release states for its regions (freeze) | The release's equations meet at their borders only to a stated tolerance |
@@ -513,7 +513,7 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Proportional heaters: begin, full; backup heaters on | 15.61, 15.41; 15.17 MPa | 2250, 2220; 2185 psig | same |
 | Spray: begins, full | 15.68, 16.03 MPa | 2260, 2310 psig | same |
 | Relief valves: two, open at; flow | 16.20 MPa; 26.5 kg/s | 2335 psig; 210,000 lb/h at 2350 psig | UFSAR 5.1-2, 5.4-23, per valve: both together 420,000 lb/h (UFSAR volume 4, from a search excerpt, 2026-12-30) |
-| Safety valves: three, open at; flow each (not in the plan's scope yet) | 17.24 MPa; 52.9 kg/s | 2485 psig; 420,000 lb/h | UFSAR 5.4-23; Westinghouse manual §3.2 Table 3.2-4 the same |
+| Safety valves: three, open at; flow each; full at 3 % above, closed again 5 % below (the last two: Westinghouse manual) | 17.24 MPa; 52.9 kg/s | 2485 psig; 420,000 lb/h | UFSAR 5.4-23; Westinghouse manual §3.2 Table 3.2-4 the same |
 | **Pressure drops at full flow** (the report calls them estimated) | | | |
 | Hot leg; steam generator; suction leg; pump discharge leg; vessel | 20.7; 207.5; 17.9; 26.2; 358.5 kPa | 3.0; 30.1; 2.6; 3.8; 52.0 psi | UFSAR 5.3-2 |
 | **System volume** with pressurizer (check only) | 359.9 m³ | 12,710 ft³ | UFSAR 5.1-1 |
@@ -607,3 +607,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.4-x1 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.5: the Captain approves the loop directions and the mixing width 0.2, results with unequal loops also at 0.5; adds walls beside the core's bypass; asks for sources on heads, tube sheets and pump casings (§8.3); names the four runs of §3 4.5. |
 | 2026-12-30 | 4.5 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `PAPER_WISHLIST.md`. |
