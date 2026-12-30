@@ -478,9 +478,10 @@ TEST(LoopStep, TheLoopBoilsAsThePressureFalls) {
     EXPECT_EQ(step.steam.cells, 0U);
     EXPECT_FALSE(step.steam.component.has_value());
     const auto go_to = [&](double pressure_pa) {
+        constexpr int steps = 80;
         const double from = run.state().system_pressure_pa;
-        for (int n = 1; n <= 40; ++n) {
-            run.knobs().system_pressure_pa = from + ((pressure_pa - from) * n / 40.0);
+        for (int n = 1; n <= steps; ++n) {
+            run.knobs().system_pressure_pa = from + ((pressure_pa - from) * n / steps);
             step = run.advance(0.5);
         }
     };
@@ -502,6 +503,11 @@ TEST(LoopStep, TheLoopBoilsAsThePressureFalls) {
     }
     EXPECT_EQ(step.steam.quality, largest);
     EXPECT_GT(loop_heat_capacity_j_per_k(run.mesh(), run.state(), 1.0), 1.0e8);
+    // Further down the pump turns in steam too.
+    const std::size_t pump = run.mesh().pumps[0].component;
+    EXPECT_EQ(step.cells[pump][0].quality, 0.0);
+    go_to(5.5e6);
+    EXPECT_GT(step.cells[pump][0].quality, 0.0);
     go_to(15.5e6);
     EXPECT_EQ(step.steam.cells, 0U);
     EXPECT_LE(run.mass_defect(), 1e-9);

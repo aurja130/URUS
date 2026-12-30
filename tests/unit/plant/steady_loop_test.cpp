@@ -137,12 +137,19 @@ TEST(SteadyLoop, FlowAgainstAConnectionIsNegative) {
                 loop.cells[index_of(network, "top")][0].enthalpy_j_per_kg, 1e-6);
 }
 
-TEST(SteadyLoop, ALoopThatBoilsNamesTheCell) {
+// Steam in the hot half of the loop is counted; steam alone ends the solve with the cell's name.
+TEST(SteadyLoop, ALoopMayBoilButNotDry) {
     SteadyCore core = small_core();
     core.heat_w = 1.5e9;
-    const auto loop = solve_steady_loop(small_network(), core);
-    ASSERT_FALSE(loop.has_value());
-    EXPECT_TRUE(loop.error().contains("the core's outlet")) << loop.error();
+    const SteadyLoop loop = solved(small_network(), core);
+    EXPECT_GT(loop.steam.cells, 0U);
+    ASSERT_TRUE(loop.steam.component.has_value());
+    EXPECT_GT(loop.steam.quality, 0.0);
+    EXPECT_LE(loop.energy_residual, 1e-10);
+    core.heat_w = 4.4e9;
+    const auto dry = solve_steady_loop(small_network(), core);
+    ASSERT_FALSE(dry.has_value());
+    EXPECT_TRUE(dry.error().contains("steam without water")) << dry.error();
 }
 
 TEST(SteadyLoop, ABranchWithAClosedPathIsNamed) {

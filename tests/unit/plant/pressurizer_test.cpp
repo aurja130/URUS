@@ -178,6 +178,49 @@ TEST(Pressurizer, MassAndEnergyBalance) {
     }
 }
 
+// Spray alone into saturated steam at a held pressure: what condenses gives the droplets the heat
+// they need to be saturated, and joins the water with them.
+TEST(Pressurizer, SprayCondensesWhatItsDropletsNeed) {
+    const Pressurizer data = vessel();
+    const PressurizerKnobs idle{.heaters = 0.0, .spray = std::nullopt, .relief_valves = 0.0};
+    const PressurizerState start = steady_pressurizer(data, operating_pa, idle).value();
+    const auto saturated = nts::th::saturation_at(operating_pa).value();
+    const double h_f = saturated.liquid.enthalpy_j_per_kg;
+    const double h_g = saturated.vapour.enthalpy_j_per_kg;
+    const double sprayed = 20.0 * 0.5; // kg
+    const double enthalpy = 1.25e6;
+    const PressurizerTrial trial = try_pressure(data, start, idle,
+                                                {.surge_kg_per_s = 0.0,
+                                                 .surge_w = 0.0,
+                                                 .spray_kg_per_s = 20.0,
+                                                 .spray_w = 20.0 * enthalpy},
+                                                operating_pa, 0.5)
+                                       .value();
+    const double condensed = sprayed * (h_f - enthalpy) / (h_g - h_f);
+    EXPECT_GT(condensed, 3.0);
+    EXPECT_NEAR(trial.end.steam_mass_kg, start.steam_mass_kg - condensed,
+                1e-12 * start.steam_mass_kg);
+    EXPECT_NEAR(trial.end.water_mass_kg, start.water_mass_kg + sprayed + condensed,
+                1e-12 * start.water_mass_kg);
+    EXPECT_NEAR(trial.end.water_enthalpy_j_per_kg, h_f, 1e-12 * h_f);
+    EXPECT_NEAR(trial.end.steam_enthalpy_j_per_kg, h_g, 1e-12 * h_g);
+}
+
+// Every device below, at, between, at and beyond its two set points, exactly.
+TEST(Pressurizer, EveryDeviceIsARampBetweenItsSetPoints) {
+    const Pressurizer data = vessel();
+    for (const PressureRamp& ramp : {data.proportional_heaters, data.backup_heaters, data.spray,
+                                     data.relief_valves, data.safety_valves}) {
+        const double span = ramp.full_at_pa - ramp.none_at_pa;
+        EXPECT_EQ(ramp.at(ramp.none_at_pa - span), 0.0);
+        EXPECT_EQ(ramp.at(ramp.none_at_pa), 0.0);
+        EXPECT_NEAR(ramp.at(ramp.none_at_pa + (0.25 * span)), 0.25 * ramp.capacity,
+                    1e-12 * ramp.capacity);
+        EXPECT_EQ(ramp.at(ramp.full_at_pa), ramp.capacity);
+        EXPECT_EQ(ramp.at(ramp.full_at_pa + span), ramp.capacity);
+    }
+}
+
 // Set points: nothing, half and all of a device, whichever way it opens.
 TEST(Pressurizer, DevicesFollowTheirSetPoints) {
     const Pressurizer data = vessel();
@@ -202,7 +245,30 @@ TEST(Pressurizer, TheReliefTankTakesSteamUntilItsDisksBreak) {
     const double enthalpy = 2.596e6;
     const ReliefTankState once = condense_in_tank(tank, start, steam, steam * enthalpy).value();
     EXPECT_FALSE(once.broken);
-    EXPECT_NEAR(once.energy_j, start.energy_j + (steam * enthalpy), 1e-12 * once.energy_j);
+    // The energy and the gas law at the temperature and pressure found, the nitrogen from the
+    // start.
+    const auto water_at = [](double temperature_k) {
+        return nts::th::water_state_pt(nts::th::saturation_pressure_at(temperature_k).value(),
+                                       temperature_k)
+            .value()
+            .properties;
+    };
+    constexpr double gas_constant = 8.314462618;
+    const auto cold = water_at(tank.temperature_k);
+    const double water_kg = tank.water_volume_m3 * cold.density_kg_per_m3;
+    const double nitrogen_mol = (tank.pressure_pa - cold.pressure_pa) *
+                                (tank.volume_m3 - tank.water_volume_m3) /
+                                (gas_constant * tank.temperature_k);
+    const auto warm = water_at(once.temperature_k);
+    const double heat =
+        ((water_kg + steam) * warm.internal_energy_j_per_kg) -
+        (water_kg * cold.internal_energy_j_per_kg) +
+        (2.5 * gas_constant * nitrogen_mol * (once.temperature_k - tank.temperature_k));
+    EXPECT_NEAR(heat, steam * enthalpy, 1e-10 * steam * enthalpy);
+    const double gas_m3 = tank.volume_m3 - ((water_kg + steam) / warm.density_kg_per_m3);
+    EXPECT_NEAR(once.pressure_pa,
+                (nitrogen_mol * gas_constant * once.temperature_k / gas_m3) + warm.pressure_pa,
+                1e-10 * once.pressure_pa);
     // About 1000 kg of steam of 2.6 MJ/kg into 37.7 t of water of 49 degrees.
     EXPECT_NEAR(once.temperature_k - start.temperature_k, 14.8, 0.5);
     EXPECT_GT(once.pressure_pa, start.pressure_pa);

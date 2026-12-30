@@ -382,7 +382,7 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 
 ### 4.6-x1 Steam in the loop
 
-Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling only inside the pressurizer", §7), not for want of a model. It gets that of the core channels, water and steam in equilibrium at one speed, in every cell; the output counts the cells with steam at every level and names the first, and the run says so. Not right in it, and said where it is reported: a bubble that collects in the upper head, the head a pump loses in steam, steam that rises faster than the water.
+Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling only inside the pressurizer", §7), not for want of a model. It gets that of the core channels, water and steam in equilibrium at one speed, in every cell; the output counts the cells with steam at every level and names the place with most steam, and the run says so and names where it first appeared. Not right in it, and said where it is reported: a bubble that collects in the upper head, the head a pump loses in steam, steam that rises faster than the water.
 **Acceptance.** Without steam every result keeps its bits. The balances of a step hold with steam, 1e-9; the density of the mixture against its closed form; steam in a hot leg, the upper head and a pump each end a run neither by an error nor in silence; steam alone, without water, still stops the run.
 
 ### 4.7 Boron through the loop
@@ -445,6 +445,8 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Relief tank | 4.6 | Steam into water and nitrogen against the total energy and the gas law; the disks | 1e-10 relative | Closed form |
 | Pressure and loop together | 4.6 | Heat load change with the pressurizer: energy and mass of loop, core and pressurizer together | 1e-9 per step | Sums that telescope |
 | Set points | 4.6 | Heater power, spray and valve flow at pressures below, at, between and above each set point | Exact | Arithmetic |
+| Loop with steam | 4.6-x1 | Pressure let down until hot legs, plena and pump boil, and back: mass and energy per step; density against $1/\rho=v_f+x(v_g-v_f)$ | 1e-9; 1e-12 | Sums that telescope; closed form |
+| Loop without steam | 4.6-x1 | Every result of 4.6 | Bit-identical | Nothing may move where nothing boils |
 | Boron front | 4.7 | A step of boron through a pipe and a channel | As the transit row | TM §15.7 |
 | Boron mass | 4.7 | Injected less removed less the change of the content | 1e-10 relative | Linear sums |
 | Dilution | 4.7 | A well mixed loop without upper head: C₀ exp(−W_ch t/M) | 2 % after one tenth of M/W_ch (freeze) | The loop turns over some 370 times in that time |

@@ -584,7 +584,7 @@ identical ones in parallel; its data are those of one.
 | `capacity` | float64 | `W` for heaters, else `kg s^-1` | > 0: of all of its kind together |
 | `none_at` | float64 | `Pa` | > 0: at this pressure the device gives nothing |
 | `full_at` | float64 | `Pa` | > 0: from this pressure on its capacity, linear between; below `none_at` for heaters, above it for spray and valves |
-| `from` | string `[n]`, n ≥ 1 | — | `spray` only: the pipes from whose outlet ends the water comes, each named once, in equal parts. Each gives its part times its flow towards the outlet over that at the steady state, 0 to 1; a pipe without such a flow at the steady state is compared with the largest of the others |
+| `from` | string `[n]`, n ≥ 1 | — | `spray` only: the pipes from whose outlet ends the water comes, each named once, in equal parts. Each gives its part times its flow towards the outlet over that at the steady state, 0 to 1; a pipe without such a flow at the steady state, or with less than a thousandth of it, is compared with the largest flow through a running pump |
 
 At `system_pressure` spray and valves are shut. What the heaters give there is the vessel's heat loss, constant from then on.
 
