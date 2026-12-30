@@ -380,6 +380,18 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 
 *Changed while building, 2026-12-30.* (1) Water that leaves the vessel boils in the surge line as the pressure falls on: the surge line may hold water and steam in equilibrium, moving together, the model the core channels have; elsewhere in the loop steam still stops the run (TM §17.3). Decided by the Captain the same day, with 4.6-x1 for the rest of the loop. (2) The pressure is found with the vessel's own balances, exact, and a linear answer of the loop, in place of a secant iteration. (3) The spray follows the flow of its legs at the end of the step; it leaves the cold legs of loops 1 and 2, as at the SNUPPS plant (OSTI 6980402), since no source gives Zion's [OURS].
 
+**Result** (2026-12-30). BEAVRS at hot full power on four Zion loops with sectors, metal and the pressurizer; every step converged unless said, energy defects at most 2.4e-9 (core, at the production fuel rod tolerance) and 2.1e-10 (loop), volumes within 1.6e-10.
+
+| Run | Pressure (MPa) | Water in the vessel (m³) | What happens |
+|---|---|---|---|
+| Load +10 % in 10 s | 14.78 to 15.51, steepest −0.031 per s (hand bound 0.17) | 30.6 to 23.3 | Backup heaters on; power settles at 1.102 |
+| Load −10 % in 10 s | up to 16.22 | to 37.2 | Spray full; relief valves open slightly for 15 s, at most 8.6 kg/s |
+| One pump trips, scram | 15.02 to 16.23 | | Relief valves at most 12.2 kg/s |
+| Whole load lost in 0.5 s, no scram | past 20 after 8.5 s: the run stops by name | 44.7 | Relief and safety valves fully open |
+| The same with a scram after 1 s | peak 17.48, then held at the relief valves | full after 91 s: the run stops by name | Safety valves take the peak; without a heat sink the water swells until the vessel is full |
+
+The Westinghouse manual (§10.2) expects the spray alone to hold a load drop of 10 %. Ours opens the relief valves a little: its plant has rods on automatic control and a steam dump, we have neither (P10). With the pressure imposed the core does nearly the same (+10 %); the pressurizer about doubles the run time, by the extra solves of the core.
+
 ### 4.6-x1 Steam in the loop
 
 Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling only inside the pressurizer", §7), not for want of a model. It gets that of the core channels, water and steam in equilibrium at one speed, in every cell; the output counts the cells with steam at every level and names the first, and the run says so. Not right in it, and said where it is reported: a bubble that collects in the upper head, the head a pump loses in steam, steam that rises faster than the water.
@@ -635,3 +647,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `DBC/PLANT_MODEL.md`. |
 | 2026-12-30 | The Captain decides 4.7 and adds 4.6-x1 (§3); both are to be built unattended after 4.6. |
 | 2026-12-30 | 4.6 started; its contract frozen (§3 4.6) with the theory manual's §16.1 and §17.3. The Captain adds the relief tank and decides the water content. |
+| 2026-12-30 | 4.6 closed: results in §3; reviews and gate in `CURRENT_PROJECT_STATE.md` §3. |
