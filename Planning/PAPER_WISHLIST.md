@@ -4,7 +4,12 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Nothing at present.
+| Priority | Paper | What it must settle | Where |
+|---|---|---|---|
+| 1 | WCAP-14574-A, *License Renewal Evaluation: Aging Management Evaluation for Pressurizers* (Westinghouse Owners Group, non-proprietary, 180 pages) | For 4.6: the pressurizer's shell and head thickness, heaters, spray and surge nozzles, internals, and the transients it is designed for | <https://www.nrc.gov/docs/ML0106/ML010660292.pdf> |
+| 1 | *Westinghouse Technology Systems Manual*, §10.2 and §10.3 (pressure control, level control) | For 4.6: the controller of heaters, spray and relief valves; the water level over the coolant temperature (25 % to 61.5 %, so far from a search excerpt) | <https://www.nrc.gov/docs/ML1122/ML11223A287.pdf>, <https://www.nrc.gov/docs/ML1122/ML11223A290.pdf> |
+| 2 | WCAP-16428-NP Rev. 1, a series 84 pressurizer (D. C. Cook) | Dimensions of that series, 84 in inside as Zion's | <https://www.nrc.gov/docs/ML0612/ML061240078.pdf> |
+| 2 | Zion UFSAR, volume 4 (chapters 6 and 7) | Relief and safety valve capacities as printed, reactor trips, control systems | <https://www.nrc.gov/docs/ML0813/ML081370017.pdf> |
 
 ## Open questions, no paper known
 

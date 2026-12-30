@@ -512,7 +512,8 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Operating pressure | 15.51 MPa | 2235 psig | UFSAR 5.1-2 |
 | Proportional heaters: begin, full; backup heaters on | 15.61, 15.41; 15.17 MPa | 2250, 2220; 2185 psig | same |
 | Spray: begins, full | 15.68, 16.03 MPa | 2260, 2310 psig | same |
-| Relief valves: two, open at; flow | 16.20 MPa; 26.5 kg/s | 2335 psig; 210,000 lb/h at 2350 psig | UFSAR 5.1-2, 5.4-23; whether per valve is not said, taken so |
+| Relief valves: two, open at; flow | 16.20 MPa; 26.5 kg/s | 2335 psig; 210,000 lb/h at 2350 psig | UFSAR 5.1-2, 5.4-23, per valve: both together 420,000 lb/h (UFSAR volume 4, from a search excerpt, 2026-12-30) |
+| Safety valves: three, open at; flow each (not in the plan's scope yet) | 17.24 MPa; 52.9 kg/s | 2485 psig; 420,000 lb/h | UFSAR 5.4-23; Westinghouse manual §3.2 Table 3.2-4 the same |
 | **Pressure drops at full flow** (the report calls them estimated) | | | |
 | Hot leg; steam generator; suction leg; pump discharge leg; vessel | 20.7; 207.5; 17.9; 26.2; 358.5 kPa | 3.0; 30.1; 2.6; 3.8; 52.0 psi | UFSAR 5.3-2 |
 | **System volume** with pressurizer (check only) | 359.9 m³ | 12,710 ft³ | UFSAR 5.1-1 |
@@ -579,6 +580,9 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 - The heat the pressurizer loses to its surroundings: set so that it balances the heaters at the operating pressure together with the steady spray, about 190 kW [OURS], approved by the Captain 2026-12-29 as an
   exception to Proposal 5's "no heat loss to the outside".
 - Which loop feeds which quadrant of BEAVRS's core map: an input, chosen by us (§8.3).
+- The pressurizer's water at BEAVRS's temperatures. **Open for the Captain, start of 4.6.** UFSAR's 624 ft³ of water and 1176 of steam belong to Zion's mean coolant temperature of 562 °F. The level is set by that
+  temperature: 25 % at 557 °F to 61.5 % at 584.7 °F (Westinghouse manual §10.3, from a search excerpt), 32 % at Zion's, against 35 % printed. BEAVRS on our loops runs at some 592 °F; the manual's volumes for full power, 1080 and
+  720 ft³ (§3.2 Table 3.2-2), then fit, and BEMUSE's level of 8.8 m means the same. Less steam makes the pressure stiffer.
 - Mixing in a Westinghouse vessel: better data are welcome (`PAPER_WISHLIST.md`).
 - Pump friction torque (Proposal 7).
 
