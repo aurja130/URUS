@@ -26,7 +26,8 @@ namespace nts::plant {
 [[nodiscard]] const Pressurizer* pressurizer_of(const LoopNetwork& network);
 
 // The flow per spray leg at which it gives its whole part of the spray: that of the steady state
-// `steady`; for a leg at rest there, the largest one that a leg has.
+// `steady`; for a leg without a flow there, the largest one of a running pump. Precondition: a pump
+// runs.
 [[nodiscard]] std::vector<double>
 spray_reference_flow(const LoopNetwork& network, const LoopMesh& mesh, const LoopUnknowns& steady);
 

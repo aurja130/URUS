@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 
@@ -35,7 +36,7 @@ struct TankWater {
     double vapour_pressure_pa = 0.0;
     double volume_m3_per_kg = 0.0;
     double energy_j_per_kg = 0.0;
-    double cv_j_per_kg_k = 0.0;
+    double heat_capacity_j_per_kg_k = 0.0; // for the size of a Newton step
 };
 
 std::expected<TankWater, std::string> tank_water(double temperature_k) {
@@ -47,7 +48,7 @@ std::expected<TankWater, std::string> tank_water(double temperature_k) {
             return TankWater{.vapour_pressure_pa = p.pressure_pa,
                              .volume_m3_per_kg = p.specific_volume_m3_per_kg,
                              .energy_j_per_kg = p.internal_energy_j_per_kg,
-                             .cv_j_per_kg_k = p.cp_j_per_kg_k};
+                             .heat_capacity_j_per_kg_k = p.cp_j_per_kg_k};
         })
         .transform_error([](const th::WaterStateError& error) { return error.message; });
 }
@@ -137,7 +138,8 @@ std::expected<PressurizerTrial, std::string> try_pressure(const Pressurizer& ves
     double water_volume = start.water_mass_kg / saturated->liquid.density_kg_per_m3;
     double steam_enthalpy = std::max(start.steam_enthalpy_j_per_kg, h_g);
     constexpr int round_limit = 60;
-    for (int round = 0; round < round_limit; ++round) {
+    bool settled = false;
+    for (int round = 0; round < round_limit && !settled; ++round) {
         const double volume_before = water_volume;
         const double enthalpy_before = steam_enthalpy;
         const double by_spray = droplet_heat / (steam_enthalpy - h_f);
@@ -187,10 +189,11 @@ std::expected<PressurizerTrial, std::string> try_pressure(const Pressurizer& ves
         trial.end.water_enthalpy_j_per_kg = water_enthalpy;
         trial.end.steam_mass_kg = steam;
         trial.end.steam_enthalpy_j_per_kg = steam_enthalpy;
-        if (std::abs(water_volume - volume_before) <= 1.0e-14 * vessel.volume_m3 &&
-            std::abs(steam_enthalpy - enthalpy_before) <= 1.0e-14 * steam_enthalpy) {
-            break;
-        }
+        settled = std::abs(water_volume - volume_before) <= 1.0e-12 * vessel.volume_m3 &&
+                  std::abs(steam_enthalpy - enthalpy_before) <= 1.0e-12 * steam_enthalpy;
+    }
+    if (!settled) {
+        return std::unexpected(std::format("water and steam do not settle at {} Pa", pressure_pa));
     }
     const std::expected<double, std::string> steam_density =
         density(pressure_pa, trial.end.steam_enthalpy_j_per_kg);
@@ -212,30 +215,36 @@ std::expected<ReliefTankState, std::string> condense_in_tank(const ReliefTank& t
     ReliefTankState end = start;
     end.water_mass_kg += steam_kg;
     end.energy_j += enthalpy_j;
+    // The energy decides the temperature, and this the pressure.
+    std::expected<TankWater, std::string> water = tank_water(end.temperature_k);
+    double miss = 0.0;
     constexpr int step_limit = 50;
-    for (int step = 0; step < step_limit; ++step) {
-        const std::expected<TankWater, std::string> water = tank_water(end.temperature_k);
-        if (!water) {
-            return std::unexpected(water.error());
-        }
-        const double gas_volume = tank.volume_m3 - (end.water_mass_kg * water->volume_m3_per_kg);
-        if (gas_volume <= 0.0) {
-            end.broken = true;
-            end.pressure_pa = tank.rupture_pressure_pa;
-            return end;
-        }
-        end.pressure_pa =
-            (end.nitrogen_mol * gas_constant_j_per_mol_k * end.temperature_k / gas_volume) +
-            water->vapour_pressure_pa;
-        const double miss = end.energy_j - (end.water_mass_kg * water->energy_j_per_kg) -
-                            (end.nitrogen_mol * nitrogen_cv_j_per_mol_k * end.temperature_k);
-        const double capacity = (end.water_mass_kg * water->cv_j_per_kg_k) +
-                                (end.nitrogen_mol * nitrogen_cv_j_per_mol_k);
+    for (int step = 0; step <= step_limit && water; ++step) {
+        miss = end.energy_j - (end.water_mass_kg * water->energy_j_per_kg) -
+               (end.nitrogen_mol * nitrogen_cv_j_per_mol_k * end.temperature_k);
         if (std::abs(miss) <= 1.0e-13 * std::abs(end.energy_j)) {
             break;
         }
-        end.temperature_k += miss / capacity;
+        end.temperature_k += miss / ((end.water_mass_kg * water->heat_capacity_j_per_kg_k) +
+                                     (end.nitrogen_mol * nitrogen_cv_j_per_mol_k));
+        water = tank_water(end.temperature_k);
     }
+    if (!water) {
+        return std::unexpected(water.error());
+    }
+    if (std::abs(miss) > 1.0e-12 * std::abs(end.energy_j)) {
+        return std::unexpected(
+            std::format("no temperature found, the energy misses by {:.3e} J", miss));
+    }
+    const double gas_volume = tank.volume_m3 - (end.water_mass_kg * water->volume_m3_per_kg);
+    if (gas_volume <= 0.0) { // full of water
+        end.broken = true;
+        end.pressure_pa = tank.rupture_pressure_pa;
+        return end;
+    }
+    end.pressure_pa =
+        (end.nitrogen_mol * gas_constant_j_per_mol_k * end.temperature_k / gas_volume) +
+        water->vapour_pressure_pa;
     end.broken = end.pressure_pa >= tank.rupture_pressure_pa;
     return end;
 }

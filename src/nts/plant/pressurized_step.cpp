@@ -171,17 +171,21 @@ const Pressurizer* pressurizer_of(const LoopNetwork& network) {
 
 std::vector<double> spray_reference_flow(const LoopNetwork& network, const LoopMesh& mesh,
                                          const LoopUnknowns& steady) {
-    const auto count_of = [&](const SprayLeg& leg) {
-        return static_cast<double>(network.components[mesh.cells[leg.cell].component].count);
+    const auto count_of = [&network](std::size_t component) {
+        return static_cast<double>(network.components[component].count);
     };
-    double largest = 0.0; // through one of parallel legs
-    for (const SprayLeg& leg : mesh.spray_legs) {
-        largest = std::max(largest, steady.flow_kg_per_s[leg.junction] / count_of(leg));
+    double running = 0.0; // the largest flow through one pump
+    for (const LoopPump& pump : mesh.pumps) {
+        running = std::max(running, steady.flow_kg_per_s[pump.junction] / count_of(pump.component));
     }
+    NTS_ASSERT(mesh.spray_legs.empty() || running > 0.0, "a pump runs at the steady state");
     std::vector<double> reference;
     for (const SprayLeg& leg : mesh.spray_legs) {
         const double own = steady.flow_kg_per_s[leg.junction];
-        reference.push_back(own > 0.0 ? own : largest * count_of(leg));
+        // Water that only creeps along a leg at rest is no measure.
+        constexpr double least = 1.0e-3;
+        const double at_rest = running * count_of(mesh.cells[leg.cell].component);
+        reference.push_back(own > least * at_rest ? own : at_rest);
     }
     return reference;
 }
@@ -279,6 +283,10 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
             });
         if (!next) {
             return failed("pressurizer: " + next.error());
+        }
+        if (*next == pressure && pressure == th::envelope_min_pressure_pa()) {
+            return failed(std::format("pressurizer: no pressure down to {} fills the vessel",
+                                      megapascal(pressure)));
         }
         if (*next == pressure && pressure == th::envelope_max_pressure_pa) {
             return failed(std::format("the pressure passes {}, up to which the properties of water "

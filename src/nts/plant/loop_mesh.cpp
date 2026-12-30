@@ -397,8 +397,10 @@ void serve_pressurizer(const LoopNetwork& network, LoopMesh& mesh) {
     if (vessel == nullptr) {
         return;
     }
-    for (LoopCell& cell : mesh.cells) {
-        cell.may_boil = cell.hangs_on.has_value();
+    // From the vessel along its branch to the loop.
+    for (std::optional<std::size_t> cell = mesh.boundary; cell && mesh.cells[*cell].hangs_on;
+         cell = mesh.cells[*cell].hangs_on) {
+        mesh.cells[*cell].may_boil = true;
     }
     for (const std::string& name : vessel->spray_from) {
         const auto pipe =

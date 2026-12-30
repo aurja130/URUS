@@ -279,6 +279,44 @@ TEST(PressurizedStep, TheSprayNeedsTheFlowOfItsLeg) {
     EXPECT_LE(run.energy_defect(), 1e-9);
 }
 
+// Legs without a flow at the steady state are compared with that of the running pump: a surge line
+// gives nothing, a leg whose pump starts gives its part.
+TEST(PressurizedStep, ALegWithoutFlowIsComparedWithARunningPump) {
+    Pressurizer vessel = small_vessel();
+    vessel.spray_from = {"surge", "cold"};
+    const LoopNetwork network = network_with(vessel);
+    const LoopMesh mesh = make_loop_mesh(network).value();
+    const SteadyLoop steady = solve_steady_loop(network, small_core(), 1.0e-12).value();
+    const std::vector<double> reference = spray_reference_flow(network, mesh, steady.state.x);
+    ASSERT_EQ(reference.size(), 2U);
+    EXPECT_NEAR(reference[0], small_core().flow_kg_per_s, 1e-6);
+    EXPECT_NEAR(reference[1], small_core().flow_kg_per_s, 1e-6);
+    VesselRun run(vessel);
+    run.devices().spray = 1.0;
+    const PressurizedStep step = run.advance(0.5);
+    EXPECT_NEAR(step.loop.spray_flow_kg_per_s, 3.5, 0.05); // the cold leg's half
+    EXPECT_LE(run.mass_defect(), 1e-9);
+    EXPECT_LE(run.energy_defect(), 1e-9);
+}
+
+// Only the vessel's own branch may hold steam: a second one that ends in a plenum may not.
+TEST(PressurizedStep, AnotherBranchDoesNotBoil) {
+    LoopNetwork network = network_with(small_vessel());
+    network.components.push_back(
+        {.name = "stub", .data = nts::test::small_pipe(2.0, 4.0, 4.0), .walls = {}});
+    network.components.push_back(
+        {.name = "end",
+         .data = Plenum{.volume_m3 = 1.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0},
+         .walls = {}});
+    nts::test::connect(network, "top", "stub.inlet");
+    nts::test::connect(network, "stub.outlet", "end");
+    const LoopMesh mesh = make_loop_mesh(network).value();
+    for (const LoopCell& cell : mesh.cells) {
+        const std::string& name = network.components[cell.component].name;
+        EXPECT_EQ(cell.may_boil, name == "surge" || name == "pressure") << name;
+    }
+}
+
 // A step does not depend on what was tried before it from the same state.
 TEST(PressurizedStep, AStepTakenAgainGivesTheSameNumbers) {
     VesselRun run;
