@@ -1722,7 +1722,7 @@ void reject_members(Reporter& reporter, const H5::Group& group, const std::strin
     }
 }
 
-// The system pressure (§7, feedback 1): finite, from p_sat(273.15 K) to 16.5 MPa (TM §16.1).
+// The system pressure (§7, feedback 1): finite, from p_sat(273.15 K) to 20 MPa (TM §16.1).
 std::optional<double> read_system_pressure(Reporter& reporter, const H5::Group& group,
                                            const std::string& path) {
     const std::string location = child_location(path, "system_pressure");

@@ -284,7 +284,7 @@ depends on the setting `feedback` (§8):
 | `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
 | `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
 | `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
-| `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 16.5e6 (TM §16.1) | rejected | required |
+| `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 20e6 (TM §16.1) | rejected | required |
 | `inlet_temperature` | T_in, core inlet | scalar | `K` | finite, ≥ 273.15 and below T_sat(p) | rejected | required |
 | `core_flow` | W_core, core mass flow including the bypass | scalar | `kg s^-1` | finite, > 0 | rejected | required |
 | `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | required when `xenon_samarium` is `input`, else rejected | as with `feedback` 0 |
@@ -772,3 +772,4 @@ changes and of the problem input.
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `schedules/pumps`. |
 | 2026-12-30 | Format version 3 kept, the Captain's decisions (milestone 4 plan §3 4.4-x1): `pumps_at_rest`; without `schedules/flow` the pumps hold their speeds and the core flow follows (was: the core flow stayed imposed unless a pump had a schedule); a pump's `speed` is a fraction of the running pumps' steady speed. |
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.5 and built there (milestone 4 plan §3 4.5): `sectors` of a plenum, `walls` of a component, the core's `inlet_loss_coefficient` and `inlet_flow_area` (§9a). Changed after the freeze by the Captain: the core takes `walls` too, those that touch the water of the bypass. A plant without them keeps its meaning and its result bit for bit. |
+| 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `system_pressure` up to 20 MPa (was 16.5 MPa), as the water properties now reach it. |

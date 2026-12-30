@@ -11,16 +11,21 @@
 #include <string>
 
 // Water and steam properties inside the water property envelope (TM §16.1): 273.15 K ≤ T ≤
-// 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa, liquid (IF97 region 1) or vapour (region 2).
-// A state outside the envelope, a non-finite argument, or a (p, h) state between h_f(p) + δ_f
-// and h_g(p) − δ_g (see water_state_ph) is an error whose message names the state.
+// 673.15 K and p_sat(273.15 K) ≤ p ≤ 20 MPa, liquid or vapour. Up to the region 1/3 border
+// (623.15 K) the states are IF97 regions 1 and 2; above it, liquid and the vapour above the B23
+// boundary are IF97 region 3 (Sect. 5). A state outside the envelope, a non-finite argument, or a
+// (p, h) state between the two saturation bounds (see water_state_ph) is an error whose
+// message names the state.
 // Units: Pa, K, J kg⁻¹, kg m⁻³, Pa s, W m⁻¹ K⁻¹.
 
 namespace nts::th {
 
 inline constexpr double envelope_min_temperature_k = 273.15;
-inline constexpr double envelope_max_temperature_k = 623.15;
-inline constexpr double envelope_max_pressure_pa = 16.5e6;
+inline constexpr double envelope_max_temperature_k = 673.15;
+inline constexpr double envelope_max_pressure_pa = 20.0e6;
+// The border between regions 1 and 3 (IF97 Sect. 5): above it, liquid and saturated states are
+// region 3, and vapour is region 2 below the B23 boundary (Eqs. (5), (6)), region 3 above it.
+inline constexpr double region_border_temperature_k = 623.15;
 // p_sat(273.15 K), IF97 Eq. (30): the lowest pressure of the envelope.
 [[nodiscard]] double envelope_min_pressure_pa();
 
@@ -66,20 +71,20 @@ struct WaterStateError {
 [[nodiscard]] std::expected<WaterState, WaterStateError> water_state_pt(double pressure_pa,
                                                                         double temperature_k);
 
-// Liquid for h ≤ h_f(p) + δ_f, vapour for h ≥ h_g(p) − δ_g, with δ = enthalpy_tolerance
-// · max(|h_sat|, R T_sat(p)) the Newton tolerance at the saturated state: a state that
-// water_state_pt puts on either side of the saturation line maps back to the same phase
-// although h_f(p) and h_g(p) carry round-off. T from the region's backward equation, then
-// Newton steps on h(p, T) of that region. Between the two bounds:
-// WaterStateErrorKind::two_phase.
+// Liquid for h ≤ h_f(p) + δ_f, vapour for h ≥ h_g(p) − δ_g, where δ is the Newton tolerance
+// at the saturated state, so round-off in h_f and h_g maps back to the same phase. T comes from
+// the region's backward equation, then Newton steps on h(p, T) of that region. Region 3 has no
+// backward equation: its Newton steps start from the border state and stay in a bracket.
+// Between the two bounds: WaterStateErrorKind::two_phase.
 [[nodiscard]] std::expected<WaterState, WaterStateError> water_state_ph(double pressure_pa,
                                                                         double enthalpy_j_per_kg);
 
 [[nodiscard]] std::expected<SaturationState, WaterStateError> saturation_at(double pressure_pa);
 
-// p_sat(T), IF97 Eq. (30), for an envelope temperature whose saturation pressure is inside the
-// envelope: above T_sat(16.5 MPa) ≈ 623.006 K, p_sat exceeds envelope_max_pressure_pa and the
-// result is WaterStateErrorKind::pressure_out_of_range.
+// p_sat(T), IF97 Eq. (30), for an envelope temperature up to the critical temperature
+// 647.096 K. Above it there is no saturation pressure:
+// WaterStateErrorKind::temperature_out_of_range. A saturation pressure above
+// envelope_max_pressure_pa is WaterStateErrorKind::pressure_out_of_range.
 [[nodiscard]] std::expected<double, WaterStateError> saturation_pressure_at(double temperature_k);
 
 struct TransportProperties {

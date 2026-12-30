@@ -5,6 +5,7 @@ Where the project stands: milestones and sub-milestones, every prerequisite of
 the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 Results beside other codes and the basis of our limits: [CODE_COMPARISONS](CODE_COMPARISONS.md).
 Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
+What is modelled of the plant outside the core, and what is not: [PLANT_MODEL](PLANT_MODEL.md).
 
 ## 1. Milestones
 
@@ -68,6 +69,7 @@ Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
 | 4.4 Pumps and reversed flow | `milestone-4.4` | Done 2026-12-30, merged into `milestone-4` (plan §3 4.4): a speed schedule or a trip per pump, the flow then follows; rotor with ratchet and without friction; loops run backwards; natural circulation. Two choices for the Captain are open in the plan |
 | 4.4-x1 Pumps that hold their speed, pumps at rest, fewer thread checks | `milestone-4.4-x1` | Done 2026-12-30, merged into `milestone-4` (plan §3 4.4-x1): the Captain's three decisions after 4.4, which close its two open choices |
 | 4.5 Vessel mixing and metal | `milestone-4.5` | Done 2026-12-30, merged into `milestone-4` (plan §3 4.5): each loop's water reaches its own sector of the core, as wide as its share of the flow, so that every channel has its own inlet; walls of metal in every loop component and beside the core's bypass; both optional in the input. An independent reference and the ROCOM maps. BEAVRS on four Zion loops with a pump at rest, a pump trip, a load change and natural circulation, at mixing widths 0.2 and 0.5 |
+| 4.6 Pressurizer | `milestone-4.6` | Under way: contract frozen 2026-12-30; water properties to 20 MPa and the pressurizer by itself built and tested, not reviewed. What remains and how: [handoff](MILESTONE_4/M4.6_HANDOFF.md) |
 
 ### 1.3 DM1 sub-milestones
 

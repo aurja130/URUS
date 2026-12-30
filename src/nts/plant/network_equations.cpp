@@ -510,7 +510,8 @@ std::string NetworkEquations::name_of(std::size_t cell) const {
 
 double NetworkEquations::secondary_temperature(const std::vector<LoopWater>& water) const {
     if (conditions_->heat_load_w == 0.0) {
-        return th::envelope_max_temperature_k;
+        constexpr double no_meaning_k = 623.15; // the output contract, §5c
+        return no_meaning_k;
     }
     std::vector<double> temperature;
     std::vector<double> conductance;

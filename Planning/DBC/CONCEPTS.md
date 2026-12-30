@@ -38,13 +38,12 @@ Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
-class PrimaryLoop implemented
 class Parallelism,Tooling implemented
 class CoreThermalHydraulics implemented
 class NodalLibrary,Neutronics implemented
 class Results implemented
 class ProblemInput implemented
-class Knobs partial
+class Knobs,PrimaryLoop partial
 class Coupling implemented
 ```
 
@@ -55,7 +54,7 @@ class Coupling implemented
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | partial |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
@@ -593,10 +592,10 @@ Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork,Plena,LoopLegs,SteamGenerator,SystemPressure,LoopClosure implemented
+class LoopNetwork,Plena,LoopLegs,SteamGenerator,LoopClosure implemented
 class Pump implemented
 class VesselMixing,MetalHeat implemented
-class Pressurizer planned
+class Pressurizer,SystemPressure partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -607,8 +606,8 @@ class Pressurizer planned
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
 | `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | implemented |
-| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
-| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves. Added 2026-12-29 on the Captain's decision; the safety valves 2026-12-30. | pressurizer, surge flow, safety valve | planned |
+| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | partial |
+| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, relief valve, safety valve, relief tank | partial |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
 | `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal, wall | implemented |
 

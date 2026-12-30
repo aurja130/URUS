@@ -358,12 +358,25 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 
 ### 4.6 Pressurizer
 
-**Builds.** First the water properties, then the two regions, heaters, spray, relief valves, safety valves (added by the Captain, 2026-12-30), surge line, set points and schedules; the pressure as an unknown of the network; TM §16.1 and §17.3 rewritten.
+**Builds.** First the water properties, then the two regions, heaters, spray, relief valves, safety valves and relief tank (both added by the Captain, 2026-12-30), surge line, set points and schedules; the pressure as an unknown of the network; TM §16.1 and §17.3 rewritten.
 - *Water properties.* The limit of 16.5 MPa came from the regions built so far: from 623.15 K and 16.53 MPa on, saturated water and steam belong to region 3 of IAPWS-IF97, whose equation gives
   pressure and enthalpy from density and temperature (release §7, Eq. (28), Table 30; border to region 2 by Eqs. (5), (6)); it is solved for density. The new limit is 20 MPa, for liquid, steam and
   saturation: above the reactor trip (16.55 MPa) and the safety valves (17.23 MPa), and below the critical point at 22.06 MPa, near which the properties change too steeply for a robust solver.
   States accepted today give the same result bit for bit. A run that passes 20 MPa stops and says so.
 **Acceptance.** §5 rows: pressurizer rows, null transient again.
+
+*Contract, frozen 2026-12-30* (TM §16.1, §17.3; problem input contract §9, §9a; output contract §5c, §5d):
+- *A component of its own,* `pressurizer`, in the place of the pressure boundary, which stays for imposed pressure. A network has exactly one of the two.
+- *Two regions,* water below and steam above, each with one enthalpy, at one pressure. Water that passes saturation boils off its excess, steam that passes it condenses its excess, at once. No heat passes between the regions otherwise, and the vessel's wall stores none [OURS]: so a compression is as stiff as it can be, and the slow return after it is missing.
+- *Pressure.* Within a coupled pass the loop is solved at a trial pressure, the pressurizer takes the surge that comes out, and the two volumes must fill the vessel; the pressure is found by a secant iteration. Was: an unknown of the network's Newton system (§2.1). The core would then have to answer with derivatives by the pressure; the scalar iteration needs none, and with the slope kept from the last pass it takes two or three solves of the loop.
+- *Heaters, spray and valves* are ramps between two pressures, taken at the end of the step: no jumps, no memory, one solution at any step length. The relief valves are shut at their set point and full at the pressure of their rated flow; the safety valves full 3 % above theirs; the backup heaters, on at 2185 psig, are off 7 psi above, the dead band of the Westinghouse manual (§10.2.5.5). Left out: the integral and rate parts of the pressure controller, the closing of the safety valves 5 % below their set point, the cut-off of the heaters at low level, back-pressure on the valves.
+- *Spray* is water of the cold legs named in the input, as much as their pump drives: the flow at full opening times the leg's flow over its steady one, 0 to 1. It condenses steam until it is saturated itself, and joins the water with it.
+- *Steady state.* Both regions are saturated at the operating pressure. What the heaters give there leaves as heat loss, constant from then on. The small steady spray (§8.3) is part of that loss and moves no water [OURS]: 17 of 208 kW.
+- *Relief tank.* Water and nitrogen in a closed volume at one temperature; the steam condenses in the water. Its pressure is that of the nitrogen and of the water's vapour. At the set pressure the rupture disks break: from then on what comes in leaves, and the tank keeps its state.
+- *Stops with a message:* the vessel full of water or without water, 20 MPa passed.
+- *Knobs.* `schedules/pressurizer`: heaters, spray and relief valves by hand, as fractions of their capacity, each in the place of its set points.
+- *Data.* 1080 ft³ of water and 720 of steam at full power (the Captain, 2026-12-30; were 624 and 1176, which belong to Zion's cooler water). Tank: 1800 ft³, three quarters water, at most 120 °F, disks at 100 psig (UFSAR Table 5.4-22; Westinghouse manual §3.2), nitrogen at 3 psig, the normal back-pressure.
+- A run with a pressure boundary or without a plant keeps its results bit for bit.
 
 ### 4.7 Boron through the loop
 
@@ -416,9 +429,12 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Region 3 of the water properties | 4.6 | The release's verification values, Table 33 and those of Eqs. (5), (6) | All printed digits | IAPWS R7-97(2012) |
 | Saturation above 16.53 MPa | 4.6 | Pressure and Gibbs energy of water and steam at the saturation line, Eq. (30), up to 20 MPa; both sides of the borders between regions | Within the inconsistencies the release states for its regions (freeze) | The release's equations meet at their borders only to a stated tolerance |
 | Water below the old limit | 4.6 | The properties before the change, over the old range | Bit-identical | Earlier results must not move |
-| Pressurizer at saturation | 4.6 | Heating with no surge: `primary_loop.py` from total mass, energy and volume with IAPWS-IF97 | 1e-8 relative in pressure | Both regions stay saturated, so the state follows from the three totals |
+| Pressurizer at saturation | 4.6 | Steam let off with no surge: total mass, energy and volume of a saturated mixture with IAPWS-IF97, solved by another path | 1e-8 relative in pressure | As the pressure falls water boils and steam condenses, so both stay saturated and the three totals decide the state. Heating would not do: rising pressure superheats the steam |
 | Steam compressed | 4.6 | Water surges in, no condensation, no spray: the isentrope of the steam | Order 1 ± 0.1 in the step | Closed form through the steam's entropy |
 | Pressurizer mass and energy | 4.6 | In and out against the change of the content, spray, heaters and valves at work | 1e-10 relative | Sums that telescope |
+| Spray into saturated steam | 4.6 | The condensate against the heat the droplets need | 1e-12 relative | Closed form |
+| Relief tank | 4.6 | Steam into water and nitrogen against the total energy and the gas law; the disks | 1e-10 relative | Closed form |
+| Pressure and loop together | 4.6 | Heat load change with the pressurizer: energy and mass of loop, core and pressurizer together | 1e-9 per step | Sums that telescope |
 | Set points | 4.6 | Heater power, spray and valve flow at pressures below, at, between and above each set point | Exact | Arithmetic |
 | Boron front | 4.7 | A step of boron through a pipe and a channel | As the transit row | TM §15.7 |
 | Boron mass | 4.7 | Injected less removed less the change of the content | 1e-10 relative | Linear sums |
@@ -580,9 +596,9 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 - The heat the pressurizer loses to its surroundings: set so that it balances the heaters at the operating pressure together with the steady spray, about 190 kW [OURS], approved by the Captain 2026-12-29 as an
   exception to Proposal 5's "no heat loss to the outside".
 - Which loop feeds which quadrant of BEAVRS's core map: an input, chosen by us (§8.3).
-- The pressurizer's water at BEAVRS's temperatures. **Open for the Captain, start of 4.6.** UFSAR's 624 ft³ of water and 1176 of steam belong to Zion's mean coolant temperature of 562 °F. The level is set by that
+- The pressurizer's water at BEAVRS's temperatures. UFSAR's 624 ft³ of water and 1176 of steam belong to Zion's mean coolant temperature of 562 °F. The level is set by that
   temperature: 25 % at 557 °F to 61.5 % at 584.7 °F (Westinghouse manual §10.3, from a search excerpt), 32 % at Zion's, against 35 % printed. BEAVRS on our loops runs at some 592 °F; the manual's volumes for full power, 1080 and
-  720 ft³ (§3.2 Table 3.2-2), then fit, and BEMUSE's level of 8.8 m means the same. Less steam makes the pressure stiffer.
+  720 ft³ (§3.2 Table 3.2-2), then fit, and BEMUSE's level of 8.8 m means the same. Less steam makes the pressure stiffer. **Decided by the Captain, 2026-12-30: 1080 and 720.**
 - Mixing in a Westinghouse vessel: better data are welcome (`PAPER_WISHLIST.md`).
 - Pump friction torque (Proposal 7).
 
@@ -607,4 +623,5 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.4-x1 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.5: the Captain approves the loop directions and the mixing width 0.2, results with unequal loops also at 0.5; adds walls beside the core's bypass; asks for sources on heads, tube sheets and pump casings (§8.3); names the four runs of §3 4.5. |
 | 2026-12-30 | 4.5 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
-| 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `PAPER_WISHLIST.md`. |
+| 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `PLANT_MODEL.md`. |
+| 2026-12-30 | 4.6 started; its contract frozen (§3 4.6) with the theory manual's §16.1 and §17.3. The Captain adds the relief tank and decides the water content. |

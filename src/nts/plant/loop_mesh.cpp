@@ -187,6 +187,10 @@ private:
         mesh_.boundary = mesh_.cells.size();
         add_cell(c, 0.0, 0.0); // the elevation of its connection, set there
     }
+    // To the loop's balances the same: a cell whose pressure is given.
+    void add_cells(std::size_t c, const Pressurizer& /*vessel*/) {
+        add_cells(c, PressureBoundary{});
+    }
 
     // The walls of a component over its cells: of a steam generator over the tubes, the area in
     // equal parts, that of a plenum over the parts of the loops.

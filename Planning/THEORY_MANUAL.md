@@ -2579,9 +2579,11 @@ IAPWS release itself. Needed:
 | Saturated $h_f$, $h_g$, $\rho_f$, $\rho_g$ | 1 and 2 at saturation | Two-phase closure |
 | Viscosity, thermal conductivity, surface tension | IAPWS transport releases | Reynolds and Prandtl numbers, drift flux |
 
-Regions 1, 2 and 4 cover a PWR primary system up to 16.5 MPa and 623 K. Region 3 is entered
-only above 623.15 K at high pressure; the code reports leaving the implemented regions as an
-error. The backward equation $T(p,h)$ is not exactly consistent with the forward
+Regions 1, 2 and 4 cover a PWR primary system up to 16.5 MPa and 623 K. Since 4.6 region 3 is
+included: above 623.15 K, on the high-pressure side of the border B23 (IF97 Eqs. (5), (6)), the basic
+equation (28) gives pressure and enthalpy from density and temperature and is solved for the density
+by Newton's method, liquid or vapour by $p_\text{sat}(T)$. The limits are 20 MPa and 673.15 K; beyond them
+the code reports an error. The backward equation $T(p,h)$ is not exactly consistent with the forward
 equations; the residual is removed by one Newton step on $h(p,T)$ so that energy balances
 close to round-off.
 
@@ -2822,8 +2824,43 @@ With (17.4) and one reference flow, the pump flow $W_p$, (17.1) gives every junc
 turn. Insurge ($W_\text{surge}<0$) brings fluid at an input enthalpy and the boron
 concentration of the surge volume.
 
-A pressurizer model (heaters, spray, two regions) would make $p_\text{sys}$ a result. It is
-not part of the vision's four knobs and is left out [O4].
+*Pressurizer* [OURS, 4.6, frozen 2026-12-30; was left out, O4]. With a pressurizer in the place of the pressure boundary $p_\text{sys}$ is a result. The vessel of volume $V$ holds water ($M_w,h_w$) and steam ($M_s,h_s$) at one pressure $p=p_\text{sys}$; the weight of its water is left out. Over a step, with $W_\text{surge}$ into the vessel, all rates at the end of the step and $\Delta p=p^n-p^{n-1}$:
+
+$$
+\begin{aligned}
+M_w^n&=M_w^{n-1}+\Delta t\,(W_\text{surge}+W_\text{sp}+W_\text{co})-M_b+M_c, & M_s^n&=M_s^{n-1}-\Delta t\,(W_\text{co}+W_v)+M_b-M_c,\\
+(M_wh_w)^n&=(M_wh_w)^{n-1}+\Delta t\left[W_\text{surge}h^\text{donor}+(W_\text{sp}+W_\text{co})h_f+Q_h-Q_l\right]-M_bh_g+M_ch_f+V_w^n\Delta p,\\
+(M_sh_s)^n&=(M_sh_s)^{n-1}-\Delta t\,(W_\text{co}\,h_s^n+W_vh_s^n)+M_bh_g-M_ch_f+V_s^n\Delta p .
+\end{aligned}
+\tag{17.4a}
+$$
+
+$W_\text{sp}$ is the spray, of enthalpy $h_\text{sp}$ of the cold leg, and $W_\text{co}$ the steam it condenses to become saturated,
+
+$$
+W_\text{co}\,(h_s-h_f)=W_\text{sp}\,(h_f-h_\text{sp}) .
+\tag{17.4b}
+$$
+
+$M_b\ge0$ boils off when the water would pass $h_f(p)$, just so much that $h_w=h_f$; $M_c\ge0$ condenses when the steam would fall below $h_g(p)$, so that $h_s=h_g$. $Q_h$ is the power of the heaters, $Q_l$ the constant loss, $W_v$ the flow through relief and safety valves. The pressure is the one at which the volumes fill the vessel,
+
+$$
+V_w^n+V_s^n=\frac{M_w^n}{\rho(p,h_w^n)}+\frac{M_s^n}{\rho(p,h_s^n)}=V .
+\tag{17.4c}
+$$
+
+The sum of the two energy balances then contains $V\Delta p$ exactly, so energy closes to round-off, as in (17.10). Each device is a ramp of $p$: 0 at one set pressure, its capacity at the other, linear between.
+
+*With the loop.* $W_\text{surge}(p)$ comes from the loop solved at $p$ (§17.8), where the pressurizer's junction holds $p$, water that leaves the vessel has $h_w^{n-1}$, and the spray is taken out of the last cell of its cold legs. (17.4c) is solved for $p$ by the secant method. A higher pressure pushes water back into the loop, shrinks the steam and lessens the heating, so there is one solution.
+
+*Relief tank.* Mass $M_t$ of water with internal energy $u$ and nitrogen, $N$ in mol, share the volume $V_t$ and the temperature $T_t$:
+
+$$
+M_tu_f(T_t)+N c_{v,N}T_t=\text{(start)}+\int W_vh_s\,dt,\qquad p_t=\frac{N\mathcal R T_t}{V_t-M_tv_f(T_t)}+p_\text{sat}(T_t).
+\tag{17.4d}
+$$
+
+The vapour's own mass is left out. When $p_t$ reaches the set pressure of the rupture disks, the tank stays as it is.
 
 ### 17.4 Loop momentum and the pump
 

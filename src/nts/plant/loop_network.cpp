@@ -26,7 +26,8 @@ template <typename Data> bool holds(const Component& component) {
 }
 
 bool has_through_flow(const Component& component) {
-    return !holds<Plenum>(component) && !holds<PressureBoundary>(component);
+    return !holds<Plenum>(component) && !holds<PressureBoundary>(component) &&
+           !holds<Pressurizer>(component);
 }
 
 std::string_view end_name(EndKind kind) {
@@ -270,7 +271,7 @@ void check_ends(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
         if (has_through_flow(component)) {
             expect_once(EndKind::inlet);
             expect_once(EndKind::outlet);
-        } else if (holds<PressureBoundary>(component)) {
+        } else if (holds<PressureBoundary>(component) || holds<Pressurizer>(component)) {
             expect_once(EndKind::volume);
         }
         if (const Pipe* pipe = std::get_if<Pipe>(&component.data)) {
