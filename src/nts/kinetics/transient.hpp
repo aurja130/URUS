@@ -35,7 +35,7 @@ struct PlantKnobs {
     // Per pump of KnobSchedules::pumps.
     struct PumpKnob {
         std::size_t component = 0;
-        double speed_fraction = 1.0; // of the steady state's, while the motor runs
+        double speed_fraction = 1.0; // of the running pumps' steady speed, while the motor runs
         bool tripped = false;
     };
     std::vector<PumpKnob> pumps;

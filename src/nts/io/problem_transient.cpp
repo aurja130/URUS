@@ -841,14 +841,13 @@ std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& 
         return {};
     }
     std::vector<std::size_t> at_rest;
-    for (const std::string& text : *texts) {
-        const std::optional<std::size_t> pump = find_pump(*network, text);
-        if (!pump) {
-            reporter.add(location, std::format("{} is not a pump of the plant", text));
-        } else if (std::ranges::contains(at_rest, *pump)) {
-            reporter.add(location, std::format("{} is named twice", text));
-        } else {
+    for (auto text = texts->begin(); text != texts->end(); ++text) {
+        if (std::find(texts->begin(), text, *text) != text) {
+            reporter.add(location, std::format("{} is named twice", *text));
+        } else if (const std::optional<std::size_t> pump = find_pump(*network, *text)) {
             at_rest.push_back(*pump);
+        } else {
+            reporter.add(location, std::format("{} is not a pump of the plant", *text));
         }
     }
     const auto pumps =
@@ -980,7 +979,10 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
 void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
                          std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps) {
-    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+    // The first speed of a pump depends on whether it stands still.
+    const bool at_rest_unusable = reporter.count() > 0;
+    if (!transient_present || !network || at_rest_unusable || !control.root ||
+        !control.root->nameExists("schedules")) {
         return;
     }
     const std::string path = child_location(control.root_path, "schedules");
