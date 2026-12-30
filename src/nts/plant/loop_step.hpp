@@ -67,6 +67,7 @@ struct LoopStep {
     std::size_t iterations = 0;
     std::size_t core_solves = 0;
     LoopResiduals residuals;
+    LoopSteam steam;
 };
 
 // Every pump of the mesh driven for the core flow.

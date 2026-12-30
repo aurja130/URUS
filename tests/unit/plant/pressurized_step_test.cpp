@@ -299,24 +299,6 @@ TEST(PressurizedStep, ALegWithoutFlowIsComparedWithARunningPump) {
     EXPECT_LE(run.energy_defect(), 1e-9);
 }
 
-// Only the vessel's own branch may hold steam: a second one that ends in a plenum may not.
-TEST(PressurizedStep, AnotherBranchDoesNotBoil) {
-    LoopNetwork network = network_with(small_vessel());
-    network.components.push_back(
-        {.name = "stub", .data = nts::test::small_pipe(2.0, 4.0, 4.0), .walls = {}});
-    network.components.push_back(
-        {.name = "end",
-         .data = Plenum{.volume_m3 = 1.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0},
-         .walls = {}});
-    nts::test::connect(network, "top", "stub.inlet");
-    nts::test::connect(network, "stub.outlet", "end");
-    const LoopMesh mesh = make_loop_mesh(network).value();
-    for (const LoopCell& cell : mesh.cells) {
-        const std::string& name = network.components[cell.component].name;
-        EXPECT_EQ(cell.may_boil, name == "surge" || name == "pressure") << name;
-    }
-}
-
 // A step does not depend on what was tried before it from the same state.
 TEST(PressurizedStep, AStepTakenAgainGivesTheSameNumbers) {
     VesselRun run;

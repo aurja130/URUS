@@ -64,6 +64,7 @@ public:
 
 private:
     void forget_step();
+    void set_steam_level(const plant::LoopSteam& steam);
     void set_channel_inlets(); // of the level, from the boundary
     // Of the level, from the committed state and the last step.
     void set_pressurizer_level(double heater_w, const plant::PressurizerTrial& trial,

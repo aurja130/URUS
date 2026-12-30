@@ -331,6 +331,15 @@ void print_loop(const nts::plant::LoopNetwork& network,
                  loop->momentum_residual, nts::plant::network_tolerance);
 }
 
+void print_steam(const std::optional<nts::LoopOutput>& loop,
+                 const std::optional<nts::kinetics::Transient>& transient) {
+    const std::optional<std::string> note =
+        loop ? nts::loop_steam_note(*loop, transient ? &*transient : nullptr) : std::nullopt;
+    if (note) {
+        std::println("{}", *note);
+    }
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -434,6 +443,7 @@ int run_urus(int argc, char** argv) {
         return exit_usage;
     }
 
+    print_steam(loop_output, transient);
     std::println("k_eff = {:.10f}", state.k_eff);
     if (forward->boron_search) {
         const nts::couple::CriticalBoronResult& search = *forward->boron_search;

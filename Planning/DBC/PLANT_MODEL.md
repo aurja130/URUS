@@ -46,7 +46,7 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | Mixing of the loops at the core | `VesselMixing` | Sectors as wide as each loop's share of the flow, with blurred borders | The mixing width 0.2 is from a 1:5 model of a German vessel (ROCOM), and taken alike above the core, where nothing was measured |
 | Core and loop together | `LoopClosure` | Flow, temperatures and pressure drop agree in every step | — |
 | Boiling and condensation in the pressurizer | `Pressurizer` | At once, as soon as a region passes saturation; spray condenses steam until it is saturated itself | No heat passes between water and steam otherwise, nor to the wall: a compression is as stiff as it can be |
-| Boiling in the surge line | `Pressurizer` | Water and steam in equilibrium at one speed, as in the core channels: saturated water boils on its way as the pressure falls | Real steam would rise back into the vessel |
+| Boiling in the loop, surge line included | `LoopClosure` | Water and steam in equilibrium at one speed, as in the core channels, where the pressure falls below saturation; the run says where and how much. Steam alone stops it | Real steam collects in the upper head, rises in the surge line, takes head from a pump and outruns the water |
 
 ### 1.3 Components not modelled
 
@@ -69,7 +69,6 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 |---|---|---|
 | Boron moving with the water | A boron change reaches the core after its travel time, first in one sector | 4.7 |
 | Cross flow between assemblies | Differences between neighbouring channels even out on the way up | Milestone 5, scope 5 |
-| Boiling in the loop outside the surge line | Deep loss of pressure; a run stops today and names the place | 4.6-x1, with the model of the core channels |
 | Steam that parts from the water: a bubble in the upper head, layers, pumps that lose head | Loss of coolant; natural circulation with steam | Not planned |
 | Gas that does not condense | Nitrogen from accumulators, hydrogen | Not planned |
 | Flow within a plenum or between downcomer quarters | The sectors as a result, swirl included | Not planned; CFD on ROCOM first, if ever |

@@ -157,6 +157,7 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     steady_speed_ = steady.state.x.relative_speed;
     level_.secondary_temperature_k = steady.secondary_temperature_k;
     set_channel_inlets();
+    set_steam_level(steady.steam);
     if (committed_vessel_) {
         spray_reference_kg_per_s_ = plant::spray_reference_flow(network, mesh_, steady.state.x);
         // The heaters make up for the heat loss.
@@ -168,6 +169,13 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     if (!mesh_.walls.empty()) {
         level_.metal_energy_j = 0.0;
     }
+}
+
+void LoopInTime::set_steam_level(const plant::LoopSteam& steam) {
+    level_.steam_cells = static_cast<std::int64_t>(steam.cells);
+    level_.steam_quality = steam.quality;
+    level_.steam_component = steam.component.transform(
+        [&](std::size_t component) { return network_->components[component].name; });
 }
 
 void LoopInTime::set_channel_inlets() {
@@ -313,6 +321,7 @@ void LoopInTime::commit() {
                              .stream_inlet_enthalpy_j_per_kg = step.core_stream_inlet_j_per_kg,
                              .inlet_boron_ppm = boundary_.inlet_boron_ppm};
     set_channel_inlets();
+    set_steam_level(step.steam);
     if (metal_before) {
         level_.metal_energy_j = *metal_before + step.metal_energy_change_j;
     }

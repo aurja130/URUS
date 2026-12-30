@@ -88,8 +88,7 @@ private:
                                        .conductance_w_per_k = conductance,
                                        .volume_m3 = volume_m3 * count_of(component),
                                        .hangs_on = std::nullopt,
-                                       .mixing_plane = false,
-                                       .may_boil = false});
+                                       .mixing_plane = false});
     }
     // The border between the last two cells.
     void add_border(double elevation, const HalfCell& from, const HalfCell& to) {
@@ -390,17 +389,12 @@ std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopM
     return {};
 }
 
-// What the loop does for its pressurizer: spray, and a branch in which water may boil.
-void serve_pressurizer(const LoopNetwork& network, LoopMesh& mesh) {
+// Where the pressurizer takes its spray from.
+void find_spray_legs(const LoopNetwork& network, LoopMesh& mesh) {
     const auto* vessel =
         std::get_if<Pressurizer>(&network.components[mesh.cells[mesh.boundary].component].data);
     if (vessel == nullptr) {
         return;
-    }
-    // From the vessel along its branch to the loop.
-    for (std::optional<std::size_t> cell = mesh.boundary; cell && mesh.cells[*cell].hangs_on;
-         cell = mesh.cells[*cell].hangs_on) {
-        mesh.cells[*cell].may_boil = true;
     }
     for (const std::string& name : vessel->spray_from) {
         const auto pipe =
@@ -432,7 +426,7 @@ std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) 
     if (!marked) {
         return std::unexpected(std::move(marked.error()));
     }
-    serve_pressurizer(network, mesh);
+    find_spray_legs(network, mesh);
     return mesh;
 }
 

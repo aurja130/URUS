@@ -65,10 +65,9 @@ std::expected<Eigen::VectorXd, std::string> solve(const Triplets& entries,
 
 } // namespace
 
-std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enthalpy_j_per_kg,
-                                                 bool may_boil) {
+std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enthalpy_j_per_kg) {
     const auto state = th::water_state_ph(pressure_pa, enthalpy_j_per_kg);
-    if (!state && may_boil && state.error().kind == th::WaterStateErrorKind::two_phase) {
+    if (!state && state.error().kind == th::WaterStateErrorKind::two_phase) {
         const auto saturated = th::saturation_at(pressure_pa);
         NTS_ASSERT(saturated.has_value(), "a two-phase state has a saturated one");
         const double h_f = saturated->liquid.enthalpy_j_per_kg;
@@ -79,13 +78,16 @@ std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enth
         return LoopWater{.temperature_k = saturated->temperature_k,
                          .density_kg_per_m3 = density,
                          .temperature_by_enthalpy = 0.0,
-                         .density_by_enthalpy = -density * density * volume_by_enthalpy};
+                         .density_by_enthalpy = -density * density * volume_by_enthalpy,
+                         .quality = (enthalpy_j_per_kg - h_f) /
+                                    (saturated->vapour.enthalpy_j_per_kg - h_f)};
     }
     if (!state) {
         return std::unexpected(state.error().message);
     }
     if (state->phase != th::WaterPhase::liquid) {
-        return std::unexpected(std::format("steam at enthalpy {} J/kg", enthalpy_j_per_kg));
+        return std::unexpected(
+            std::format("steam without water at enthalpy {} J/kg", enthalpy_j_per_kg));
     }
     const auto& p = state->properties;
     // c_p - c_v = T (drho/dT)_p^2 / (rho^2 (drho/dp)_T); water expands on heating.
@@ -803,8 +805,7 @@ NetworkEquations::evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) c
     at.water.reserve(cells());
     for (std::size_t cell = 0; cell < cells(); ++cell) {
         const std::expected<LoopWater, std::string> state =
-            loop_water(conditions_->system_pressure_pa, at.x.enthalpy_j_per_kg[cell],
-                       mesh_->cells[cell].may_boil);
+            loop_water(conditions_->system_pressure_pa, at.x.enthalpy_j_per_kg[cell]);
         if (!state) {
             return std::unexpected(std::format("{}: {}", name_of(cell), state.error()));
         }

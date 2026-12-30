@@ -689,6 +689,7 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         write("temperature", &plant::LoopCellState::temperature_k, temperature_units);
         write("density", &plant::LoopCellState::density_kg_per_m3, density_units);
         write("pressure", &plant::LoopCellState::pressure_pa, pressure_units);
+        write("quality", &plant::LoopCellState::quality, dimensionless_units);
         write_double_array(own, "boron", std::vector<double>(cells.size(), output.boron_ppm), dims,
                            boron_units);
         if (const auto* pump = std::get_if<plant::Pump>(&component.data)) {
@@ -1079,6 +1080,13 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
         write_own("relative_speed", &Level::relative_pump_speed, dimensionless_units);
         write_own("flow", &Level::pump_flow_kg_per_s, mass_flow_units);
     }
+    write("loop_steam_quality", &Level::steam_quality, dimensionless_units);
+    write_int_array(group, "loop_steam_cells", of_all(&Level::steam_cells), dims);
+    std::vector<std::string> steam_component;
+    for (const std::optional<std::string>& name : of_all(&Level::steam_component)) {
+        steam_component.push_back(name.value_or(""));
+    }
+    write_string_array(group, "loop_steam_component", steam_component);
     write_int_array(group, "loop_iterations", of_all(&Level::iterations), dims);
     write_int_array(group, "loop_core_solves", of_all(&Level::core_solves), dims);
 }
@@ -1501,6 +1509,45 @@ RunClassification classify_run_with_transient(const RunClassification& steady,
     return steady;
 }
 
+std::optional<std::string> loop_steam_note(const LoopOutput& loop,
+                                           const kinetics::Transient* transient) {
+    std::size_t with_steam = 0;
+    std::string first;
+    double largest = 0.0;
+    std::string place;
+    const auto see = [&](double time_s, double quality, const std::string& component) {
+        if (component.empty()) {
+            return;
+        }
+        if (with_steam++ == 0) {
+            first = std::format("first at {:.6g} s in {}", time_s, component);
+        }
+        if (quality > largest) {
+            largest = quality;
+            place = component;
+        }
+    };
+    std::size_t levels = 1;
+    if (transient != nullptr) {
+        levels = transient->history.size();
+        for (const kinetics::TransientLevel& level : transient->history) {
+            NTS_ASSERT(level.thermal && level.thermal->loop, "a level with a plant has a loop");
+            see(level.time_s, level.thermal->loop->steam_quality,
+                level.thermal->loop->steam_component.value_or(""));
+        }
+    } else if (const plant::LoopSteam& steam = loop.loop.steam; steam.component) {
+        see(0.0, steam.quality, loop.network.components[*steam.component].name);
+    }
+    if (with_steam == 0) {
+        return std::nullopt;
+    }
+    return std::format(
+        "steam in the primary loop at {} of {} time levels, {}, at most {:.3g} of "
+        "the mass, in {}: water and steam in equilibrium at one speed (TM §17.3); "
+        "no bubble collects, no pump loses head and no steam rises through the water",
+        with_steam, levels, first, largest, place);
+}
+
 std::expected<void, std::string> write_output(
     const std::filesystem::path& file, const ReactorDescription& reactor, const SteadyState& state,
     std::span<const NodeState> node_states, const RunRecord& record,
@@ -1590,6 +1637,10 @@ std::expected<void, std::string> write_output(
         if (loop) {
             write_loop(output, *loop);
             write_loop_convergence(output.openGroup("run_record"), loop->loop);
+            if (const std::optional<std::string> note =
+                    loop_steam_note(*loop, transient ? &transient->transient : nullptr)) {
+                write_scalar_string(output.openGroup("run_record/methods"), "loop_steam", *note);
+            }
         }
         output.close();
         std::filesystem::rename(temporary, file);

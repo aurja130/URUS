@@ -883,6 +883,38 @@ TEST_F(SecondCoreEndToEnd, APressurizerHoldsThePressureOfItsPlant) {
 }
 
 // One pump stands still at the start and is then started: its loop runs backwards, then forwards.
+// The pressure is let down until the loop boils: counted, named and said, with every balance held.
+TEST_F(SecondCoreEndToEnd, ALoopThatBoilsSaysSo) {
+    const std::string options = "--kernel finite_difference --plant --plant-sectors --plant-metal "
+                                "--transient-feedback --transient 30 0.5 --pressure-schedule ";
+    const RunResult dry = solve("verification_core", "dry", options + "0:0,30:-1e6");
+    ASSERT_EQ(dry.status, status_ok) << dry.err;
+    EXPECT_FALSE(dry.out.contains("steam in the primary loop"));
+    const H5::H5File quiet((root_ / "dry.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_FALSE(quiet.openGroup("run_record/methods").nameExists("loop_steam"));
+    EXPECT_EQ(doubles(quiet.openGroup("transient/history"), "loop_steam_quality").back(), 0.0);
+
+    const RunResult result = solve("verification_core", "wet", options + "0:0,30:-9e6");
+    ASSERT_EQ(result.status, status_ok) << result.err << result.out;
+    const H5::H5File file((root_ / "wet.h5").string(), H5F_ACC_RDONLY);
+    const H5::DataSet said = file.openDataSet("run_record/methods/loop_steam");
+    std::string note;
+    said.read(note, said.getStrType());
+    EXPECT_TRUE(note.contains("steam in the primary loop at")) << note;
+    EXPECT_TRUE(result.out.contains(note));
+    const H5::Group history = file.openGroup("transient/history");
+    const std::vector<double> quality = doubles(history, "loop_steam_quality");
+    EXPECT_EQ(quality[0], 0.0);
+    EXPECT_GT(quality.back(), 0.0);
+    EXPECT_EQ(integers(history, "loop_steam_cells")[0], 0);
+    EXPECT_GT(integers(history, "loop_steam_cells").back(), 1);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : doubles(history, defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+}
+
 TEST_F(SecondCoreEndToEnd, APumpAtRestIsStarted) {
     const std::string options = "--kernel finite_difference --plant --pump-at-rest pump_a "
                                 "--transient-feedback --transient 20 1 --pump-speed pump_a=";

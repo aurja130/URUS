@@ -114,7 +114,8 @@ SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const Loo
                     .core_stream_inlet_j_per_kg = last.core_stream_inlet_j_per_kg,
                     .lower_share = last.lower_share,
                     .upper_share = last.upper_share,
-                    .state = loop_time_state(last, conditions, std::move(walls))};
+                    .state = loop_time_state(last, conditions, std::move(walls)),
+                    .steam = steam_in(mesh, last)};
     loop.connection_flow_kg_per_s.resize(network.connections.size()); // the connections come first
     return loop;
 }
@@ -130,10 +131,32 @@ std::vector<std::vector<LoopCellState>> cell_states(const LoopNetwork& network,
                 LoopCellState{.enthalpy_j_per_kg = at.x.enthalpy_j_per_kg[cell],
                               .temperature_k = at.water[cell].temperature_k,
                               .density_kg_per_m3 = at.water[cell].density_kg_per_m3,
-                              .pressure_pa = at.x.pressure_pa[cell]});
+                              .pressure_pa = at.x.pressure_pa[cell],
+                              .quality = at.water[cell].quality});
         }
     }
     return cells;
+}
+
+LoopSteam steam_in(const LoopMesh& mesh, const LoopIterate& at) {
+    std::vector<bool> beside_boundary(mesh.cells.size(), false);
+    for (std::optional<std::size_t> cell = mesh.boundary; cell && mesh.cells[*cell].hangs_on;
+         cell = mesh.cells[*cell].hangs_on) {
+        beside_boundary[*cell] = true;
+    }
+    LoopSteam steam;
+    for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+        const LoopCell& own = mesh.cells[cell];
+        const double quality = at.water[cell].quality;
+        if (quality > 0.0 && cell != mesh.core && !own.mixing_plane && !beside_boundary[cell]) {
+            ++steam.cells;
+            if (quality > steam.quality) {
+                steam.quality = quality;
+                steam.component = own.component;
+            }
+        }
+    }
+    return steam;
 }
 
 LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
