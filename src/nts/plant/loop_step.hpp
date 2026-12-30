@@ -22,9 +22,9 @@ namespace nts::plant {
 // The knobs at the end of a step.
 struct LoopKnobs {
     double system_pressure_pa = 0.0;
-    double heat_load_w = 0.0;             // >= 0, of all steam generators
-    double core_flow_kg_per_s = 0.0;      // > 0; imposed unless the speed is
-    std::optional<double> relative_speed; // of every pump; the flow then follows from the momentum
+    double heat_load_w = 0.0;         // >= 0, of all steam generators
+    double core_flow_kg_per_s = 0.0;  // > 0; imposed when a pump is driven for it, else a scale
+    std::vector<PumpCondition> pumps; // per pump of the mesh
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -47,8 +47,9 @@ struct LoopStep {
     CoreAnswer core;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
-    double surge_flow_kg_per_s = 0.0; // out of the loop through the pressure boundary
-    double surge_enthalpy_w = 0.0;    // carried by it
+    std::vector<double> pump_flow_kg_per_s; // per pump of the mesh
+    double surge_flow_kg_per_s = 0.0;       // out of the loop through the pressure boundary
+    double surge_enthalpy_w = 0.0;          // carried by it
     // Over the step: change of the mass and the enthalpy of the loop outside the core less what
     // came in, over the core flow and the heat scale times the step.
     double mass_defect = 0.0;
@@ -57,6 +58,9 @@ struct LoopStep {
     std::size_t core_solves = 0;
     LoopResiduals residuals;
 };
+
+// Every pump of the mesh driven for the core flow.
+[[nodiscard]] std::vector<PumpCondition> pumps_for_core_flow(const LoopMesh& mesh);
 
 // The loop and the core from `start` over `step_s`. `core` answers for the end of the step (TM
 // (17.11)) and is called last with the flow and enthalpy of the result. `memory` is read and

@@ -4,6 +4,7 @@
 
 #include "nts/plant/network_equations.hpp"
 
+#include "nts/common/invariant.hpp"
 #include "nts/plant/homologous_curve.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
@@ -216,8 +217,10 @@ private:
     }
 
     // TM (17.6), and the shaft power that heats the pump's water.
-    void add_pump(std::size_t j, std::size_t component) {
+    void add_pump(std::size_t j, std::size_t index) {
+        const std::size_t component = mesh_.pumps[index].component;
         const Pump& pump = std::get<Pump>(eq_.network_->components[component].data);
+        const double speed = x_.relative_speed[index];
         const std::size_t cell = mesh_.junctions[j].from;
         const LoopWater& water = out_.water[cell];
         const double count = eq_.count_of(component);
@@ -228,33 +231,56 @@ private:
             -relative_flow / water.density_kg_per_m3 * water.density_by_enthalpy;
         const std::size_t row = momentum_row(j);
 
-        const CurveValue head = plant::evaluate(pump.head, relative_flow, x_.relative_speed);
+        const CurveValue head = plant::evaluate(pump.head, relative_flow, speed);
         const double head_unit =
             water.density_kg_per_m3 * loop_gravity_m_per_s2 * pump.rated_head_m;
         add(row, head_unit * head.value);
         derive(row, eq_.flow_of(j), head_unit * head.by_flow / flow_unit);
-        derive(row, eq_.speed(), head_unit * head.by_speed);
+        derive(row, eq_.speed(index), head_unit * head.by_speed);
         derive(
             row, enthalpy(cell),
             (loop_gravity_m_per_s2 * pump.rated_head_m * head.value * water.density_by_enthalpy) +
                 (head_unit * head.by_flow * flow_by_enthalpy));
 
-        const CurveValue torque = plant::evaluate(pump.torque, relative_flow, x_.relative_speed);
+        const CurveValue torque = plant::evaluate(pump.torque, relative_flow, speed);
         const double power_unit = count * pump.rated_torque_n_m * pump.rated_speed_rad_per_s /
                                   pump.rated_density_kg_per_m3;
-        const double speed = x_.relative_speed;
         const double power = power_unit * water.density_kg_per_m3 * torque.value * speed;
         const std::size_t heat = energy_row(cell);
         out_.pump_power_w += power;
         add(heat, power);
         derive(heat, eq_.flow_of(j),
                power_unit * water.density_kg_per_m3 * torque.by_flow * speed / flow_unit);
-        derive(heat, eq_.speed(),
+        derive(heat, eq_.speed(index),
                power_unit * water.density_kg_per_m3 * ((torque.by_speed * speed) + torque.value));
         derive(heat, enthalpy(cell),
                power_unit * speed *
                    ((torque.value * water.density_by_enthalpy) +
                     (water.density_kg_per_m3 * torque.by_flow * flow_by_enthalpy)));
+
+        if (given_.pumps[index].drive == PumpDrive::coasting) {
+            // TM (17.6a): the speed the hydraulic torque leaves, 0 where that is negative.
+            NTS_ASSERT(given_.start.has_value(), "a rotor coasts over a time step");
+            const std::size_t drive_row = eq_.speed(index);
+            const double flow_scale = given_.core_flow_kg_per_s; // makes it a residual of mass
+            const double slowing = given_.start->step_s * pump.rated_torque_n_m /
+                                   (pump.inertia_kg_m2 * pump.rated_speed_rad_per_s *
+                                    pump.rated_density_kg_per_m3); // per density and torque
+            const double left = given_.pumps[index].relative_speed -
+                                (slowing * water.density_kg_per_m3 * torque.value);
+            add(drive_row, flow_scale * (std::max(0.0, left) - speed));
+            derive(drive_row, eq_.speed(index), -flow_scale);
+            if (left > 0.0) {
+                const double unit = -flow_scale * slowing;
+                derive(drive_row, eq_.speed(index),
+                       unit * water.density_kg_per_m3 * torque.by_speed);
+                derive(drive_row, eq_.flow_of(j),
+                       unit * water.density_kg_per_m3 * torque.by_flow / flow_unit);
+                derive(drive_row, enthalpy(cell),
+                       unit * ((torque.value * water.density_by_enthalpy) +
+                               (water.density_kg_per_m3 * torque.by_flow * flow_by_enthalpy)));
+            }
+        }
     }
 
     // TM (17.7).
@@ -330,7 +356,7 @@ private:
             derive(energy_row(boundary), enthalpy(boundary), -flow);
         }
 
-        const std::size_t heat_row = eq_.size() - 2;
+        const std::size_t heat_row = eq_.secondary();
         if (given_.start) {
             close_heat_load(heat_row);
         } else {
@@ -340,13 +366,29 @@ private:
             derive(heat_row, enthalpy(before), -flow);
         }
 
-        const std::size_t drive_row = eq_.size() - 1;
-        if (given_.relative_speed) {
-            add(drive_row, flow * (*given_.relative_speed - x_.relative_speed));
-            derive(drive_row, eq_.speed(), -flow);
-        } else {
-            add(drive_row, flow - x_.flow_kg_per_s[mesh_.core_inlet]);
-            derive(drive_row, eq_.flow_of(mesh_.core_inlet), -1.0);
+        close_drives();
+    }
+
+    // The speeds of the pumps that do not coast.
+    void close_drives() {
+        const double flow = given_.core_flow_kg_per_s;
+        std::optional<std::size_t> leader; // the first pump driven for the core flow
+        for (std::size_t pump = 0; pump < given_.pumps.size(); ++pump) {
+            const PumpCondition& condition = given_.pumps[pump];
+            const std::size_t row = eq_.speed(pump);
+            const double speed = x_.relative_speed[pump];
+            if (condition.drive == PumpDrive::imposed) {
+                add(row, flow * (condition.relative_speed - speed));
+                derive(row, eq_.speed(pump), -flow);
+            } else if (condition.drive == PumpDrive::core_flow && leader) {
+                add(row, flow * (x_.relative_speed[*leader] - speed));
+                derive(row, eq_.speed(*leader), flow);
+                derive(row, eq_.speed(pump), -flow);
+            } else if (condition.drive == PumpDrive::core_flow) {
+                leader = pump;
+                add(row, flow - x_.flow_kg_per_s[mesh_.core_inlet]);
+                derive(row, eq_.flow_of(mesh_.core_inlet), -1.0);
+            }
         }
     }
 
@@ -374,10 +416,10 @@ private:
             // By what the row balances: its unit, and the largest residual of its kind.
             double unit = eq_.pressure_scale_;
             double* largest = &out_.largest.momentum;
-            if (row < eq_.cells() || row == eq_.size() - 1) {
+            if (row < eq_.cells() || row > eq_.secondary()) {
                 unit = given_.core_flow_kg_per_s;
                 largest = &out_.largest.mass;
-            } else if (row < 2 * eq_.cells() || row == eq_.size() - 2) {
+            } else if (row < 2 * eq_.cells() || row == eq_.secondary()) {
                 unit = given_.heat_scale_w;
                 largest = &out_.largest.energy;
             }
@@ -500,7 +542,13 @@ NetworkEquations::core_derivatives(const LoopIterate& at) const {
 }
 
 bool NetworkEquations::flow_below_pumps_at_rest(const LoopIterate& at) const {
-    return !conditions_->relative_speed && at.x.relative_speed == 0.0;
+    for (std::size_t pump = 0; pump < conditions_->pumps.size(); ++pump) {
+        if (conditions_->pumps[pump].drive == PumpDrive::core_flow &&
+            at.x.relative_speed[pump] == 0.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 LoopUnknowns NetworkEquations::moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
@@ -514,8 +562,11 @@ LoopUnknowns NetworkEquations::moved(const LoopUnknowns& x, const Eigen::VectorX
         next.flow_kg_per_s[j] += part * step[index(flow_of(j))];
     }
     next.secondary_temperature_k += part * step[index(secondary())];
-    // The rotor does not turn backwards.
-    next.relative_speed = std::max(0.0, x.relative_speed + (part * step[index(speed())]));
+    for (std::size_t pump = 0; pump < x.relative_speed.size(); ++pump) {
+        // The rotor does not turn backwards.
+        next.relative_speed[pump] =
+            std::max(0.0, x.relative_speed[pump] + (part * step[index(speed(pump))]));
+    }
     return next;
 }
 
@@ -553,12 +604,35 @@ std::expected<void, std::string> NetworkEquations::newton_move(LoopIterate& now,
     return std::unexpected(std::move(refused));
 }
 
+std::pair<double, double> NetworkEquations::linear_junction(const LoopJunction& junction,
+                                                            double density, double flow,
+                                                            bool some_run) const {
+    // Over the pressure scale, for the flow over the core flow; still times loss / density.
+    const double turbulent = flow * conditions_->core_flow_kg_per_s / pressure_scale_;
+    const double loss = (junction.from_loss + junction.to_loss) * turbulent / density;
+    if (!junction.pump) {
+        return {loss, 0.0};
+    }
+    const LoopPump& own = mesh_->pumps[*junction.pump];
+    const Pump& pump = std::get<Pump>(network_->components[own.component].data);
+    const double head = density * loop_gravity_m_per_s2 * pump.rated_head_m;
+    if (!some_run || conditions_->pumps[*junction.pump].drive != PumpDrive::imposed) {
+        return {loss, head / pressure_scale_};
+    }
+    const double flow_unit = density * count_of(own.component) * pump.rated_flow_m3_per_s;
+    const double locked = std::abs(plant::evaluate(pump.head, 1.0, 0.0).value);
+    return {loss + (head * locked * turbulent / (flow_unit * flow_unit)), 0.0};
+}
+
 std::expected<double, std::string> NetworkEquations::linear_flows(double density,
                                                                   double core_pressure_drop_pa,
                                                                   LoopUnknowns& x) const {
     const double flow_scale = conditions_->core_flow_kg_per_s;
     // Unknown: pressures over the pressure scale, flows over the core flow, and the pumps' rise.
     const std::size_t count = cells() + junctions() + 1;
+    const bool some_run = std::ranges::any_of(conditions_->pumps, [](const PumpCondition& pump) {
+        return pump.drive == PumpDrive::core_flow;
+    });
     double rise = 0.0;
     for (std::size_t iteration = 0; iteration < start_limit; ++iteration) {
         Triplets entries;
@@ -571,9 +645,11 @@ std::expected<double, std::string> NetworkEquations::linear_flows(double density
             const std::size_t row = cells() + j;
             put(row, junction.from, 1.0);
             put(row, junction.to, -1.0);
-            const double loss = (junction.from_loss + junction.to_loss) *
-                                std::abs(x.flow_kg_per_s[j]) * flow_scale /
-                                (density * pressure_scale_);
+            const auto [loss, rise_unit] =
+                linear_junction(junction, density, std::abs(x.flow_kg_per_s[j]), some_run);
+            if (rise_unit != 0.0) {
+                put(row, count - 1, rise_unit);
+            }
             // A little resistance everywhere: junctions without loss would leave the split open.
             put(row, row, -(loss + 1.0e-6));
             right[index(row)] =
@@ -582,11 +658,6 @@ std::expected<double, std::string> NetworkEquations::linear_flows(double density
                 pressure_scale_;
             if (j == mesh_->core_outlet) {
                 right[index(row)] += core_pressure_drop_pa / pressure_scale_;
-            }
-            if (junction.pump) {
-                const Pump& pump = std::get<Pump>(network_->components[*junction.pump].data);
-                put(row, count - 1,
-                    density * loop_gravity_m_per_s2 * pump.rated_head_m / pressure_scale_);
             }
             if (junction.from != mesh_->boundary) {
                 put(junction.from, row, -1.0);

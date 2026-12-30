@@ -421,6 +421,14 @@ class KnobTable:
 
 
 @dataclass(frozen=True)
+class PumpSchedule:
+    """The knob of one pump (contract §9): the course of its speed or the time of its trip."""
+
+    speed_fraction: KnobTable | None = None  # of the steady state's
+    trip_time_s: float | None = None  # exactly one of the two
+
+
+@dataclass(frozen=True)
 class Schedules:
     """The schedules group of the control signals (contract §9). A None member is not written."""
 
@@ -431,6 +439,7 @@ class Schedules:
     heat_load_fraction: KnobTable | None = None  # of the steady state's
     flow_fraction: KnobTable | None = None  # of the operating state's core flow
     pressure_change_pa: KnobTable | None = None  # against the operating state
+    pumps: dict[str, PumpSchedule] = field(default_factory=dict[str, PumpSchedule])  # by name
 
 
 @dataclass(frozen=True)
@@ -1103,6 +1112,14 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
     ):
         if table is not None:
             _write_knob(root.create_group(name), table, value_name=value_name, units=units)
+    if schedules.pumps:
+        pumps = root.create_group("pumps")
+        for name, pump in schedules.pumps.items():
+            own = pumps.create_group(name)
+            if pump.speed_fraction is not None:
+                _write_knob(own, pump.speed_fraction, value_name="speed", units="1")
+            if pump.trip_time_s is not None:
+                _put_float(own, "trip_time", pump.trip_time_s, units="s")
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1425,7 +1442,19 @@ def _read_schedules(group: _Group) -> Schedules:
         heat_load_fraction=knob("heat_load", "fraction"),
         flow_fraction=knob("flow", "fraction"),
         pressure_change_pa=knob("pressure", "change"),
+        pumps=_read_pumps(_group(group, "pumps")) if "pumps" in group else {},
     )
+
+
+def _read_pumps(group: _Group) -> dict[str, PumpSchedule]:
+    pumps: dict[str, PumpSchedule] = {}
+    for name in sorted(group.keys()):
+        own = _group(group, name)
+        pumps[name] = PumpSchedule(
+            speed_fraction=_read_knob(own, "speed") if "speed" in own else None,
+            trip_time_s=_optional_float(own, "trip_time"),
+        )
+    return pumps
 
 
 def _read_knob(group: _Group, value_name: str) -> KnobTable:

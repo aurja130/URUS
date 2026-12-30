@@ -248,6 +248,7 @@ class TransientCase:
     heat_load_schedule: pi.KnobTable | None = None
     flow_schedule: pi.KnobTable | None = None
     pressure_schedule: pi.KnobTable | None = None
+    pumps: Mapping[str, pi.PumpSchedule] = field(default_factory=dict[str, pi.PumpSchedule])
     feedback: bool = False
 
 
@@ -698,6 +699,7 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 heat_load_fraction=transient.heat_load_schedule,
                 flow_fraction=transient.flow_schedule,
                 pressure_change_pa=transient.pressure_schedule,
+                pumps=dict(transient.pumps),
             ),
         ),
     )
@@ -870,6 +872,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             help=f"with --plant: {text}",
         )
     parser.add_argument(
+        "--pump-speed",
+        action="append",
+        default=[],
+        type=_bank_schedule,
+        metavar="NAME=S:FRACTION,...",
+        help="with --plant: speed of a pump, a fraction of the start's, repeatable",
+    )
+    parser.add_argument(
+        "--pump-trip",
+        action="append",
+        default=[],
+        type=_bank_position,
+        metavar="NAME=S",
+        help="with --plant: the time a pump loses its motor, repeatable",
+    )
+    parser.add_argument(
         "--plant", action="store_true", help="the made-up plant of two loops around the core"
     )
     args = parser.parse_args(argv)
@@ -882,11 +900,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.heat_load_schedule is not None
         or args.flow_schedule is not None
         or args.pressure_schedule is not None
+        or args.pump_speed
+        or args.pump_trip
         or args.transient_feedback
     ):
         parser.error(
-            "the schedules of the bank, the boron, the power, the heat load, the flow and the "
-            "pressure and --transient-feedback require --transient"
+            "the schedules of the bank, the boron, the power, the heat load, the flow, the "
+            "pressure and the pumps, and --transient-feedback require --transient"
         )
     transient = None
     if args.transient is not None:
@@ -899,6 +919,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             heat_load_schedule=args.heat_load_schedule,
             flow_schedule=args.flow_schedule,
             pressure_schedule=args.pressure_schedule,
+            pumps={
+                **{name: pi.PumpSchedule(speed_fraction=table) for name, table in args.pump_speed},
+                **{name: pi.PumpSchedule(trip_time_s=time) for name, time in args.pump_trip},
+            },
             feedback=args.transient_feedback,
         )
     options = Overrides(

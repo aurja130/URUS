@@ -2652,6 +2652,10 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
             read_plant(plant_reporter, plant, input.coupling_options.feedback, power_held,
                        heated_length_m(input.reactor, input.thermal_hydraulics));
         reporter.append(plant_reporter.take());
+        Reporter pump_reporter(control_file.string());
+        read_pump_schedules(pump_reporter, control_signals, input.loop_network,
+                            input.control_signals.schedules.pumps);
+        reporter.append(pump_reporter.take());
 
         if (reporter.count() > 0) {
             return std::unexpected(reporter.take());

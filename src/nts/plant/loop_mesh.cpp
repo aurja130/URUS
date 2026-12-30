@@ -202,16 +202,20 @@ private:
         if (from.cell == mesh_.core) {
             mesh_.core_outlet = junction;
         }
-        const bool leaves_pump =
-            std::holds_alternative<Pump>(network_.components[connection.from.component].data);
-        mesh_.junctions.push_back(LoopJunction{
-            .from = from.cell,
-            .to = to.cell,
-            .elevation_m = *elevation,
-            .from_loss = from.half.loss,
-            .to_loss = to.half.loss,
-            .inertia_per_m = from.half.inertia_per_m + to.half.inertia_per_m,
-            .pump = leaves_pump ? std::optional(connection.from.component) : std::nullopt});
+        std::optional<std::size_t> pump;
+        if (std::holds_alternative<Pump>(network_.components[connection.from.component].data)) {
+            pump = mesh_.pumps.size();
+            mesh_.pumps.push_back(
+                LoopPump{.component = connection.from.component, .junction = junction});
+        }
+        mesh_.junctions.push_back(
+            LoopJunction{.from = from.cell,
+                         .to = to.cell,
+                         .elevation_m = *elevation,
+                         .from_loss = from.half.loss,
+                         .to_loss = to.half.loss,
+                         .inertia_per_m = from.half.inertia_per_m + to.half.inertia_per_m,
+                         .pump = pump});
     }
 
     const LoopNetwork& network_;
@@ -296,6 +300,17 @@ std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) 
         return std::unexpected(std::move(marked.error()));
     }
     return mesh;
+}
+
+std::vector<std::string> pump_names(const LoopNetwork& network) {
+    std::vector<std::string> names;
+    for (const Connection& connection : network.connections) {
+        const Component& component = network.components[connection.from.component];
+        if (std::holds_alternative<Pump>(component.data)) {
+            names.push_back(component.name);
+        }
+    }
+    return names;
 }
 
 } // namespace nts::plant

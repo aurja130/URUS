@@ -61,16 +61,21 @@ std::expected<LoopUnknowns, std::string> steady_start(const LoopNetwork& network
     if (!rise) {
         return std::unexpected(rise.error());
     }
-    // Any of the pumps gives the speed that raises the pressure so far.
-    for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
-        if (const std::optional<std::size_t> component = mesh.junctions[j].pump) {
-            const Pump& pump = std::get<Pump>(network.components[*component].data);
-            const double flow_unit = inlet->density_kg_per_m3 *
-                                     static_cast<double>(network.components[*component].count) *
-                                     pump.rated_flow_m3_per_s;
-            x.relative_speed = speed_for(pump, x.flow_kg_per_s[j] / flow_unit, *rise);
-            break;
-        }
+    // Any running pump gives the speed that raises the pressure so far.
+    const auto running =
+        std::ranges::find(conditions.pumps, PumpDrive::core_flow, &PumpCondition::drive);
+    double speed = 0.0;
+    if (running != conditions.pumps.end()) {
+        const LoopPump& first =
+            mesh.pumps[static_cast<std::size_t>(running - conditions.pumps.begin())];
+        const Component& component = network.components[first.component];
+        const Pump& pump = std::get<Pump>(component.data);
+        const double flow_unit = inlet->density_kg_per_m3 * static_cast<double>(component.count) *
+                                 pump.rated_flow_m3_per_s;
+        speed = speed_for(pump, x.flow_kg_per_s[first.junction] / flow_unit, *rise);
+    }
+    for (const PumpCondition& pump : conditions.pumps) {
+        x.relative_speed.push_back(pump.drive == PumpDrive::core_flow ? speed : 0.0);
     }
 
     std::vector<double> conductance;
@@ -89,7 +94,9 @@ SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const Loo
                      const LoopConditions& conditions, std::size_t iterations) {
     SteadyLoop loop{.cells = cell_states(network, mesh, last),
                     .connection_flow_kg_per_s = last.x.flow_kg_per_s,
-                    .relative_speed = last.x.relative_speed,
+                    .relative_speed = last.x.relative_speed.empty()
+                                          ? 0.0
+                                          : std::ranges::max(last.x.relative_speed),
                     .secondary_temperature_k = last.x.secondary_temperature_k,
                     .heat_load_w = last.heat_load_w,
                     .pump_power_w = last.pump_power_w,
@@ -160,20 +167,35 @@ double secondary_temperature_k(std::span<const double> temperature_k,
 
 std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& network,
                                                          const SteadyCore& core, double tolerance) {
+    return solve_steady_loop(network, core, {}, {}, tolerance);
+}
+
+std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& network,
+                                                         const SteadyCore& core,
+                                                         std::span<const std::size_t> at_rest,
+                                                         const CoreFunction& answers,
+                                                         double tolerance) {
     const std::expected<LoopMesh, std::string> mesh = make_loop_mesh(network);
     if (!mesh) {
         return std::unexpected(mesh.error());
     }
+    std::vector<PumpCondition> pumps;
+    for (const LoopPump& pump : mesh->pumps) {
+        const bool rests = std::ranges::contains(at_rest, pump.component);
+        pumps.push_back(PumpCondition{.drive = rests ? PumpDrive::imposed : PumpDrive::core_flow,
+                                      .relative_speed = 0.0});
+    }
+    const bool circulates = at_rest.size() == mesh->pumps.size() && !pumps.empty();
     const LoopConditions conditions{.system_pressure_pa = core.system_pressure_pa,
                                     .core_flow_kg_per_s = core.flow_kg_per_s,
-                                    .relative_speed = std::nullopt,
+                                    .pumps = std::move(pumps),
                                     .core_inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
                                     .heat_load_w = 0.0,
                                     .insurge_enthalpy_j_per_kg = 0.0,
                                     .start = std::nullopt,
                                     .heat_scale_w = core.heat_w + rated_pump_power_w(network)};
     // The inlet being imposed, the core's outlet is known.
-    const CoreFunction answers =
+    const CoreFunction imposed =
         [&core](double inlet_flow,
                 double /*inlet_enthalpy*/) -> std::expected<CoreAnswer, std::string> {
         return CoreAnswer{.outlet_flow_kg_per_s = inlet_flow,
@@ -184,7 +206,7 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     CoreDerivatives derivatives;
     derivatives.by_flow.outlet_flow_kg_per_s = 1.0;
 
-    const NetworkEquations equations(network, *mesh, conditions, answers);
+    const NetworkEquations equations(network, *mesh, conditions, circulates ? answers : imposed);
     std::expected<LoopUnknowns, std::string> start =
         steady_start(network, *mesh, core, conditions, equations);
     if (!start) {
@@ -195,8 +217,19 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     if (!now) {
         return std::unexpected(std::move(now.error()));
     }
+    if (circulates) {
+        const std::expected<CoreDerivatives, std::string> taken = equations.core_derivatives(*now);
+        if (!taken) {
+            return std::unexpected(taken.error());
+        }
+        derivatives = *taken;
+        now = equations.evaluate(std::move(now->x), derivatives);
+        if (!now) {
+            return std::unexpected(std::move(now.error()));
+        }
+    }
     const std::expected<std::size_t, std::string> iterations =
-        solve_network(equations, tolerance, /*renew=*/false, derivatives, *now);
+        solve_network(equations, tolerance, /*renew=*/circulates, derivatives, *now);
     if (!iterations) {
         return std::unexpected(iterations.error());
     }

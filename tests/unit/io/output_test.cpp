@@ -1972,7 +1972,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                                        .node_states = {},
                                        .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     record.classification = nts::classify_run_with_transient(record.classification, transient);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
@@ -2058,7 +2059,8 @@ TEST(TransientOutput, WritesTheMovingPoisons) {
                                         .promethium_per_cm3 = std::vector<double>(count, 7.0),
                                         .samarium_per_cm3 = std::vector<double>(count, 8.0)}});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
@@ -2111,7 +2113,8 @@ TEST(TransientOutput, WritesTheAdjointWeightedEditsOfEveryLevel) {
     edits.point_kinetics.delayed_fraction = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
     edits.amplitude = 1.25;
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
@@ -2182,7 +2185,8 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
                                        .node_states = nodes,
                                        .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,

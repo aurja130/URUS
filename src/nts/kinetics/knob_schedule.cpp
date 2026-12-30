@@ -36,6 +36,11 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
             visit(**table);
         }
     }
+    for (auto& pump : schedules.pumps) {
+        if (pump.speed_fraction) {
+            visit(*pump.speed_fraction);
+        }
+    }
 }
 
 // Whether `table` has two different values at `time_s`, one of its times.
@@ -57,6 +62,11 @@ std::vector<double> required_times(const TransientOptions& options, const KnobSc
         std::ranges::copy_if(table.time_s, std::back_inserter(times),
                              [end](double time) { return time <= end; });
     });
+    for (const PumpSchedule& pump : schedules.pumps) {
+        if (pump.trip_time_s && *pump.trip_time_s <= end) {
+            times.push_back(*pump.trip_time_s);
+        }
+    }
     std::ranges::sort(times);
     std::vector<double> distinct;
     double before = 0.0;
@@ -107,6 +117,11 @@ TimeGrid time_grid(const TransientOptions& options, const KnobSchedules& schedul
             time = on_level(time, required, tolerance);
         }
     });
+    for (PumpSchedule& pump : grid.schedules.pumps) {
+        if (pump.trip_time_s) {
+            pump.trip_time_s = on_level(*pump.trip_time_s, required, tolerance);
+        }
+    }
     const auto level_at = [&](double time) {
         TimeLevel level{.time_s = time};
         for_each_table(grid.schedules, [&](const KnobTable& table) {

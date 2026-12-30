@@ -904,7 +904,8 @@ void write_thermal_history(const H5::Group& group,
 }
 
 // Output contract §5c: the primary loop at every level, with a plant.
-void write_loop_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history) {
+void write_loop_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history,
+                        std::span<const std::string> pump_names) {
     const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
     using Level = kinetics::LoopLevel;
     const auto of_all = [&]<typename Value>(Value Level::* member) {
@@ -927,7 +928,6 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     write("core_inlet_enthalpy", &Level::inlet_enthalpy_j_per_kg, enthalpy_units);
     write("core_outlet_enthalpy", &Level::outlet_enthalpy_j_per_kg, enthalpy_units);
     write("system_pressure", &Level::system_pressure_pa, pressure_units);
-    write("relative_pump_speed", &Level::relative_pump_speed, dimensionless_units);
     write("secondary_temperature", &Level::secondary_temperature_k, temperature_units);
     write("surge_flow", &Level::surge_flow_kg_per_s, mass_flow_units);
     write("loop_energy", &Level::loop_energy_j, energy_units);
@@ -935,6 +935,21 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     write("loop_energy_defect", &Level::energy_defect, dimensionless_units);
     write("loop_mass_defect", &Level::mass_defect, dimensionless_units);
     write("loop_residual", &Level::residual, dimensionless_units);
+    const H5::Group pumps = group.createGroup("pumps");
+    for (std::size_t pump = 0; pump < pump_names.size(); ++pump) {
+        const H5::Group own = pumps.createGroup(pump_names[pump]);
+        const auto write_own = [&](const std::string& name, std::vector<double> Level::* member,
+                                   std::string_view units) {
+            std::vector<double> values;
+            values.reserve(history.size());
+            for (const std::vector<double>& of_level : of_all(member)) {
+                values.push_back(of_level[pump]);
+            }
+            write_double_array(own, name, values, dims, units);
+        };
+        write_own("relative_speed", &Level::relative_pump_speed, dimensionless_units);
+        write_own("flow", &Level::pump_flow_kg_per_s, mass_flow_units);
+    }
     write_int_array(group, "loop_iterations", of_all(&Level::iterations), dims);
     write_int_array(group, "loop_core_solves", of_all(&Level::core_solves), dims);
 }
@@ -942,7 +957,8 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
 // Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
 // bank positions only with rod banks.
 void write_transient_history(const H5::Group& group,
-                             std::span<const kinetics::TransientLevel> history) {
+                             std::span<const kinetics::TransientLevel> history,
+                             std::span<const std::string> pump_names) {
     NTS_ASSERT(!history.empty(), "write_transient_history: the history has no steady state");
     const std::size_t levels = history.size();
     const std::size_t banks = history.front().rod_bank_position.size();
@@ -996,7 +1012,7 @@ void write_transient_history(const H5::Group& group,
     if (history.front().thermal) {
         write_thermal_history(group, history);
         if (history.front().thermal->loop) {
-            write_loop_history(group, history);
+            write_loop_history(group, history, pump_names);
         }
     }
     if (history.front().poisons) {
@@ -1074,9 +1090,10 @@ void write_transient_fields(const H5::Group& group, const ReactorDescription& re
 // Output contract §5c: `/transient/`, the history and, when the input asks for field times, the
 // fields group.
 void write_transient(const H5::H5File& file, const ReactorDescription& reactor,
-                     const kinetics::Transient& transient, const TransientOptions& options) {
+                     const kinetics::Transient& transient, const TransientOptions& options,
+                     std::span<const std::string> pump_names) {
     const H5::Group group = file.createGroup("transient");
-    write_transient_history(group.createGroup("history"), transient.history);
+    write_transient_history(group.createGroup("history"), transient.history, pump_names);
     if (!options.field_time_s.empty()) {
         write_transient_fields(group.createGroup("fields"), reactor, transient.fields);
     }
@@ -1435,7 +1452,8 @@ std::expected<void, std::string> write_output(
             write_poison_densities(output, reactor, record.xenon_samarium, *poisons);
         }
         if (transient) {
-            write_transient(output, reactor, transient->transient, *record.transient);
+            write_transient(output, reactor, transient->transient, *record.transient,
+                            transient->pump_names);
         }
         write_run_record(output, record, reactor.nodes_per_assembly, thermal_hydraulics, rods,
                          transient);

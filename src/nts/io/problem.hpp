@@ -176,6 +176,13 @@ struct KnobTable {
     std::vector<double> value;
 };
 
+// A pump of the plant that has a knob: the course of its speed, or the time its motor stops.
+struct PumpSchedule {
+    std::size_t component = 0;                              // of the loop network
+    std::optional<KnobTable> speed_fraction = std::nullopt; // of the steady state's; first 1
+    std::optional<double> trip_time_s = std::nullopt;       // exactly one of the two
+};
+
 // The knobs that change in a transient (§9); a knob without a table is constant.
 struct KnobSchedules {
     // Per rod bank, in steps; empty when no bank has a schedule, else one entry per bank. The first
@@ -187,6 +194,7 @@ struct KnobSchedules {
     std::optional<KnobTable> heat_load_fraction = std::nullopt;
     std::optional<KnobTable> flow_fraction = std::nullopt;
     std::optional<KnobTable> pressure_change_pa = std::nullopt;
+    std::vector<PumpSchedule> pumps; // with one, the core flow is not imposed
 };
 
 struct ControlSignals {

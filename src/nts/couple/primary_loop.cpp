@@ -16,6 +16,7 @@
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace nts::couple {
 namespace {
@@ -84,7 +86,11 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     level_.inlet_enthalpy_j_per_kg = boundary.inlet_enthalpy_j_per_kg;
     level_.outlet_enthalpy_j_per_kg = steady.state.x.enthalpy_j_per_kg[mesh_.core];
     level_.system_pressure_pa = boundary.system_pressure_pa;
-    level_.relative_pump_speed = steady.relative_speed;
+    level_.relative_pump_speed = steady.state.x.relative_speed;
+    for (const plant::LoopPump& pump : mesh_.pumps) {
+        level_.pump_flow_kg_per_s.push_back(steady.state.x.flow_kg_per_s[pump.junction]);
+    }
+    steady_speed_ = steady.state.x.relative_speed;
     level_.secondary_temperature_k = steady.secondary_temperature_k;
 }
 
@@ -96,13 +102,33 @@ void LoopInTime::forget_step() {
     core_solves_ = 0;
 }
 
+std::vector<plant::PumpCondition>
+LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
+    std::vector<plant::PumpCondition> pumps = plant::pumps_for_core_flow(mesh_);
+    if (knobs.pumps.empty()) {
+        return pumps;
+    }
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        pumps[pump] = {.drive = plant::PumpDrive::imposed, .relative_speed = steady_speed_[pump]};
+        const auto knob = std::ranges::find(knobs.pumps, mesh_.pumps[pump].component,
+                                            &kinetics::PlantKnobs::PumpKnob::component);
+        if (knob != knobs.pumps.end() && knob->tripped) {
+            pumps[pump] = {.drive = plant::PumpDrive::coasting,
+                           .relative_speed = committed_.x.relative_speed[pump]};
+        } else if (knob != knobs.pumps.end()) {
+            pumps[pump].relative_speed *= knob->speed_fraction;
+        }
+    }
+    return pumps;
+}
+
 void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
     forget_step();
     knobs_ =
         plant::LoopKnobs{.system_pressure_pa = steady_pressure_pa_ + knobs.pressure_change_pa,
                          .heat_load_w = steady_heat_load_w_ * knobs.heat_load_fraction,
                          .core_flow_kg_per_s = steady_core_flow_kg_per_s_ * knobs.flow_fraction,
-                         .relative_speed = std::nullopt};
+                         .pumps = pump_conditions(knobs)};
 }
 
 std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& solve, double step_s,
@@ -140,13 +166,14 @@ void LoopInTime::commit() {
         .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
         .outlet_enthalpy_j_per_kg = step.core.outlet_enthalpy_j_per_kg,
         .system_pressure_pa = knobs_.system_pressure_pa,
-        .relative_pump_speed = step.end.x.relative_speed,
         .secondary_temperature_k = step.end.x.secondary_temperature_k,
         .surge_flow_kg_per_s = step.surge_flow_kg_per_s,
         .loop_energy_j = plant::loop_energy_j(mesh_, step.end) - steady_energy_j_,
         .loop_mass_kg = plant::loop_mass_kg(mesh_, step.end) - steady_mass_kg_,
         .mass_defect = step.mass_defect,
         .energy_defect = step.energy_defect,
+        .relative_pump_speed = step.end.x.relative_speed,
+        .pump_flow_kg_per_s = step.pump_flow_kg_per_s,
         .residual = step.residuals.largest(),
         .iterations = static_cast<std::int64_t>(iterations_),
         .core_solves = static_cast<std::int64_t>(core_solves_)};

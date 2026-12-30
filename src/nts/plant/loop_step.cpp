@@ -15,6 +15,7 @@
 #include <format>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace nts::plant {
 namespace {
@@ -90,6 +91,10 @@ std::expected<LoopIterate, std::string> solve_step(const NetworkEquations& equat
 
 } // namespace
 
+std::vector<PumpCondition> pumps_for_core_flow(const LoopMesh& mesh) {
+    return std::vector<PumpCondition>(mesh.pumps.size());
+}
+
 double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state) {
     double mass = 0.0;
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
@@ -134,6 +139,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                                                   const LoopKnobs& knobs, double step_s,
                                                   const CoreFunction& core, LoopStepMemory& memory,
                                                   double tolerance) {
+    NTS_ASSERT(knobs.pumps.size() == mesh.pumps.size(), "every pump has a condition");
     NTS_ASSERT(step_s > 0.0 && knobs.core_flow_kg_per_s > 0.0 && knobs.heat_load_w >= 0.0,
                "a time step of the loop has a length, a flow and a heat load");
     const std::expected<double, std::string> insurge =
@@ -143,7 +149,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     }
     LoopConditions conditions{.system_pressure_pa = knobs.system_pressure_pa,
                               .core_flow_kg_per_s = knobs.core_flow_kg_per_s,
-                              .relative_speed = knobs.relative_speed,
+                              .pumps = knobs.pumps,
                               .core_inlet_enthalpy_j_per_kg = 0.0,
                               .heat_load_w = knobs.heat_load_w,
                               .insurge_enthalpy_j_per_kg = *insurge,
@@ -188,6 +194,9 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.iterations = iterations;
     step.core_solves = equations.core_solves();
     step.residuals = now->largest;
+    for (const LoopPump& pump : mesh.pumps) {
+        step.pump_flow_kg_per_s.push_back(now->x.flow_kg_per_s[pump.junction]);
+    }
     set_surge(mesh, now->x, step);
     set_defects(mesh, start, knobs.core_flow_kg_per_s, step_s, step);
     return step;

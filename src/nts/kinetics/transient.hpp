@@ -30,6 +30,13 @@ struct PlantKnobs {
     double heat_load_fraction = 1.0; // of the steady state's
     double flow_fraction = 1.0;      // of the core flow of the operating state
     double pressure_change_pa = 0.0; // against the operating state
+    // Per pump of KnobSchedules::pumps; without any the core flow is imposed.
+    struct PumpKnob {
+        std::size_t component = 0;
+        double speed_fraction = 1.0; // of the steady state's, while the motor runs
+        bool tripped = false;
+    };
+    std::vector<PumpKnob> pumps;
 };
 
 // The primary loop at a level of a transient with a plant (output contract §5c).
@@ -40,7 +47,6 @@ struct LoopLevel {
     double inlet_enthalpy_j_per_kg = 0.0;
     double outlet_enthalpy_j_per_kg = 0.0; // mean of what leaves the core
     double system_pressure_pa = 0.0;
-    double relative_pump_speed = 0.0;
     double secondary_temperature_k = 0.0;
     double surge_flow_kg_per_s = 0.0; // out of the loop
     // Contents of the loop outside the core, against the steady state.
@@ -48,9 +54,11 @@ struct LoopLevel {
     double loop_mass_kg = 0.0;
     double mass_defect = 0.0; // of the step (output contract §5c)
     double energy_defect = 0.0;
-    double residual = 0.0;        // the largest of the last solve of the step
-    std::int64_t iterations = 0;  // Newton steps, of all solves of the step
-    std::int64_t core_solves = 0; // of the core's channels, the same
+    std::vector<double> relative_pump_speed; // per pump of the plant
+    std::vector<double> pump_flow_kg_per_s;  // the same
+    double residual = 0.0;                   // the largest of the last solve of the step
+    std::int64_t iterations = 0;             // Newton steps, of all solves of the step
+    std::int64_t core_solves = 0;            // of the core's channels, the same
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

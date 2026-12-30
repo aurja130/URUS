@@ -11,12 +11,19 @@ secondary temperature, so that the loops return the core's inlet enthalpy; the d
 so that parallel ways lose the same pressure; the speed, so that the way round closes.
 `residuals` then evaluates every balance from the results alone, connection by connection.
 
+With pumps at rest the water has no march, since loops may run backwards: `one_pump_at_rest` and
+`circulation_2`, `_3` and `_5` are solved by Newton's method with a dense matrix of differences on
+`balances`, the check of the results, from a start that is no solution.
+
 Cases: `zion_merged`, the generic four-loop plant as one merged loop, whose upper head passes some
 water by the core; `unequal_loops`, the second plant with a tighter cold leg and a smaller steam
-generator in one of its two loops, so that they differ in flow and in temperature. Their cores are
-plain constants. The file holds the whole plant, so that the engine's test reads all of its input
-from it. Water comes from IF97 region 1 in `coolant_channel`. This module shares no code with the
-engine.
+generator in one of its two loops, so that they differ in flow and in temperature;
+`one_pump_at_rest`, the generic plant with three merged loops and one whose pump stands;
+`circulation_<n>`, the merged plant without its upper head, with its pumps at rest at n per cent of
+full power, whose core loses pressure by its weight and with the square of the flow. The cores of
+the others are plain constants. The file holds the whole plant, so that the engine's test reads all
+of its input from it. Water comes from IF97 region 1 in `coolant_channel`. This module shares no
+code with the engine.
 
 `python3 -m tools.references.primary_loop` writes tests/verification/primary_loop_reference.csv.
 """
@@ -31,6 +38,8 @@ from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 from typing import Final, cast
+
+import numpy as np
 
 from tools.inputs import plant as loop
 from tools.inputs import second_plant, zion_plant
@@ -78,12 +87,16 @@ class Layout:
 class Case:
     plant: loop.Plant
     core: CoreState
-    layout: Layout
+    layout: Layout | None  # None: solved by balances alone
+    at_rest: tuple[str, ...] = ()  # pumps
+    # Only with all pumps at rest, when the core's flow is a result: K of the core's loss
+    # K W^2 / density of the inlet, beside the weight of water at the core's mean enthalpy.
+    core_loss_per_m4: float | None = None
 
 
 @dataclass
 class Solution:
-    relative_speed: float = 0.0
+    relative_speed: float = 0.0  # of the running pumps
     secondary_temperature: float = 0.0
     heat_load: float = 0.0
     pump_power: float = 0.0
@@ -132,7 +145,76 @@ def cases() -> dict[str, Case]:
             surge=(),
         ),
     )
-    return {"zion_merged": zion, "unequal_loops": unequal}
+    # The loss of the core at full flow without the weight of its water, on the inlet's density.
+    full = zion.core
+    mean = full.inlet_enthalpy + 0.5 * full.heat_w / full.flow_kg_s
+    weight = density(full.system_pressure_pa, mean) * GRAVITY_M_S2 * full.heated_length_m
+    loss = (full.pressure_drop_pa - weight) / full.flow_kg_s**2
+    loss *= density(full.system_pressure_pa, full.inlet_enthalpy)
+    circulating = {
+        f"circulation_{percent}": Case(
+            plant=_without_head(zion.plant),
+            core=replace(full, heat_w=0.01 * percent * full.heat_w),
+            layout=None,
+            at_rest=("pump",),
+            core_loss_per_m4=loss,
+        )
+        for percent in (2, 3, 5)
+    }
+    resting = Case(plant=_one_loop_apart(zion.plant), core=full, layout=None, at_rest=("pump_d",))
+    return {
+        "zion_merged": zion,
+        "unequal_loops": unequal,
+        "one_pump_at_rest": resting,
+        **circulating,
+    }
+
+
+def _without_head(plant: loop.Plant) -> loop.Plant:
+    """The plant without the way through the upper head: without pumps its water stands still, at a
+    temperature that no balance settles."""
+    gone = {"head_inlet", "upper_head", "head_outlet"}
+    downcomer = plant.components["downcomer"]
+    assert isinstance(downcomer, loop.Pipe)
+    return replace(
+        plant,
+        components={name: part for name, part in plant.components.items() if name not in gone}
+        | {"downcomer": replace(downcomer, side_position=None)},
+        connections=tuple(
+            ends
+            for ends in plant.connections
+            if not gone & {text.partition(".")[0] for text in ends}
+        ),
+    )
+
+
+def _one_loop_apart(merged: loop.Plant) -> loop.Plant:
+    """The merged plant with one of the parallel loops, its parts named `_d`, beside the others."""
+    components: dict[str, loop.Component] = {}
+    many = {name for name, part in merged.components.items() if getattr(part, "count", 1) > 1}
+    for name, part in merged.components.items():
+        if name not in many:
+            components[name] = part
+            continue
+        assert not isinstance(part, loop.Core | loop.PressureBoundary)
+        components[name] = replace(part, count=part.count - 1)
+        alone = replace(part, count=1)
+        # The surge line stays with the merged loops; other sides serve every loop.
+        if isinstance(alone, loop.Pipe) and name == "hot_leg":
+            alone = replace(alone, side_position=None)
+        components[f"{name}_d"] = alone
+    connections: list[tuple[str, str]] = []
+    for source, target in merged.connections:
+        connections.append((source, target))
+        ends = [text.partition(".") for text in (source, target)]
+        if source == "hot_leg.side" or not any(name in many for name, _, _ in ends):
+            continue
+        copied = [
+            f"{name}_d{dot}{end}" if name in many else f"{name}{dot}{end}"
+            for name, dot, end in ends
+        ]
+        connections.append((copied[0], copied[1]))
+    return replace(merged, components=components, connections=tuple(connections))
 
 
 # ----- Roots and water ------------------------------------------------------------------------
@@ -285,6 +367,11 @@ class March:
             if not isinstance(part, loop.Core | loop.PressureBoundary)
         }
 
+    @property
+    def layout(self) -> Layout:
+        assert self.case.layout is not None, "only a case with a layout can be marched"
+        return self.case.layout
+
     def pump_flow(self, pump: loop.Pump, flow: float, enthalpy: float) -> float:
         return flow / (density(self.pressure, enthalpy) * pump.count * pump.rated_flow_m3_s)
 
@@ -377,12 +464,12 @@ class March:
 
     def flows(self, division: float) -> tuple[list[float], float]:
         """The flow of every loop, and the flow past the core."""
-        if self.case.layout.past_core:
+        if self.layout.past_core:
             return [self.core.flow_kg_s + division], division
         return [division, self.core.flow_kg_s - division], 0.0
 
     def energy(self, speed: float, division: float) -> tuple[float, dict[str, list[float]]]:
-        layout = self.case.layout
+        layout = self.layout
         flows, past = self.flows(division)
         outlet = self.inlet + self.core.heat_w / self.core.flow_kg_s
         top = (self.core.flow_kg_s * outlet + past * self.inlet) / (self.core.flow_kg_s + past)
@@ -416,7 +503,7 @@ class March:
     ) -> tuple[float, float, dict[str, list[float]]]:
         """The pressures against the upper plenum's; what the parallel ways and the way round the
         core miss."""
-        layout = self.case.layout
+        layout = self.layout
         flows, past = self.flows(division)
         top = layout.upper_plenum
         result: dict[str, list[float]] = {top: [0.0]}
@@ -504,9 +591,7 @@ class March:
 
     def solve(self) -> Solution:
         flow = self.core.flow_kg_s
-        bracket = (
-            (1e-4 * flow, 0.05 * flow) if self.case.layout.past_core else (0.3 * flow, 0.7 * flow)
-        )
+        bracket = (1e-4 * flow, 0.05 * flow) if self.layout.past_core else (0.3 * flow, 0.7 * flow)
 
         def divided(speed: float) -> float:
             def miss(division: float) -> float:
@@ -534,7 +619,7 @@ class March:
         pressure: dict[str, list[float]],
     ) -> Solution:
         """Pressures on the level of the pressure boundary, water at rest, flows by connection."""
-        layout = self.case.layout
+        layout = self.layout
         plant = self.case.plant
         at_side = [source for source, _ in plant.connections if source.endswith(".side")]
         hot = next(
@@ -597,20 +682,40 @@ class March:
 # ----- The check ------------------------------------------------------------------------------
 
 
-def residuals(case: Case, solution: Solution) -> dict[str, float]:
-    """The largest residual of every balance of TM (17.9) and (17.5), from the results alone: over
-    the core flow, the core's heat and the pumps' rated pressure rise."""
+@dataclass
+class Balances:
+    """The residual of every balance of TM (17.9) and (17.5), from the results alone: over the core
+    flow, the core's heat and the pumps' rated pressure rise."""
+
+    mass: list[float]
+    energy: list[float]
+    momentum: list[float]
+
+
+def balances(case: Case, solution: Solution) -> Balances:
     core, parts = case.core, case.plant.components
     p_sys = core.system_pressure_pa
     march = March(case)
+    into_core = next(
+        n for n, (_, target) in enumerate(case.plant.connections) if target == "core.inlet"
+    )
+    # Without running pumps the core's flow is a result, and its drop goes with it.
+    core_flow, core_drop = core.flow_kg_s, core.pressure_drop_pa
+    if case.core_loss_per_m4 is not None:
+        core_flow = solution.flow[into_core]
+        mean = core.inlet_enthalpy + 0.5 * core.heat_w / core_flow
+        core_drop = density(p_sys, mean) * GRAVITY_M_S2 * core.heated_length_m
+        core_drop += (
+            case.core_loss_per_m4 * core_flow * abs(core_flow) / density(p_sys, core.inlet_enthalpy)
+        )
     pump = next(part for part in parts.values() if isinstance(part, loop.Pump))
     rated = pump.rated_density_kg_m3 * GRAVITY_M_S2 * pump.rated_head_m
 
     enthalpy = dict(solution.enthalpy)
-    enthalpy["core"] = [core.inlet_enthalpy + core.heat_w / core.flow_kg_s]
+    enthalpy["core"] = [core.inlet_enthalpy + core.heat_w / core_flow]
     mass: dict[tuple[str, int], float] = {}
     energy: dict[tuple[str, int], float] = {}
-    momentum = 0.0
+    momentum: list[float] = []
 
     def carry(source: tuple[str, int], target: tuple[str, int], flow: float) -> None:
         donor = source if flow >= 0.0 else target
@@ -625,7 +730,7 @@ def residuals(case: Case, solution: Solution) -> dict[str, float]:
         name, _, end = text.partition(".")
         part = parts[name]
         if isinstance(part, loop.Core):
-            drop = core.pressure_drop_pa if end == "outlet" else 0.0
+            drop = core_drop if end == "outlet" else 0.0
             return (name, 0), solution.pressure[name][0] - drop, 0.0
         own = march.pieces[name]
         cell, loss = 0, own.after[0]
@@ -663,16 +768,21 @@ def residuals(case: Case, solution: Solution) -> dict[str, float]:
         if isinstance(part, loop.Pump):
             own = enthalpy[name][0]
             relative = march.pump_flow(part, flow, own)
-            head = curve(part.head_curve, relative, solution.relative_speed)
+            speed = 0.0 if name in case.at_rest else solution.relative_speed
+            head = curve(part.head_curve, relative, speed)
             p_start += density(p_sys, own) * GRAVITY_M_S2 * part.rated_head_m * head
-            power = march.pump_power(part, flow, solution.relative_speed, own)
+            power = march.pump_power(part, flow, speed, own)
             energy[start] = energy.get(start, 0.0) + power
         if isinstance(parts[target.partition(".")[0]], loop.PressureBoundary):
-            momentum = max(momentum, abs(p_start - p_sys - loss_start * flow * abs(flow)))
+            momentum.append(p_start - p_sys - loss_start * flow * abs(flow))
+            mass[start] = mass.get(start, 0.0) - flow
+            energy[start] = energy.get(start, 0.0) - flow * (
+                enthalpy[start[0]][start[1]] - core.inlet_enthalpy
+            )
             continue
         stop, p_stop, loss_stop = side(target, height)
         lost = (loss_start + loss_stop) * flow * abs(flow)
-        momentum = max(momentum, abs(p_start - p_stop - lost))
+        momentum.append(p_start - p_stop - lost)
         carry(start, stop, flow)
     # The borders inside a component: a first pass gives its inflow.
     for name, own in march.pieces.items():
@@ -688,28 +798,205 @@ def residuals(case: Case, solution: Solution) -> dict[str, float]:
             )
             drop -= GRAVITY_M_S2 * rho[0] * (own.borders[k] - own.middles[k - 1])
             drop -= GRAVITY_M_S2 * rho[1] * (own.middles[k] - own.borders[k])
-            momentum = max(momentum, abs(drop))
+            momentum.append(drop)
             carry((name, k - 1), (name, k), flow)
+            del mass[(name, k - 1)]  # its flow was taken from it
         if isinstance(part, loop.SteamGenerator):
             share = part.conductance_w_k * part.count / part.tube_cells
             for k in range(1, part.tube_cells + 1):
                 t = temperature(p_sys, enthalpy[name][k])
                 excess = max(t - solution.secondary_temperature, 0.0)
                 energy[(name, k)] -= share * excess
-    energy[("core", 0)] = 0.0  # its heat is given; its enthalpy is not a result
+    del energy[("core", 0)]  # its heat is given; its enthalpy is not a result
     # The two imposed values: what enters the core, and how much.
-    into_core = next(
-        n for n, (_, target) in enumerate(case.plant.connections) if target == "core.inlet"
-    )
     before = case.plant.connections[into_core][0].partition(".")[0]
-    missing = core.flow_kg_s * (enthalpy[before][-1] - core.inlet_enthalpy)
-    energy[("core inlet", 0)] = missing
-    mass[("core inlet", 0)] = solution.flow[into_core] - core.flow_kg_s
+    energy[("core inlet", 0)] = core_flow * (enthalpy[before][-1] - core.inlet_enthalpy)
+    if case.core_loss_per_m4 is None:
+        mass[("core inlet", 0)] = solution.flow[into_core] - core.flow_kg_s
+    # Water at rest: the enthalpy of the cell it hangs on takes the place of the balance.
+    for source, target in case.plant.connections:
+        name, still = source.partition(".")[0], target.partition(".")[0]
+        if (
+            isinstance(parts[name], loop.Pipe)
+            and source.endswith(".side")
+            and still in still_of(case)
+        ):
+            leg = parts[name]
+            assert isinstance(leg, loop.Pipe)
+            assert leg.side_position is not None
+            hung = enthalpy[name][min(int(leg.side_position * leg.cells), leg.cells - 1)]
+            for k, own_enthalpy in enumerate(enthalpy[still]):
+                energy[(still, k)] = core.flow_kg_s * (own_enthalpy - hung)
+    return Balances(
+        mass=[value / core.flow_kg_s for value in mass.values()],
+        energy=[value / core.heat_w for value in energy.values()],
+        momentum=[value / rated for value in momentum],
+    )
+
+
+def still_of(case: Case) -> set[str]:
+    """The pipes between the loop and the pressure boundary."""
+    parts = case.plant.components
     return {
-        "mass": max(map(abs, mass.values())) / core.flow_kg_s,
-        "energy": max(map(abs, energy.values())) / core.heat_w,
-        "momentum": momentum / rated,
+        source.partition(".")[0]
+        for source, target in case.plant.connections
+        if isinstance(parts[target.partition(".")[0]], loop.PressureBoundary)
+        and source.endswith(".outlet")
     }
+
+
+def residuals(case: Case, solution: Solution) -> dict[str, float]:
+    """The largest residual of each kind."""
+    found = balances(case, solution)
+    return {
+        "mass": max(map(abs, found.mass)),
+        "energy": max(map(abs, found.energy)),
+        "momentum": max(map(abs, found.momentum)),
+    }
+
+
+# ----- Pumps at rest --------------------------------------------------------------------------
+
+
+class Balanced:
+    """Newton's method on `balances`, the matrix by differences."""
+
+    # What a unit of each unknown is worth, J/kg, Pa, kg/s, K and a relative speed.
+    UNITS: Final = (1.0e5, 1.0e5, 1.0e4, 10.0, 1.0)
+
+    def __init__(self, case: Case) -> None:
+        self.case = case
+        self.names = {name: len(own.middles) for name, own in March(case).pieces.items()}
+        self.cells = sum(self.names.values())
+        self.flows = len(case.plant.connections)
+        self.runs = case.core_loss_per_m4 is None  # some pump runs
+
+    def solution(self, x: np.ndarray) -> Solution:
+        """x: enthalpies, pressures, that at the core's inlet last, connection flows, T_sec and,
+        with a running pump, the speed."""
+        n = self.cells
+        enthalpy = self.UNITS[0] * x[:n]
+        pressure = self.UNITS[1] * x[n : 2 * n + 1]
+        flow = self.UNITS[2] * x[2 * n + 1 : 2 * n + 1 + self.flows]
+        result = Solution(
+            relative_speed=float(x[-1]) if self.runs else 0.0,
+            secondary_temperature=self.UNITS[3] * float(x[2 * n + 1 + self.flows]),
+            flow=[float(value) for value in flow],
+        )
+        first = 0
+        for name, count in self.names.items():
+            result.enthalpy[name] = [float(h) for h in enthalpy[first : first + count]]
+            result.pressure[name] = [float(p) for p in pressure[first : first + count]]
+            first += count
+        result.pressure["core"] = [float(pressure[-1])]
+        return result
+
+    def misses(self, x: np.ndarray) -> np.ndarray:
+        found = balances(self.case, self.solution(x))
+        return np.array([*found.mass, *found.energy, *found.momentum])
+
+    def start(self) -> np.ndarray:
+        core, n = self.case.core, self.cells
+        flow = core.flow_kg_s if self.runs else 0.05 * core.flow_kg_s
+        parts = self.case.plant.components
+        many = max(getattr(part, "count", 1) for part in parts.values())
+        flows: list[float] = []
+        for source, target in self.case.plant.connections:
+            ends = [text.partition(".")[0] for text in (source, target)]
+            if any(end in still_of(self.case) for end in ends):
+                flows.append(0.0)
+                continue
+            if any(end.startswith("head_") or end == "upper_head" for end in ends):
+                flows.append(1e-3 * flow)
+                continue
+            alone = any(end.endswith("_d") for end in ends)
+            split = any(end.endswith("_d") for end in parts)
+            loops = [end for end in ends if getattr(parts[end], "count", 1) == many]
+            # A loop whose pump stands runs backwards with a tenth of the core's flow.
+            flows.append(-0.1 * flow if alone else 1.1 * flow if split and loops else flow)
+        outlet = core.inlet_enthalpy + core.heat_w / flow
+        hot = {"upper_plenum", "hot_leg", "surge_line", "upper_head", "head_outlet"}
+        enthalpy = [
+            outlet if name in hot else core.inlet_enthalpy
+            for name, count in self.names.items()
+            for _ in range(count)
+        ]
+        speed = [1.0] if self.runs else []
+        return np.array(
+            [
+                *(h / self.UNITS[0] for h in enthalpy),
+                *([core.system_pressure_pa / self.UNITS[1]] * (n + 1)),
+                *(w / self.UNITS[2] for w in flows),
+                (core.inlet_temperature_k - 5.0) / self.UNITS[3],
+                *speed,
+            ]
+        )
+
+    def matrix(self, x: np.ndarray, miss: np.ndarray) -> np.ndarray:
+        """The derivatives of `misses` at `x`, where it is `miss`."""
+        result = np.empty((len(miss), len(x)))
+        for column in range(len(x)):
+            there = x.copy()
+            there[column] += 1e-7 * max(1.0, abs(x[column]))
+            result[:, column] = (self.misses(there) - miss) / (there[column] - x[column])
+        return result
+
+    def solve(self) -> Solution:
+        x = self.start()
+        miss = self.misses(x)
+        best = float(np.abs(miss).max())
+        matrix = self.matrix(x, miss)  # kept while it serves
+        fresh, leaps = True, 0
+        for _ in range(200):
+            step = np.linalg.solve(matrix, -miss)
+            part = 1.0
+            while part > 1e-4:
+                try:
+                    tried = self.misses(x + part * step)
+                except (ValueError, ArithmeticError):
+                    tried = np.array([math.inf])
+                if float(np.abs(tried).max()) < best:
+                    break
+                part *= 0.5
+            else:
+                if best < 1e-13 or leaps == 20:
+                    break  # round-off
+                if fresh:
+                    # Where a tube cell falls to the secondary temperature the slope changes, and
+                    # only a full step gets across.
+                    leaps += 1
+                    x = x + step
+                    miss = self.misses(x)
+                    best = float(np.abs(miss).max())
+                matrix, fresh = self.matrix(x, miss), True
+                continue
+            x = x + part * step
+            miss, before = tried, best
+            best = float(np.abs(tried).max())
+            fresh = best > 0.1 * before
+            if fresh:
+                matrix = self.matrix(x, miss)
+        solution = self.solution(x)
+        march, parts = March(self.case), self.case.plant.components
+        for (source, _), flow in zip(self.case.plant.connections, solution.flow, strict=True):
+            name = source.partition(".")[0]
+            part = parts[name]
+            if isinstance(part, loop.Pump) and name not in self.case.at_rest:
+                own = solution.enthalpy[name][0]
+                solution.pump_power += march.pump_power(part, flow, solution.relative_speed, own)
+        for name, part in parts.items():
+            if isinstance(part, loop.SteamGenerator):
+                share = part.conductance_w_k * part.count / part.tube_cells
+                solution.heat_load += math.fsum(
+                    share
+                    * max(
+                        temperature(self.case.core.system_pressure_pa, h)
+                        - solution.secondary_temperature,
+                        0.0,
+                    )
+                    for h in solution.enthalpy[name][1:-1]
+                )
+        return solution
 
 
 # ----- The file -------------------------------------------------------------------------------
@@ -757,6 +1044,12 @@ def result_rows(name: str, case: Case, solution: Solution) -> list[Row]:
             ("heated_length", core.heated_length_m),
         )
     ]
+    if case.core_loss_per_m4 is not None:
+        rows.append((name, "core_state", "loss", 0, repr(case.core_loss_per_m4)))
+    rows += [(name, f"at_rest/{pump}", "speed", 0, "0.0") for pump in case.at_rest]
+    if case.layout is None:
+        inlet = solution.pressure["core"][0]
+        rows.append((name, "result/core", "inlet_pressure", 0, repr(inlet)))
     rows += [
         (name, "result", member, 0, repr(value))
         for member, value in (
@@ -789,7 +1082,7 @@ def result_rows(name: str, case: Case, solution: Solution) -> list[Row]:
 
 def solve(case: Case) -> Solution:
     """The steady loop, its balances checked."""
-    solution = March(case).solve()
+    solution = Balanced(case).solve() if case.layout is None else March(case).solve()
     left = residuals(case, solution)
     if max(left.values()) > RESIDUAL_LIMIT:
         raise ArithmeticError(f"the balances do not hold: {left}")

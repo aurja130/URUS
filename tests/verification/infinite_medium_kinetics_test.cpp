@@ -443,7 +443,8 @@ TEST(Transient, AJumpDuringTheTransientActsAsOneAtItsStart) {
         problem.input.control_signals.schedules = KnobSchedules{
             .rod_banks = {KnobTable{.time_s = {0.0, at_s, at_s}, .value = {45.0, 45.0, 52.0}}},
             .boron_change_ppm = KnobTable{.time_s = {0.0, at_s, at_s}, .value = {0.0, 0.0, 10.0}},
-            .power_fraction = std::nullopt};
+            .power_fraction = std::nullopt,
+            .pumps = {}};
         if (at_s == 0.0) { // the first of three equal times would be one too many
             problem.input.control_signals.schedules.rod_banks = {
                 KnobTable{.time_s = {0.0, 0.0}, .value = {45.0, 52.0}}};
