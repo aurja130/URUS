@@ -66,6 +66,9 @@ Review and Deliver):
 4. Reviewers approve the final snapshot.
 5. The concept nodes it built are `implemented`, the DBC files are current, and
    `CURRENT_PROJECT_STATE.md` records the gate results.
+6. Before the gate the orchestrator asks the Captain whether to repeat the BEAVRS and NEACRP
+   comparisons (`CODE_COMPARISONS.md`), and says which of the milestone's changes could move
+   them; she decides each time (the Captain's decision, 2026-12-30).
 
 Two standing rules: no validation claim rests on the present library (TM §19.3, its
 statistics support code exercise only), and no OpenMC run starts before the Captain approves
@@ -505,3 +508,4 @@ each one is due.
 | 2026-12-30 | The Captain's decision: the sanitizer presets run only in the full local CI at the close of a milestone, no longer at the close of a sub-milestone; they took about 55 of 85 minutes and our records show no engine fault they caught. |
 | 2026-12-30 | The Captain adds the way from cold shutdown to full power and back as a scope proposal (§6 P15), with its data holes H20 and H21 (DM1 plan §12) and the parts it needs (`DBC/PLANT_MODEL.md` §4). |
 | 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
+| 2026-12-30 | The Captain's decision: the BEAVRS and NEACRP comparisons are offered at the end of every milestone and repeated when she asks (§2 point 6); at the close of milestone 4 they are. |
