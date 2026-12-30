@@ -734,6 +734,155 @@ TEST_F(PlantTest, APumpMayStandStillAtTheStart) {
     expect_one(rejected(), at, "needs a plant");
 }
 
+FixtureGroup device(double capacity, const std::string& units, double none_at, double full_at) {
+    FixtureGroup group;
+    group.datasets["capacity"] = float64_scalar(capacity, units);
+    group.datasets["none_at"] = float64_scalar(none_at, "Pa");
+    group.datasets["full_at"] = float64_scalar(full_at, "Pa");
+    return group;
+}
+
+nts::plant::Pressurizer vessel_of(const Problem& problem) {
+    const LoopNetwork network = problem.input.loop_network.value_or(LoopNetwork{});
+    return std::get<nts::plant::Pressurizer>(named(network, "pressure").data);
+}
+
+// A pressurizer for the operating pressure of the fixture, 15.5 MPa.
+FixtureGroup pressurizer() {
+    FixtureGroup group = component("pressurizer");
+    group.datasets["volume"] = float64_scalar(1.0, "m^3");
+    group.datasets["water_volume"] = float64_scalar(0.6, "m^3");
+    group.groups["proportional_heaters"] = device(1.0e4, "W", 15.6e6, 15.4e6);
+    group.groups["backup_heaters"] = device(3.0e4, "W", 15.2e6, 15.1e6);
+    group.groups["spray"] = device(0.7, "kg s^-1", 15.7e6, 16.0e6);
+    group.groups["spray"].datasets["from"] = string_array({"cold"});
+    group.groups["relief_valves"] = device(1.0, "kg s^-1", 16.2e6, 16.3e6);
+    group.groups["safety_valves"] = device(3.0, "kg s^-1", 17.2e6, 17.7e6);
+    FixtureGroup& tank = group.groups["relief_tank"];
+    tank.datasets["volume"] = float64_scalar(1.5, "m^3");
+    tank.datasets["water_volume"] = float64_scalar(1.1, "m^3");
+    tank.datasets["temperature"] = float64_scalar(320.0, "K");
+    tank.datasets["pressure"] = float64_scalar(1.2e5, "Pa");
+    tank.datasets["rupture_pressure"] = float64_scalar(7.9e5, "Pa");
+    return group;
+}
+
+TEST_F(PlantTest, APressurizerIsRead) {
+    components()["pressure"] = pressurizer();
+    const Problem problem = accepted();
+    const nts::plant::Pressurizer vessel = vessel_of(problem);
+    EXPECT_EQ(vessel.volume_m3, 1.0);
+    EXPECT_EQ(vessel.water_volume_m3, 0.6);
+    const auto expect_device = [](const nts::plant::PressureRamp& ramp, double capacity,
+                                  double none_at, double full_at) {
+        EXPECT_EQ(ramp.capacity, capacity);
+        EXPECT_EQ(ramp.none_at_pa, none_at);
+        EXPECT_EQ(ramp.full_at_pa, full_at);
+    };
+    expect_device(vessel.proportional_heaters, 1.0e4, 15.6e6, 15.4e6);
+    expect_device(vessel.backup_heaters, 3.0e4, 15.2e6, 15.1e6);
+    expect_device(vessel.spray, 0.7, 15.7e6, 16.0e6);
+    expect_device(vessel.relief_valves, 1.0, 16.2e6, 16.3e6);
+    expect_device(vessel.safety_valves, 3.0, 17.2e6, 17.7e6);
+    EXPECT_EQ(vessel.spray_from, (std::vector<std::string>{"cold"}));
+    const nts::plant::ReliefTank tank = vessel.relief_tank.value_or(nts::plant::ReliefTank{});
+    EXPECT_EQ(tank.volume_m3, 1.5);
+    EXPECT_EQ(tank.water_volume_m3, 1.1);
+    EXPECT_EQ(tank.temperature_k, 320.0);
+    EXPECT_EQ(tank.pressure_pa, 1.2e5);
+    EXPECT_EQ(tank.rupture_pressure_pa, 7.9e5);
+
+    // Every device and the tank may be left out.
+    components()["pressure"].groups.clear();
+    const Problem bare = accepted();
+    const nts::plant::Pressurizer plain = vessel_of(bare);
+    EXPECT_EQ(plain.proportional_heaters.at(1.0e6), 0.0);
+    EXPECT_EQ(plain.safety_valves.at(19.0e6), 0.0);
+    EXPECT_FALSE(plain.relief_tank.has_value());
+}
+
+TEST_F(PlantTest, APressurizersMistakesAreNamed) {
+    const std::string at = "/plant/components/pressure";
+    const auto broken = [&](const std::function<void(FixtureGroup&)>& change,
+                            const std::string& location, const std::string& message) {
+        components()["pressure"] = pressurizer();
+        change(components()["pressure"]);
+        expect_one(rejected(), at + location, message);
+    };
+    broken([](FixtureGroup& p) { p.datasets.erase("volume"); }, "/volume", "missing");
+    broken([](FixtureGroup& p) { p.datasets["walls"] = float64_scalar(1.0, "1"); }, "/walls",
+           "not a member");
+    broken([](FixtureGroup& p) { p.datasets["water_volume"] = float64_scalar(1.0, "m^3"); }, "",
+           "is not below volume");
+    broken(
+        [](FixtureGroup& p) {
+            p.groups["spray"].datasets["capacity"] = float64_scalar(0.0, "kg s^-1");
+        },
+        "/spray/capacity", "is not finite and positive");
+    broken(
+        [](FixtureGroup& p) {
+            p.groups["backup_heaters"].datasets["capacity"] = float64_scalar(3.0e4, "kg s^-1");
+        },
+        "/backup_heaters/capacity@units", "are not the accepted 'W'");
+    broken([](FixtureGroup& p) { p.groups["spray"].datasets["from"] = string_array({}); },
+           "/spray/from", "names no pipe");
+    broken([](FixtureGroup& p) { p.groups["spray"].datasets.erase("from"); }, "/spray/from",
+           "missing");
+    broken([](FixtureGroup& p) { p.groups["relief_tank"].datasets.erase("temperature"); },
+           "/relief_tank/temperature", "missing");
+    // Open from the start.
+    broken(
+        [](FixtureGroup& p) {
+            p.groups["relief_valves"].datasets["none_at"] = float64_scalar(15.4e6, "Pa");
+        },
+        "/relief_valves", "is below the system_pressure of the operating state");
+}
+
+TEST_F(PlantTest, ThePressurizersDevicesAreWorkedByHand) {
+    add_transient(settings());
+    components()["pressure"] = pressurizer();
+    FixtureGroup& schedules = control_signals().groups["schedules"];
+    const auto set = [&schedules](const std::string& device, const std::vector<double>& values) {
+        FixtureGroup& group = schedules.groups["pressurizer"].groups[device];
+        group.datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+        group.datasets["fraction"] = float64_array(values, {2}, "1");
+    };
+    set("heaters", {0.25, 1.0});
+    set("spray", {0.0, 0.5});
+    set("relief_valves", {0.0, 1.0});
+    const Problem loaded = accepted();
+    const nts::KnobSchedules& read = loaded.input.control_signals.schedules;
+    const auto values_of = [](const std::optional<nts::KnobTable>& table) {
+        return table ? table->value : std::vector<double>{};
+    };
+    EXPECT_EQ(values_of(read.pressurizer_heaters), (std::vector<double>{0.25, 1.0}));
+    EXPECT_EQ(values_of(read.pressurizer_spray), (std::vector<double>{0.0, 0.5}));
+    EXPECT_EQ(values_of(read.pressurizer_relief_valves), (std::vector<double>{0.0, 1.0}));
+
+    const std::string at = "/control_signals/schedules/pressurizer";
+    set("spray", {0.5, 0.5});
+    expect_one(rejected(), at + "/spray/fraction", "the first value 0.5 is not 0");
+    set("spray", {0.0, 1.5});
+    expect_one(rejected(), at + "/spray/fraction", "in [0, 1]");
+    set("spray", {0.0, 0.5});
+    components()["pressure"].groups.erase("spray");
+    expect_one(rejected(), at + "/spray", "the pressurizer has no spray");
+    components()["pressure"] = pressurizer();
+    schedules.groups["pressure"].datasets["time"] = float64_array({0.0}, {1}, "s");
+    schedules.groups["pressure"].datasets["change"] = float64_array({0.0}, {1}, "Pa");
+    expect_one(rejected(), "/control_signals/schedules/pressure", "rejected with a pressurizer");
+    schedules.groups.erase("pressure");
+    schedules.groups["pressurizer"].groups["safety_valves"] = {};
+    expect_one(rejected(), at + "/safety_valves", "not a member");
+    schedules.groups["pressurizer"].groups.erase("safety_valves");
+
+    components()["pressure"] = component("pressure_boundary");
+    components()["pressure"].datasets["insurge_enthalpy"] = float64_scalar(1.6e6, "J kg^-1");
+    expect_one(rejected(), at, "needs a plant with a pressurizer");
+    problem().groups.erase("plant");
+    EXPECT_TRUE(has_diagnostic(rejected(), at, "needs a plant"));
+}
+
 // An unusable description of the core is reported alone: its outlet is then not compared,
 // nor the bypass missed that its walls need.
 TEST_F(PlantTest, AnUnusableCoreDescriptionAddsNoFaultOfThePlant) {

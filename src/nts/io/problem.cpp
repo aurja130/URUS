@@ -1722,7 +1722,7 @@ void reject_members(Reporter& reporter, const H5::Group& group, const std::strin
     }
 }
 
-// The system pressure (§7, feedback 1): finite, from p_sat(273.15 K) to 16.5 MPa (TM §16.1).
+// The system pressure (§7, feedback 1): finite, from p_sat(273.15 K) to 20 MPa (TM §16.1).
 std::optional<double> read_system_pressure(Reporter& reporter, const H5::Group& group,
                                            const std::string& path) {
     const std::string location = child_location(path, "system_pressure");
@@ -2660,7 +2660,9 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         input.loop_network =
             read_plant(plant_reporter, plant, input.coupling_options.feedback, power_held,
                        heated_length_m(input.reactor, input.thermal_hydraulics),
-                       has_bypass(input.thermal_hydraulics));
+                       has_bypass(input.thermal_hydraulics),
+                       input.operating_state.core_conditions.transform(
+                           [](const CoreConditions& core) { return core.system_pressure_pa; }));
         reporter.append(plant_reporter.take());
         Reporter pump_reporter(control_file.string());
         input.control_signals.pumps_at_rest = read_pumps_at_rest(
@@ -2668,6 +2670,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         read_pump_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
                             input.control_signals.pumps_at_rest,
                             input.control_signals.schedules.pumps);
+        read_pressurizer_schedules(pump_reporter, control_signals, transient_present,
+                                   input.loop_network, input.control_signals.schedules);
         reporter.append(pump_reporter.take());
 
         if (reporter.count() > 0) {

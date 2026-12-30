@@ -14,6 +14,7 @@
 #include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -60,6 +61,8 @@ constexpr std::string_view boron_units = "ppm";
 constexpr std::string_view mass_flow_units = "kg s^-1";
 constexpr std::string_view enthalpy_units = "J kg^-1";
 constexpr std::string_view pressure_units = "Pa";
+constexpr std::string_view mass_units = "kg";
+constexpr std::string_view volume_units = "m^3";
 constexpr std::string_view speed_units = "rad s^-1";
 constexpr std::string_view length_units = "cm";
 constexpr std::string_view number_density_units = "cm^-3";
@@ -696,6 +699,20 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
                                 speed_units);
         }
     }
+    for (const plant::Component& component : network.components) {
+        if (std::holds_alternative<plant::Pressurizer>(component.data) && loop.pressurizer) {
+            const plant::PressurizerState& state = *loop.pressurizer;
+            const H5::Group own = components.createGroup(component.name);
+            write_scalar_double(own, "pressure", state.pressure_pa, pressure_units);
+            write_scalar_double(own, "water_mass", state.water_mass_kg, mass_units);
+            write_scalar_double(own, "steam_mass", state.steam_mass_kg, mass_units);
+            write_scalar_double(own, "water_enthalpy", state.water_enthalpy_j_per_kg,
+                                enthalpy_units);
+            write_scalar_double(own, "steam_enthalpy", state.steam_enthalpy_j_per_kg,
+                                enthalpy_units);
+            write_scalar_double(own, "heat_loss", state.heat_loss_w, power_units);
+        }
+    }
 
     write_sectors(group, network, loop, output.channels);
 
@@ -943,6 +960,63 @@ void write_thermal_history(const H5::Group& group,
     write("fuel_centre_temperature", &Level::fuel_centre_temperature_k, temperature_units);
 }
 
+// Output contract §5c: the pressurizer at every level, for a plant that has one, and its relief
+// tank.
+void write_pressurizer_history(const H5::Group& group,
+                               std::span<const kinetics::TransientLevel> history) {
+    using Level = kinetics::PressurizerLevel;
+    using Tank = Level::ReliefTank;
+    std::vector<Level> levels;
+    levels.reserve(history.size());
+    for (const kinetics::TransientLevel& level : history) {
+        NTS_ASSERT(level.thermal && level.thermal->loop,
+                   "write_pressurizer_history: a level has no loop");
+        const std::optional<Level>& vessel = level.thermal->loop->pressurizer;
+        if (!vessel) {
+            return; // the plant has none, at any level
+        }
+        levels.push_back(*vessel);
+    }
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
+    const H5::Group own = group.createGroup("pressurizer");
+    const auto write = [&](const H5::Group& where, const std::string& name, std::string_view units,
+                           const auto& value) {
+        std::vector<double> values;
+        values.reserve(levels.size());
+        for (const Level& level : levels) {
+            values.push_back(value(level));
+        }
+        write_double_array(where, name, values, dims, units);
+    };
+    const auto member = [](double Level::* which) {
+        return [which](const Level& level) { return level.*which; };
+    };
+    write(own, "water_volume", volume_units, member(&Level::water_volume_m3));
+    write(own, "water_mass", mass_units, member(&Level::water_mass_kg));
+    write(own, "steam_mass", mass_units, member(&Level::steam_mass_kg));
+    write(own, "water_enthalpy", enthalpy_units, member(&Level::water_enthalpy_j_per_kg));
+    write(own, "steam_enthalpy", enthalpy_units, member(&Level::steam_enthalpy_j_per_kg));
+    write(own, "heater_power", power_units, member(&Level::heater_power_w));
+    write(own, "spray_flow", mass_flow_units, member(&Level::spray_flow_kg_per_s));
+    write(own, "relief_valve_flow", mass_flow_units, member(&Level::relief_flow_kg_per_s));
+    write(own, "safety_valve_flow", mass_flow_units, member(&Level::safety_flow_kg_per_s));
+    write(own, "volume_defect", dimensionless_units, member(&Level::volume_defect));
+    if (!levels.front().relief_tank) {
+        return;
+    }
+    const H5::Group tank = own.createGroup("relief_tank");
+    write(tank, "temperature", temperature_units,
+          [](const Level& level) { return level.relief_tank.value_or(Tank{}).temperature_k; });
+    write(tank, "pressure", pressure_units,
+          [](const Level& level) { return level.relief_tank.value_or(Tank{}).pressure_pa; });
+    std::vector<std::int64_t> broken;
+    broken.reserve(levels.size());
+    for (const Level& level : levels) {
+        broken.push_back(level.relief_tank.value_or(Tank{}).broken ? 1 : 0);
+    }
+    write_int_array(tank, "broken", broken, dims);
+}
+
 // Output contract §5c: the primary loop at every level, with a plant.
 void write_loop_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history,
                         std::span<const std::string> pump_names) {
@@ -971,7 +1045,7 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     write("secondary_temperature", &Level::secondary_temperature_k, temperature_units);
     write("surge_flow", &Level::surge_flow_kg_per_s, mass_flow_units);
     write("loop_energy", &Level::loop_energy_j, energy_units);
-    write("loop_mass", &Level::loop_mass_kg, "kg");
+    write("loop_mass", &Level::loop_mass_kg, mass_units);
     write("loop_energy_defect", &Level::energy_defect, dimensionless_units);
     write("loop_mass_defect", &Level::mass_defect, dimensionless_units);
     write("loop_residual", &Level::residual, dimensionless_units);
@@ -1068,6 +1142,7 @@ void write_transient_history(const H5::Group& group,
         write_thermal_history(group, history);
         if (history.front().thermal->loop) {
             write_loop_history(group, history, pump_names);
+            write_pressurizer_history(group, history);
         }
     }
     if (history.front().poisons) {

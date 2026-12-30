@@ -10,6 +10,7 @@
 
 #include "nts/th/metal_wall.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -110,7 +111,45 @@ struct PressureBoundary {
     double insurge_enthalpy_j_per_kg = 0.0; // of the water that comes in when the loop shrinks
 };
 
-using ComponentData = std::variant<Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary>;
+// A device of the pressurizer that follows its pressure: nothing at `none_at_pa`, `capacity` at
+// `full_at_pa` and beyond, linear between; the capacity is reached with rising or falling pressure.
+struct PressureRamp {
+    double capacity = 0.0; // W or kg/s
+    double none_at_pa = 0.0;
+    double full_at_pa = 0.0;
+    [[nodiscard]] double at(double pressure_pa) const {
+        return capacity *
+               std::clamp((pressure_pa - none_at_pa) / (full_at_pa - none_at_pa), 0.0, 1.0);
+    }
+};
+
+// Water and nitrogen in a closed tank that takes the steam of the valves (TM (17.4d)).
+struct ReliefTank {
+    double volume_m3 = 0.0;
+    double water_volume_m3 = 0.0; // at the start
+    double temperature_k = 0.0;   // at the start
+    double pressure_pa = 0.0;     // at the start, of the nitrogen and the vapour
+    double rupture_pressure_pa = 0.0;
+};
+
+// Water below steam in one vessel, whose pressure is that of the loop (TM (17.4a)). A device that
+// is not there has no capacity.
+struct Pressurizer {
+    double volume_m3 = 0.0;
+    double water_volume_m3 = 0.0; // at the steady state
+    PressureRamp proportional_heaters{.capacity = 0.0, .none_at_pa = 1.0, .full_at_pa = 0.0};
+    PressureRamp backup_heaters{.capacity = 0.0, .none_at_pa = 1.0, .full_at_pa = 0.0};
+    // kg/s with all its pumps at their steady flow, in equal parts from the outlets of the pipes
+    // `spray_from`.
+    PressureRamp spray{.capacity = 0.0, .none_at_pa = 0.0, .full_at_pa = 1.0};
+    std::vector<std::string> spray_from;
+    PressureRamp relief_valves{.capacity = 0.0, .none_at_pa = 0.0, .full_at_pa = 1.0};
+    PressureRamp safety_valves{.capacity = 0.0, .none_at_pa = 0.0, .full_at_pa = 1.0};
+    std::optional<ReliefTank> relief_tank = std::nullopt;
+};
+
+using ComponentData =
+    std::variant<Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary, Pressurizer>;
 
 struct Component {
     std::string name;
@@ -123,7 +162,7 @@ struct Component {
 };
 
 // Where a connection takes hold of a component. Pipe: inlet, outlet, side; steam generator, pump
-// and core: inlet, outlet; plenum and pressure boundary: volume.
+// and core: inlet, outlet; plenum, pressure boundary and pressurizer: volume.
 enum class EndKind : std::uint8_t { inlet, outlet, side, volume };
 
 struct ComponentEnd {
@@ -145,7 +184,7 @@ struct LoopNetwork {
 // Two heights closer than this are the same height.
 inline constexpr double elevation_tolerance_m = 1.0e-6;
 
-// The end that `text` names: `<component>` for a plenum or a pressure boundary, else
+// The end that `text` names: `<component>` for a plenum, a pressure boundary or a pressurizer, else
 // `<component>.<end>` with inlet, outlet or side. An error says what is wrong with the text.
 [[nodiscard]] std::expected<ComponentEnd, std::string>
 find_end(std::span<const Component> components, std::string_view text);

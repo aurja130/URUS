@@ -228,9 +228,10 @@ void expect_property_row(const ThermodynamicState& state, const PropertyRow& row
 // round-off is about eps / (2 (dp/p) p (d rho/dp) / rho), below 1e-9 for both states. A relative
 // tolerance of 1e-6 therefore tests the analytic derivative, not the finite-difference error.
 void expect_drho_dp_matches_finite_difference(ThermodynamicState (*state_at)(double, double),
-                                              double pressure_pa, double temperature_k) {
+                                              double pressure_pa, double temperature_k,
+                                              double relative_step = 1.0e-3) {
     const ThermodynamicState state = state_at(pressure_pa, temperature_k);
-    const double dp = 1.0e-3 * pressure_pa;
+    const double dp = relative_step * pressure_pa;
     const double rho_plus = state_at(pressure_pa + dp, temperature_k).density_kg_per_m3;
     const double rho_minus = state_at(pressure_pa - dp, temperature_k).density_kg_per_m3;
     const double finite_difference = (rho_plus - rho_minus) / (2.0 * dp);
@@ -323,6 +324,100 @@ TEST(If97Test, DensityPressureDerivativeRegion1MatchesFiniteDifference) {
 
 TEST(If97Test, DensityPressureDerivativeRegion2MatchesFiniteDifference) {
     expect_drho_dp_matches_finite_difference(region2, 3.5e3, 700.0);
+}
+
+TEST(If97Test, Region3MatchesTable33) {
+    // IAPWS R7-97(2012) Table 33: region 3 properties at (ρ, T).
+    struct Row {
+        double density_kg_per_m3;
+        double temperature_k;
+        Expected pressure_pa;
+        Expected enthalpy_j_per_kg;
+        Expected internal_energy_j_per_kg;
+        Expected entropy_j_per_kg_k;
+        Expected cp_j_per_kg_k;
+        Expected speed_m_per_s;
+    };
+    constexpr std::array<Row, 3> rows{{
+        {.density_kg_per_m3 = 500.0,
+         .temperature_k = 650.0,
+         .pressure_pa = {.value = 25.5837018e6, .tolerance = 0.5e-1},
+         .enthalpy_j_per_kg = {.value = 1863430.19, .tolerance = 0.5e-2},
+         .internal_energy_j_per_kg = {.value = 1812262.79, .tolerance = 0.5e-2},
+         .entropy_j_per_kg_k = {.value = 4054.27273, .tolerance = 0.5e-5},
+         .cp_j_per_kg_k = {.value = 13893.5717, .tolerance = 0.5e-4},
+         .speed_m_per_s = {.value = 502.005554, .tolerance = 0.5e-6}},
+        {.density_kg_per_m3 = 200.0,
+         .temperature_k = 650.0,
+         .pressure_pa = {.value = 22.2930643e6, .tolerance = 0.5e-1},
+         .enthalpy_j_per_kg = {.value = 2375124.01, .tolerance = 0.5e-2},
+         .internal_energy_j_per_kg = {.value = 2263658.68, .tolerance = 0.5e-2},
+         .entropy_j_per_kg_k = {.value = 4854.38792, .tolerance = 0.5e-5},
+         .cp_j_per_kg_k = {.value = 44657.9342, .tolerance = 0.5e-4},
+         .speed_m_per_s = {.value = 383.444594, .tolerance = 0.5e-6}},
+        {.density_kg_per_m3 = 500.0,
+         .temperature_k = 750.0,
+         .pressure_pa = {.value = 78.3095639e6, .tolerance = 0.5e-1},
+         .enthalpy_j_per_kg = {.value = 2258688.45, .tolerance = 0.5e-2},
+         .internal_energy_j_per_kg = {.value = 2102069.32, .tolerance = 0.5e-2},
+         .entropy_j_per_kg_k = {.value = 4469.71906, .tolerance = 0.5e-5},
+         .cp_j_per_kg_k = {.value = 6341.65359, .tolerance = 0.5e-5},
+         .speed_m_per_s = {.value = 760.696041, .tolerance = 0.5e-6}},
+    }};
+    for (const Row& row : rows) {
+        const ThermodynamicState state = region3(row.density_kg_per_m3, row.temperature_k);
+        EXPECT_NEAR(state.pressure_pa, row.pressure_pa.value, row.pressure_pa.tolerance);
+        EXPECT_NEAR(state.enthalpy_j_per_kg, row.enthalpy_j_per_kg.value,
+                    row.enthalpy_j_per_kg.tolerance);
+        EXPECT_NEAR(state.internal_energy_j_per_kg, row.internal_energy_j_per_kg.value,
+                    row.internal_energy_j_per_kg.tolerance);
+        EXPECT_NEAR(state.entropy_j_per_kg_k, row.entropy_j_per_kg_k.value,
+                    row.entropy_j_per_kg_k.tolerance);
+        EXPECT_NEAR(state.cp_j_per_kg_k, row.cp_j_per_kg_k.value, row.cp_j_per_kg_k.tolerance);
+        EXPECT_NEAR(state.speed_of_sound_m_per_s, row.speed_m_per_s.value,
+                    row.speed_m_per_s.tolerance);
+    }
+}
+
+// The release states that Eq. (28) gives the critical point and no slope there.
+TEST(If97Test, Region3GivesTheCriticalPoint) {
+    const ThermodynamicState state = region3(322.0, 647.096);
+    EXPECT_NEAR(state.pressure_pa, 22.064e6, 1.0);
+    const double step = 1.0;
+    const double slope =
+        (region3(322.0 + step, 647.096).pressure_pa - region3(322.0 - step, 647.096).pressure_pa) /
+        (2.0 * step);
+    EXPECT_NEAR(slope, 0.0, 1e-5 * state.pressure_pa / 322.0);
+}
+
+TEST(If97Test, B23MatchesTheReleasesPoint) {
+    // Sect. 4: T = 623.15 K and p = 16.5291643 MPa.
+    EXPECT_NEAR(b23_pressure_pa(623.15), 16.5291643e6, 0.05);
+    EXPECT_NEAR(b23_temperature_k(16.5291643e6), 623.15, 0.5e-6);
+}
+
+// Near saturation the third derivative is large: a smaller step.
+TEST(If97Test, DensityPressureDerivativeRegion3MatchesFiniteDifference) {
+    expect_drho_dp_matches_finite_difference(
+        [](double p, double t) { return region3_pt(p, t, Region3Branch::liquid); }, 19.5e6, 625.0,
+        1.0e-4);
+    expect_drho_dp_matches_finite_difference(
+        [](double p, double t) { return region3_pt(p, t, Region3Branch::vapour); }, 18.0e6, 635.0,
+        1.0e-4);
+}
+
+// At the saturation pressure of Eq. (30) both sides have the same Gibbs energy within Table 44.
+TEST(If97Test, Region3PhasesAreInEquilibriumAtSaturation) {
+    for (const double t : {623.15, 628.0, 633.0, 638.8}) {
+        const double p = saturation_pressure_pa(t);
+        const ThermodynamicState liquid = region3_pt(p, t, Region3Branch::liquid);
+        const ThermodynamicState vapour = region3_pt(p, t, Region3Branch::vapour);
+        const auto gibbs = [t](const ThermodynamicState& state) {
+            return state.enthalpy_j_per_kg - (t * state.entropy_j_per_kg_k);
+        };
+        EXPECT_GT(liquid.density_kg_per_m3, vapour.density_kg_per_m3 * 2.0);
+        EXPECT_NEAR(gibbs(liquid), gibbs(vapour), 2.5);
+    }
 }
 
 } // namespace nts::th::if97

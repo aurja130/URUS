@@ -410,7 +410,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 // Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals
 // document, empty when absent or unusable (diagnosed). `transient_present` tells whether the
 // settings carry the transient group, which the schedules need, `plant_present` whether there is a
-// plant, which three of them need. `rod_positions` are the values of
+// plant, which some of them need. `rod_positions` are the values of
 // rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
 // bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
@@ -431,6 +431,12 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
                          const std::optional<plant::LoopNetwork>& network,
                          std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps);
 
+// Check 18 (§9), in problem_transient.cpp: the schedules of the pressurizer of `network`, and that
+// none imposes its pressure. Without a usable network or without a transient nothing is read.
+void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                                const std::optional<plant::LoopNetwork>& network,
+                                KnobSchedules& schedules);
+
 // In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
 // (diagnosed).
 std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
@@ -448,11 +454,13 @@ void check_boron_schedule(Reporter& reporter, const Document& control, const Pro
 // Check 20 (§9a, §10 item 20), in problem_plant.cpp: the loop network of the plant document, or
 // nullopt when it is absent or unusable (diagnosed). `power_held` tells whether the run is a
 // transient with its power held by the boron; `heated_length_m` is the core's, nullopt when its
-// description is unusable; `has_bypass` whether it has a bypass, likewise.
+// description is unusable; `has_bypass` whether it has a bypass, likewise; `system_pressure_pa`
+// that of the operating state, when usable.
 std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
                                              bool feedback, bool power_held,
                                              std::optional<double> heated_length_m,
-                                             std::optional<bool> has_bypass);
+                                             std::optional<bool> has_bypass,
+                                             std::optional<double> system_pressure_pa);
 
 // The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its
 // valid states with a positive beta sum of sum(beta_effective) / sum(beta), or 1 when there is none

@@ -39,6 +39,31 @@ struct PlantKnobs {
         bool tripped = false;
     };
     std::vector<PumpKnob> pumps;
+    // Devices of the pressurizer worked by hand, as fractions of their capacity; the others follow
+    // the pressure.
+    std::optional<double> heaters = std::nullopt;
+    std::optional<double> spray = std::nullopt;
+    std::optional<double> relief_valves = std::nullopt;
+};
+
+// The pressurizer at a level (output contract §5c); flows and powers are those of the step.
+struct PressurizerLevel {
+    double water_volume_m3 = 0.0;
+    double water_mass_kg = 0.0;
+    double steam_mass_kg = 0.0;
+    double water_enthalpy_j_per_kg = 0.0;
+    double steam_enthalpy_j_per_kg = 0.0;
+    double heater_power_w = 0.0;
+    double spray_flow_kg_per_s = 0.0;
+    double relief_flow_kg_per_s = 0.0;
+    double safety_flow_kg_per_s = 0.0;
+    double volume_defect = 0.0; // the volumes of water and steam over that of the vessel, less 1
+    struct ReliefTank {
+        double temperature_k = 0.0;
+        double pressure_pa = 0.0;
+        bool broken = false; // its rupture disks
+    };
+    std::optional<ReliefTank> relief_tank = std::nullopt;
 };
 
 // The primary loop at a level of a transient with a plant (output contract §5c).
@@ -66,6 +91,7 @@ struct LoopLevel {
     std::optional<double> highest_inlet_enthalpy_j_per_kg = std::nullopt;
     // Stored in all walls, those beside the bypass included, against the steady state.
     std::optional<double> metal_energy_j = std::nullopt;
+    std::optional<PressurizerLevel> pressurizer = std::nullopt; // for a plant that has one
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

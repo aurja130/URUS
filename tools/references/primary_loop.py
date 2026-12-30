@@ -115,7 +115,7 @@ class Solution:
 
 def cases() -> dict[str, Case]:
     zion = Case(
-        plant=zion_plant.plant(3.6576, merged=True, metal=False, sectors=False),
+        plant=zion_plant.plant(3.6576, merged=True, metal=False, sectors=False, pressurizer=False),
         core=CoreState(15.511e6, 549.93, 17010.0, 3250.0e6, 100.3e3, 3.6576),
         layout=Layout(
             loops=(
@@ -171,7 +171,7 @@ def cases() -> dict[str, Case]:
     }
     resting = Case(plant=_one_loop_apart(zion.plant), core=full, layout=None, at_rest=("pump_d",))
     # The four loops with sectors: one steam generator stronger, then one pump at rest.
-    sectors = _coarse(zion_plant.plant(3.6576, metal=False))
+    sectors = _coarse(zion_plant.plant(3.6576, metal=False, pressurizer=False))
     stronger = _stronger(sectors, "steam_generator_1", STRONGER)
     return {
         "zion_merged": zion,
@@ -230,7 +230,7 @@ def _one_loop_apart(merged: loop.Plant) -> loop.Plant:
         if name not in many:
             components[name] = part
             continue
-        assert not isinstance(part, loop.Core | loop.PressureBoundary)
+        assert not isinstance(part, loop.Core | loop.PressureBoundary | loop.Pressurizer)
         components[name] = replace(part, count=part.count - 1)
         alone = replace(part, count=1)
         # The surge line stays with the merged loops; other sides serve every loop.
@@ -399,7 +399,7 @@ class March:
         self.pieces: Mapping[str, Piece] = {
             name: piece(part)
             for name, part in self.parts.items()
-            if not isinstance(part, loop.Core | loop.PressureBoundary)
+            if not isinstance(part, loop.Core | loop.PressureBoundary | loop.Pressurizer)
         }
 
     @property

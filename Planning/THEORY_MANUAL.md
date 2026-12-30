@@ -2579,9 +2579,11 @@ IAPWS release itself. Needed:
 | Saturated $h_f$, $h_g$, $\rho_f$, $\rho_g$ | 1 and 2 at saturation | Two-phase closure |
 | Viscosity, thermal conductivity, surface tension | IAPWS transport releases | Reynolds and Prandtl numbers, drift flux |
 
-Regions 1, 2 and 4 cover a PWR primary system up to 16.5 MPa and 623 K. Region 3 is entered
-only above 623.15 K at high pressure; the code reports leaving the implemented regions as an
-error. The backward equation $T(p,h)$ is not exactly consistent with the forward
+Regions 1, 2 and 4 cover a PWR primary system up to 16.5 MPa and 623 K. Since 4.6 region 3 is
+included: above 623.15 K, on the high-pressure side of the border B23 (IF97 Eqs. (5), (6)), the basic
+equation (28) gives pressure and enthalpy from density and temperature and is solved for the density
+by Newton's method, liquid or vapour by $p_\text{sat}(T)$. The limits are 20 MPa and 673.15 K; beyond them
+the code reports an error. The backward equation $T(p,h)$ is not exactly consistent with the forward
 equations; the residual is removed by one Newton step on $h(p,T)$ so that energy balances
 close to round-off.
 
@@ -2822,8 +2824,51 @@ With (17.4) and one reference flow, the pump flow $W_p$, (17.1) gives every junc
 turn. Insurge ($W_\text{surge}<0$) brings fluid at an input enthalpy and the boron
 concentration of the surge volume.
 
-A pressurizer model (heaters, spray, two regions) would make $p_\text{sys}$ a result. It is
-not part of the vision's four knobs and is left out [O4].
+*Pressurizer* [OURS, 4.6, frozen 2026-12-30; was left out, O4]. With a pressurizer in the place of the pressure boundary $p_\text{sys}$ is a result. The vessel of volume $V$ holds water ($M_w,h_w$) and steam ($M_s,h_s$) at one pressure $p=p_\text{sys}$; the weight of its water is left out. Over a step, with $W_\text{surge}$ into the vessel, all rates at the end of the step and $\Delta p=p^n-p^{n-1}$:
+
+$$
+\begin{aligned}
+M_w^n&=M_w^{n-1}+\Delta t\,(W_\text{surge}+W_\text{sp}+W_\text{co})-M_b+M_c, & M_s^n&=M_s^{n-1}-\Delta t\,(W_\text{co}+W_v)+M_b-M_c,\\
+(M_wh_w)^n&=(M_wh_w)^{n-1}+\Delta t\left[W_\text{surge}h^\text{donor}+(W_\text{sp}+W_\text{co})h_f+Q_h-Q_l\right]-M_bh_g+M_ch_f+V_w^n\Delta p,\\
+(M_sh_s)^n&=(M_sh_s)^{n-1}-\Delta t\,(W_\text{co}\,h_s^n+W_vh_s^n)+M_bh_g-M_ch_f+V_s^n\Delta p .
+\end{aligned}
+\tag{17.4a}
+$$
+
+$W_\text{sp}$ is the spray, of enthalpy $h_\text{sp}$ of the cold leg, and $W_\text{co}$ the steam it condenses to become saturated,
+
+$$
+W_\text{co}\,(h_s-h_f)=W_\text{sp}\,(h_f-h_\text{sp}) .
+\tag{17.4b}
+$$
+
+$M_b\ge0$ boils off when the water would pass $h_f(p)$, just so much that $h_w=h_f$; $M_c\ge0$ condenses when the steam would fall below $h_g(p)$, so that $h_s=h_g$. $Q_h$ is the power of the heaters, $Q_l$ the constant loss, $W_v$ the flow through relief and safety valves. The pressure is the one at which the volumes fill the vessel,
+
+$$
+V_w^n+V_s^n=\frac{M_w^n}{\rho(p,h_w^n)}+\frac{M_s^n}{\rho(p,h_s^n)}=V .
+\tag{17.4c}
+$$
+
+The sum of the two energy balances then contains $V\Delta p$ exactly, so energy closes to round-off, as in (17.10). Each device is a ramp of $p$: 0 at one set pressure, its capacity at the other, linear between.
+
+*With the loop.* $W_\text{surge}(p)$ comes from the loop solved at $p$ (§17.8), where the pressurizer's junction holds $p$ and water that leaves the vessel has $\min(h_w^{n-1},h_f(p))$: what the falling pressure boils stays there as steam. The spray is taken out of the last cell of its $n$ cold legs, from leg $l$ with the flow $W_l$ at the end of the step
+
+$$
+W_{\text{sp},l}=\frac{W_\text{sp}^\text{full}(p)}n\,\min\!\left(1,\max\!\left(0,\frac{W_l}{W_{l,\text{steady}}}\right)\right).
+$$
+
+A higher pressure pushes water back into the loop, shrinks the steam and lessens the heating, so (17.4c) has a solution, and one only but for the small jumps where the regions of IAPWS-IF97 meet (1e-4 of the volume, above 16.5 MPa). A leg without a flow at the steady state has the largest one of a running pump for $W_{l,\text{steady}}$. Changed 2026-12-30, when built; was a secant iteration on $p$. After a solve of the loop at $p_k$ its answer is taken as linear, $W_\text{surge}(p)=W_\text{surge}(p_k)-c\,(p-p_k)/\Delta t$ less what more is sprayed, and (17.4c) is solved with it for the next pressure, at most 0.5 MPa away, with the vessel's balances, kinks and all, exact. $c$ comes from the last two solves and is kept from step to step. This ends when the volumes of a true solve fill the vessel within $\varepsilon\,(1+W_\text{core}\Delta t/M)$, $\varepsilon$ the tolerance of the loop and $M$ the vessel's mass, since the error of the loop's mass balance collects in the vessel.
+
+*Surge line* [OURS, found and added 2026-12-30, when built]. Saturated water on its way through the surge line boils as the pressure falls further: a few seconds at 0.05 MPa/s put it some 9 kJ/kg above saturation, 1 % of steam. The cells between the loop and a pressurizer therefore hold water and steam in equilibrium, moving together: $1/\rho=v_f+(v_g-v_f)(h-h_f)/(h_g-h_f)$, $T=T_\text{sat}$. Everywhere else in the loop steam stops the run.
+
+*Relief tank.* Mass $M_t$ of water with internal energy $u$ and nitrogen, $N$ in mol, share the volume $V_t$ and the temperature $T_t$:
+
+$$
+M_tu_f(T_t)+N c_{v,N}T_t=\text{(start)}+\int W_vh_s\,dt,\qquad p_t=\frac{N\mathcal R T_t}{V_t-M_tv_f(T_t)}+p_\text{sat}(T_t).
+\tag{17.4d}
+$$
+
+The vapour's own mass is left out. When $p_t$ reaches the set pressure of the rupture disks, the tank stays as it is.
 
 ### 17.4 Loop momentum and the pump
 
@@ -2970,7 +3015,7 @@ cell they hang on [OURS]: the water that left the loop last. Such a branch must 
 *Solution.* Newton's method on all unknowns, with a sparse direct solver, donors by the sign of the current flow, and steps halved while the residual does not fall. The start: the
 flows of (17.5) with every loss linear in $W$ about the last iterate, all pumps giving one relative pressure rise, repeated until they settle; $h_\text{in}$ in every cell but the core's,
 and the secondary temperature that then removes the core's heat and the rated power of the pumps. The residuals are taken relative to the core flow, to the core's heat plus the rated power of the pumps, and to the largest rated pressure rise of a pump; the largest must fall below the network tolerance (milestone 4 plan §2.2).
-A loop that turns water to steam leaves the liquid region and stops the run with the cell's name.
+A loop that turns water to steam leaves the liquid region and stops the run with the cell's name; only the surge line of a pressurizer may (§17.3).
 
 **Over a time step (4.3).** Implicit Euler with donor states, as in the channels (§15.5), for the same cells and junctions. With $V_j$ the volume of cell j in all parallel components and $\rho_j=\rho(p_\text{sys}^n,h_j)$:
 

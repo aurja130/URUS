@@ -10,17 +10,39 @@
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/th/metal_wall.hpp"
+#include "nts/th/water_properties.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts::plant {
 namespace {
+
+// The enthalpy of the water that enters where the pressure is given: that of the input or of the
+// pressurizer, at most that of saturated water at the pressure of the step.
+std::expected<double, std::string> insurge_enthalpy_j_per_kg(const LoopNetwork& network,
+                                                             const LoopMesh& mesh,
+                                                             const LoopKnobs& knobs) {
+    const auto saturated = th::saturation_at(knobs.system_pressure_pa);
+    if (!saturated) {
+        return std::unexpected(saturated.error().message);
+    }
+    const Component& boundary = network.components[mesh.cells[mesh.boundary].component];
+    const auto* imposed = std::get_if<PressureBoundary>(&boundary.data);
+    const std::optional<double> given = imposed != nullptr
+                                            ? std::optional(imposed->insurge_enthalpy_j_per_kg)
+                                            : knobs.vessel_enthalpy_j_per_kg;
+    NTS_ASSERT(given.has_value(), "the water of a pressurizer has an enthalpy");
+    return std::min(*given, saturated->liquid.enthalpy_j_per_kg);
+}
 
 // The flow out of the loop through the pressure boundary, and the enthalpy it carries.
 void set_surge(const LoopMesh& mesh, const LoopUnknowns& x, LoopStep& step) {
@@ -59,11 +81,12 @@ std::vector<th::WallExchange> metal_of(const LoopMesh& mesh, const LoopTimeState
 void set_defects(const LoopMesh& mesh, const LoopTimeState& start, double core_flow_kg_per_s,
                  double step_s, LoopStep& step) {
     const CoreAnswer& core = step.core;
-    const double mass_in =
-        core.outlet_flow_kg_per_s - step.core_inlet_flow_kg_per_s - step.surge_flow_kg_per_s;
+    const double mass_in = core.outlet_flow_kg_per_s - step.core_inlet_flow_kg_per_s -
+                           step.surge_flow_kg_per_s - step.spray_flow_kg_per_s;
     const double energy_in = (core.outlet_flow_kg_per_s * core.outlet_enthalpy_j_per_kg) -
                              (step.core_inlet_flow_kg_per_s * step.core_inlet_enthalpy_j_per_kg) +
-                             step.pump_power_w - step.heat_load_w - step.surge_enthalpy_w;
+                             step.pump_power_w - step.heat_load_w - step.surge_enthalpy_w -
+                             step.spray_enthalpy_w;
     const double compression =
         loop_volume_m3(mesh) * (step.end.system_pressure_pa - start.system_pressure_pa);
     step.mass_defect =
@@ -139,11 +162,13 @@ double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& sta
     }
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
         if (mesh.cells[cell].volume_m3 > 0.0) {
-            const auto water =
-                loop_water(state.system_pressure_pa, state.x.enthalpy_j_per_kg[cell]);
+            const auto water = loop_water(state.system_pressure_pa, state.x.enthalpy_j_per_kg[cell],
+                                          mesh.cells[cell].may_boil);
             NTS_ASSERT(water.has_value(), "the state of a loop is liquid water");
-            capacity += mesh.cells[cell].volume_m3 * water->density_kg_per_m3 /
-                        water->temperature_by_enthalpy;
+            if (water->temperature_by_enthalpy > 0.0) { // boiling water does not follow the loop
+                capacity += mesh.cells[cell].volume_m3 * water->density_kg_per_m3 /
+                            water->temperature_by_enthalpy;
+            }
         }
     }
     return capacity;
@@ -166,7 +191,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     NTS_ASSERT(step_s > 0.0 && knobs.core_flow_kg_per_s > 0.0 && knobs.heat_load_w >= 0.0,
                "a time step of the loop has a length, a flow and a heat load");
     const std::expected<double, std::string> insurge =
-        insurge_enthalpy_j_per_kg(network, mesh, knobs.system_pressure_pa);
+        insurge_enthalpy_j_per_kg(network, mesh, knobs);
     if (!insurge) {
         return std::unexpected(std::format("pressure boundary: {}", insurge.error()));
     }
@@ -184,7 +209,8 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                                                 .step_s = step_s},
                               .heat_scale_w = start.heat_scale_w,
                               .core_streams = knobs.core_streams,
-                              .metal = metal_of(mesh, start, step_s)};
+                              .metal = metal_of(mesh, start, step_s),
+                              .spray = knobs.spray};
     const NetworkEquations equations(network, mesh, conditions, core);
     std::size_t iterations = 0;
     std::expected<LoopIterate, std::string> now =
@@ -224,6 +250,8 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.core = now->core;
     step.heat_load_w = now->heat_load_w;
     step.pump_power_w = now->pump_power_w;
+    step.spray_flow_kg_per_s = now->spray_kg_per_s;
+    step.spray_enthalpy_w = now->spray_w;
     step.iterations = iterations;
     step.core_solves = equations.core_solves();
     step.residuals = now->largest;

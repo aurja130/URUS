@@ -1,6 +1,6 @@
 # Definitions
 
-The glossary of the concept map. It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
+The glossary of the concept map and of [the plant model](PLANT_MODEL.md). It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
 [TESTS](TESTS.md) and [BENCHMARKS](BENCHMARKS.md). "TM §n" is a section of
 [the theory manual](../THEORY_MANUAL.md), where every equation behind a term is stated and
 cited; "Vision §n" is a section of [the vision](../VISION.md). D1–D5 are the departures and
@@ -151,7 +151,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |
 | cross flow | Lateral flow between neighbouring assemblies; optional. | TM §15.9 |
 | IAPWS-IF97 | The industrial formulation of water and steam properties the engine uses. | Vision §2.2; TM §16.1 |
-| water property envelope | The states at which the engine evaluates water properties: 273.15 K ≤ T ≤ 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa, liquid (IAPWS-IF97 region 1) or vapour (region 2); a state outside it, or a (p, h) state inside the two-phase dome, is an error that names the state. | TM §16.1; milestone 2 plan §3 2.1, 2026-12-01 |
+| water property envelope | The states at which the engine evaluates water properties: 273.15 K ≤ T ≤ 673.15 K and p_sat(273.15 K) ≤ p ≤ 20 MPa, liquid or vapour, with regions 1, 2 and 3 of IAPWS-IF97; a state outside it, or a (p, h) state inside the two-phase dome, is an error that names the state. Changed 2026-12-30; was up to 623.15 K and 16.5 MPa, regions 1 and 2. | TM §16.1; milestone 4 plan §3 4.6 |
 | backward equation | An IAPWS-IF97 equation that gives T directly from (p, h); it agrees with the basic equation only to its stated consistency, so the engine follows it with Newton steps on h(p, T). | IAPWS R7-97(2012) §5.2, §6.3; TM §16.1 |
 | critical enhancement | The part of the viscosity (μ₂) or thermal conductivity (λ₂) that grows near the critical point; the engine sets μ₂ = 1 and computes λ₂ by the industrial recipe of IAPWS R15-11 §3.1. | IAPWS R12-08 §3; R15-11 §3.1 |
 | saturation | The state where liquid and vapour coexist: at a pressure p the saturation temperature T_sat(p), at a temperature T the saturation pressure p_sat(T), with the saturated liquid enthalpy h_f and vapour enthalpy h_g. | IAPWS R7-97(2012) §8; TM §16.1 |
@@ -166,6 +166,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | void history | The void fraction a BWR node's fuel was depleted at; a library axis beside the instantaneous void. | Project plan §6 P9, 2026-11-26 |
 | boron transport | Boron carried with the coolant through channels and loop, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
 | primary loop | The coolant path outside the core: plena, hot leg, steam generator, pump, cold leg, as one merged loop or several, as the input lists them. Not in PARCS or SIMULATE-5. Changed 2026-12-29; was "… in one equivalent loop: …". | Vision §2.2; TM §17; the Captain, 2026-12-29 |
+| secondary loop | The water and steam between the steam generators and the turbine and back as feedwater. Not modelled: the heat load stands for it. | The Captain, 2026-12-30; project plan P10 |
+| tertiary loop | The cooling water that takes the condenser's heat to a lake, river or cooling tower. Not modelled. | The Captain, 2026-12-30; project plan P14 |
 | loop component | One part of the primary loop with its own data, state, equations and tests: pipe, plenum, steam generator, pump, core. It may stand for several identical ones in parallel. Its model can be replaced without changing the others. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | coolant connection | The link from the outlet of one loop component to the inlet of the next; it carries flow, pressure, enthalpy and boron. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | heat connection | The link through which heat leaves a loop component without coolant; at the steam generator the heat load is at its other end, later a secondary side. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
@@ -174,13 +176,20 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
 | plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. Its layout was frozen 2026-12-29. | Milestone 4 plan §3 4.1; problem input contract §9a |
 | component end | Where a coolant connection takes hold of a loop component: the inlet or the outlet, for a pipe also a place at its side. A plenum has no ends and takes connections at any height it spans. | Problem input contract §9a, 2026-12-29 |
-| pressure boundary | The place on the loop where the system pressure is imposed and the water that no longer fits leaves; the pressurizer takes its place later. | TM §17.3; problem input contract §9a, 2026-12-29 |
+| pressure boundary | The place on the loop where the system pressure is imposed and the water that no longer fits leaves; a plant has either it or a pressurizer. Changed 2026-12-30; was "…; the pressurizer takes its place later." | TM §17.3; problem input contract §9a, 2026-12-29 |
 | core border | What the core's thermal hydraulics receive from outside: system pressure, core flow, inlet enthalpy and inlet boron. Either the operating state imposes them or a loop delivers them; the core does not know which. | Milestone 4 plan §3 4.1, 2026-12-29 |
 | generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. | O12; data approved by the Captain, 2026-12-29; milestone 4 plan §8 |
 | surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
 | pressurizer | The vessel, partly water and partly steam, joined to one hot leg, that takes up the expansion of the loop's water and holds the pressure: heaters raise it, spray, relief valves and safety valves lower it. | The Captain, 2026-12-29; milestone 4 plan §1.1, Proposal 6 |
 | relief valve | A valve on the pressurizer that a controller opens at a set pressure, so that the safety valves need not. Zion has two. | Milestone 4 plan §8.2, 2026-12-30 |
 | safety valve | A valve on the pressurizer that its own spring opens when the pressure passes the design pressure, and closes again somewhat below. Zion has three. | The Captain, 2026-12-30; milestone 4 plan §8.2 |
+| proportional heaters | The pressurizer's small group of electric heaters, whose power falls steadily as the pressure rises past its set value; it makes up the heat losses. | Milestone 4 plan §8.3, 2026-12-30 |
+| backup heaters | The pressurizer's large group of electric heaters, on when the pressure is clearly too low. | Milestone 4 plan §8.3, 2026-12-30 |
+| spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. It is driven by the flow of its cold leg and stops with it. Changed 2026-12-30; was without the second sentence. | TM §17.3, 2026-12-30 |
+| surge line | The pipe that joins the pressurizer to one hot leg. The only place of the loop where water may boil: saturated water from the pressurizer does when the pressure falls while it is under way. | TM §17.3, 2026-12-30 |
+| set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
+| relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
+| rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |
 | upper head | The water above the upper plenum, under the vessel's lid, through which little coolant flows. | Milestone 4 plan, Proposal 2 |
 | sector | The assemblies that a loop's water reaches at the core's inlet, or whose water a hot leg takes at its outlet: as large as the loop's share of the flow, moving with it, with blurred borders. A loop without flow has none. Replaces *vessel quarter*, 2026-12-30: "One of four equal sectors of downcomer, lower and upper plenum, each belonging to one loop." | The Captain, 2026-12-30; TM §17.2a |
 | mixing plane | The border between a plenum with sectors and the core, where the water of the loops is shared among the assemblies. It holds no water. | TM §17.2a, 2026-12-30 |

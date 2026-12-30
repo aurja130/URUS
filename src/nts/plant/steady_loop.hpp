@@ -10,9 +10,11 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
+#include "nts/plant/pressurizer.hpp"
 
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,6 +76,9 @@ struct SteadyLoop {
     std::vector<double> lower_share;
     std::vector<double> upper_share;
     LoopTimeState state;
+    // The pressurizer that holds the loop's pressure, for a plant that has one. The loop's solve
+    // does not need it and leaves it out.
+    std::optional<PressurizerState> pressurizer = std::nullopt;
 };
 
 inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, production

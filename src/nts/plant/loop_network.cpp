@@ -4,6 +4,8 @@
 
 #include "nts/plant/loop_network.hpp"
 
+#include "nts/th/water_properties.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -26,7 +28,8 @@ template <typename Data> bool holds(const Component& component) {
 }
 
 bool has_through_flow(const Component& component) {
-    return !holds<Plenum>(component) && !holds<PressureBoundary>(component);
+    return !holds<Plenum>(component) && !holds<PressureBoundary>(component) &&
+           !holds<Pressurizer>(component);
 }
 
 std::string_view end_name(EndKind kind) {
@@ -80,6 +83,57 @@ std::optional<std::string> geometry_problem(const SteamGenerator& generator) {
     return std::nullopt;
 }
 
+std::optional<std::string> relief_tank_problem(const Pressurizer& vessel, const ReliefTank& tank) {
+    if (vessel.relief_valves.capacity == 0.0 && vessel.safety_valves.capacity == 0.0) {
+        return "relief_tank is given, but no valve lets steam into it";
+    }
+    if (tank.water_volume_m3 >= tank.volume_m3) {
+        return std::format("relief_tank: water_volume {} m^3 is not below volume {} m^3",
+                           tank.water_volume_m3, tank.volume_m3);
+    }
+    const auto vapour = th::saturation_pressure_at(tank.temperature_k);
+    if (!vapour) {
+        return "relief_tank: " + vapour.error().message;
+    }
+    if (tank.pressure_pa <= *vapour) {
+        return std::format("relief_tank: pressure {} Pa is not above that of the vapour, {} Pa",
+                           tank.pressure_pa, *vapour);
+    }
+    if (tank.rupture_pressure_pa <= tank.pressure_pa) {
+        return std::format("relief_tank: rupture_pressure {} Pa is not above pressure {} Pa",
+                           tank.rupture_pressure_pa, tank.pressure_pa);
+    }
+    return std::nullopt;
+}
+
+// The heaters work as the pressure falls, the others as it rises.
+std::optional<std::string> geometry_problem(const Pressurizer& vessel) {
+    if (vessel.water_volume_m3 >= vessel.volume_m3) {
+        return std::format("water_volume {} m^3 is not below volume {} m^3", vessel.water_volume_m3,
+                           vessel.volume_m3);
+    }
+    struct Device {
+        std::string_view name;
+        const PressureRamp* ramp;
+        bool heats;
+    };
+    for (const Device& device :
+         {Device{
+              .name = "proportional_heaters", .ramp = &vessel.proportional_heaters, .heats = true},
+          Device{.name = "backup_heaters", .ramp = &vessel.backup_heaters, .heats = true},
+          Device{.name = "spray", .ramp = &vessel.spray, .heats = false},
+          Device{.name = "relief_valves", .ramp = &vessel.relief_valves, .heats = false},
+          Device{.name = "safety_valves", .ramp = &vessel.safety_valves, .heats = false}}) {
+        const PressureRamp& ramp = *device.ramp;
+        const double rise = ramp.full_at_pa - ramp.none_at_pa;
+        if (ramp.capacity > 0.0 && (device.heats ? rise >= 0.0 : rise <= 0.0)) {
+            return std::format("{}: full_at {} Pa is not {} none_at {} Pa", device.name,
+                               ramp.full_at_pa, device.heats ? "below" : "above", ramp.none_at_pa);
+        }
+    }
+    return vessel.relief_tank ? relief_tank_problem(vessel, *vessel.relief_tank) : std::nullopt;
+}
+
 template <typename Data> std::optional<std::string> geometry_problem(const Data& /*data*/) {
     return std::nullopt;
 }
@@ -113,8 +167,11 @@ void check_numbers(const LoopNetwork& network, std::vector<NetworkFault>& faults
     if (const std::size_t cores = number_of<Core>(network); cores != 1) {
         add(std::format("{} components of kind core; exactly one is required", cores));
     }
-    if (const std::size_t boundaries = number_of<PressureBoundary>(network); boundaries != 1) {
-        add(std::format("{} components of kind pressure_boundary; exactly one is required",
+    if (const std::size_t boundaries =
+            number_of<PressureBoundary>(network) + number_of<Pressurizer>(network);
+        boundaries != 1) {
+        add(std::format("{} components of kind pressure_boundary or pressurizer; exactly one is "
+                        "required",
                         boundaries));
     }
     if (number_of<SteamGenerator>(network) == 0) {
@@ -270,7 +327,7 @@ void check_ends(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
         if (has_through_flow(component)) {
             expect_once(EndKind::inlet);
             expect_once(EndKind::outlet);
-        } else if (holds<PressureBoundary>(component)) {
+        } else if (holds<PressureBoundary>(component) || holds<Pressurizer>(component)) {
             expect_once(EndKind::volume);
         }
         if (const Pipe* pipe = std::get_if<Pipe>(&component.data)) {
@@ -427,6 +484,30 @@ void check_sectors(const LoopNetwork& network, std::vector<NetworkFault>& faults
     }
 }
 
+// The pipes a pressurizer sprays from: each there and named once.
+void check_spray(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const auto* vessel = std::get_if<Pressurizer>(&network.components[c].data);
+        if (vessel == nullptr) {
+            continue;
+        }
+        for (auto name = vessel->spray_from.begin(); name != vessel->spray_from.end(); ++name) {
+            const auto pipe = std::ranges::find(network.components, *name, &Component::name);
+            std::string problem;
+            if (pipe == network.components.end() || !holds<Pipe>(*pipe)) {
+                problem = std::format("spray: '{}' is not a pipe of the plant", *name);
+            } else if (std::find(vessel->spray_from.begin(), name, *name) != name) {
+                problem = std::format("spray: {} is named more than once", *name);
+            }
+            if (!problem.empty()) {
+                faults.push_back(NetworkFault{
+                    .component = c, .connection = std::nullopt, .message = std::move(problem)});
+                break;
+            }
+        }
+    }
+}
+
 } // namespace
 
 std::vector<NetworkFault> check_network(const LoopNetwork& network) {
@@ -440,6 +521,7 @@ std::vector<NetworkFault> check_network(const LoopNetwork& network) {
         check_paths(network, faults);
     }
     check_sectors(network, faults);
+    check_spray(network, faults);
     return faults;
 }
 

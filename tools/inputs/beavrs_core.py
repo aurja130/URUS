@@ -120,6 +120,7 @@ class CoreCase:
     mixing_width: float = zion_plant.MIXING_WIDTH  # of its sectors
     plant_sectors: bool = True
     plant_metal: bool = True
+    plant_pressurizer: bool = True
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -423,6 +424,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
                 mixing_width=case.mixing_width,
                 sectors=case.plant_sectors,
                 metal=case.plant_metal,
+                pressurizer=case.plant_pressurizer,
             )
         )
     return pi.ProblemInput(
@@ -523,6 +525,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--no-metal", action="store_true", help="with --plant: the metal stores no heat"
     )
+    parser.add_argument(
+        "--no-pressurizer", action="store_true", help="with --plant: the pressure is imposed"
+    )
     args = parser.parse_args(argv)
     if args.reference_transient is not None:
         print(
@@ -542,6 +547,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         mixing_width=args.mixing_width,
         plant_sectors=not args.no_sectors,
         plant_metal=not args.no_metal,
+        plant_pressurizer=not args.no_pressurizer,
         inlet_temperature_f=(
             case.inlet_temperature_f
             if args.inlet_temperature_f is None

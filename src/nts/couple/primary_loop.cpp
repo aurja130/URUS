@@ -13,6 +13,8 @@
 #include "nts/plant/loop_step.hpp"
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
+#include "nts/plant/pressurized_step.hpp"
+#include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
@@ -110,6 +112,23 @@ initialize_loop(const Problem& problem, const CoreLayout& layout,
                           .streams = streams_of(layout, thermal.flow)},
         problem.input.control_signals.pumps_at_rest, plant::CoreFunction{},
         plant::network_tolerance);
+    if (const plant::Pressurizer* vessel = plant::pressurizer_of(*problem.input.loop_network);
+        loop && vessel != nullptr) {
+        const std::optional<KnobTable>& by_hand =
+            problem.input.control_signals.schedules.pressurizer_heaters;
+        const plant::PressurizerKnobs devices{
+            .heaters =
+                by_hand.transform([](const KnobTable& table) { return table.value.front(); }),
+            .spray = 0.0,
+            .relief_valves = 0.0};
+        std::expected<plant::PressurizerState, std::string> state =
+            plant::steady_pressurizer(*vessel, boundary.system_pressure_pa, devices);
+        if (state) {
+            loop->pressurizer = *state;
+        } else {
+            loop = std::unexpected("pressurizer: " + state.error());
+        }
+    }
     return loop.transform_error([](const std::string& message) {
         return ThermalHydraulicFailure{.message = std::format("primary loop: {}", message)};
     });
@@ -124,7 +143,7 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
       steady_pressure_pa_(boundary.system_pressure_pa),
       steady_energy_j_(plant::loop_energy_j(mesh_, steady.state)),
       steady_mass_kg_(plant::loop_mass_kg(mesh_, steady.state)), committed_(steady.state),
-      boundary_(boundary) {
+      committed_vessel_(steady.pressurizer), boundary_(boundary) {
     level_.heat_load_w = steady.heat_load_w;
     level_.pump_power_w = steady.pump_power_w;
     level_.core_flow_kg_per_s = boundary.core_flow_kg_per_s;
@@ -138,6 +157,14 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     steady_speed_ = steady.state.x.relative_speed;
     level_.secondary_temperature_k = steady.secondary_temperature_k;
     set_channel_inlets();
+    if (committed_vessel_) {
+        spray_reference_kg_per_s_ = plant::spray_reference_flow(network, mesh_, steady.state.x);
+        // The heaters make up for the heat loss.
+        set_pressurizer_level(committed_vessel_->heat_loss_w,
+                              {.end = *committed_vessel_,
+                               .water_volume_m3 = plant::pressurizer_of(network)->water_volume_m3},
+                              0.0);
+    }
     if (!mesh_.walls.empty()) {
         level_.metal_energy_j = 0.0;
     }
@@ -153,10 +180,34 @@ void LoopInTime::set_channel_inlets() {
     }
 }
 
+void LoopInTime::set_pressurizer_level(double heater_w, const plant::PressurizerTrial& trial,
+                                       double spray_kg_per_s) {
+    const plant::PressurizerState& end = trial.end;
+    level_.pressurizer = kinetics::PressurizerLevel{
+        .water_volume_m3 = trial.water_volume_m3,
+        .water_mass_kg = end.water_mass_kg,
+        .steam_mass_kg = end.steam_mass_kg,
+        .water_enthalpy_j_per_kg = end.water_enthalpy_j_per_kg,
+        .steam_enthalpy_j_per_kg = end.steam_enthalpy_j_per_kg,
+        .heater_power_w = heater_w,
+        .spray_flow_kg_per_s = spray_kg_per_s,
+        .relief_flow_kg_per_s = trial.relief_kg_per_s,
+        .safety_flow_kg_per_s = trial.safety_kg_per_s,
+        .volume_defect = trial.excess,
+        .relief_tank = end.relief_tank.transform([](const plant::ReliefTankState& tank) {
+            return kinetics::PressurizerLevel::ReliefTank{.temperature_k = tank.temperature_k,
+                                                          .pressure_pa = tank.pressure_pa,
+                                                          .broken = tank.broken};
+        })};
+}
+
 void LoopInTime::forget_step() {
     // A step taken again starts from the same derivatives as the first time.
-    memory_ = {.x = std::nullopt, .derivatives = committed_derivatives_};
+    memory_ = {.loop = {.x = std::nullopt, .derivatives = committed_derivatives_},
+               .pressure_pa = std::nullopt,
+               .held_back_kg_per_pa = committed_held_back_};
     last_.reset();
+    last_vessel_.reset();
     iterations_ = 0;
     core_solves_ = 0;
 }
@@ -184,20 +235,23 @@ LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
 
 void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
     forget_step();
-    knobs_ = plant::LoopKnobs{.system_pressure_pa = steady_pressure_pa_ + knobs.pressure_change_pa,
-                              .heat_load_w = steady_heat_load_w_ * knobs.heat_load_fraction,
-                              .core_flow_kg_per_s =
-                                  steady_core_flow_kg_per_s_ * knobs.flow_fraction.value_or(1.0),
-                              .pumps = pump_conditions(knobs),
-                              .core_streams = streams_};
+    knobs_ = plant::LoopKnobs{
+        .system_pressure_pa = steady_pressure_pa_ + knobs.pressure_change_pa,
+        .heat_load_w = steady_heat_load_w_ * knobs.heat_load_fraction,
+        .core_flow_kg_per_s = steady_core_flow_kg_per_s_ * knobs.flow_fraction.value_or(1.0),
+        .pumps = pump_conditions(knobs),
+        .core_streams = streams_,
+        .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_}};
+    devices_ = {
+        .heaters = knobs.heaters, .spray = knobs.spray, .relief_valves = knobs.relief_valves};
 }
 
 std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& solve, double step_s,
                                                              double tolerance) {
-    const auto boundary_at = [this](double flow, double enthalpy,
+    const auto boundary_at = [this](double pressure, double flow, double enthalpy,
                                     std::span<const double> stream_enthalpy) {
         return CoreBoundary{
-            .system_pressure_pa = knobs_.system_pressure_pa,
+            .system_pressure_pa = pressure,
             .core_flow_kg_per_s = flow,
             .inlet_enthalpy_j_per_kg = enthalpy,
             .stream_inlet_enthalpy_j_per_kg = {stream_enthalpy.begin(), stream_enthalpy.end()},
@@ -205,20 +259,30 @@ std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& so
     };
     const plant::CoreFunction core =
         [&](const plant::CoreInlet& inlet) -> std::expected<plant::CoreAnswer, std::string> {
-        return solve(boundary_at(inlet.flow_kg_per_s, inlet.enthalpy_j_per_kg,
-                                 inlet.stream_enthalpy_j_per_kg))
+        return solve(boundary_at(inlet.system_pressure_pa, inlet.flow_kg_per_s,
+                                 inlet.enthalpy_j_per_kg, inlet.stream_enthalpy_j_per_kg))
             .transform([](const th::CoreFlowStep* step) { return answer_of(*step); });
     };
-    std::expected<plant::LoopStep, std::string> step =
-        plant::advance_loop(*network_, mesh_, committed_, knobs_, step_s, core, memory_, tolerance);
+    std::expected<plant::LoopStep, std::string> step;
+    if (committed_vessel_) {
+        step = plant::advance_pressurized_loop(*network_, mesh_, committed_, *committed_vessel_,
+                                               knobs_, devices_, step_s, core, memory_, tolerance)
+                   .transform([this](plant::PressurizedStep&& taken) {
+                       last_vessel_ = taken.vessel;
+                       return std::move(taken.loop);
+                   });
+    } else {
+        step = plant::advance_loop(*network_, mesh_, committed_, knobs_, step_s, core, memory_.loop,
+                                   tolerance);
+    }
     if (!step) {
         return std::unexpected(std::format("primary loop: {}", step.error()));
     }
     iterations_ += step->iterations;
     core_solves_ += step->core_solves;
     last_ = std::move(*step);
-    return boundary_at(last_->core_inlet_flow_kg_per_s, last_->core_inlet_enthalpy_j_per_kg,
-                       last_->core_stream_inlet_j_per_kg);
+    return boundary_at(last_->end.system_pressure_pa, last_->core_inlet_flow_kg_per_s,
+                       last_->core_inlet_enthalpy_j_per_kg, last_->core_stream_inlet_j_per_kg);
 }
 
 void LoopInTime::commit() {
@@ -231,7 +295,7 @@ void LoopInTime::commit() {
         .core_flow_kg_per_s = step.core_inlet_flow_kg_per_s,
         .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
         .outlet_enthalpy_j_per_kg = step.core.outlet_enthalpy_j_per_kg,
-        .system_pressure_pa = knobs_.system_pressure_pa,
+        .system_pressure_pa = step.end.system_pressure_pa,
         .secondary_temperature_k = step.end.x.secondary_temperature_k,
         .surge_flow_kg_per_s = step.surge_flow_kg_per_s,
         .loop_energy_j = plant::loop_energy_j(mesh_, step.end) - steady_energy_j_,
@@ -243,7 +307,7 @@ void LoopInTime::commit() {
         .residual = step.residuals.largest(),
         .iterations = static_cast<std::int64_t>(iterations_),
         .core_solves = static_cast<std::int64_t>(core_solves_)};
-    boundary_ = CoreBoundary{.system_pressure_pa = knobs_.system_pressure_pa,
+    boundary_ = CoreBoundary{.system_pressure_pa = step.end.system_pressure_pa,
                              .core_flow_kg_per_s = step.core_inlet_flow_kg_per_s,
                              .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
                              .stream_inlet_enthalpy_j_per_kg = step.core_stream_inlet_j_per_kg,
@@ -252,8 +316,13 @@ void LoopInTime::commit() {
     if (metal_before) {
         level_.metal_energy_j = *metal_before + step.metal_energy_change_j;
     }
+    if (const std::optional<plant::PressurizerTrial> vessel = last_vessel_; vessel) {
+        set_pressurizer_level(vessel->heater_w, *vessel, step.spray_flow_kg_per_s);
+        committed_vessel_ = vessel->end;
+        committed_held_back_ = memory_.held_back_kg_per_pa;
+    }
     committed_ = std::move(step.end);
-    committed_derivatives_ = memory_.derivatives;
+    committed_derivatives_ = memory_.loop.derivatives;
     forget_step();
 }
 

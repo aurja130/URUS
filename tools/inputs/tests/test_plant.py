@@ -47,6 +47,8 @@ PLAN_SI = {
     "spray_full": 16.03e6,
     "relief_valve_opens": 16.20e6,
     "relief_valve_flow": 26.5,
+    "safety_valve_opens": 17.24e6,
+    "safety_valve_flow": 52.9,
     "hot_leg_drop": 20.7e3,
     "steam_generator_drop": 207.5e3,
     "suction_leg_drop": 17.9e3,
@@ -139,6 +141,35 @@ def test_derived_values_are_those_of_the_approved_data_set() -> None:
     assert _component(plant, "upper_head", loop.Plenum).volume_m3 == pytest.approx(42.5, abs=0.05)
     downcomer = _component(plant, "downcomer_1", loop.Pipe)
     assert 4 * downcomer.flow_area_m2 * downcomer.length_m == pytest.approx(25.3, abs=0.05)
+
+
+def test_the_pressurizer_is_that_of_the_plan() -> None:
+    """Plan §3 4.6, §8.2, §8.3 and §8.5: volumes, set points in MPa and capacities."""
+    vessel = _component(zion_plant.plant(3.6576), "pressurizer", loop.Pressurizer)
+    assert vessel.volume_m3 == pytest.approx(50.97, abs=0.005)
+    assert vessel.water_volume_m3 == pytest.approx(30.58, abs=0.005)
+    expected = {
+        "proportional_heaters": (415.0e3, 15.61, 15.41),
+        "backup_heaters": (1385.0e3, 15.21, 15.17),
+        "relief_valves": (52.9, 16.20, 16.30),
+        "safety_valves": (158.8, 17.24, 17.75),
+        "spray": (38.86, 15.68, 16.03),
+    }
+    for name, (capacity, none_at, full_at) in expected.items():
+        device = getattr(vessel, name)
+        own = device.capacity_w if isinstance(device, loop.Heaters) else device.capacity_kg_s
+        assert own == pytest.approx(capacity, rel=1e-3), name
+        assert device.none_at_pa == pytest.approx(1e6 * none_at, abs=6e3), name
+        assert device.full_at_pa == pytest.approx(1e6 * full_at, abs=6e3), name
+    assert vessel.spray is not None and vessel.relief_tank is not None
+    assert vessel.spray.from_pipes == ("cold_leg_1", "cold_leg_2")
+    assert vessel.relief_tank.water_volume_m3 == pytest.approx(38.2, abs=0.05)
+    assert vessel.relief_tank.temperature_k == pytest.approx(322.0, abs=0.1)
+    assert vessel.relief_tank.pressure_pa == pytest.approx(1.22e5, rel=1e-3)
+    assert vessel.relief_tank.rupture_pressure_pa == pytest.approx(7.91e5, rel=1e-3)
+    imposed = zion_plant.plant(3.6576, pressurizer=False)
+    assert "pressurizer" not in imposed.components
+    assert ("surge_line.outlet", "pressure_boundary") in imposed.connections
 
 
 def test_the_vessel_losses_are_bemuse_pressures_without_height_and_speed() -> None:
@@ -238,7 +269,7 @@ def _metal(plant: loop.Plant) -> dict[str, float]:
     """The heat capacity of the metal at 560 K by component, all loops together, MJ/K."""
     result: dict[str, float] = {}
     for name, part in plant.components.items():
-        if isinstance(part, loop.PressureBoundary):
+        if isinstance(part, loop.PressureBoundary | loop.Pressurizer):
             continue
         count = 1 if isinstance(part, loop.Core) else part.count
         capacity = sum(zion_plant.metal_heat_capacity_j_k(wall) for wall in part.walls.values())

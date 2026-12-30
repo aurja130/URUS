@@ -29,6 +29,9 @@ struct LoopCell {
     // Set in a branch without flow at steady state: the cell it hangs on.
     std::optional<std::size_t> hangs_on;
     bool mixing_plane = false;
+    // On the branch to a pressurizer, whose saturated water boils as the pressure falls: water and
+    // steam may be in equilibrium here (TM §17.3).
+    bool may_boil = false;
 };
 
 // One mass flow, that of all parallel ones together, positive from `from` to `to`.
@@ -70,6 +73,12 @@ struct CellWall {
     std::size_t first_layer = 0; // index into LoopTimeState::wall_temperature_k
 };
 
+// Where the pressurizer takes its spray from: the last cell of a pipe.
+struct SprayLeg {
+    std::size_t cell = 0;
+    std::size_t junction = 0; // into it, along the pipe
+};
+
 struct LoopMesh {
     std::vector<LoopCell> cells;         // component by component, in flow order
     std::vector<std::size_t> first_cell; // per component, and one past the last
@@ -83,8 +92,9 @@ struct LoopMesh {
     // Below and above the core, where the plenum there has sectors.
     std::optional<MixingPlane> lower_plane;
     std::optional<MixingPlane> upper_plane;
-    std::vector<CellWall> walls; // those of the core are not the loop's
-    std::size_t wall_layers = 0; // of all of them
+    std::vector<CellWall> walls;      // those of the core are not the loop's
+    std::size_t wall_layers = 0;      // of all of them
+    std::vector<SprayLeg> spray_legs; // in the order of Pressurizer::spray_from
     [[nodiscard]] bool has_planes() const { return lower_plane || upper_plane; }
 };
 

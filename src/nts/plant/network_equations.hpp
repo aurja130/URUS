@@ -36,8 +36,10 @@ struct LoopWater {
     double temperature_by_enthalpy = 0.0; // 1 / c_p
     double density_by_enthalpy = 0.0;
 };
-[[nodiscard]] std::expected<LoopWater, std::string> loop_water(double pressure_pa,
-                                                               double enthalpy_j_per_kg);
+// The same where water may boil: beyond saturation water and steam in equilibrium, moving together
+// (TM §17.3). Its temperature does not change with the enthalpy.
+[[nodiscard]] std::expected<LoopWater, std::string>
+loop_water(double pressure_pa, double enthalpy_j_per_kg, bool may_boil = false);
 
 // The state of a network: a value per cell or junction of its mesh.
 struct LoopUnknowns {
@@ -53,6 +55,7 @@ struct LoopUnknowns {
 
 // What enters the core. Its streams are the channels, then the bypass if there is one.
 struct CoreInlet {
+    double system_pressure_pa = 0.0;
     double flow_kg_per_s = 0.0;
     double enthalpy_j_per_kg = 0.0;                   // the mean
     std::span<const double> stream_enthalpy_j_per_kg; // empty when all are alike
@@ -100,6 +103,17 @@ struct PumpCondition {
     double relative_speed = 0.0; // the imposed one, or the one at the start of the step; >= 0
 };
 
+// Water taken out of the last cells of the spray legs over a time step: from each this much, times
+// its flow over the reference, 0 to 1.
+struct SprayDraw {
+    double leg_kg_per_s = 0.0;
+    std::vector<double> reference_flow_kg_per_s; // > 0, per spray leg of the mesh
+    // The part of its flow over the reference that counts.
+    [[nodiscard]] double share(std::size_t leg, double flow_kg_per_s) const {
+        return std::clamp(flow_kg_per_s / reference_flow_kg_per_s[leg], 0.0, 1.0);
+    }
+};
+
 // What the equations hold fixed. The flow into the core is imposed when a pump is driven for it;
 // so is, at steady state, the enthalpy that enters the core, and over a
 // time step the heat load.
@@ -114,6 +128,7 @@ struct LoopConditions {
     double heat_scale_w = 0.0;                 // what residuals of energy are measured by
     std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
     std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
+    SprayDraw spray = {};                      // time step with a pressurizer
 };
 
 struct LoopResiduals {
@@ -122,12 +137,6 @@ struct LoopResiduals {
     double momentum = 0.0;
     [[nodiscard]] double largest() const { return std::max({mass, energy, momentum}); }
 };
-
-// The enthalpy of the water that enters at the pressure boundary: that of the input, at most that
-// of saturated water at the system pressure. The error is that of a pressure outside the water
-// properties.
-[[nodiscard]] std::expected<double, std::string>
-insurge_enthalpy_j_per_kg(const LoopNetwork& network, const LoopMesh& mesh, double pressure_pa);
 
 // The rated shaft power and the largest rated pressure rise of the pumps, W and Pa.
 [[nodiscard]] double rated_pump_power_w(const LoopNetwork& network);
@@ -143,6 +152,8 @@ struct LoopIterate {
     LoopResiduals largest;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
+    double spray_kg_per_s = 0.0;                    // drawn from the spray legs
+    double spray_w = 0.0;                           // the enthalpy it carries
     double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean over what the core took in
     std::vector<double> core_stream_inlet_j_per_kg; // with sectors below the core
     // Per stream of the core and loop of the sectors below and above it: the part of the stream

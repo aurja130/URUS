@@ -248,10 +248,16 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/core_flow` | float64 `[S+1]` | `kg s^-1` | into the core, bypass included |
 | `history/core_inlet_enthalpy`, `history/core_outlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the water that enters the core, with sectors its mean over the flow, and the mean of what leaves channels and bypass |
 | `history/lowest_inlet_enthalpy`, `history/highest_inlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the channels; present when the plenum below the core has sectors |
-| `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary |
+| `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary, or of the pressurizer |
 | `history/pumps/<name>/relative_speed`, `history/pumps/<name>/flow` | float64 `[S+1]` | `1`, `kg s^-1` | per pump of the plant: its speed over the rated one, and the flow through it, of all it stands for, negative when it runs backwards |
 | `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |
-| `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary |
+| `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary, or into the pressurizer |
+| `history/pressurizer/water_volume`, `water_mass`, `steam_mass` | float64 `[S+1]` | `m^3`, `kg`, `kg` | content of the pressurizer; this group is present for a plant that has one (TM §17.3) |
+| `history/pressurizer/water_enthalpy`, `steam_enthalpy` | float64 `[S+1]` | `J kg^-1` | of its two regions |
+| `history/pressurizer/heater_power` | float64 `[S+1]` | `W` | of all heaters; at entry 0 it makes up the heat loss |
+| `history/pressurizer/spray_flow`, `relief_valve_flow`, `safety_valve_flow` | float64 `[S+1]` | `kg s^-1` | out of the cold legs into the steam, and out of the vessel |
+| `history/pressurizer/volume_defect` | float64 `[S+1]` | `1` | the volumes of water and steam over that of the vessel, less 1 (TM (17.4c)); at most 1e-10 times 1 + the core flow times the step over the vessel's mass |
+| `history/pressurizer/relief_tank/temperature`, `pressure`, `broken` | float64, float64, integer `[S+1]` | `K`, `Pa`, — | of the relief tank, present with one; `broken` 1 once its rupture disks are, after which it keeps its state |
 | `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
 | `history/metal_energy` | float64 `[S+1]` | `J` | the heat in all walls against the steady state, those at the core's bypass among them; present with walls |
 | `history/loop_energy_defect`, `history/loop_mass_defect` | float64 `[S+1]` | `1` | the change of the two over the step less what the flows, the pumps, the heat load and the change of the pressure account for; over the step times the steady heat of the core plus the rated power of the pumps, and over the step times the core flow |
@@ -275,6 +281,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
 | `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
+| `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated (TM §17.3); the heat loss is what its heaters give |
 | `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
 | `connections/from`, `connections/to` | string `[M]` | — | the ends each connection of the plant document joins, in its order |
 | `connections/flow` | float64 `[M]` | `kg s^-1` | the flow, positive from `from` to `to`, of all parallel ones together |
@@ -489,3 +496,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): the loop in `transient/history/` (§5c), present with a plant. |
 | 2026-12-30 | Format version 3 kept, milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `transient/history/pumps/` replaces `history/relative_pump_speed` of 4.3, which no release had. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.5 (milestone 4 plan §3 4.5): `thermal_hydraulics/channel_inlet_enthalpy` (§5), `primary_loop/sectors/` (§5d), `history/lowest_inlet_enthalpy`, `highest_inlet_enthalpy` and `metal_energy` (§5c); a plenum with sectors has one cell per loop, in the order of its `component` list. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `history/pressurizer/` (§5c) and the pressurizer's group in `primary_loop/components/` (§5d); `history/system_pressure` and `surge_flow` are then those of the pressurizer. |

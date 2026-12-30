@@ -443,6 +443,10 @@ class Schedules:
     flow_fraction: KnobTable | None = None  # of the operating state's core flow; imposes it
     pressure_change_pa: KnobTable | None = None  # against the operating state
     pumps: dict[str, PumpSchedule] = field(default_factory=dict[str, PumpSchedule])  # by name
+    # Devices of the pressurizer by hand, as fractions of their capacity.
+    pressurizer_heaters: KnobTable | None = None
+    pressurizer_spray: KnobTable | None = None
+    pressurizer_relief_valves: KnobTable | None = None
 
 
 @dataclass(frozen=True)
@@ -721,8 +725,8 @@ def _write_plant(root: _Group, plant: loop.Plant) -> None:
 
 
 def _write_members(group: _Group, owner: DataclassInstance) -> None:
-    """Write each member of `owner` that is set, under its dataset name. Walls and sectors are
-    groups of their own; an empty walls group is not written."""
+    """Write each member of `owner` that is set, under its dataset name. Walls and the
+    records of `plant.RECORDS` are groups of their own; an empty walls group is not written."""
     for stored in fields(owner):
         dataset = cast(str, stored.metadata[loop.DATASET])
         units = cast("str | None", stored.metadata[loop.UNITS])
@@ -739,8 +743,8 @@ def _write_members(group: _Group, owner: DataclassInstance) -> None:
                 walls = group.create_group(dataset)
                 for wall_name, wall in cast(Mapping[str, loop.Wall], value).items():
                     _write_members(walls.create_group(wall_name), wall)
-        elif isinstance(value, loop.Sectors):
-            _write_members(group.create_group(dataset), value)
+        elif dataset in loop.RECORDS:
+            _write_members(group.create_group(dataset), cast("DataclassInstance", value))
         elif isinstance(value, str):
             _put(group, dataset, value, dtype=h5py.string_dtype())
         elif isinstance(value, tuple) and units is None:
@@ -1148,6 +1152,16 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
                 _write_knob(own, pump.speed_fraction, value_name="speed", units="1")
             if pump.trip_time_s is not None:
                 _put_float(own, "trip_time", pump.trip_time_s, units="s")
+    by_hand = {
+        "heaters": schedules.pressurizer_heaters,
+        "spray": schedules.pressurizer_spray,
+        "relief_valves": schedules.pressurizer_relief_valves,
+    }
+    if any(table is not None for table in by_hand.values()):
+        devices = root.create_group("pressurizer")
+        for name, table in by_hand.items():
+            if table is not None:
+                _write_knob(devices.create_group(name), table, value_name="fraction", units="1")
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1450,8 +1464,8 @@ def _read_members(group: _Group, cls: type[DataclassInstance]) -> dict[str, obje
             values[stored.name] = {
                 name: _read_record(_group(walls, name), loop.Wall) for name in sorted(walls.keys())
             }
-        elif dataset == loop.SECTORS:
-            values[stored.name] = _read_record(_group(group, dataset), loop.Sectors)
+        elif dataset in loop.RECORDS:
+            values[stored.name] = _read_record(_group(group, dataset), loop.RECORDS[dataset])
         elif dataset.endswith("_curve"):
             curve = _group(group, dataset)
             values[stored.name] = loop.HomologousCurve(
@@ -1489,6 +1503,9 @@ def _read_schedules(group: _Group) -> Schedules:
     def knob(name: str, value_name: str) -> KnobTable | None:
         return _read_knob(_group(group, name), value_name) if name in group else None
 
+    def by_hand(name: str) -> KnobTable | None:
+        return knob(f"pressurizer/{name}", "fraction")
+
     return Schedules(
         rod_banks=banks,
         boron_change=knob("boron", "change"),
@@ -1497,6 +1514,9 @@ def _read_schedules(group: _Group) -> Schedules:
         flow_fraction=knob("flow", "fraction"),
         pressure_change_pa=knob("pressure", "change"),
         pumps=_read_pumps(_group(group, "pumps")) if "pumps" in group else {},
+        pressurizer_heaters=by_hand("heaters"),
+        pressurizer_spray=by_hand("spray"),
+        pressurizer_relief_valves=by_hand("relief_valves"),
     )
 
 

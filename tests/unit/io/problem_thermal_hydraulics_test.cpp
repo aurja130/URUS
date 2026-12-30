@@ -298,7 +298,7 @@ TEST_F(ThermalHydraulicsTest, RejectsAnInletTemperatureAtOrAboveSaturation) {
 
 TEST_F(ThermalHydraulicsTest, RejectsASystemPressureOutOfRange) {
     make_feedback();
-    operating_state().datasets["system_pressure"] = float64_scalar(17.0e6, "Pa");
+    operating_state().datasets["system_pressure"] = float64_scalar(20.5e6, "Pa");
     EXPECT_TRUE(has_location(rejected(), "/operating_state/system_pressure"));
 }
 
