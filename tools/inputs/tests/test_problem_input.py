@@ -1531,7 +1531,7 @@ def _transient_problem(
     base = _with_settings(_minimal_problem(), pi.SettingsDocument(transient=options))
     return dataclasses.replace(
         base,
-        control_signals=pi.ControlSignalsDocument(schedules=schedules, pumps_at_rest=("pump_2",)),
+        control_signals=pi.ControlSignalsDocument(schedules=schedules, pumps_at_rest=("pump_3",)),
         plant=pi.PlantDocument(zion_plant.plant(3.6576)),
     )
 
