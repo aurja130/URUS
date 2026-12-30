@@ -116,6 +116,22 @@ struct SprayDraw {
     }
 };
 
+// Water that enters cells from outside, and as much that leaves the letdown's cell with what it
+// has.
+struct ChargedWater {
+    struct Entry {
+        std::size_t cell = 0;
+        double flow_kg_per_s = 0.0;
+        double enthalpy_j_per_kg = 0.0;
+    };
+    std::vector<Entry> enters;
+    double letdown_kg_per_s = 0.0; // Σ of the flows that enter
+};
+// That of the network with the charging flow `flow_kg_per_s` >= 0, or its own without one; empty
+// for a network without charging.
+[[nodiscard]] ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
+                                         std::optional<double> flow_kg_per_s = std::nullopt);
+
 // What the equations hold fixed. The flow into the core is imposed when a pump is driven for it;
 // so is, at steady state, the enthalpy that enters the core, and over a
 // time step the heat load.
@@ -131,6 +147,7 @@ struct LoopConditions {
     std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
     std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
     SprayDraw spray = {};                      // time step with a pressurizer
+    ChargedWater charged = {};
 };
 
 struct LoopResiduals {
@@ -154,8 +171,10 @@ struct LoopIterate {
     LoopResiduals largest;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
-    double spray_kg_per_s = 0.0;                    // drawn from the spray legs
-    double spray_w = 0.0;                           // the enthalpy it carries
+    double spray_kg_per_s = 0.0;            // drawn from the spray legs
+    double spray_w = 0.0;                   // the enthalpy it carries
+    std::vector<double> spray_leg_kg_per_s; // per spray leg, while something is sprayed
+    double charging_w = 0.0; // the enthalpy that the charged water brings less what leaves
     double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean over what the core took in
     std::vector<double> core_stream_inlet_j_per_kg; // with sectors below the core
     // Per stream of the core and loop of the sectors below and above it: the part of the stream
@@ -214,6 +233,13 @@ public:
     // Whether the imposed flow asks for less than pumps at rest let through: a rotor does not turn
     // backwards, so that there is no solution.
     [[nodiscard]] bool flow_below_pumps_at_rest(const LoopIterate& at) const;
+
+    // What passes the mixing planes of a scalar the water carries at the flows of `x` and of the
+    // core's streams in `core`, where stream c of the core leaves with held[c] + passes[c] times
+    // what enters it: the constant part in place of the enthalpy, the rest by cells.
+    [[nodiscard]] std::expected<PlaneWater, std::string>
+    carried(const LoopUnknowns& x, const CoreAnswer& core, std::span<const double> held,
+            std::span<const double> passes) const;
 
     // Solves of the core so far.
     [[nodiscard]] std::size_t core_solves() const { return core_solves_; }

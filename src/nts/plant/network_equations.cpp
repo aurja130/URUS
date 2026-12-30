@@ -122,6 +122,31 @@ double rated_pressure_rise_pa(const LoopNetwork& network) {
     return rise;
 }
 
+ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
+                           std::optional<double> flow_kg_per_s) {
+    ChargedWater water;
+    if (!network.charging) {
+        return water;
+    }
+    const Charging& charging = *network.charging;
+    NTS_ASSERT(mesh.charged.has_value(), "the mesh is that of the network");
+    water.enters.push_back({.cell = *mesh.charged,
+                            .flow_kg_per_s = flow_kg_per_s.value_or(charging.flow_kg_per_s),
+                            .enthalpy_j_per_kg = charging.enthalpy_j_per_kg});
+    if (charging.seal_flow_kg_per_s > 0.0) {
+        for (const LoopPump& pump : mesh.pumps) {
+            const auto count = static_cast<double>(network.components[pump.component].count);
+            water.enters.push_back({.cell = mesh.first_cell[pump.component],
+                                    .flow_kg_per_s = count * charging.seal_flow_kg_per_s,
+                                    .enthalpy_j_per_kg = charging.seal_enthalpy_j_per_kg});
+        }
+    }
+    for (const ChargedWater::Entry& entry : water.enters) {
+        water.letdown_kg_per_s += entry.flow_kg_per_s;
+    }
+    return water;
+}
+
 // Collects the equations at one state, entry by entry.
 class LoopAssembly {
 public:
@@ -143,6 +168,7 @@ public:
                 add_spray(leg);
             }
         }
+        add_charged_water();
         for (std::size_t cell = 0; cell < eq_.cells(); ++cell) {
             add_secondary_heat(cell);
             add_storage(cell);
@@ -327,12 +353,31 @@ private:
         const double taken = full * share;
         const double carried = x_.enthalpy_j_per_kg[cell];
         out_.spray_kg_per_s += taken;
+        out_.spray_leg_kg_per_s.push_back(taken);
         out_.spray_w += taken * carried;
         add(mass_row(cell), -taken);
         derive(mass_row(cell), eq_.flow_of(junction), -by_flow);
         add(energy_row(cell), -taken * carried);
         derive(energy_row(cell), eq_.flow_of(junction), -by_flow * carried);
         derive(energy_row(cell), enthalpy(cell), -taken);
+    }
+
+    // What comes in from outside and the letdown, TM §17.7.
+    void add_charged_water() {
+        for (const ChargedWater::Entry& entry : given_.charged.enters) {
+            const double heat_w = entry.flow_kg_per_s * entry.enthalpy_j_per_kg;
+            out_.charging_w += heat_w;
+            add(mass_row(entry.cell), entry.flow_kg_per_s);
+            add(energy_row(entry.cell), heat_w);
+        }
+        if (mesh_.letdown) {
+            const std::size_t cell = *mesh_.letdown;
+            const double flow = given_.charged.letdown_kg_per_s;
+            out_.charging_w -= flow * x_.enthalpy_j_per_kg[cell];
+            add(mass_row(cell), -flow);
+            add(energy_row(cell), -flow * x_.enthalpy_j_per_kg[cell]);
+            derive(energy_row(cell), enthalpy(cell), -flow);
+        }
     }
 
     // TM (17.7).
@@ -793,6 +838,30 @@ double NetworkEquations::plane_energy_miss_w(const LoopIterate& at, const PlaneW
     };
     return std::max(mesh_->lower_plane ? miss(*mesh_->lower_plane) : 0.0,
                     mesh_->upper_plane ? miss(*mesh_->upper_plane) : 0.0);
+}
+
+std::expected<PlaneWater, std::string>
+NetworkEquations::carried(const LoopUnknowns& x, const CoreAnswer& core,
+                          std::span<const double> held, std::span<const double> passes) const {
+    LoopIterate at;
+    at.x = x;
+    std::ranges::fill(at.x.enthalpy_j_per_kg, 0.0);
+    at.x.core_stream_flow_kg_per_s = core.streams.inlet_flow_kg_per_s;
+    at.core = core;
+    at.core.streams.outlet_enthalpy_j_per_kg.assign(held.begin(), held.end());
+    CoreDerivatives derivatives;
+    derivatives.by_enthalpy.streams.outlet_enthalpy_j_per_kg.assign(passes.begin(), passes.end());
+    PlaneWater planes;
+    if (mesh_->has_planes()) {
+        planes.leaves.resize(junctions());
+    }
+    if (std::expected<void, std::string> mixed = mix_below(at, planes); !mixed) {
+        return std::unexpected(std::move(mixed.error()));
+    }
+    if (std::expected<void, std::string> mixed = mix_above(at, derivatives, planes); !mixed) {
+        return std::unexpected(std::move(mixed.error()));
+    }
+    return planes;
 }
 
 std::expected<LoopIterate, std::string>

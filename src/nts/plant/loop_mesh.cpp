@@ -418,6 +418,29 @@ void find_spray_legs(const LoopNetwork& network, LoopMesh& mesh) {
     }
 }
 
+// Where the charging flow enters and the letdown leaves.
+std::expected<void, std::string> find_charging(const LoopNetwork& network, LoopMesh& mesh) {
+    if (!network.charging) {
+        return {};
+    }
+    const auto pipe_of = [&network](const std::string& name) {
+        return static_cast<std::size_t>(
+            std::ranges::find(network.components, name, &Component::name) -
+            network.components.begin());
+    };
+    mesh.charged = mesh.first_cell[pipe_of(network.charging->into) + 1] - 1;
+    mesh.letdown = mesh.first_cell[pipe_of(network.charging->letdown_from)];
+    for (const std::size_t cell : {*mesh.charged, *mesh.letdown}) {
+        if (mesh.cells[cell].hangs_on) {
+            return std::unexpected(std::format(
+                "charging: pipe {} lies on a branch that joins the rest at one place, so no water "
+                "flows through it at steady state",
+                network.components[mesh.cells[cell].component].name));
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) {
@@ -427,6 +450,9 @@ std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) 
         return std::unexpected(std::move(marked.error()));
     }
     find_spray_legs(network, mesh);
+    if (std::expected<void, std::string> found = find_charging(network, mesh); !found) {
+        return std::unexpected(std::move(found.error()));
+    }
     return mesh;
 }
 

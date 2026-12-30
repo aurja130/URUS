@@ -74,6 +74,8 @@ struct SteadyLoop {
     double secondary_temperature_k = 0.0;
     double heat_load_w = 0.0;  // of all steam generators
     double pump_power_w = 0.0; // shaft power of all pumps, all of it heat of the coolant
+    ChargedWater charged = {};
+    double charging_w = 0.0; // the enthalpy the charged water brings less that of the letdown
     // The convergence state: Newton steps and the largest residuals of TM (17.9) and (17.5) over
     // the core flow, the core's heat with the rated power of the pumps, and their largest rated
     // pressure rise.

@@ -31,6 +31,7 @@ struct LoopKnobs {
     // With a pressurizer: the enthalpy of its water, and the spray it takes.
     std::optional<double> vessel_enthalpy_j_per_kg = std::nullopt;
     SprayDraw spray = {};
+    std::optional<double> charging_kg_per_s = std::nullopt; // of the network without one
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -54,12 +55,15 @@ struct LoopStep {
     CoreAnswer core;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
-    std::vector<double> pump_flow_kg_per_s; // per pump of the mesh
-    double surge_flow_kg_per_s = 0.0;       // out of the loop through the pressure boundary
-    double surge_enthalpy_w = 0.0;          // carried by it
-    double spray_flow_kg_per_s = 0.0;       // out of the loop into the pressurizer's steam
-    double spray_enthalpy_w = 0.0;          // carried by it
-    double metal_energy_change_j = 0.0;     // stored in the walls over the step
+    std::vector<double> pump_flow_kg_per_s;      // per pump of the mesh
+    double surge_flow_kg_per_s = 0.0;            // out of the loop through the pressure boundary
+    double surge_enthalpy_w = 0.0;               // carried by it
+    double spray_flow_kg_per_s = 0.0;            // out of the loop into the pressurizer's steam
+    double spray_enthalpy_w = 0.0;               // carried by it
+    std::vector<double> spray_leg_flow_kg_per_s; // per spray leg
+    ChargedWater charged;
+    double charging_w = 0.0; // the enthalpy the charged water brings less that of the letdown
+    double metal_energy_change_j = 0.0; // stored in the walls over the step
     // Over the step: change of the mass and the enthalpy of the loop outside the core, and of the
     // heat in its walls, less what came in, over the core flow and the heat scale times the step.
     double mass_defect = 0.0;

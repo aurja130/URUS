@@ -89,9 +89,11 @@ struct LoopMesh {
     // Below and above the core, where the plenum there has sectors.
     std::optional<MixingPlane> lower_plane;
     std::optional<MixingPlane> upper_plane;
-    std::vector<CellWall> walls;      // those of the core are not the loop's
-    std::size_t wall_layers = 0;      // of all of them
-    std::vector<SprayLeg> spray_legs; // in the order of Pressurizer::spray_from
+    std::vector<CellWall> walls;        // those of the core are not the loop's
+    std::size_t wall_layers = 0;        // of all of them
+    std::vector<SprayLeg> spray_legs;   // in the order of Pressurizer::spray_from
+    std::optional<std::size_t> charged; // the cell the charging flow enters, and that the letdown
+    std::optional<std::size_t> letdown; // leaves; set together
     [[nodiscard]] bool has_planes() const { return lower_plane || upper_plane; }
 };
 

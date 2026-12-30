@@ -107,6 +107,8 @@ SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const Loo
                     .secondary_temperature_k = last.x.secondary_temperature_k,
                     .heat_load_w = last.heat_load_w,
                     .pump_power_w = last.pump_power_w,
+                    .charged = conditions.charged,
+                    .charging_w = last.charging_w,
                     .iterations = iterations,
                     .mass_residual = last.largest.mass,
                     .energy_residual = last.largest.energy,
@@ -225,7 +227,9 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
                                     .start = std::nullopt,
                                     .heat_scale_w = core.heat_w + rated_pump_power_w(network),
                                     .core_streams = core.streams.place,
-                                    .metal = {}};
+                                    .metal = {},
+                                    .spray = {},
+                                    .charged = charged_water(network, *mesh)};
     NTS_ASSERT(!mesh->has_planes() ||
                    (!core.streams.place.empty() &&
                     core.streams.flow_kg_per_s.size() == core.streams.place.size() &&
