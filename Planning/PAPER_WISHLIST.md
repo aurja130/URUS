@@ -25,6 +25,8 @@ Nothing to fetch; a paper that answers one is welcome.
 
 | Paper | Read | What it settled |
 |---|---|---|
+| *Salem 2 startup test report* (NRC ML18086A357, from the Captain), §3.3, §6.0, §6.1 | 2026-12-30 | Measured coastdowns and natural circulation of a four-loop plant of 3411 MW, with three points of Zion's own test: the comparisons of the milestone 4 plan §5.2. Also spray and heater tests of the pressurizer (Figs. 3.4.1, 3.4.2), not used yet |
+| *McGuire/Catawba RETRAN benchmark analyses* (NRC ML010040120, from the Captain), §5.3.1, §5.3.2 | 2026-12-30, in part | Coastdowns with four and three pumps, natural circulation; the authors had to lower the pump's inertia by 10 %. Its other plant transients need a secondary side and automatic control (P10) |
 | *Westinghouse Technology Systems Manual*, §4.1 (NRC ML11223A214, from the Captain) | 2026-12-30 | The data of 4.7: charging heated from 130 to 500 °F by the letdown, which goes from 550 to 290 °F; charging 55, seals 32 of which 20 reach the loop, letdown 75 gal/min; boric acid 4 % by weight, 7000 ppm |
 | WCAP-14574-A, *Aging Management Evaluation for Pressurizers* (NRC ML010660292, from the Captain) | 2026-12-30, in part | Construction of the 84 in pressurizers, heater plates that guide the surge past the heaters, cold surge water stays below as a layer. No thickness of the vessel's wall |
 | *Westinghouse Technology Systems Manual*, §10.2 and §10.3 (NRC ML11223A287, ML11223A290, from the Captain) | 2026-12-30 | Set points and dead band of heaters, spray and relief valves; the controller's integral and rate parts, without numbers; the water level over the coolant temperature, 25 % at 557 °F to 61.5 % at 584.7 °F |
@@ -53,3 +55,4 @@ Nothing to fetch; a paper that answers one is welcome.
 | Paper | For |
 |---|---|
 | WCAP-7964, "Axial Xenon Transient Tests at the Rochester Gas and Electric Reactor" (NRC ML22325A280) | Measured period and damping of the axial swing: a validation case |
+| NUREG/IA-0468 Rev. 1, *RELAP5 model of Ringhals 4 against a load step test* (NRC ML20156A309, from the Captain) | Load steps of ±10 % at a three-loop plant, measured in 2015: once the secondary side and automatic control exist (P10) |

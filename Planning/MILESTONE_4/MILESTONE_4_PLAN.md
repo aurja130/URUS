@@ -427,7 +427,14 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 ### 4.8 Scenarios and milestone gate
 
 **Builds.** The scenarios of §5.1 on BEAVRS with the Zion loops, and each knob on the second core with its own loops; run times; the gate. Added by the Captain, 2026-12-30: from hot zero power to full power in one run, all knobs following schedules written beforehand, as the sixth scenario of §5.1; its estimates are written there before the first run. It is the part of project plan P15 that needs no new engine code. As the seventh scenario (the Captain, the same day): borated water with the heat load lowered along with it, for the full 30 minutes that the run of 4.7 did not reach; its estimates too are written before the run. The step of bank D in the rod scenario is chosen to be worth about 100 pcm, from its computed worth, and its estimate is written before the run.
-**Acceptance.** §5.1 and §6.
+**Acceptance.** §5.1, §5.2 and §6.
+
+*Contract, frozen 2026-12-30, before any run of 4.8:*
+- No engine code changes. The scenarios are `tools/comparisons/plant_scenarios.py`, the startup tests `tools/comparisons/plant_tests.py`, both in the repository with tests, so that every number can be repeated.
+- The estimates are those of §5.1, made precise there. The states they rest on (rod worth, coefficients, critical boron against power and along the rise) are solved first, without a plant, by the command `basis`.
+- *Startup tests* (§5.2), added on the Captain's question whether nothing measured exists for such simple exercises. It does: Salem 2, McGuire and Catawba, four-loop plants of the same maker, and three points of Zion's own test. The limits were proposed to her before any run and before the curves were read; she supplied the documents.
+- Runs with unequal loops also at mixing width 0.5: one pump tripped, clean water. The rise to full power has unequal loops only in its first eleven minutes and is run at 0.2 alone.
+- `PrimaryLoop` changes nothing and keeps its status; `Knobs` and `KnobSchedule` are finished here.
 
 ## 4. Contract freeze and status flips
 
@@ -487,6 +494,8 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 BEAVRS core, hot full power, 3411 MW, 17,083 kg/s, Zion loop. The engine must show the stated sign; a number must agree within 30 % unless the plan is amended
 before the run. The estimates use the data of §8 and the masses of §8.4.
 
+*Made precise at the freeze of 4.8, 2026-12-30.* The first five knobs were already run in 4.4 to 4.7, so their results were known in outline when the lines marked † were written; they guard the code more than they test it. Scenarios six and seven, the rods and all of §5.2 had not been run.
+
 | Knob | Scenario | Estimate |
 |---|---|---|
 | Heat load | +10 % in 10 s, rods still | At first 341 MW are missing from water that stores 1106 MJ/K: the mean coolant temperature falls by 0.31 K/s if the power stays, by 0.21 K/s if all the metal kept pace; the engine must lie between. The core sees the cold front after about 5 s (from the tubes' outlet). The power then rises until it equals the load, with no rod moved, at a lower temperature |
@@ -494,13 +503,29 @@ before the run. The estimates use the data of §8 and the masses of §8.4.
 | Pump speed | All pumps tripped, reactor scrammed | The rotor holds the flow: Iω₀/T₀ = 12.0 s, so half the flow after about 12 s; the water's own inertia is worth 0.6 s only. At 3 % decay heat the end is natural circulation: 960 kg/s, 5.6 % of full flow, 20 K rise over the core |
 | Pump speed | One pump of four tripped, the others at speed, power reduced by the heat load | Steady end: 73 % of the core flow; 111 % in each running loop; the stopped loop runs backwards at 41 %. The sectors of the running loops close over that of the stopped one |
 | Boron | Clean water at 4.7 kg/s into the cold legs | M/W_ch = 11.5 h; at 900 ppm the boron falls by 1.3 ppm per minute. First sign at the core after about 3 s |
-| Rods | Bank D partly inserted, heat load constant | The power dips and returns to the load; the coolant settles colder by the rods' reactivity over the temperature coefficient. With the inlet held, as today, the power stays low |
+| Rods | Bank D from step 207 to 170 in 31 s, heat load constant | Worth −98 pcm (steady states, frozen xenon). The power dips and returns to the load within 1 %; the inlet settles 6.0 K colder, by the coefficient of −17 pcm/K for the inlet at constant power. With the inlet held the power stays 7.4 % low, by 13.3 pcm per per cent of power |
+| All, rising | From hot zero power (25 MW, pump 1 at rest, bank D at step 100, pressurizer a quarter full) to full power: pump 1 started after 10 min, load up from 0.5 to 6.5 h, bank D to step 207 from 0.5 to 3.5 h, boron following the xenon until 48 h | The boron needed at an inlet of 560 °F is found beforehand with the power held by boron and no plant: 896 ppm at the start, 810 at full power, 647 after 48 h. The charged water that brings it there follows from one mixed volume of 240 to 231 t. Power within 1 % of the load, flow within 5 % of the full one, inlet within 10 K of its start at every time, boron within 10 ppm of the programme, xenon at the end within 3 %; 14.7 m³ enter the pressurizer (16.5 K of mean temperature) |
+| Boron and heat load | Water of 7000 ppm from the start, the heat load lowered along with it, 30 minutes, xenon frozen | With full-power xenon the core needs only 87 ppm more to be critical at zero power, and 0.15 ppm/s come in: the fission power is below 5 % after 585 s, and what is left is decay heat. The load follows that power and the 36 GJ that fuel, water and metal give up. Boron +226 ppm after 30 min; inlet within 6 K of its start; the pressurizer falls to about 16 m³ and does not empty |
+
+† *Heat load:* the metal is 746 MJ/K since 4.5, not 501, and hot water from the pressurizer adds some 150: the heat missing per kelvin after 60 s lies between 1106 and 2000 MJ/K. Delay from the tubes: 5.0 s of path and 1.8 s, half the time in the tubes, 6.8 s. End: inlet 8.6 K colder at +10 %.
+† *All pumps:* half the flow 12.6 s after the trip; the end by the cube root of the heat carried, from 960 kg/s and 20 K at 3 %. † *Clean water:* 0.76 ppm per minute at 628 ppm with all water of loop and head (235 t); half of the front at the core after 2.0 s (downcomer, then the lower plenum as a mixed volume).
+*Second core:* load, one pump, clean water and rods, each by its sign.
 
 The charging flow of 4.7 kg/s (75 US gallons per minute) and where it enters: §8.3 (sourced 2026-12-29).
 
+### 5.2 Startup tests of like plants
+
+| Test | Measured | Limit | Justification |
+|---|---|---|---|
+| Pump coastdown at 556 °F, almost without power: 4 of 4, 2 of 4, 3 of 3, 2 of 3 pumps tripped (Salem 2); 4 of 4, 1 of 4, 3 of 3, 1 of 3 (McGuire 1, 2, Catawba 1) | Core flow over its start for 10 s, at every full second. Salem 2 startup report (ML18086A357), Figs. 3.3.1 to 3.3.4, corrected there for the delay of the sensors; ML010040120, Figs. 5.3.1-4, -7, -9, -11, mean of the units. Read by eye, about ±0.01 | 5 % of the starting flow | RETRAN, its pump's inertia lowered by 10 % to meet one of these tests, came within 2 to 2.5 % in core flow and 5 % in loop flow (§5.3.1 there). We tune nothing |
+| Natural circulation at 2.89 % of 3411 MW, all pumps tripped | Rise of the loops' temperature about 40 °F (Salem 2, §6.1) | 20 % | The power by flux map and by the steam generators, 2.89 and 2.56 %, differ by 12 %; the rise is printed as "approximately" |
+| The same, flow and rise at other powers | Salem 2 and Zion 1 (1973), Fig. 6.0.1; McGuire 1 and Catawba 1, ML010040120 Fig. 5.3.2-1 | Listed | Scatter of the points; powers there "very approximate" |
+
+What they do not show: none is BEAVRS's plant, and Zion's own points are listed only. Pipe diameters are Zion's (Salem report Table 6.1); the pumps' inertia at Salem, McGuire and Catawba was not found and is taken as Zion's 82,000 lb ft², which D. C. Cook and Farley also print [INFERENCE]. No test of rods or boron in a running loop was found.
+
 ## 6. Gate
 
-As milestone 3 plan §6, and the BEAVRS and NEACRP comparisons repeated and recorded (the Captain, 2026-12-30). No row rests on a comparison with a plant; the record says so.
+As milestone 3 plan §6, and the BEAVRS and NEACRP comparisons repeated and recorded (the Captain, 2026-12-30). Two measured exercises (§5.2) are set beside like plants; no other row rests on a comparison with a plant, and the record says so. (2026-12-30; was: no row does.)
 
 ## 7. Risks
 
@@ -671,3 +696,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.6 closed: results in §3; reviews and gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.6-x1 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.7 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | 4.8 started; its contract frozen (§3 4.8) with the estimates of §5.1 made precise. On the Captain's question whether published data exist for simple exercises: §5.2 added, coastdowns and natural circulation measured at like plants. |
