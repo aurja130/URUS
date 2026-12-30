@@ -312,7 +312,8 @@ loops' water this way (OECD/NEA V1000CT-2 Vol. 4, Appendix G). Dropped: A, the a
 
 - *What the form cannot do.* With two opposite loops (05) the measured pattern is turned by some 43° from where the nozzles would put it, and at width 0.2 the model is worse than perfect mixing. With width and direction free every run is met within 6 to 9.4 points, so the shape holds and the direction does not follow from the nozzles.
 - *The mixing is wider with fewer loops:* fitted run by run, 0.21 with four equal loops, 0.46 to 0.63 with two. Hence the second width of 0.5 for every result with unequal loops.
-- *Not covered:* the report prints no map for three running loops, the case of one tripped pump. Natural circulation with cold water from one loop is outside the form as well.
+- *Three running loops* (added 2026-12-30, after the close; the map was overlooked before): run 04, one pump of four at rest, is in FLOMIX-R D10 Fig. 3.2-4. Width 0.2, chosen without it, misses it by 14.5 points, width 0.5 by 18.0, perfect mixing by 30.7. The report does not print how much water ran back through loop 4; with up to 45 % of a loop's flow the misses are 14.5 to 12.2 and 18.0 to 16.2. The CFD of the same report (FLUENT, 1.5 million cells, not independent of its mesh) misses by 12.3. The measured pattern is turned by 9 to 17° against ours.
+- *Not covered:* natural circulation with cold water from one loop is outside the form as well.
 - Fixed wedges around the core's centre in place of straight borders missed every run by 0.5 to 2.2 points more.
 
 **Result.** The review gave two blockers, both corrected: a false message about the bypass beside an unusable description of the core, and the missing test of equal loops. The reference is met within 1e-9 with one loop 8 to 12 K colder and with a pump at rest, in each of 193 channels. The ROCOM misses are those of the trial. 1,000 steps keep the steady state within 2.2e-11 on both cores, also with a pump at rest.
@@ -353,7 +354,7 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 *All four pumps trip, scram, heat load down to 4 %:* natural circulation at 5.9 % of the flow after 600 s at 2.2 % of the power; by then the metal has given back 4.3 GJ, since more heat leaves than the core makes.
 - *Channel heads* of the steam generators (§8.3) were added after these runs. The load change run again with them (converged, balances as above): the metal takes up 2.32 GJ instead of 2.24, and the inlet differs by less than 0.01 K at every time of the table.
 - *Cost.* 210 to 270 s for 240 steps with sectors at 6 threads and three runs side by side, against 127 to 142 s alone at 8 threads in 4.4; not a like comparison.
-- The spread at one tripped pump depends on the width by a factor of about two, and no measured map for three loops exists to settle it.
+- The spread at one tripped pump depends on the width by a factor of about two. ROCOM's run with three loops favours 0.2 (above; corrected 2026-12-30, was: no measured map exists).
 
 ### 4.6 Pressurizer
 

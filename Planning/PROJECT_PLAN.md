@@ -215,7 +215,9 @@ the DNB margin reported.
 3. Pin power reconstruction and detector response (TM §13).
 4. Two-phase channels: subcooled boiling and drift flux, after the Captain chooses the
    correlations (O13; TM §15.3, §16.4).
-5. Cross flow (TM §15.9) and the DNB monitor (TM §16.5).
+5. Cross flow (TM §15.9) and the DNB monitor (TM §16.5). Since 4.5 the assemblies can have different inlet
+   temperatures; without cross flow such a difference rises through closed channels unspread, so the engine may
+   overstate it when the loops differ. SIMULATE-5 has cross flow in its PWR model (S5 §2.5).
 6. The scan that fixes the default kernel switch threshold on IAEA 3D and BEAVRS (O8).
 
 **Closes on.** Rod cusping (smoothness and split-node match; integral bank worths against
@@ -496,3 +498,4 @@ each one is due.
 | 2026-12-29 | The Captain decides for milestone 4: Zion as the generic four-loop plant, SI units for plant data, and a loop of components with a general solver in place of one fixed ring (TM §17.8). The [milestone 4 plan](MILESTONE_4/MILESTONE_4_PLAN.md) drafted. |
 | 2026-12-29 | The Captain adds the pressurizer to milestone 4 (part 1 of P10; replaces O4), keeps the heat load a knob until a secondary side replaces it, and leaves local pressure differences out of the loop's densities for now. Separate loops, so that one pump can trip (part 3 of P10), are proposed for milestone 4 in its second draft. |
 | 2026-12-29 | The Captain approves the milestone 4 plan with the Zion data set: four loops, reversed flow in the loops but not in the core, vessel mixing, heat in the metal, and the water properties extended to 20 MPa (IAPWS-IF97 region 3). |
+| 2026-12-30 | The Captain asks for cross flow; it is already scope item 5 of milestone 5, whose reason is now written there. |

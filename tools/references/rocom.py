@@ -3,9 +3,9 @@
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 """ROCOM core inlet maps: where each loop's water enters the 193 core positions (TM 17.2a).
 
-Read by eye from FLOMIX-R D10 Figs. 1-9, 1-11, 1-12 and 1-14. Each run gives the share of loop 1's
-water at every position, in percent, row by row from the top of the figure. Positions sit on a grid
-of pitch one; the core radius is sqrt(193 / pi) pitches, about 7.84.
+Read by eye from FLOMIX-R D10 Figs. 1-9, 1-11, 1-12 and 1-14, and run 04 from Fig. 3.2-4. Each run
+gives the share of loop 1's water at every position, in percent, row by row from the top of the
+figure. Positions sit on a grid of pitch one; the core radius is sqrt(193 / pi) pitches, about 7.84.
 
 `python3 -m tools.references.rocom` writes tests/verification/rocom_reference.csv.
 """
@@ -27,6 +27,7 @@ CORE_RADIUS_PITCHES: Final = math.sqrt(193 / math.pi)  # about 7.84
 ROWS: Final = (7, 11, 13, 13, 15, 15, 15, 15, 15, 15, 15, 13, 13, 11, 7)  # positions per row
 FLOWS: Final[dict[str, tuple[float, ...]]] = {  # loop flows, m^3/h (Rohde et al. 2005, Table 4)
     "01": (185, 185, 185, 185),
+    "04": (185, 185, 185, 0),  # loop 4 let water back, how much is not printed: taken as none
     "05": (185, 0, 185, 0),
     "06": (185, 185, 0, 0),
     "07": (185, 0, 0, 185),
@@ -50,6 +51,21 @@ MAPS: Final[dict[str, str]] = {
 6.6 8.1 9.4 11.1 16.3 32.3 57.7 79.8 90.8 94.3 94.4 86.0 63.2
 7.3 7.9 10.2 17.0 34.4 56.7 74.2 88.5 93.8 91.8 82.5
 9.5 15.7 29.9 48.5 63.9 76.1 78.7""",
+    "04": """0.0 0.0 1.0 2.0 0.0 3.0 4.0
+1.0 0.0 0.0 1.0 2.0 2.0 1.0 4.0 5.0 6.0 6.0
+4.0 3.0 1.0 1.0 2.0 4.0 4.0 3.0 8.0 12.0 11.0 8.0 7.0
+8.0 4.0 3.0 3.0 6.0 10.0 9.0 6.0 12.0 17.0 21.0 13.0 8.0
+10.0 9.0 8.0 7.0 6.0 13.0 21.0 22.0 18.0 20.0 21.0 24.0 20.0 11.0 9.0
+11.0 11.0 12.0 9.0 10.0 19.0 29.0 35.0 30.0 30.0 27.0 26.0 23.0 15.0 10.0
+12.0 13.0 16.0 14.0 15.0 22.0 33.0 43.0 37.0 33.0 29.0 26.0 22.0 15.0 11.0
+11.0 14.0 19.0 22.0 24.0 29.0 43.0 53.0 41.0 33.0 29.0 26.0 23.0 17.0 12.0
+14.0 16.0 22.0 28.0 36.0 46.0 61.0 66.0 55.0 43.0 34.0 29.0 27.0 23.0 20.0
+14.0 15.0 20.0 28.0 43.0 63.0 77.0 77.0 67.0 59.0 46.0 37.0 35.0 35.0 30.0
+15.0 17.0 22.0 32.0 51.0 72.0 84.0 85.0 77.0 76.0 65.0 56.0 54.0 48.0 39.0
+21.0 30.0 42.0 60.0 78.0 88.0 92.0 85.0 87.0 81.0 77.0 70.0 56.0
+31.0 42.0 56.0 70.0 84.0 92.0 96.0 92.0 94.0 91.0 87.0 76.0 60.0
+56.0 65.0 74.0 85.0 95.0 99.0 96.0 98.0 96.0 90.0 75.0
+79.0 85.0 94.0 100.0 97.0 100.0 97.0""",
     "05": """38.3 50.6 62.5 75.4 80.4 87.2 89.0
 20.6 27.2 37.5 50.7 61.4 74.2 82.1 90.7 91.2 91.2 90.3
 12.8 19.0 25.9 35.4 48.2 63.7 77.7 81.6 87.8 89.4 89.9 90.2 88.6

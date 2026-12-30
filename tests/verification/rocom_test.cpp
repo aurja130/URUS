@@ -3,9 +3,10 @@
 // Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 
 // The sectors at the core's inlet against ROCOM, a 1:5 model of a four-loop vessel (FLOMIX-R D10
-// §B.1.3, Figs. 1-9, 1-11, 1-12, 1-14, read by eye): the part of loop 1's water at each of 193
-// assemblies. The mixing width 0.2 was fitted to run 01, and the tolerance set with the results of
-// a trial known (milestone 4 plan §3 4.5): the test guards the code and proves nothing new.
+// §B.1.3, Figs. 1-9, 1-11, 1-12, 1-14, 3.2-4, read by eye): the part of loop 1's water at each of
+// 193 assemblies. The mixing width 0.2 was fitted to run 01, and the tolerance set with the results
+// of a trial known (milestone 4 plan §3 4.5), but for run 04, one pump of four at rest, which was
+// found afterwards: width and limit were set without it.
 
 #include "nts/plant/mixing_plane.hpp"
 
@@ -92,7 +93,7 @@ double miss_of(const Table& table, const std::string& run, double width) {
 
 TEST(Rocom, TheSectorsFollowTheMeasuredMaps) {
     const Table table = read_reference();
-    for (const char* run : {"01", "05", "06", "07", "08", "09"}) {
+    for (const char* run : {"01", "04", "05", "06", "07", "08", "09"}) {
         const double miss = miss_of(table, run, 0.2);
         std::cout << "run " << run << ": " << miss << " points at width 0.2, "
                   << miss_of(table, run, 0.5) << " at 0.5, " << miss_of(table, run, 1.0e6)
