@@ -594,10 +594,10 @@ Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork,Plena,LoopLegs,SteamGenerator,LoopClosure implemented
+class LoopNetwork,Plena,LoopLegs,SteamGenerator implemented
 class Pump implemented
 class VesselMixing,MetalHeat implemented
-class Pressurizer,SystemPressure partial
+class LoopClosure,Pressurizer,SystemPressure partial
 ```
 
 | Node | Meaning | Terms | Status |
@@ -607,7 +607,7 @@ class Pressurizer,SystemPressure partial
 | `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | implemented |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | implemented |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. | loop closure, network solver, enthalpy, quality | partial |
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | partial |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | partial |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |

@@ -489,6 +489,12 @@ TEST(LoopStep, TheLoopBoilsAsThePressureFalls) {
     ASSERT_TRUE(step.steam.component.has_value());
     EXPECT_GT(step.steam.cells, 0U);
     EXPECT_LT(step.steam.cells, run.mesh().cells.size()); // the cold side is water
+    for (const char* name : {"hot", "top"}) {
+        const auto component = static_cast<std::size_t>(
+            std::ranges::find(run.network().components, name, &Component::name) -
+            run.network().components.begin());
+        EXPECT_GT(step.cells[component].back().quality, 0.0) << name;
+    }
     const std::size_t place = step.steam.component.value_or(0);
     double largest = 0.0;
     for (const LoopCellState& cell : step.cells[place]) {

@@ -187,6 +187,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | backup heaters | The pressurizer's large group of electric heaters, on when the pressure is clearly too low. | Milestone 4 plan §8.3, 2026-12-30 |
 | spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. It is driven by the flow of its cold leg and stops with it. Changed 2026-12-30; was without the second sentence. | TM §17.3, 2026-12-30 |
 | surge line | The pipe that joins the pressurizer to one hot leg. Saturated water from the pressurizer boils in it when the pressure falls while it is under way. Changed 2026-12-30 (4.6-x1); was the only place of the loop where water may boil. | TM §17.3, 2026-12-30 |
+| quality | The part of the mass of water and steam in equilibrium that is steam: 0 for water, 1 for saturated steam. | TM §15.2, §17.3, 2026-12-30 |
 | set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
 | relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
 | rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |
