@@ -158,6 +158,18 @@ std::string megapascal(double pressure_pa) {
     return std::format("{:.3f} MPa", pressure_pa * 1.0e-6);
 }
 
+// The relief tank with the steam of an accepted step; unset for a pressurizer without one.
+std::expected<std::optional<ReliefTankState>, std::string>
+tank_after(const Pressurizer& data, const PressurizerState& vessel, const PressurizerTrial& trial,
+           double step_s) {
+    if (!data.relief_tank || !vessel.relief_tank) {
+        return std::nullopt;
+    }
+    const double steam_kg = step_s * (trial.relief_kg_per_s + trial.safety_kg_per_s);
+    return condense_in_tank(*data.relief_tank, *vessel.relief_tank, steam_kg,
+                            steam_kg * trial.end.steam_enthalpy_j_per_kg);
+}
+
 } // namespace
 
 const Pressurizer* pressurizer_of(const LoopNetwork& network) {
@@ -244,16 +256,12 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
         }
         if (std::abs(trial->excess) <= excess_tolerance) {
             memory.pressure_pa = pressure;
-            if (data->relief_tank && vessel.relief_tank) {
-                const double steam_kg = step_s * (trial->relief_kg_per_s + trial->safety_kg_per_s);
-                std::expected<ReliefTankState, std::string> tank =
-                    condense_in_tank(*data->relief_tank, *vessel.relief_tank, steam_kg,
-                                     steam_kg * trial->end.steam_enthalpy_j_per_kg);
-                if (!tank) {
-                    return std::unexpected("relief tank: " + tank.error());
-                }
-                trial->end.relief_tank = *tank;
+            std::expected<std::optional<ReliefTankState>, std::string> tank =
+                tank_after(*data, vessel, *trial, step_s);
+            if (!tank) {
+                return std::unexpected("relief tank: " + tank.error());
             }
+            trial->end.relief_tank = *tank;
             loop->iterations = iterations;
             loop->core_solves = core_solves;
             return PressurizedStep{.loop = std::move(*loop), .vessel = *trial, .pressures = tried};
