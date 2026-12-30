@@ -410,6 +410,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | hot zero power | The reactor critical at operating temperature and pressure with negligible fission power, so no fuel or coolant feedback; the state of the BEAVRS startup physics tests. | BEAVRS §3; TM §19.2 |
+| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. No run can start there yet. | Project plan P15, 2026-12-30 |
+| neutron source | A steady emitter of neutrons in the core that keeps a small measurable flux while the core is subcritical. Not modelled; the source level stands in for it after a shutdown. | Project plan P15, 2026-12-30 |
+| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators. Not modelled. | Project plan P15, 2026-12-30 |
 | hot full power | The reactor at rated power with its operating temperatures and flows. | TM §19.2 |
 | power defect | The reactivity lost between hot zero power and hot full power, from the fuel and coolant temperature rise. | TM §19.2 |
 | bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. Compared with the plant at the falling boron. | BEAVRS §3.2; TM §19.2 |

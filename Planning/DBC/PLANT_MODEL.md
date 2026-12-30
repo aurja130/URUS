@@ -61,7 +61,7 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | Temperature sensors in bypass lines of the legs | What control and trips see, with its delay | P10 |
 | Loop stop valves, two per loop; Zion has them, most such plants do not | Isolating a loop; a stopped loop without backflow; starting a cold loop | Not planned |
 | Safety injection and accumulators | Loss of coolant, steam line break | Not planned |
-| Residual heat removal | Shutdown below some 450 K | Not planned |
+| Residual heat removal | Shutdown below some 450 K | Scope proposal P15, §4 |
 
 ### 1.4 Phenomena not modelled
 
@@ -106,3 +106,22 @@ The cooling water that takes the condenser's heat to a lake, river or cooling to
 | Heat sink: lake, river or cooling tower | Summer and winter; Zion took its water from Lake Michigan | To be collected |
 
 It acts slowly and weakly on the reactor. Its use is to show the plant's efficiency and the loss of the heat sink. An imposed cooling-water temperature and flow would do for the first version.
+
+## 4. From cold shutdown to full power and back (scope proposal, P15)
+
+One run of a day or more through every state of the plant. **Today** a run starts critical, at one pressure, with at least one pump running and steam in the pressurizer. From hot zero power to full power and back it can be run with what is built, if every schedule is written beforehand.
+
+| Phase | What happens | Missing in the engine | Missing data |
+|---|---|---|---|
+| Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump | Strength and place of the neutron sources; flow and heat of the residual heat removal |
+| Drawing the bubble | Pressurizer full of water; its heaters boil the first steam | A pressurizer without steam, whose pressure follows charging and letdown; letdown that differs from the charging | Procedure and pressures |
+| Heating | Pumps heat plant and metal over hours | Little: losses that change with the Reynolds number, since cold water is ten times as viscous | Limits of the heating rate; pump torque in cold water |
+| First criticality | Rods out, boron diluted, the count rate rises | The source, as above; steps that follow a core still below critical | Procedure |
+| Rise to full power | Heat load, rods and boron together, while xenon builds | An operator | Programs of coolant temperature and pressurizer level over the load |
+| Shutdown | Load down, rods in, xenon peaks after hours | An operator | — |
+| Cooling | Steam generators first, then residual heat removal; boron up before the water cools | Residual heat removal; steam dump, for which the heat load stands today | Limits of the cooling rate |
+
+- *Operator:* rules that read the plant and move the knobs. Today only the devices of the pressurizer react to what they measure; load, rods, boron, charging and pumps follow schedules fixed before the run.
+- *Long runs:* storing a run and continuing it. Today every run begins at a steady state.
+- *Fuel at low temperature:* gap and conductivity below operating temperature are to be checked against their ranges.
+- *Boiling at low pressure* in core and loop is not expected on this way, and only the message about steam would show it.

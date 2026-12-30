@@ -1189,6 +1189,8 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H10 | Withdrawn rods missing from the top reflector; their tips missing from the top 1.87 cm of fuel in 53 assemblies | Unknown; the DM2 references hold them | A top reflector model with the withdrawn rod |
 | H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | **2026-12-27:** 0 to 25 % barrel steel by position against 0 (flat) and 17 % (corner) in the models; OpenMC's reflector flux differs by up to 17 % (milestone 2 plan §3 2.8, Bayesian adjustment) | The full-core radial run: data for each reflector position |
 | H12 | Fresh fuel only: no burnup axis | Hot full power is compared at 25 EFPD; bias not yet computed | The `depletion` runs give the bias; a burnup axis is not planned before the simulator is finished |
+| H20 | No neutron source: neither its strength nor its place in BEAVRS is in the library or in our inputs, and a text search of the BEAVRS specification finds no mention of one. Needed for a subcritical core (project plan P15, the Captain, 2026-12-30) | No effect on any run of today, all critical | Source data for BEAVRS, or a made-up source marked as such |
+| H21 | The library reaches down to 294 K, but nothing was compared there: no full-core reference below 550 K. Needed for the cold core (P15) | Unknown; largest where cold, rodded and highly borated meet | One or two full-core reference runs at cold shutdown, rods in and out |
 
 ### 12.3 Lessons for the campaign itself
 
@@ -1223,6 +1225,7 @@ DM3, a scope proposal (Project plan §4, P12).
 | H12 | The bias from the `depletion` runs (milestone 2) | Not proposed |
 | H13, H14, H17 | — | Before and in the campaign |
 | H19 | — | Eight-group data |
+| H20, H21 | — | Only with P15 |
 | H15, H16, H18 | Accepted | Reconsidered |
 
 Order of the work:

@@ -2,7 +2,7 @@
 
 Asked for by the Captain, 2026-12-29: every known weakness that did not stop a milestone, to be worked through when the
 main engine is mostly done. None is a known wrong result; each says how large it is where we know. New ones are added here
-when found; a closed one keeps its row with the date. Holes in the library data have their own list, H1 to H19, in the
+when found; a closed one keeps its row with the date. Holes in the library data have their own list, H1 to H21, in the
 [DM1 plan](MILESTONE_DM1/MILESTONE_DM1_PLAN.md) §12, and are not repeated. Results and limits:
 [CODE_COMPARISONS](CODE_COMPARISONS.md). Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 
