@@ -501,3 +501,4 @@ each one is due.
 | 2026-12-29 | The Captain approves the milestone 4 plan with the Zion data set: four loops, reversed flow in the loops but not in the core, vessel mixing, heat in the metal, and the water properties extended to 20 MPa (IAPWS-IF97 region 3). |
 | 2026-12-30 | The Captain asks for cross flow; it is already scope item 5 of milestone 5, whose reason is now written there. |
 | 2026-12-30 | The Captain asks for one document of what the plant model holds, `DBC/PLANT_MODEL.md`: the primary loop, and the secondary (P10) and tertiary loop (P14, new) as scope proposals. |
+| 2026-12-30 | The Captain's decision: the sanitizer presets run only in the full local CI at the close of a milestone, no longer at the close of a sub-milestone; they took about 55 of 85 minutes and our records show no engine fault they caught. |
