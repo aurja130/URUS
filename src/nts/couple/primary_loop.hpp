@@ -8,9 +8,17 @@
 
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
+#include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 
+#include <cstddef>
 #include <expected>
+#include <optional>
+#include <string>
 
 namespace nts::couple {
 
@@ -19,5 +27,50 @@ namespace nts::couple {
 // Precondition: the problem has a loop network and passed load_problem.
 [[nodiscard]] std::expected<plant::SteadyLoop, ThermalHydraulicFailure>
 initialize_loop(const Problem& problem, const ThermalHydraulicState& thermal);
+
+// The loop of a transient, step by step (TM §17.8, §18.3). It starts from the steady loop `steady`
+// of `network`, whose core had `boundary`; the network outlives the object.
+class LoopInTime {
+public:
+    LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoop& steady,
+               const CoreBoundary& boundary);
+
+    // Begins a step from the committed state, with the knobs at its end.
+    void start_step(const kinetics::PlantKnobs& knobs);
+    // A CoreClosure: the loop over the step together with the core, to `tolerance`.
+    [[nodiscard]] std::expected<CoreBoundary, std::string> advance(const CoreSolve& solve,
+                                                                   double step_s, double tolerance);
+    // Takes the last advance() as the end of the step.
+    void commit();
+    void reject();
+    // Of the step under way.
+    [[nodiscard]] double heat_wanted_w() const;         // from the core, for a steady loop
+    [[nodiscard]] double heat_capacity_j_per_k() const; // of the water outside the core
+
+    // Of the committed state.
+    [[nodiscard]] const CoreBoundary& boundary() const { return boundary_; }
+    [[nodiscard]] const kinetics::LoopLevel& level() const { return level_; }
+
+private:
+    void forget_step();
+
+    const plant::LoopNetwork* network_;
+    plant::LoopMesh mesh_;
+    double steady_heat_load_w_;
+    double steady_core_flow_kg_per_s_;
+    double steady_pressure_pa_;
+    double steady_energy_j_;
+    double steady_mass_kg_;
+    plant::LoopTimeState committed_;
+    std::optional<plant::CoreDerivatives> committed_derivatives_; // of the last step taken
+    CoreBoundary boundary_;
+    kinetics::LoopLevel level_;
+    // Of the step under way.
+    plant::LoopKnobs knobs_;
+    plant::LoopStepMemory memory_;
+    std::optional<plant::LoopStep> last_;
+    std::size_t iterations_ = 0;
+    std::size_t core_solves_ = 0;
+};
 
 } // namespace nts::couple

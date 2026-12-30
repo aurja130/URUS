@@ -8,10 +8,13 @@
 
 #include "nts/common/parallel.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/steady_loop.hpp"
 
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,15 +27,20 @@ void set_largest_temperatures(const ThermalHydraulicState& state, kinetics::Ther
 // Fuel rods, channels and decay heat from the coupled steady state `steady`, whose nodes had the
 // fission powers `power_w`. With decay heat on, the energy fractions of a node are those of its
 // composition in the map at its steady state, for the whole transient, and the decay heat starts in
-// equilibrium. Preconditions: problem.input.transient is set; with its decay heat on, the library
-// has the groups and every set of a heated node the fractions. `problem`, `layout` and
-// `parallelism` outlive the object.
+// equilibrium. With `loop`, the steady loop of the problem's plant around `steady`, the loop
+// decides what enters the core, solved together with its channels in every pass that advances the
+// coolant. Preconditions: problem.input.transient is set; with its decay heat on, the library has
+// the groups and every set of a heated node the fractions. `problem`, `layout` and `parallelism`
+// outlive the object.
 class ThermalFeedback final : public kinetics::StepFeedback {
 public:
     ThermalFeedback(const Problem& problem, const CoreLayout& layout,
                     const ThermalHydraulicState& steady, std::vector<double> power_w,
-                    const Parallelism& parallelism);
+                    const Parallelism& parallelism, const plant::SteadyLoop* loop = nullptr);
 
+    void start_step(const kinetics::PlantKnobs& knobs) override;
+    [[nodiscard]] std::optional<kinetics::PlantHeatBalance>
+    plant_heat_balance(double step_s, double theta) const override;
     [[nodiscard]] std::expected<std::span<const NodeState>, std::string>
     propose(std::span<const double> power_w, double step_s, double theta) override;
     [[nodiscard]] std::expected<void, std::string> finish(std::span<const double> power_w,
@@ -53,16 +61,19 @@ private:
         double fission_j = 0.0; // of the core over the step
     };
 
+    // The mean thermal power of each node over a step with these fission powers at its end.
+    [[nodiscard]] std::vector<double> mean_powers(std::span<const double> power_w, double step_s,
+                                                  double theta, Decay& decay) const;
     // The step with these powers at its end.
-    [[nodiscard]] std::expected<ThermalStep, std::string> advance(std::span<const double> power_w,
-                                                                  double step_s, double theta,
-                                                                  bool advance_coolant,
-                                                                  Decay& decay) const;
+    [[nodiscard]] std::expected<ThermalStep, std::string>
+    advance(std::span<const double> power_w, double step_s, double theta, bool advance_coolant,
+            double loop_tolerance, Decay& decay);
 
     const Problem* problem_;
     const CoreLayout* layout_;
     const Parallelism* parallelism_;
-    CoreBoundary boundary_; // the imposed inlet, constant, with the boron of the steady state
+    CoreBoundary boundary_; // at the start of the step, with the boron of the steady state
+    std::optional<LoopInTime> loop_;
     std::span<const double> decay_constant_; // per group; empty with decay heat off
     std::vector<double> decay_fraction_;     // [node][group]
     // Committed: the start of the step.

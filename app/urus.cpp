@@ -286,7 +286,8 @@ solve_transient_of(const nts::Problem& problem, const Forward& forward,
     std::optional<nts::couple::ThermalFeedback> feedback;
     if (forward.thermal_hydraulics) {
         feedback.emplace(problem, forward.layout, *forward.thermal_hydraulics,
-                         forward.state.power_w, parallelism);
+                         forward.state.power_w, parallelism,
+                         forward.loop ? &*forward.loop : nullptr);
     }
     return nts::kinetics::solve_transient(problem, forward.state, node_states, forward.poisons,
                                           parallelism, feedback ? &*feedback : nullptr);

@@ -13,124 +13,36 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "small_plant.hpp"
+
 namespace {
 
 using nts::plant::Component;
 using nts::plant::Connection;
-using nts::plant::Core;
-using nts::plant::find_end;
-using nts::plant::HomologousCurve;
 using nts::plant::LoopNetwork;
 using nts::plant::Pipe;
 using nts::plant::Plenum;
-using nts::plant::PressureBoundary;
-using nts::plant::Pump;
 using nts::plant::secondary_temperature_k;
 using nts::plant::solve_steady_loop;
 using nts::plant::SteadyCore;
 using nts::plant::SteadyLoop;
-using nts::plant::SteamGenerator;
+using nts::test::connect;
+using nts::test::index_of;
+using nts::test::small_core;
+using nts::test::small_network;
+using nts::test::small_pipe;
 
 constexpr double tolerance = 1.0e-12;
-
-Pipe pipe(double length, double from, double to) {
-    return Pipe{.length_m = length,
-                .flow_area_m2 = 0.4,
-                .loss_coefficient = 0.6,
-                .inlet_elevation_m = from,
-                .outlet_elevation_m = to,
-                .cells = 2,
-                .side_position = std::nullopt};
-}
-
-void connect(LoopNetwork& network, std::string_view from, std::string_view to) {
-    const auto start = find_end(network.components, from);
-    const auto stop = find_end(network.components, to);
-    ASSERT_TRUE(start.has_value()) << start.error();
-    ASSERT_TRUE(stop.has_value()) << stop.error();
-    network.connections.push_back(Connection{.from = *start, .to = *stop});
-}
-
-// One loop around a core of 3 m, a surge line at the hot leg.
-LoopNetwork small_network() {
-    const HomologousCurve curve{.by_speed = {{-1.0, 3.0}, {0.0, 1.5}, {1.0, 1.0}},
-                                .by_forward_flow = {{0.0, -0.9}, {1.0, 1.0}},
-                                .by_reversed_flow = {{-1.0, 3.0}, {0.0, 1.4}}};
-    Pipe hot = pipe(6.0, 4.0, 4.5);
-    hot.side_position = 1.0; // at the end of the pipe: its last cell
-    LoopNetwork network;
-    network.components = {
-        {.name = "bottom",
-         .data = Plenum{.volume_m3 = 9.0, .bottom_elevation_m = -1.0, .top_elevation_m = 0.0}},
-        {.name = "core", .data = Core{.outlet_elevation_m = 3.0}},
-        {.name = "top",
-         .data = Plenum{.volume_m3 = 8.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0}},
-        {.name = "hot", .data = hot},
-        {.name = "boiler",
-         .data = SteamGenerator{.tube_count = 4000,
-                                .tube_inner_diameter_m = 0.02,
-                                .tube_length_m = 12.0,
-                                .tube_cells = 6,
-                                .inlet_plenum_volume_m3 = 2.0,
-                                .outlet_plenum_volume_m3 = 2.0,
-                                .loss_coefficient = 10.0,
-                                .conductance_w_per_k = 2.0e7,
-                                .nozzle_elevation_m = 4.5,
-                                .tube_sheet_elevation_m = 5.0,
-                                .tube_top_elevation_m = 11.0}},
-        {.name = "suction", .data = pipe(8.0, 4.5, 4.0)},
-        {.name = "pump",
-         .data = Pump{.elevation_m = 4.0,
-                      .volume_m3 = 1.0,
-                      .rated_head_m = 60.0,
-                      .rated_flow_m3_per_s = 4.0,
-                      .rated_speed_rad_per_s = 150.0,
-                      .rated_torque_n_m = 1.6e4,
-                      .rated_density_kg_per_m3 = 750.0,
-                      .inertia_kg_m2 = 900.0,
-                      .head = curve,
-                      .torque = curve}},
-        {.name = "cold", .data = pipe(9.0, 4.0, 0.0)},
-        {.name = "surge", .data = pipe(12.0, 4.5, 8.0)},
-        {.name = "pressure", .data = PressureBoundary{.insurge_enthalpy_j_per_kg = 1.63e6}},
-    };
-    connect(network, "bottom", "core.inlet");
-    connect(network, "core.outlet", "top");
-    connect(network, "top", "hot.inlet");
-    connect(network, "hot.outlet", "boiler.inlet");
-    connect(network, "boiler.outlet", "suction.inlet");
-    connect(network, "suction.outlet", "pump.inlet");
-    connect(network, "pump.outlet", "cold.inlet");
-    connect(network, "cold.outlet", "bottom");
-    connect(network, "hot.side", "surge.inlet");
-    connect(network, "surge.outlet", "pressure");
-    return network;
-}
-
-SteadyCore small_core() {
-    return SteadyCore{.system_pressure_pa = 15.5e6,
-                      .inlet_enthalpy_j_per_kg = 1.27e6,
-                      .flow_kg_per_s = 3000.0,
-                      .heat_w = 5.0e8,
-                      .pressure_drop_pa = 9.0e4};
-}
 
 SteadyLoop solved(const LoopNetwork& network, const SteadyCore& core) {
     const auto loop = solve_steady_loop(network, core, tolerance);
     EXPECT_TRUE(loop.has_value()) << (loop ? "" : loop.error());
     return loop.value_or(SteadyLoop{});
-}
-
-std::size_t index_of(const LoopNetwork& network, std::string_view name) {
-    const auto found = std::ranges::find(network.components, name, &Component::name);
-    EXPECT_NE(found, network.components.end()) << name;
-    return static_cast<std::size_t>(found - network.components.begin());
 }
 
 TEST(SteadyLoop, BalancesHoldAndTheImposedInletIsMet) {
@@ -210,7 +122,7 @@ TEST(SteadyLoop, TheOrderOfTheInputDoesNotMatter) {
 TEST(SteadyLoop, FlowAgainstAConnectionIsNegative) {
     LoopNetwork network = small_network();
     // A second way from the top plenum to the bottom one, listed from bottom to top.
-    network.components.push_back(Component{.name = "leak", .data = pipe(3.5, 0.0, 3.0)});
+    network.components.push_back(Component{.name = "leak", .data = small_pipe(3.5, 0.0, 3.0)});
     connect(network, "bottom", "leak.inlet");
     connect(network, "leak.outlet", "top");
     std::get<Pipe>(network.components.back().data).loss_coefficient = 200.0;
@@ -236,14 +148,14 @@ TEST(SteadyLoop, ALoopThatBoilsNamesTheCell) {
 TEST(SteadyLoop, ABranchWithAClosedPathIsNamed) {
     LoopNetwork network = small_network();
     // Behind the pipe "neck" two pipes join two plena in a ring of their own.
-    network.components.push_back(Component{.name = "neck", .data = pipe(2.0, 4.0, 4.0)});
+    network.components.push_back(Component{.name = "neck", .data = small_pipe(2.0, 4.0, 4.0)});
     for (const char* name : {"near", "far"}) {
         network.components.push_back(Component{
             .name = name,
             .data = Plenum{.volume_m3 = 1.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0}});
     }
     for (const char* name : {"over", "under"}) {
-        network.components.push_back(Component{.name = name, .data = pipe(2.0, 4.0, 4.0)});
+        network.components.push_back(Component{.name = name, .data = small_pipe(2.0, 4.0, 4.0)});
     }
     connect(network, "top", "neck.inlet");
     connect(network, "neck.outlet", "near");
@@ -263,9 +175,11 @@ TEST(SteadyLoop, APumpOrASteamGeneratorOnABranchAtRestIsNamed) {
         LoopNetwork network = small_network();
         const auto copy = network.components[index_of(network, own)].data;
         const double height = own == "pump" ? 4.0 : 4.5;
-        network.components.push_back(Component{.name = "way", .data = pipe(2.0, height, height)});
+        network.components.push_back(
+            Component{.name = "way", .data = small_pipe(2.0, height, height)});
         network.components.push_back(Component{.name = "spare", .data = copy});
-        network.components.push_back(Component{.name = "stub", .data = pipe(2.0, height, height)});
+        network.components.push_back(
+            Component{.name = "stub", .data = small_pipe(2.0, height, height)});
         network.components.push_back(Component{
             .name = "dead",
             .data = Plenum{.volume_m3 = 1.0, .bottom_elevation_m = 3.0, .top_elevation_m = 5.0}});

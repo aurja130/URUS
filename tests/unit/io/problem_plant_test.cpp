@@ -18,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -493,15 +494,58 @@ TEST_F(PlantTest, APlantNeedsFeedback) {
     expect_one(rejected(), "/plant", "a plant needs feedback = 1");
 }
 
-TEST_F(PlantTest, ATransientWithAPlantIsNotSolvedYet) {
-    FixtureGroup& transient = settings().groups["transient"];
+// A transient of 1 s in steps of 0.5 s in the settings.
+void add_transient(FixtureGroup& settings) {
+    FixtureGroup& transient = settings.groups["transient"];
     transient.datasets["step_end_time"] = float64_array({1.0}, {1}, "");
     transient.datasets["step_size"] = float64_array({0.5}, {1}, "");
     transient.datasets["delayed_fractions"] = string_scalar("physical");
     for (auto& [name, dataset] : transient.datasets) {
         dataset.attributes.clear();
     }
-    expect_one(rejected(), "/plant", "this engine version solves no transient with a plant");
+}
+
+TEST_F(PlantTest, TheKnobsOfThePlantAreRead) {
+    add_transient(settings());
+    const auto set = [this](const std::string& knob, const std::string& member,
+                            const std::vector<double>& values, const std::string& units) {
+        FixtureGroup& group = control_signals().groups["schedules"].groups[knob];
+        group.datasets.clear();
+        group.datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+        group.datasets[member] = float64_array(values, {2}, units);
+    };
+    set("heat_load", "fraction", {1.0, 0.0}, "1");
+    set("flow", "fraction", {1.0, 0.9}, "1");
+    set("pressure", "change", {0.0, -1.0e5}, "Pa");
+    const nts::Problem loaded = accepted();
+    const nts::KnobSchedules& schedules = loaded.input.control_signals.schedules;
+    const auto values_of = [](const std::optional<nts::KnobTable>& table) {
+        return table ? table->value : std::vector<double>{};
+    };
+    EXPECT_EQ(values_of(schedules.heat_load_fraction), (std::vector<double>{1.0, 0.0}));
+    EXPECT_EQ(values_of(schedules.flow_fraction), (std::vector<double>{1.0, 0.9}));
+    EXPECT_EQ(values_of(schedules.pressure_change_pa), (std::vector<double>{0.0, -1.0e5}));
+
+    // First values, and signs: a heat load may stop, a flow may not.
+    set("heat_load", "fraction", {0.9, 1.0}, "1");
+    expect_one(rejected(), "/control_signals/schedules/heat_load/fraction", "is not 1");
+    set("heat_load", "fraction", {1.0, -0.1}, "1");
+    EXPECT_FALSE(rejected().empty());
+    set("heat_load", "fraction", {1.0, 1.0}, "1");
+    set("flow", "fraction", {1.0, 0.0}, "1");
+    EXPECT_FALSE(rejected().empty());
+    set("flow", "fraction", {1.0, 1.0}, "1");
+    set("pressure", "change", {1.0, 0.0}, "Pa");
+    expect_one(rejected(), "/control_signals/schedules/pressure/change", "is not 0");
+    set("pressure", "change", {0.0, 0.0}, "Pa");
+
+    problem().groups.erase("plant");
+    const nts::Diagnostics alone = rejected();
+    for (const char* knob : {"heat_load", "flow", "pressure"}) {
+        EXPECT_TRUE(has_diagnostic(alone, std::string("/control_signals/schedules/") + knob,
+                                   "needs a plant"))
+            << knob;
+    }
 }
 
 // An unusable description of the core is reported alone: its outlet is then not compared.

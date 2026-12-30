@@ -427,6 +427,10 @@ class Schedules:
     rod_banks: dict[int, KnobTable] = field(default_factory=dict)  # by bank index
     boron_change: KnobTable | None = None  # ppm, against the steady state
     power_fraction: KnobTable | None = None  # of the steady state's, with the power held
+    # With a plant only.
+    heat_load_fraction: KnobTable | None = None  # of the steady state's
+    flow_fraction: KnobTable | None = None  # of the operating state's core flow
+    pressure_change_pa: KnobTable | None = None  # against the operating state
 
 
 @dataclass(frozen=True)
@@ -1091,13 +1095,14 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
             value_name="change",
             units="ppm",
         )
-    if schedules.power_fraction is not None:
-        _write_knob(
-            root.create_group("power"),
-            schedules.power_fraction,
-            value_name="fraction",
-            units="1",
-        )
+    for name, table, value_name, units in (
+        ("power", schedules.power_fraction, "fraction", "1"),
+        ("heat_load", schedules.heat_load_fraction, "fraction", "1"),
+        ("flow", schedules.flow_fraction, "fraction", "1"),
+        ("pressure", schedules.pressure_change_pa, "change", "Pa"),
+    ):
+        if table is not None:
+            _write_knob(root.create_group(name), table, value_name=value_name, units=units)
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1409,9 +1414,18 @@ def _read_schedules(group: _Group) -> Schedules:
         bank_group = _group(group, "rod_banks")
         for name in sorted(bank_group.keys(), key=int):
             banks[int(name)] = _read_knob(_group(bank_group, name), "position")
-    boron = _read_knob(_group(group, "boron"), "change") if "boron" in group else None
-    power = _read_knob(_group(group, "power"), "fraction") if "power" in group else None
-    return Schedules(rod_banks=banks, boron_change=boron, power_fraction=power)
+
+    def knob(name: str, value_name: str) -> KnobTable | None:
+        return _read_knob(_group(group, name), value_name) if name in group else None
+
+    return Schedules(
+        rod_banks=banks,
+        boron_change=knob("boron", "change"),
+        power_fraction=knob("power", "fraction"),
+        heat_load_fraction=knob("heat_load", "fraction"),
+        flow_fraction=knob("flow", "fraction"),
+        pressure_change_pa=knob("pressure", "change"),
+    )
 
 
 def _read_knob(group: _Group, value_name: str) -> KnobTable:

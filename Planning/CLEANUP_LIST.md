@@ -37,7 +37,7 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 | ID | Caveat | Size | To close it |
 |---|---|---|---|
 | C17 | No BEAVRS transient is validated. The reference transient exercises the code and times it | — | Milestone 4 and published results |
-| C18 | With nobody holding the power, BEAVRS swings by itself with moving xenon. Real in principle, the size is not confirmed | +0.14 per hour, 13-fold in 18 h; a published model of Ringhals −0.001 per hour | Repeat with the final library; then the power coefficient and the loop of milestone 4, since the size hangs on the fixed inlet temperature |
+| C18 | With nobody holding the power and a fixed inlet, BEAVRS swings by itself with moving xenon; the size is not confirmed. **With the plant it does not** (4.3, 2026-12-30): the heat load holds the power | Kick of 0.5 ppm for 2 h, steps of 900 s: fixed inlet, 2.8 % after 14 h and shut down after 30 h; the four loops merged into one at constant heat load, within 6e-6 after the kick to 48 h, the inlet within 0.02 K | The size with a fixed inlet: repeat with the final library; it matters only for runs without a plant |
 | C19 | The axial xenon swing is compared with no measurement | Axial offset −47 to +50 % after a day at half power, no rods moved | WCAP-7964, tests at the Ginna plant (`PAPER_WISHLIST.md`); Kruners 2010, load follows of Ringhals 2 |
 | C20 | With the default threshold for nodal updates, steps of an hour carry a small error | About 1 pcm, 0.1 % in power | A smaller default for long steps, after a timing study |
 | C21 | A transient on a library without decay-heat data runs with decay heat off | Too little power after a scram | Nothing: the output says so. Look again when scrams are modelled |

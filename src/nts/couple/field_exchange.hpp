@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -144,6 +145,12 @@ struct ThermalTimeState {
                                                   const CoreBoundary& boundary,
                                                   const ThermalHydraulicState& steady);
 
+// Chooses what enters the core at the end of a step: given a solve of the core's channels at a
+// boundary, returns the boundary of the last one called. The solve's result holds until the next.
+using CoreSolve = std::function<std::expected<const th::CoreFlowStep*, std::string>(
+    const CoreBoundary& boundary)>;
+using CoreClosure = std::function<std::expected<CoreBoundary, std::string>(const CoreSolve& solve)>;
+
 struct ThermalStep {
     ThermalHydraulicState state; // at the end of the step; its powers are the step means
     ThermalTimeState end;
@@ -152,6 +159,8 @@ struct ThermalStep {
     double outflow_w = 0.0; // of enthalpy from the channels and the bypass, less the inflow
 };
 
+// Of the coolant in the channels and the bypass, m^3.
+[[nodiscard]] double coolant_volume_m3(const CoreLayout& layout);
 // Σ ρ̄ h̄ V of the coolant in the channels and the bypass, J.
 [[nodiscard]] double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state);
 
@@ -159,14 +168,14 @@ struct ThermalStep {
 // share of `mean_power_w` (TM Eq. (18.1), W per node) and the coolant of `previous`, the end of the
 // step in the last pass; then, with `advance_coolant`, every channel with the wall heat its rods
 // release and the direct heat; without it the coolant stays that of `previous` and `start`.
-// `boundary` holds at the end of the step. Preconditions and thread count as
+// `imposed` holds at the end of the step; with `closure`, which needs `advance_coolant`, that
+// chooses the boundary in its place. Preconditions and thread count as
 // solve_thermal_hydraulics.
-[[nodiscard]] std::expected<ThermalStep, ThermalHydraulicFailure>
-advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                           const CoreBoundary& boundary, const ThermalTimeState& start,
-                           const ThermalHydraulicState& previous,
-                           std::span<const double> mean_power_w, double step_s,
-                           bool advance_coolant, const Parallelism& parallelism);
+[[nodiscard]] std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
+    const Problem& problem, const CoreLayout& layout, const CoreBoundary& imposed,
+    const ThermalTimeState& start, const ThermalHydraulicState& previous,
+    std::span<const double> mean_power_w, double step_s, bool advance_coolant,
+    const Parallelism& parallelism, const CoreClosure& closure = {});
 
 // The initial node powers of TM §18.2 step 1, W per node, summing to the thermal power, 0 at
 // reflector nodes. flat: P ∝ V^m over the heated nodes. cosine: P ∝ V^m (1/h_k) ∫ cos(π (z −

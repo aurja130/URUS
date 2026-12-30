@@ -903,6 +903,42 @@ void write_thermal_history(const H5::Group& group,
     write("fuel_centre_temperature", &Level::fuel_centre_temperature_k, temperature_units);
 }
 
+// Output contract §5c: the primary loop at every level, with a plant.
+void write_loop_history(const H5::Group& group, std::span<const kinetics::TransientLevel> history) {
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
+    using Level = kinetics::LoopLevel;
+    const auto of_all = [&]<typename Value>(Value Level::* member) {
+        std::vector<Value> values;
+        values.reserve(history.size());
+        for (const kinetics::TransientLevel& level : history) {
+            NTS_ASSERT(level.thermal && level.thermal->loop,
+                       "write_loop_history: a level has no loop");
+            values.push_back((*level.thermal->loop).*member);
+        }
+        return values;
+    };
+    const auto write = [&](const std::string& name, double Level::* member,
+                           std::string_view units) {
+        write_double_array(group, name, of_all(member), dims, units);
+    };
+    write("heat_load", &Level::heat_load_w, power_units);
+    write("pump_power", &Level::pump_power_w, power_units);
+    write("core_flow", &Level::core_flow_kg_per_s, mass_flow_units);
+    write("core_inlet_enthalpy", &Level::inlet_enthalpy_j_per_kg, enthalpy_units);
+    write("core_outlet_enthalpy", &Level::outlet_enthalpy_j_per_kg, enthalpy_units);
+    write("system_pressure", &Level::system_pressure_pa, pressure_units);
+    write("relative_pump_speed", &Level::relative_pump_speed, dimensionless_units);
+    write("secondary_temperature", &Level::secondary_temperature_k, temperature_units);
+    write("surge_flow", &Level::surge_flow_kg_per_s, mass_flow_units);
+    write("loop_energy", &Level::loop_energy_j, energy_units);
+    write("loop_mass", &Level::loop_mass_kg, "kg");
+    write("loop_energy_defect", &Level::energy_defect, dimensionless_units);
+    write("loop_mass_defect", &Level::mass_defect, dimensionless_units);
+    write("loop_residual", &Level::residual, dimensionless_units);
+    write_int_array(group, "loop_iterations", of_all(&Level::iterations), dims);
+    write_int_array(group, "loop_core_solves", of_all(&Level::core_solves), dims);
+}
+
 // Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
 // bank positions only with rod banks.
 void write_transient_history(const H5::Group& group,
@@ -959,6 +995,9 @@ void write_transient_history(const H5::Group& group,
     }
     if (history.front().thermal) {
         write_thermal_history(group, history);
+        if (history.front().thermal->loop) {
+            write_loop_history(group, history);
+        }
     }
     if (history.front().poisons) {
         write_poison_history(group, history);

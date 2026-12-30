@@ -409,11 +409,12 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 
 // Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals
 // document, empty when absent or unusable (diagnosed). `transient_present` tells whether the
-// settings carry the transient group, which the schedules need. `rod_positions` are the values of
+// settings carry the transient group, which the schedules need, `plant_present` whether there is a
+// plant, which three of them need. `rod_positions` are the values of
 // rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
 // bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             bool power_held, const ScheduleBanks& banks,
+                             bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
@@ -425,10 +426,11 @@ void check_boron_schedule(Reporter& reporter, const Document& control, const Pro
                           const std::optional<std::vector<BoundComposition>>& compositions);
 
 // Check 20 (§9a, §10 item 20), in problem_plant.cpp: the loop network of the plant document, or
-// nullopt when it is absent or unusable (diagnosed). `transient` tells whether the settings carry
-// the transient group; `heated_length_m` is the core's, nullopt when its description is unusable.
+// nullopt when it is absent or unusable (diagnosed). `power_held` tells whether the run is a
+// transient with its power held by the boron; `heated_length_m` is the core's, nullopt when its
+// description is unusable.
 std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
-                                             bool feedback, bool transient,
+                                             bool feedback, bool power_held,
                                              std::optional<double> heated_length_m);
 
 // The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its

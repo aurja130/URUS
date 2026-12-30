@@ -41,7 +41,8 @@ Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class PrimaryLoop implemented
 class Parallelism,Tooling implemented
 class CoreThermalHydraulics implemented
-class NodalLibrary,Neutronics,Results implemented
+class NodalLibrary,Neutronics implemented
+class Results implemented
 class ProblemInput implemented
 class Coupling,Knobs partial
 ```
@@ -53,7 +54,7 @@ class Coupling,Knobs partial
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved at steady state around the core (2026-12-29); in time next. | primary loop, heat load | implemented |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
@@ -97,7 +98,8 @@ KnobSchedule["Knob schedule"] -->|bank positions| RodKnob["Rod knob"]
 KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
-class FlowKnob,HeatLoadKnob planned
+class FlowKnob partial
+class HeatLoadKnob implemented
 class RodKnob implemented
 class BoronKnob,KnobSchedule partial
 ```
@@ -107,8 +109,8 @@ class BoronKnob,KnobSchedule partial
 | `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
 | `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
-| `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | planned |
-| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | planned |
+| `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | partial |
+| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | implemented |
 
 ### L2 · Nodal data (`NodalLibrary`)
 ```mermaid
@@ -590,7 +592,8 @@ Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each quarter| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork,Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure implemented
+class LoopNetwork,Plena,LoopLegs,SteamGenerator,Pump,SystemPressure implemented
+class LoopClosure implemented
 class Pressurizer,VesselMixing,MetalHeat planned
 ```
 
@@ -700,7 +703,8 @@ TsNextPowers --> TsAdvanceThermal
 TsConverged -->|yes| TsCommit["Commit the step"]
 class TsPredict,TsTimeData,TsCrossSections,TsSolveNeutronics,TsConverged implemented
 class TsUpdate,TsCommit,TsNextPowers implemented
-class TsSetKnobs,TsAdvanceThermal partial
+class TsSetKnobs partial
+class TsAdvanceThermal implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -708,7 +712,7 @@ class TsSetKnobs,TsAdvanceThermal partial
 | `TsSetKnobs` | Rod positions, boron, pump speed or flow, heat load and pressure are set to their values at the end of the step. | knob, time step | partial |
 | `TsPredict` | Node powers at the step end are first estimated by extrapolating the last two steps. | node power | implemented |
 | `TsTimeData` | Inverse periods, precursor weights and transient source terms are prepared for the step. | exponential transform, delayed-neutron precursor | implemented |
-| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | partial |
+| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | implemented |
 | `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | implemented |
 | `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | implemented |
 | `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | implemented |
@@ -728,7 +732,8 @@ RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class RunRecord implemented
 class HistoryOutput implemented
-class BalanceChecks,FieldOutput implemented
+class FieldOutput implemented
+class BalanceChecks implemented
 ```
 
 | Node | Meaning | Terms | Status |

@@ -4,10 +4,13 @@
 
 // The steady primary loop against tools/references/primary_loop.py, which solves the equations of
 // TM §17 by nested roots around the ring (milestone 4 plan §5): the merged Zion loop with its upper
-// head, and two unequal loops; four loops against the merged one; and
-// Zion's pump speed.
+// head, and two unequal loops; four loops against the merged one, steady and in time; and Zion's
+// pump speed.
 
+#include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
+#include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 
 #include <gtest/gtest.h>
@@ -16,6 +19,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <format>
 #include <fstream>
 #include <map>
@@ -331,6 +335,63 @@ TEST(PrimaryLoop, FourLoopsAreTheMergedOne) {
         }
     }
     EXPECT_EQ(next, four.connections.size());
+}
+
+// `network` through a load change of 20 s, with the core of its steady state: its drop goes with
+// the square of the flow, and it holds no water.
+LoopStep after_load_change(const LoopNetwork& network, const SteadyCore& core) {
+    const LoopMesh mesh = make_loop_mesh(network).value();
+    const SteadyLoop steady = solved(network, core);
+    LoopTimeState state = steady.state;
+    LoopStep last;
+    const CoreFunction answers =
+        [&core](double flow, double enthalpy) -> std::expected<CoreAnswer, std::string> {
+        const double ratio = flow / core.flow_kg_per_s;
+        return CoreAnswer{.outlet_flow_kg_per_s = flow,
+                          .outlet_enthalpy_j_per_kg = enthalpy + (core.heat_w / flow),
+                          .pressure_drop_pa = core.pressure_drop_pa * ratio * ratio};
+    };
+    for (int n = 1; n <= 20; ++n) {
+        const double part = std::min(1.0, 0.1 * n);
+        const LoopKnobs knobs{.system_pressure_pa = core.system_pressure_pa,
+                              .heat_load_w = steady.heat_load_w * (1.0 - (0.2 * part)),
+                              .core_flow_kg_per_s = core.flow_kg_per_s * (1.0 - (0.1 * part)),
+                              .relative_speed = std::nullopt};
+        LoopStepMemory memory;
+        const auto step =
+            advance_loop(network, mesh, state, knobs, 1.0, answers, memory, verification_tolerance);
+        EXPECT_TRUE(step.has_value()) << (step ? "" : step.error());
+        if (!step) {
+            break;
+        }
+        last = *step;
+        state = last.end;
+    }
+    return last;
+}
+
+// The surge line joins the upper plenum here: on one of the four hot legs its flow makes that loop
+// differ from the others, which one merged loop cannot show.
+TEST(PrimaryLoop, FourLoopsAreTheMergedOneInTime) {
+    const ReferenceCase reference("zion_merged");
+    LoopNetwork merged = reference.network();
+    const auto surge = std::ranges::find_if(merged.connections, [&merged](const Connection& c) {
+        return merged.components[c.to.component].name == "surge_line";
+    });
+    ASSERT_NE(surge, merged.connections.end());
+    std::get<Pipe>(merged.components[surge->from.component].data).side_position.reset();
+    surge->from = find_end(merged.components, "upper_plenum").value();
+    ASSERT_TRUE(check_network(merged).empty());
+    const SteadyCore core = reference.core();
+    const LoopStep one = after_load_change(merged, core);
+    const LoopStep many = after_load_change(written_out(merged), core);
+    expect_close(many.end.x.relative_speed, one.end.x.relative_speed, 1.0, "speed");
+    expect_close(many.core_inlet_enthalpy_j_per_kg, one.core_inlet_enthalpy_j_per_kg,
+                 one.core_inlet_enthalpy_j_per_kg, "inlet enthalpy");
+    expect_close(many.end.x.secondary_temperature_k, one.end.x.secondary_temperature_k, 500.0,
+                 "secondary");
+    expect_close(many.surge_flow_kg_per_s, one.surge_flow_kg_per_s, core.flow_kg_per_s, "surge");
+    EXPECT_NE(one.surge_flow_kg_per_s, 0.0);
 }
 
 // Zion at its own flow, inlet temperature and power, with the losses BEMUSE has in vessel and core.

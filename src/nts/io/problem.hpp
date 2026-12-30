@@ -183,6 +183,10 @@ struct KnobSchedules {
     std::vector<std::optional<KnobTable>> rod_banks;
     std::optional<KnobTable> boron_change_ppm; // against the steady state; the first value is 0
     std::optional<KnobTable> power_fraction;   // of the steady state's; the first value is 1
+    // With a plant only: of the steady state's, the first value 1; and a change, the first 0.
+    std::optional<KnobTable> heat_load_fraction = std::nullopt;
+    std::optional<KnobTable> flow_fraction = std::nullopt;
+    std::optional<KnobTable> pressure_change_pa = std::nullopt;
 };
 
 struct ControlSignals {

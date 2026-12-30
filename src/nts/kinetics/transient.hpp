@@ -25,6 +25,34 @@
 
 namespace nts::kinetics {
 
+// The knobs of the plant at a time level.
+struct PlantKnobs {
+    double heat_load_fraction = 1.0; // of the steady state's
+    double flow_fraction = 1.0;      // of the core flow of the operating state
+    double pressure_change_pa = 0.0; // against the operating state
+};
+
+// The primary loop at a level of a transient with a plant (output contract §5c).
+struct LoopLevel {
+    double heat_load_w = 0.0;
+    double pump_power_w = 0.0;
+    double core_flow_kg_per_s = 0.0; // into the core
+    double inlet_enthalpy_j_per_kg = 0.0;
+    double outlet_enthalpy_j_per_kg = 0.0; // mean of what leaves the core
+    double system_pressure_pa = 0.0;
+    double relative_pump_speed = 0.0;
+    double secondary_temperature_k = 0.0;
+    double surge_flow_kg_per_s = 0.0; // out of the loop
+    // Contents of the loop outside the core, against the steady state.
+    double loop_energy_j = 0.0;
+    double loop_mass_kg = 0.0;
+    double mass_defect = 0.0; // of the step (output contract §5c)
+    double energy_defect = 0.0;
+    double residual = 0.0;        // the largest of the last solve of the step
+    std::int64_t iterations = 0;  // Newton steps, of all solves of the step
+    std::int64_t core_solves = 0; // of the core's channels, the same
+};
+
 // The thermal side of a level of a transient with feedback (output contract §5c).
 struct ThermalLevel {
     double thermal_power_w = 0.0;   // q_T of TM Eq. (12.1)
@@ -36,7 +64,17 @@ struct ThermalLevel {
     double decay_energy_j = 0.0;
     double energy_defect = 0.0;         // of the step, over its fission energy at the steady power
     double doppler_temperature_k = 0.0; // the largest
-    double fuel_centre_temperature_k = 0.0; // the largest
+    double fuel_centre_temperature_k = 0.0;       // the largest
+    std::optional<LoopLevel> loop = std::nullopt; // with a plant
+};
+
+// What the plant asks of the core over a step, for powers of the shape at its start: with the
+// fission power `end_power_w` at its end the core gives the loop what the steam generators take
+// beyond the pumps, and the water keeps its mean temperature; every watt more heats it by
+// `heating_k_per_w`.
+struct PlantHeatBalance {
+    double end_power_w = 0.0; // below 0 when other heat is already too much
+    double heating_k_per_w = 0.0;
 };
 
 // The node states a step reaches, as a function of the node powers at its end (TM §18.3 step 5.1).
@@ -51,6 +89,11 @@ public:
     StepFeedback& operator=(StepFeedback&&) = delete;
     virtual ~StepFeedback() = default;
 
+    // Begins a step, or begins it again: the knobs of the plant at its end.
+    virtual void start_step(const PlantKnobs& knobs) = 0;
+    // Of the step begun; nullopt without a plant, whose inlet is imposed.
+    [[nodiscard]] virtual std::optional<PlantHeatBalance>
+    plant_heat_balance(double step_s, double theta) const = 0;
     // One pass. The span holds until the next call.
     [[nodiscard]] virtual std::expected<std::span<const NodeState>, std::string>
     propose(std::span<const double> power_w, double step_s, double theta) = 0;

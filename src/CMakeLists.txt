@@ -33,10 +33,12 @@ add_library(nts_plant STATIC
     nts/plant/homologous_curve.cpp
     nts/plant/loop_mesh.cpp
     nts/plant/loop_network.cpp
+    nts/plant/loop_step.cpp
+    nts/plant/network_equations.cpp
     nts/plant/steady_loop.cpp
 )
-target_link_libraries(nts_plant PUBLIC nts_th nts_common PRIVATE nts_warnings Eigen3::Eigen)
-target_compile_definitions(nts_plant PRIVATE EIGEN_DONT_PARALLELIZE) # as nts_core, below
+target_link_libraries(nts_plant PUBLIC nts_th nts_common Eigen3::Eigen PRIVATE nts_warnings)
+target_compile_definitions(nts_plant PUBLIC EIGEN_DONT_PARALLELIZE) # as nts_core, below
 
 add_library(nts_core STATIC
     nts/cmfd/cmfd_system.cpp

@@ -30,6 +30,13 @@ double half_cell_loss(double loss_coefficient, std::size_t cells, double area_m2
     return loss_coefficient / (4.0 * static_cast<double>(cells) * whole_area * whole_area);
 }
 
+// Half a cell of a pipe or of the tubes: what it loses, and its length over the flow area of all
+// parallel ones.
+struct HalfCell {
+    double loss = 0.0;
+    double inertia_per_m = 0.0;
+};
+
 double middle_of(std::size_t cell, std::size_t cells) {
     return (static_cast<double>(cell) + 0.5) / static_cast<double>(cells);
 }
@@ -56,40 +63,45 @@ private:
     // What a component contributes to a junction at one of its ends.
     struct Side {
         std::size_t cell = 0;
-        double loss = 0.0;
+        HalfCell half;
         std::optional<double> elevation_m; // not set at a volume
     };
 
-    void add_cell(std::size_t component, double elevation, double conductance = 0.0) {
+    // `volume_m3` is that of one component.
+    void add_cell(std::size_t component, double elevation, double volume_m3,
+                  double conductance = 0.0) {
         mesh_.cells.push_back(LoopCell{.component = component,
                                        .elevation_m = elevation,
                                        .conductance_w_per_k = conductance,
+                                       .volume_m3 = volume_m3 * count_of(component),
                                        .hangs_on = std::nullopt});
     }
     // The border between the last two cells.
-    void add_border(double elevation, double from_loss, double to_loss) {
+    void add_border(double elevation, const HalfCell& from, const HalfCell& to) {
         const std::size_t last = mesh_.cells.size() - 1;
         inside_.push_back(LoopJunction{.from = last - 1,
                                        .to = last,
                                        .elevation_m = elevation,
-                                       .from_loss = from_loss,
-                                       .to_loss = to_loss,
+                                       .from_loss = from.loss,
+                                       .to_loss = to.loss,
+                                       .inertia_per_m = from.inertia_per_m + to.inertia_per_m,
                                        .pump = std::nullopt});
     }
 
     void add_cells(std::size_t c, const Pipe& pipe) {
         const double rise = pipe.outlet_elevation_m - pipe.inlet_elevation_m;
-        const double loss = pipe_loss(c, pipe);
+        const HalfCell half = half_cell(c, pipe);
+        const double volume = pipe.length_m * pipe.flow_area_m2 / static_cast<double>(pipe.cells);
         for (std::size_t k = 0; k < pipe.cells; ++k) {
-            add_cell(c, pipe.inlet_elevation_m + (middle_of(k, pipe.cells) * rise));
+            add_cell(c, pipe.inlet_elevation_m + (middle_of(k, pipe.cells) * rise), volume);
             if (k > 0) {
                 const double place = static_cast<double>(k) / static_cast<double>(pipe.cells);
-                add_border(pipe.inlet_elevation_m + (place * rise), loss, loss);
+                add_border(pipe.inlet_elevation_m + (place * rise), half, half);
             }
         }
     }
     void add_cells(std::size_t c, const Plenum& plenum) {
-        add_cell(c, 0.5 * (plenum.bottom_elevation_m + plenum.top_elevation_m));
+        add_cell(c, 0.5 * (plenum.bottom_elevation_m + plenum.top_elevation_m), plenum.volume_m3);
     }
     void add_cells(std::size_t c, const SteamGenerator& generator) {
         const double sheet = generator.tube_sheet_elevation_m;
@@ -100,7 +112,11 @@ private:
         const double diameter = generator.tube_inner_diameter_m;
         const double area = static_cast<double>(generator.tube_count) * 0.25 * std::numbers::pi *
                             diameter * diameter;
-        const double loss = half_cell_loss(generator.loss_coefficient, cells, area, count);
+        const HalfCell half{.loss = half_cell_loss(generator.loss_coefficient, cells, area, count),
+                            .inertia_per_m =
+                                0.5 * generator.tube_length_m /
+                                (static_cast<double>(cells) * area * static_cast<double>(count))};
+        const double volume = generator.tube_length_m * area / static_cast<double>(cells);
         const double conductance =
             generator.conductance_w_per_k * static_cast<double>(count) / static_cast<double>(cells);
         // The height at a fraction of the tube's length: up over the first half, down over the
@@ -108,28 +124,36 @@ private:
         const auto height = [&](double place) {
             return sheet + (climb * (1.0 - std::abs((2.0 * place) - 1.0)));
         };
-        add_cell(c, plenum);
+        add_cell(c, plenum, generator.inlet_plenum_volume_m3);
         for (std::size_t k = 0; k < cells; ++k) {
-            add_cell(c, height(middle_of(k, cells)), conductance);
+            add_cell(c, height(middle_of(k, cells)), volume, conductance);
             add_border(height(static_cast<double>(k) / static_cast<double>(cells)),
-                       k == 0 ? 0.0 : loss, loss);
+                       k == 0 ? HalfCell{} : half, half);
         }
-        add_cell(c, plenum);
-        add_border(sheet, loss, 0.0);
+        add_cell(c, plenum, generator.outlet_plenum_volume_m3);
+        add_border(sheet, half, HalfCell{});
     }
-    void add_cells(std::size_t c, const Pump& pump) { add_cell(c, pump.elevation_m); }
+    void add_cells(std::size_t c, const Pump& pump) {
+        add_cell(c, pump.elevation_m, pump.volume_m3);
+    }
     void add_cells(std::size_t c, const Core& /*core*/) {
         mesh_.core = mesh_.cells.size();
-        add_cell(c, 0.0);
+        add_cell(c, 0.0, 0.0);
     }
     void add_cells(std::size_t c, const PressureBoundary& /*boundary*/) {
         mesh_.boundary = mesh_.cells.size();
-        add_cell(c, 0.0); // the elevation of its connection, set there
+        add_cell(c, 0.0, 0.0); // the elevation of its connection, set there
     }
 
-    [[nodiscard]] double pipe_loss(std::size_t c, const Pipe& pipe) const {
-        return half_cell_loss(pipe.loss_coefficient, pipe.cells, pipe.flow_area_m2,
-                              network_.components[c].count);
+    [[nodiscard]] double count_of(std::size_t component) const {
+        return static_cast<double>(network_.components[component].count);
+    }
+    [[nodiscard]] HalfCell half_cell(std::size_t c, const Pipe& pipe) const {
+        return HalfCell{.loss = half_cell_loss(pipe.loss_coefficient, pipe.cells, pipe.flow_area_m2,
+                                               network_.components[c].count),
+                        .inertia_per_m =
+                            0.5 * pipe.length_m /
+                            (static_cast<double>(pipe.cells) * pipe.flow_area_m2 * count_of(c))};
     }
 
     [[nodiscard]] Side side_of(const ComponentEnd& end) const {
@@ -137,7 +161,7 @@ private:
         const std::size_t first = mesh_.first_cell[end.component];
         const std::size_t last = mesh_.first_cell[end.component + 1] - 1;
         Side side{.cell = end.kind == EndKind::outlet ? last : first,
-                  .loss = 0.0,
+                  .half = {},
                   .elevation_m = std::nullopt};
         if (const Pipe* pipe = std::get_if<Pipe>(&component.data)) {
             const double rise = pipe->outlet_elevation_m - pipe->inlet_elevation_m;
@@ -147,7 +171,7 @@ private:
                 side.cell = first + std::min(static_cast<std::size_t>(place), pipe->cells - 1);
                 side.elevation_m = pipe->inlet_elevation_m + (*pipe->side_position * rise);
             } else {
-                side.loss = pipe_loss(end.component, *pipe);
+                side.half = half_cell(end.component, *pipe);
                 side.elevation_m =
                     end.kind == EndKind::inlet ? pipe->inlet_elevation_m : pipe->outlet_elevation_m;
             }
@@ -184,8 +208,9 @@ private:
             .from = from.cell,
             .to = to.cell,
             .elevation_m = *elevation,
-            .from_loss = from.loss,
-            .to_loss = to.loss,
+            .from_loss = from.half.loss,
+            .to_loss = to.half.loss,
+            .inertia_per_m = from.half.inertia_per_m + to.half.inertia_per_m,
             .pump = leaves_pump ? std::optional(connection.from.component) : std::nullopt});
     }
 
