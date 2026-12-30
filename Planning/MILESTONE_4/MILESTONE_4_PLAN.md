@@ -278,7 +278,7 @@ The Captain's three decisions of 2026-12-30, on branch `milestone-4.4-x1`:
 - **The input can start a run with pumps at rest** (`pumps_at_rest`), not with all of them: the operating state gives the core flow, and some pump has to make it. Natural circulation is reached by tripping them all. A speed schedule counts from the steady speed of the running pumps, so a pump at rest starts from 0 and can be started; it cannot trip.
 - **The thread sanitizer runs only the tests that use several threads**, by CTest label. A test that starts threads without being declared now fails in the other presets, so none can fall out of the check unseen. That found 15 undeclared tests.
 
-**Acceptance.** The null transient again, also with a pump at rest; a pump at rest started; runs without a plant bit-identical.
+**Acceptance.** The null transient again, also with a pump at rest; a pump at rest started; runs without a plant bit-identical. **Met 2026-12-30.** The thread check became some 40 % shorter, not most of its 19 minutes as estimated: the threaded tests are the long ones.
 
 ### 4.5 Vessel mixing and metal
 
@@ -556,3 +556,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.4 done; gate in `CURRENT_PROJECT_STATE.md` §3. The work stops here for her decision on 4.5. |
 | 2026-12-30 | The Captain decides after 4.4: pumps hold their speed without a schedule, the input can start with pumps at rest, the thread sanitizer runs only tests with several threads (§3 4.4-x1, done first); 4.5 with sectors that follow the loop flows (B), after a review of other codes and of the ROCOM tests. |
 | 2026-12-30 | 4.5: contract frozen (§3 4.5) with the theory manual's §17.1, §17.2 and §17.2a, after a trial on the ROCOM maps. Proposal 4 changed from quarters to sectors. |
+| 2026-12-30 | 4.4-x1 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
