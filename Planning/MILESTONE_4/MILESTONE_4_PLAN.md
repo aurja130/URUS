@@ -426,7 +426,7 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 
 ### 4.8 Scenarios and milestone gate
 
-**Builds.** The scenarios of §5.1 on BEAVRS with the Zion loops, and each knob on the second core with its own loops; run times; the gate.
+**Builds.** The scenarios of §5.1 on BEAVRS with the Zion loops, and each knob on the second core with its own loops; run times; the gate. Added by the Captain, 2026-12-30: from hot zero power to full power in one run, all knobs following schedules written beforehand, as the sixth scenario of §5.1; its estimates are written there before the first run. It is the part of project plan P15 that needs no new engine code.
 **Acceptance.** §5.1 and §6.
 
 ## 4. Contract freeze and status flips

@@ -25,11 +25,13 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 | Preset | Compiler | Build | OpenMP runtime | Floating-point traps | Sanitizers |
 |---|---|---|---|---|---|
-| `dev-gcc` | GCC | Debug | libgomp | on | none |
-| `dev-clang` | Clang | Debug | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
+| `dev-gcc` | GCC | Debug, `-Og` | libgomp | on | none |
+| `dev-clang` | Clang | Debug, `-Og -ffp-exception-behavior=maytrap` | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
 | `asan-ubsan-clang` | Clang | Debug | libomp, tests with `KMP_AFFINITY=disabled` (libomp's affinity detection leaves a 176-byte allocation the leak checker reports) | on | address and undefined behaviour, no recovery |
 | `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1`; its tests are the code tests that use several threads, CTest label `threads` (the Captain's decision, 2026-12-30) |
 | `release-gcc` | GCC | Release (`-O3`) | libgomp | off | none; invariant checks stay on |
+
+The two development builds are lightly optimized since 2026-12-30 (the Captain's decision): the same checks and traps, tests several times as fast. Clang needs the second flag because its optimizer otherwise computes branches it then discards, which can set off a floating-point trap; GCC allows for traps by default. To step through code line by line, configure one with `-DCMAKE_CXX_FLAGS_DEBUG=-g` in a folder of its own.
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
 tests in parallel, as many jobs at once as the machine has hardware threads (at least 2);

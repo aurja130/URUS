@@ -13,6 +13,7 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g -Og",
                 "CMAKE_CXX_COMPILER": "g++",
                 "NTS_SANITIZERS": ""
             }
@@ -22,6 +23,7 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g -Og -ffp-exception-behavior=maytrap",
                 "CMAKE_CXX_COMPILER": "clang++",
                 "NTS_SANITIZERS": ""
             }

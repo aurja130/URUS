@@ -5,7 +5,7 @@ Code links to [CONCEPTS](CONCEPTS.md), [DEFINITIONS](DEFINITIONS.md), [TESTS](TE
 
 | Node | Code | Notes |
 | --- | --- | --- |
-| `BuildPresets` | `CMakePresets.json` | The five presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang`, `release-gcc`, each with configure, build and test parts; `asan-ubsan-clang` tests with libomp's affinity detection off (`KMP_AFFINITY=disabled`), and `tsan-clang` runs with Archer. |
+| `BuildPresets` | `CMakePresets.json` | The five presets `dev-gcc`, `dev-clang`, `asan-ubsan-clang`, `tsan-clang`, `release-gcc`, each with configure, build and test parts; the two development builds with light optimization (`-Og`, 2026-12-30); `asan-ubsan-clang` tests with libomp's affinity detection off (`KMP_AFFINITY=disabled`), and `tsan-clang` runs with Archer. |
 | `BuildPresets` | `CMakeLists.txt` `OpenMP` | OpenMP found for the engine library, with the compiler's own runtime. |
 | `BuildPresets` | `CMakeLists.txt` `nts_warnings` `NTS_SANITIZERS` `CMAKE_CXX_SCAN_FOR_MODULES` | C++23 without extensions, no module scanning; warnings as errors on our targets only; the sanitizer switch the presets set. |
 | `BuildPresets` | `src/CMakeLists.txt` `nts_common` `nts_th` `nts_plant` `nts_core` | The engine in four layered libraries: common parts, thermal hydraulics, plant, and the rest; each links the ones before it (added 2026-12-29; was `nts_core` alone). |

@@ -504,3 +504,4 @@ each one is due.
 | 2026-12-30 | The Captain asks for one document of what the plant model holds, `DBC/PLANT_MODEL.md`: the primary loop, and the secondary (P10) and tertiary loop (P14, new) as scope proposals. |
 | 2026-12-30 | The Captain's decision: the sanitizer presets run only in the full local CI at the close of a milestone, no longer at the close of a sub-milestone; they took about 55 of 85 minutes and our records show no engine fault they caught. |
 | 2026-12-30 | The Captain adds the way from cold shutdown to full power and back as a scope proposal (§6 P15), with its data holes H20 and H21 (DM1 plan §12) and the parts it needs (`DBC/PLANT_MODEL.md` §4). |
+| 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
