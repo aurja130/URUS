@@ -4,15 +4,30 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-| Priority | Paper | What it must settle | Where |
-|---|---|---|---|
-| 2 | A paper on cross sections of an unrodded assembly beside rodded ones in a nodal code | Whether our neighbour correction lacks a term with several banks in; only if the Monte Carlo slices point there | no title yet; first read `jne-06-00014.pdf` in `Resources/` |
-| 2 | Measurements of how the coolant loops mix in a Westinghouse reactor vessel, with all pumps running and with one stopped | The mixing fractions of the milestone 4 plan (Proposal 4), now taken from tests at a Babcock & Wilcox plant | no title yet |
+Nothing at present.
+
+## Open questions, no paper known
+
+Nothing to fetch; a paper that answers one is welcome.
+
+| Question | Why it matters |
+|---|---|
+| Do the cross sections of an unrodded assembly beside rodded ones need a term of their own in a nodal code? | Our neighbour correction may lack it with several banks in. To be asked only if the Monte Carlo slices point there; first read `jne-06-00014.pdf` in `Resources/` |
+| How do the coolant loops mix in a Westinghouse vessel, for instance measured by core outlet thermocouples while one loop is cooler or its pump stands? | The mixing widths of the milestone 4 plan (§3 4.5) come from a model of a German vessel (ROCOM) |
 
 ## Read
 
 | Paper | Read | What it settled |
 |---|---|---|
+| *W\* tube plugging criteria for series 51 steam generators* (NRC ML041970453, from the Captain) | 2026-12-30 | Not the thickness of the channel head: Fig. 4.3-1 is blanked out as proprietary |
+| *Beaver Valley 1 and 2, series 51 steam generator sleeving report* (NRC ML042920319, from the Captain) | 2026-12-30 | The same: Fig. 3-2 is blanked out |
+| *Diablo Canyon Unit 1, surveillance capsule B* (NRC ML26180A296, from the Captain), Figs. 6-3 and 6-4 | 2026-12-30 | Nozzles at 22° (outlet) and 67° (inlet) from an axis of the core |
+| *Westinghouse Technology Systems Manual*, §3.1, §3.2, §9.2 (NRC ML11223A212, ML11223A213, ML11223A264, from the Captain) | 2026-12-30, in part | Neither which loop feeds which side of the core map nor the weight of the pump casing |
+| WCAP-15363-NP Rev. 1, *Primary loop pump casings of H. B. Robinson 2* (NRC ML031320389, from the Captain), Fig. 2-1 | 2026-12-30 | Casing of a model 93 pump: inner radius 1.237 m, wall 7.5 in; bears out the casing of Doel 2 |
+| Rohde et al. 2005, Nuclear Engineering and Design 235, 421-443 (from the Captain) | 2026-12-30 | No map with three running loops: the run exists (Table 4, stat04), its map is not printed. The loop flows of the ROCOM runs in m³/h |
+| EPRI 1014982, *Divider plate cracking in steam generators*, Table 3-11 (free, fetched to `Resources/th/`) | 2026-12-30 | Tube sheet of the series 51: 21.03 in thick, 135.00 in across |
+| NUREG/IA-0008, Doel 2, Table 4.2 and the input deck (already in `Resources/th/`) | 2026-12-30 | Pump casing: 52 t, a sphere of 1.228 m inner radius, 0.282 m thick |
+| NUREG-1922, *CFD analysis of steam generator inlet plenum mixing* (free, fetched to `Resources/th/`) | 2026-12-30 | Inlet plenum radius of a model 51 steam generator: 1.5954 m |
 | Ryu et al. 2015, nTRACER on BEAVRS (from the Captain) | 2026-12-29 | Table 4: banks B, A, SE at 1230, 535, 455 pcm; the measurement stands, urus is low in A and SE. It lists SE measured as 471, the specification 461 |
 | Kastin et al. 2019, "Nonlinear stability and limit cycles in xenon-induced reactor oscillations" (from the Captain) | 2026-12-29 | With the power free the fastest growing mode is the uniform one, the total power; the power feedback coefficient decides |
 | Obaidurrahman and Doshi 2011, "Spatial instability analysis in pressurized water reactors" (from the Captain) | 2026-12-29, in part | Spatial modes; without feedback unstable beyond a size of 50 migration lengths |

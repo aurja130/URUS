@@ -21,6 +21,9 @@ type Point = tuple[float, float]  # argument, value
 DATASET: Final = "dataset"
 UNITS: Final = "units"  # None for an integer
 
+WALLS: Final = "walls"  # dataset names of the two groups
+SECTORS: Final = "sectors"
+
 
 def _stored(dataset: str, units: str | None) -> dict[str, str | None]:
     return {DATASET: dataset, UNITS: units}
@@ -37,6 +40,28 @@ class HomologousCurve:
 
 
 @dataclass(frozen=True)
+class Wall:
+    """A slab of metal touched by water on one side, insulated on the other (TM 17.2)."""
+
+    area_m2: float = field(metadata=_stored("area", "m^2"))  # of one component of `count`
+    thickness_m: float = field(metadata=_stored("thickness", "m"))
+    material: str = field(metadata=_stored("material", None))  # "stainless_steel" | "inconel"
+    layers: int = field(metadata=_stored("layers", None))
+    heat_transfer_coefficient_w_m2_k: float = field(
+        metadata=_stored("heat_transfer_coefficient", "W m^-2 K^-1")
+    )
+
+
+@dataclass(frozen=True)
+class Sectors:
+    """The loops' own parts of a plenum beside the core (TM 17.2a)."""
+
+    component: tuple[str, ...] = field(metadata=_stored("component", None))
+    direction_degree: tuple[float, ...] = field(metadata=_stored("direction", "degree"))
+    mixing_width: float = field(metadata=_stored("mixing_width", "1"))  # over the core radius
+
+
+@dataclass(frozen=True)
 class Pipe:
     KIND: ClassVar[str] = "pipe"
     length_m: float = field(metadata=_stored("length", "m"))
@@ -47,6 +72,9 @@ class Pipe:
     cells: int = field(metadata=_stored("cells", None))
     side_position: float | None = field(default=None, metadata=_stored("side_position", "1"))
     count: int = field(default=1, metadata=_stored("count", None))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
 
 
 @dataclass(frozen=True)
@@ -56,6 +84,10 @@ class Plenum:
     bottom_elevation_m: float = field(metadata=_stored("bottom_elevation", "m"))
     top_elevation_m: float = field(metadata=_stored("top_elevation", "m"))
     count: int = field(default=1, metadata=_stored("count", None))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
+    sectors: Sectors | None = field(default=None, metadata=_stored(SECTORS, None))
 
 
 @dataclass(frozen=True)
@@ -73,6 +105,9 @@ class SteamGenerator:
     tube_sheet_elevation_m: float = field(metadata=_stored("tube_sheet_elevation", "m"))
     tube_top_elevation_m: float = field(metadata=_stored("tube_top_elevation", "m"))
     count: int = field(default=1, metadata=_stored("count", None))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
 
 
 @dataclass(frozen=True)
@@ -89,13 +124,25 @@ class Pump:
     head_curve: HomologousCurve = field(metadata=_stored("head_curve", "1"))
     torque_curve: HomologousCurve = field(metadata=_stored("torque_curve", "1"))
     count: int = field(default=1, metadata=_stored("count", None))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
 
 
 @dataclass(frozen=True)
 class Core:
-    """The core of the reactor document; it has no data of its own here."""
+    """The core of the reactor document. Its inlet loss and flow area come from the plant."""
 
     KIND: ClassVar[str] = "core"
+    inlet_loss_coefficient: float | None = field(
+        default=None, metadata=_stored("inlet_loss_coefficient", "1")
+    )
+    inlet_flow_area_m2: float | None = field(
+        default=None, metadata=_stored("inlet_flow_area", "m^2")
+    )
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "nts/th/closures.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -83,6 +84,10 @@ struct ChannelDescription {
 struct ChannelHeat {
     std::vector<double> wall_heat_w;
     std::vector<double> direct_heat_w;
+    // Per cell, the metal that touches its water (TM §17.2), over a time step only: its heat
+    // follows the cell's temperature at the end of the step and goes to the coolant directly.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<WallExchange> metal = {};
 };
 
 struct ChannelBoundary {

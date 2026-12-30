@@ -173,6 +173,15 @@ std::string_view case_options(std::string_view name) {
     if (name == "verification_core one pump at rest") {
         return "--plant --pump-at-rest pump_a";
     }
+    if (name == "verification_core sectors and metal") {
+        return "--plant --plant-sectors --plant-metal";
+    }
+    if (name == "verification_core sectors and a pump at rest") {
+        return "--plant --plant-sectors --plant-metal --pump-at-rest pump_a";
+    }
+    if (name == "second_core_verification sectors and metal") {
+        return "--bank-position AIC=100 --plant --plant-sectors --plant-metal";
+    }
     if (name == "second_core_verification plant") {
         return "--bank-position AIC=100 --plant";
     }
@@ -226,7 +235,7 @@ public:
         }
         std::optional<plant::SteadyLoop> loop;
         if (problem.input.loop_network) {
-            auto solved = couple::initialize_loop(problem, steady->thermal_hydraulics);
+            auto solved = couple::initialize_loop(problem, layout, steady->thermal_hydraulics);
             if (!solved) {
                 fail(solved.error().message);
             }
@@ -569,6 +578,18 @@ TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysSecondCore) {
     expect_null(case_of("second_core_verification plant"));
 }
 
+TEST_F(CoupledTransient, WithSectorsAndMetalTheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core sectors and metal"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification sectors and metal"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndAPumpAtRestTheSteadyStateStays) {
+    expect_null(case_of("verification_core sectors and a pump at rest"));
+}
+
 TEST_F(CoupledTransient, WithAPumpAtRestTheSteadyStateStays) {
     const Case& from = case_of("verification_core one pump at rest");
     expect_null(from);
@@ -629,6 +650,14 @@ TEST_F(CoupledTransient, WithAPlantEveryStepBalancesSecondCore) {
     expect_plant_balances("second_core_verification plant");
 }
 
+TEST_F(CoupledTransient, WithSectorsAndMetalEveryStepBalancesVerificationCore) {
+    expect_plant_balances("verification_core sectors and metal");
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalEveryStepBalancesSecondCore) {
+    expect_plant_balances("second_core_verification sectors and metal");
+}
+
 TEST_F(CoupledTransient, WithAPlantTheStepIsOfFirstOrderOnTheSecondCore) {
     const Case& from = case_of("second_core_verification plant");
     expect_first_order(refined_powers(from, 0.05, [&](Problem& problem) {
@@ -645,14 +674,6 @@ TEST_F(CoupledTransient, WithAPlantTheThreadCountDoesNotChangeTheResult) {
         SCOPED_TRACE(threads);
         expect_same(one, run(problem, from, threads));
     }
-}
-
-TEST_F(CoupledTransient, WithAPlantARejectedStepLeavesNoTrace) {
-    const Case& from = case_of("verification_core plant");
-    Problem problem = load_drop(from, 0.5, 1.0);
-    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
-    options_of(problem).step_power_change_limit = 0.03;
-    expect_no_trace_of_rejected_steps(problem, from);
 }
 
 // One pump of two trips and the core shuts down: its rotor runs down, the other pump takes over,
@@ -673,8 +694,34 @@ Problem one_pump_trips(const Case& from, double end_s, double step_s) {
     return problem;
 }
 
-TEST_F(CoupledTransient, WithAPlantTheLoopOfATrippedPumpTurnsRound) {
+TEST_F(CoupledTransient, WithSectorsAndMetalTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core sectors and metal");
+    const Problem problem = one_pump_trips(from, 2.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core sectors and metal");
+    Problem problem = one_pump_trips(from, 3.0, 0.5);
+    options_of(problem).step_power_change_limit = 0.3;
+    options_of(problem).nodal_update_threshold = 0.0;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+TEST_F(CoupledTransient, WithAPlantARejectedStepLeavesNoTrace) {
     const Case& from = case_of("verification_core plant");
+    Problem problem = load_drop(from, 0.5, 1.0);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// Of a plant whose pump tripped: the balances of every step, and the water that turns round.
+void expect_loop_turns_round(const Case& from) {
     Problem problem = one_pump_trips(from, 121.0, 1.0);
     options_of(problem).coupled_tolerance = 1.0e-6;
     problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
@@ -700,6 +747,15 @@ TEST_F(CoupledTransient, WithAPlantTheLoopOfATrippedPumpTurnsRound) {
               << end.relative_pump_speed.at(0) / start.relative_pump_speed.at(0) << "\n";
     EXPECT_LT(end.pump_flow_kg_per_s.at(0), 0.0);
     EXPECT_GT(end.pump_flow_kg_per_s.at(1), start.pump_flow_kg_per_s.at(1));
+    EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+}
+
+TEST_F(CoupledTransient, WithAPlantTheLoopOfATrippedPumpTurnsRound) {
+    expect_loop_turns_round(case_of("verification_core plant"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheLoopOfATrippedPumpTurnsRound) {
+    expect_loop_turns_round(case_of("verification_core sectors and metal"));
 }
 
 TEST_F(CoupledTransient, WithAPlantATrippedPumpIsTheSameOnEveryThreadCountAndAfterARejectedStep) {

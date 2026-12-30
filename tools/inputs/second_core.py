@@ -713,12 +713,15 @@ def write_case(
     transient: TransientCase | None = None,
     *,
     plant: bool = False,
+    plant_sectors: bool = False,
+    plant_metal: bool = False,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`, of which `pumps_at_rest` stand still at the start.
+    `second_plant`, with sectors and walls on request, of which `pumps_at_rest` stand still at the
+    start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -746,7 +749,14 @@ def write_case(
         settings=documents.settings,
         control_signals=documents.control_signals,
         plant=(
-            pi.PlantDocument(second_plant.plant(pi.heated_length_m(documents.reactor)))
+            pi.PlantDocument(
+                second_plant.plant(
+                    pi.heated_length_m(documents.reactor),
+                    sectors=plant_sectors,
+                    metal=plant_metal,
+                    core_metal=plant_metal and not options.no_bypass,
+                )
+            )
             if plant
             else None
         ),
@@ -904,6 +914,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--plant", action="store_true", help="the made-up plant of two loops around the core"
     )
+    parser.add_argument(
+        "--plant-sectors",
+        action="store_true",
+        help="with --plant: the loops share the assemblies in sectors",
+    )
+    parser.add_argument(
+        "--plant-metal", action="store_true", help="with --plant: walls of metal store heat"
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -965,6 +983,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 options,
                 transient,
                 plant=args.plant,
+                plant_sectors=args.plant_sectors,
+                plant_metal=args.plant_metal,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )
         )

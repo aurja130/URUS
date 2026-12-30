@@ -122,3 +122,49 @@ def test_a_pump_at_rest_lets_its_loop_run_backwards() -> None:
     of = dict(zip((source for source, _ in case.plant.connections), flows, strict=True))
     assert of["pump_d.outlet"] < -0.05 * case.core.flow_kg_s
     assert of["pump.outlet"] > case.core.flow_kg_s
+
+
+def test_a_mixing_plane_keeps_the_enthalpy_of_a_lone_stream() -> None:
+    stream = reference.Stream(10.0, 1.2e6, (1.0, 0.0))
+    leaving = [reference.Stream(4.0, 0.0, (0.0, 1.0)), reference.Stream(6.0, 0.0, (1.0, 0.0))]
+    assert reference.mixed([stream], leaving, 0.2) == pytest.approx([1.2e6, 1.2e6])
+
+
+def test_a_mixing_plane_conserves_the_energy_of_its_streams() -> None:
+    entering = [
+        reference.Stream(5.0, 1.0e6, (1.0, 0.0)),
+        reference.Stream(3.0, 1.3e6, (0.0, 1.0)),
+        reference.Stream(2.0, 1.1e6, (-1.0, 0.0)),
+    ]
+    leaving = [
+        reference.Stream(4.0, 0.0, (1.0, 0.0)),
+        reference.Stream(3.0, 0.0, (0.0, 1.0)),
+        reference.Stream(3.0, 0.0, (-0.6, 0.8)),
+    ]
+    out = reference.mixed(entering, leaving, 0.2)
+    heat_in = sum(s.flow * s.enthalpy for s in entering)
+    heat_out = sum(s.flow * h for s, h in zip(leaving, out, strict=True))
+    assert heat_out == pytest.approx(heat_in, rel=1e-12)
+
+
+def _case_solution(name: str) -> reference.Solution:
+    value = {
+        (row["object"], row["member"], int(row["index"])): row["value"]
+        for row in _file_rows()
+        if row["case"] == name
+    }
+    return _solution_in(value, reference.cases()[name])
+
+
+def test_a_sector_loop_with_a_stronger_generator_returns_colder_water() -> None:
+    solution = _case_solution("sectors_cold_loop")
+    cold = {n: solution.enthalpy[f"downcomer_{n}"][-1] for n in range(1, 5)}
+    assert all(cold[1] < cold[n] for n in (2, 3, 4))
+
+
+def test_a_sector_loop_with_its_pump_at_rest_runs_backwards() -> None:
+    case = reference.cases()["sectors_pump_at_rest"]
+    solution = _case_solution("sectors_pump_at_rest")
+    of = dict(zip((source for source, _ in case.plant.connections), solution.flow, strict=True))
+    assert of["pump_1.outlet"] < 0.0
+    assert all(of[f"pump_{n}.outlet"] > 0.0 for n in (2, 3, 4))

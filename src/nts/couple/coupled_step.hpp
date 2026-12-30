@@ -69,11 +69,15 @@ private:
     advance(std::span<const double> power_w, double step_s, double theta, bool advance_coolant,
             double loop_tolerance, Decay& decay);
 
+    // The loop's level with the heat in the metal beside the bypass.
+    void set_loop_level(const LoopInTime& loop);
+
     const Problem* problem_;
     const CoreLayout* layout_;
     const Parallelism* parallelism_;
     CoreBoundary boundary_; // at the start of the step, with the boron of the steady state
     std::optional<LoopInTime> loop_;
+    double bypass_metal_j_ = 0.0;            // against the steady state
     std::span<const double> decay_constant_; // per group; empty with decay heat off
     std::vector<double> decay_fraction_;     // [node][group]
     // Committed: the start of the step.

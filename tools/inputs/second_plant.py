@@ -7,11 +7,13 @@ Every number is [OURS], chosen so that two pumps at about their rating carry the
 5000 kg/s at 565 K. It differs from Zion's plant where a program could have grown used to one
 arrangement: two loops, of unequal length, one downcomer that both share below a mixing annulus,
 suction legs without a low point, a pressure boundary on the second loop without a surge line, no
-upper head, coarse pump curves.
+upper head, coarse pump curves. On request the loops have sectors in the plena, and
+parts of the plant walls of metal.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Final
 
 from tools.inputs import plant as loop
@@ -20,6 +22,17 @@ LEG_ELEVATION_M: Final = 4.4
 NOZZLE_ELEVATION_M: Final = 4.9
 COLD_LEG_LENGTH_M: Final = {"a": 6.0, "b": 9.0}
 SATURATED_ENTHALPY_J_KG: Final = 1.63e6  # water at 15.5 MPa
+
+# [OURS] Made-up wall numbers of the second plant: the coefficient is one value for all walls.
+WALL_COEFFICIENT_W_M2_K: Final = 5000.0
+LAYER_M: Final = 0.005
+PIPE_WALL_M: Final = 0.05
+DOWNCOMER_WALL_M: Final = 0.2
+DOWNCOMER_WALL_AREA_M2: Final = 50.0
+MIXING_WIDTH: Final = 0.5  # two opposite loops mix more than four (milestone 4 plan §3 4.5)
+BOILER_TUBE_WALL_M: Final = 0.002
+STAINLESS: Final = "stainless_steel"
+INCONEL: Final = "inconel"
 
 HEAD_CURVE: Final = loop.HomologousCurve(
     by_speed=((-1.0, 3.2), (0.0, 1.6), (0.5, 1.35), (1.0, 1.0)),
@@ -33,7 +46,35 @@ TORQUE_CURVE: Final = loop.HomologousCurve(
 )
 
 
-def _loop(name: str) -> dict[str, loop.Component]:
+def _wall(metal_m3: float, area_m2: float, material: str) -> loop.Wall:
+    """A wall of `metal_m3` wetted over `area_m2`; its thickness is the metal over the area."""
+    thickness = metal_m3 / area_m2
+    return loop.Wall(
+        area_m2=area_m2,
+        thickness_m=thickness,
+        material=material,
+        layers=max(1, math.ceil(thickness / LAYER_M)),
+        heat_transfer_coefficient_w_m2_k=WALL_COEFFICIENT_W_M2_K,
+    )
+
+
+def _pipe_wall(flow_area_m2: float, wall_m: float, length_m: float) -> loop.Wall:
+    """A steel pipe's wall on the water inside, the pipe's diameter from its flow area."""
+    inner = 2.0 * math.sqrt(flow_area_m2 / math.pi)
+    outer = inner + 2.0 * wall_m
+    metal = 0.25 * math.pi * (outer**2 - inner**2) * length_m
+    return _wall(metal, math.pi * inner * length_m, STAINLESS)
+
+
+def _tube_wall() -> loop.Wall:
+    """The boiler's tubes, 2600 of 0.018 m inside, wetted inside."""
+    tubes, inner, length = 2600, 0.018, 12.6
+    outer = inner + 2.0 * BOILER_TUBE_WALL_M
+    metal = tubes * 0.25 * math.pi * (outer**2 - inner**2) * length
+    return _wall(metal, tubes * math.pi * inner * length, INCONEL)
+
+
+def _loop(name: str, metal: bool) -> dict[str, loop.Component]:
     return {
         f"hot_{name}": loop.Pipe(
             length_m=5.0,
@@ -43,6 +84,7 @@ def _loop(name: str) -> dict[str, loop.Component]:
             outlet_elevation_m=NOZZLE_ELEVATION_M,
             cells=3,
             side_position=0.75 if name == "b" else None,
+            walls={"pipe": _pipe_wall(0.3, PIPE_WALL_M, 5.0)} if metal else {},
         ),
         f"boiler_{name}": loop.SteamGenerator(
             tube_count=2600,
@@ -56,6 +98,7 @@ def _loop(name: str) -> dict[str, loop.Component]:
             nozzle_elevation_m=NOZZLE_ELEVATION_M,
             tube_sheet_elevation_m=6.0,
             tube_top_elevation_m=12.0,
+            walls={"tubes": _tube_wall()} if metal else {},
         ),
         f"suction_{name}": loop.Pipe(
             length_m=9.0,
@@ -88,28 +131,74 @@ def _loop(name: str) -> dict[str, loop.Component]:
     }
 
 
-def plant(heated_length_m: float) -> loop.Plant:
-    """The two loops around a core of `heated_length_m`, at most 4.4 m."""
+def _downcomer(metal: bool, loops: int) -> loop.Pipe:
+    """The downcomer, or the part of one of `loops`."""
+    area = 2.5 / loops
+    wetted = DOWNCOMER_WALL_AREA_M2 / loops
+    walls = {"vessel": _wall(DOWNCOMER_WALL_M * wetted, wetted, STAINLESS)}
+    return loop.Pipe(
+        length_m=LEG_ELEVATION_M,
+        flow_area_m2=area,
+        loss_coefficient=15.0,
+        inlet_elevation_m=LEG_ELEVATION_M,
+        outlet_elevation_m=0.0,
+        cells=5,
+        walls=walls if metal else {},
+    )
+
+
+def plant(
+    heated_length_m: float,
+    *,
+    sectors: bool = False,
+    metal: bool = False,
+    core_metal: bool = False,
+) -> loop.Plant:
+    """The two loops around a core of `heated_length_m`, at most 4.4 m. With `sectors` each loop has
+    its own half of the downcomer and its own part of the plena, opposite to the other's; `metal`
+    gives the hot legs, tubes and downcomer walls, `core_metal` the core's bypass, which it must
+    have."""
+
+    def shares(part: str) -> loop.Sectors | None:
+        if not sectors:
+            return None
+        return loop.Sectors(
+            component=(f"{part}_a", f"{part}_b"),
+            direction_degree=(0.0, 180.0),
+            mixing_width=MIXING_WIDTH,
+        )
+
+    core_walls = {"barrel": _wall(0.8, 30.0, STAINLESS)} if core_metal else {}
     components: dict[str, loop.Component] = {
-        "bottom": loop.Plenum(volume_m3=9.0, bottom_elevation_m=-1.5, top_elevation_m=0.0),
-        "core": loop.Core(),
-        "top": loop.Plenum(volume_m3=8.0, bottom_elevation_m=heated_length_m, top_elevation_m=5.0),
-        "annulus": loop.Plenum(volume_m3=1.5, bottom_elevation_m=4.0, top_elevation_m=4.8),
-        "downcomer": loop.Pipe(
-            length_m=LEG_ELEVATION_M,
-            flow_area_m2=2.5,
-            loss_coefficient=15.0,
-            inlet_elevation_m=LEG_ELEVATION_M,
-            outlet_elevation_m=0.0,
-            cells=5,
+        "bottom": loop.Plenum(
+            volume_m3=9.0,
+            bottom_elevation_m=-1.5,
+            top_elevation_m=0.0,
+            sectors=shares("downcomer"),
+        ),
+        "core": loop.Core(walls=core_walls),
+        "top": loop.Plenum(
+            volume_m3=8.0,
+            bottom_elevation_m=heated_length_m,
+            top_elevation_m=5.0,
+            sectors=shares("hot"),
         ),
         "pressure": loop.PressureBoundary(SATURATED_ENTHALPY_J_KG),
     }
-    connections = loop.chain("=annulus", "downcomer", "=bottom")
-    connections += loop.chain("=bottom", "core", "=top")
+    connections = loop.chain("=bottom", "core", "=top")
+    if not sectors:
+        components["annulus"] = loop.Plenum(
+            volume_m3=1.5, bottom_elevation_m=4.0, top_elevation_m=4.8
+        )
+        components["downcomer"] = _downcomer(metal, 1)
+        connections = loop.chain("=annulus", "downcomer", "=bottom") + connections
     for name in COLD_LEG_LENGTH_M:
-        components |= _loop(name)
-        legs = (f"{part}_{name}" for part in ("hot", "boiler", "suction", "pump", "cold"))
-        connections += loop.chain("=top", *legs, "=annulus")
+        components |= _loop(name, metal)
+        legs = [f"{part}_{name}" for part in ("hot", "boiler", "suction", "pump", "cold")]
+        if sectors:
+            components[f"downcomer_{name}"] = _downcomer(metal, len(COLD_LEG_LENGTH_M))
+            connections += loop.chain("=top", *legs, f"downcomer_{name}", "=bottom")
+        else:
+            connections += loop.chain("=top", *legs, "=annulus")
     connections.append(("hot_b.side", "pressure"))
     return loop.Plant(components=components, connections=tuple(connections))

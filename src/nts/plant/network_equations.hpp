@@ -9,6 +9,8 @@
 
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <Eigen/SparseCore>
 
@@ -18,6 +20,7 @@
 #include <expected>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,18 +46,35 @@ struct LoopUnknowns {
     std::vector<double> flow_kg_per_s;
     std::vector<double> relative_speed; // per pump of the mesh
     double secondary_temperature_k = 0.0;
+    // With a mixing plane: what entered each stream of the core in its last solve. No unknown; the
+    // shares below the core are those of these flows.
+    std::vector<double> core_stream_flow_kg_per_s;
 };
 
-// What the core answers to the flow and the enthalpy that enter it (TM (17.11)).
+// What enters the core. Its streams are the channels, then the bypass if there is one.
+struct CoreInlet {
+    double flow_kg_per_s = 0.0;
+    double enthalpy_j_per_kg = 0.0;                   // the mean
+    std::span<const double> stream_enthalpy_j_per_kg; // empty when all are alike
+};
+
+// What the core answers to it (TM (17.11)).
 struct CoreAnswer {
     double outlet_flow_kg_per_s = 0.0;
-    double outlet_enthalpy_j_per_kg = 0.0;
-    double pressure_drop_pa = 0.0; // from the lower to the upper plenum, weight included
+    double outlet_enthalpy_j_per_kg = 0.0; // the mean
+    double pressure_drop_pa = 0.0;         // from the lower to the upper plenum, weight included
+    // Per stream; needed with a mixing plane.
+    struct Streams {
+        std::vector<double> inlet_flow_kg_per_s;
+        std::vector<double> outlet_flow_kg_per_s;
+        std::vector<double> outlet_enthalpy_j_per_kg;
+    };
+    Streams streams = {};
 };
-using CoreFunction = std::function<std::expected<CoreAnswer, std::string>(
-    double inlet_flow_kg_per_s, double inlet_enthalpy_j_per_kg)>;
+using CoreFunction = std::function<std::expected<CoreAnswer, std::string>(const CoreInlet& inlet)>;
 
-// The derivatives of the core's answers by the flow and the enthalpy that enter it.
+// The derivatives of the core's answers by the flow and by the enthalpy that enter it, the latter
+// changed alike in all streams. Of the streams only the outlet enthalpies are set.
 struct CoreDerivatives {
     CoreAnswer by_flow;
     CoreAnswer by_enthalpy;
@@ -92,6 +112,8 @@ struct LoopConditions {
     double insurge_enthalpy_j_per_kg = 0.0;    // time step: of water that comes in
     std::optional<LoopStepStart> start;        // set over a time step
     double heat_scale_w = 0.0;                 // what residuals of energy are measured by
+    std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
+    std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
 };
 
 struct LoopResiduals {
@@ -121,6 +143,28 @@ struct LoopIterate {
     LoopResiduals largest;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
+    double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean over what the core took in
+    std::vector<double> core_stream_inlet_j_per_kg; // with sectors below the core
+    // Per stream of the core and loop of the sectors below and above it: the part of the stream
+    // that comes from the loop, or goes to it.
+    std::vector<double> lower_share;
+    std::vector<double> upper_share;
+};
+
+// The enthalpy of water that leaves a mixing plane, and its derivatives by the unknowns.
+struct MixedWater {
+    double enthalpy_j_per_kg = 0.0;
+    std::vector<std::pair<std::size_t, double>> by; // column, derivative
+};
+
+// What passes the mixing planes at one state (TM §17.2a).
+struct PlaneWater {
+    MixedWater into_core;                          // the mean
+    std::vector<std::optional<MixedWater>> leaves; // per junction, where a plane is the donor
+    // Below the core: the enthalpies that enter the plane, by their columns, and the part of each
+    // stream of the core that comes from them.
+    std::vector<std::size_t> entering;
+    std::vector<double> part;
 };
 
 class NetworkEquations {
@@ -199,7 +243,18 @@ private:
     [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const;
     [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
-    [[nodiscard]] std::expected<CoreAnswer, std::string> answer(double flow, double enthalpy) const;
+    [[nodiscard]] std::expected<CoreAnswer, std::string> answer(const CoreInlet& inlet) const;
+    // The flow of a stream into the plane.
+    [[nodiscard]] double inflow(const MixingPlane& plane, const MixingPlane::Stream& stream,
+                                const LoopUnknowns& x) const;
+    // What enters the core's streams from the plane below, and the loops that run backwards.
+    [[nodiscard]] std::expected<void, std::string> mix_below(LoopIterate& at,
+                                                             PlaneWater& water) const;
+    // What leaves the plane above, with the core's answers in `at`.
+    [[nodiscard]] std::expected<void, std::string>
+    mix_above(LoopIterate& at, const CoreDerivatives& derivatives, PlaneWater& water) const;
+    // By how much the energy that leaves the planes misses what enters, W.
+    [[nodiscard]] double plane_energy_miss_w(const LoopIterate& at, const PlaneWater& water) const;
 
     const LoopNetwork* network_;
     const LoopMesh* mesh_;

@@ -7,15 +7,16 @@
 #include "nts/common/parallel.hpp"
 #include "nts/th/coolant_channel.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <vector>
 
 // Division of the core flow among parallel channels (TM §15.8; milestone 2 plan §3 2.2): every
-// channel shares the inlet enthalpy and the upper plenum pressure; with the equal-pressure-drop
-// split the flows satisfy Δp_i(W_i) = Δp_c and Σ W_i = (1 − f_b) W_core (TM Eq. (15.15)).
-// Units: Pa, J kg⁻¹, kg s⁻¹.
+// channel shares the upper plenum pressure and, unless given its own, the inlet enthalpy; with the
+// equal-pressure-drop split the flows satisfy Δp_i(W_i) = Δp_c and Σ W_i = (1 − f_b) W_core (TM Eq.
+// (15.15)). Units: Pa, J kg⁻¹, kg s⁻¹.
 
 namespace nts::th {
 
@@ -34,7 +35,18 @@ struct CoreChannels {
     double bypass_fraction = 0.0; // in [0, 1); > 0 needs a bypass channel
     double core_mass_flow_kg_per_s = 0.0;
     double inlet_enthalpy_j_per_kg = 0.0;
+    // Of every channel, then of the bypass if there is one; empty when all get the one above.
+    std::vector<double> stream_inlet_enthalpy_j_per_kg;
     double outlet_pressure_pa = 0.0;
+
+    [[nodiscard]] double channel_inlet_j_per_kg(std::size_t channel) const {
+        return stream_inlet_enthalpy_j_per_kg.empty() ? inlet_enthalpy_j_per_kg
+                                                      : stream_inlet_enthalpy_j_per_kg[channel];
+    }
+    [[nodiscard]] double bypass_inlet_j_per_kg() const {
+        return stream_inlet_enthalpy_j_per_kg.empty() ? inlet_enthalpy_j_per_kg
+                                                      : stream_inlet_enthalpy_j_per_kg.back();
+    }
 };
 
 struct FlowDistributionOptions {

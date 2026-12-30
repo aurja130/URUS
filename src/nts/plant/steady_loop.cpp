@@ -49,6 +49,7 @@ std::expected<LoopUnknowns, std::string> steady_start(const LoopNetwork& network
     x.enthalpy_j_per_kg[mesh.core] = outlet;
     x.pressure_pa.assign(mesh.cells.size(), core.system_pressure_pa);
     x.flow_kg_per_s.assign(mesh.junctions.size(), core.flow_kg_per_s);
+    x.core_stream_flow_kg_per_s = core.streams.flow_kg_per_s;
     const std::expected<LoopWater, std::string> inlet =
         loop_water(core.system_pressure_pa, core.inlet_enthalpy_j_per_kg);
     const std::expected<LoopWater, std::string> hot = loop_water(core.system_pressure_pa, outlet);
@@ -92,6 +93,12 @@ std::expected<LoopUnknowns, std::string> steady_start(const LoopNetwork& network
 
 SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& last,
                      const LoopConditions& conditions, std::size_t iterations) {
+    // Every wall has the temperature of its water.
+    std::vector<double> walls;
+    walls.reserve(mesh.wall_layers);
+    for (const CellWall& wall : mesh.walls) {
+        walls.insert(walls.end(), wall.wall.layers, last.water[wall.cell].temperature_k);
+    }
     SteadyLoop loop{.cells = cell_states(network, mesh, last),
                     .connection_flow_kg_per_s = last.x.flow_kg_per_s,
                     .relative_speed = last.x.relative_speed.empty()
@@ -104,7 +111,10 @@ SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const Loo
                     .mass_residual = last.largest.mass,
                     .energy_residual = last.largest.energy,
                     .momentum_residual = last.largest.momentum,
-                    .state = loop_time_state(last, conditions)};
+                    .core_stream_inlet_j_per_kg = last.core_stream_inlet_j_per_kg,
+                    .lower_share = last.lower_share,
+                    .upper_share = last.upper_share,
+                    .state = loop_time_state(last, conditions, std::move(walls))};
     loop.connection_flow_kg_per_s.resize(network.connections.size()); // the connections come first
     return loop;
 }
@@ -115,7 +125,7 @@ std::vector<std::vector<LoopCellState>> cell_states(const LoopNetwork& network,
                                                     const LoopMesh& mesh, const LoopIterate& at) {
     std::vector<std::vector<LoopCellState>> cells(network.components.size());
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-        if (cell != mesh.boundary) {
+        if (cell != mesh.boundary && !mesh.cells[cell].mixing_plane) {
             cells[mesh.cells[cell].component].push_back(
                 LoopCellState{.enthalpy_j_per_kg = at.x.enthalpy_j_per_kg[cell],
                               .temperature_k = at.water[cell].temperature_k,
@@ -126,9 +136,11 @@ std::vector<std::vector<LoopCellState>> cell_states(const LoopNetwork& network,
     return cells;
 }
 
-LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions) {
+LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
+                              std::vector<double> wall_temperature_k) {
     LoopTimeState state{.x = at.x,
                         .density_kg_per_m3 = {},
+                        .wall_temperature_k = std::move(wall_temperature_k),
                         .system_pressure_pa = conditions.system_pressure_pa,
                         .heat_scale_w = conditions.heat_scale_w};
     state.density_kg_per_m3.reserve(at.water.size());
@@ -193,18 +205,35 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
                                     .heat_load_w = 0.0,
                                     .insurge_enthalpy_j_per_kg = 0.0,
                                     .start = std::nullopt,
-                                    .heat_scale_w = core.heat_w + rated_pump_power_w(network)};
-    // The inlet being imposed, the core's outlet is known.
+                                    .heat_scale_w = core.heat_w + rated_pump_power_w(network),
+                                    .core_streams = core.streams.place,
+                                    .metal = {}};
+    NTS_ASSERT(!mesh->has_planes() ||
+                   (!core.streams.place.empty() &&
+                    core.streams.flow_kg_per_s.size() == core.streams.place.size() &&
+                    core.streams.gain_j_per_kg.size() == core.streams.place.size()),
+               "sectors need the streams of the core");
+    // The mean at the inlet being imposed, that at the core's outlet is known.
     const CoreFunction imposed =
-        [&core](double inlet_flow,
-                double /*inlet_enthalpy*/) -> std::expected<CoreAnswer, std::string> {
-        return CoreAnswer{.outlet_flow_kg_per_s = inlet_flow,
+        [&core](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+        const std::vector<double>& gain = core.streams.gain_j_per_kg;
+        std::vector<double> outlet(gain.size());
+        for (std::size_t c = 0; c < gain.size(); ++c) {
+            outlet[c] = gain[c] + (inlet.stream_enthalpy_j_per_kg.empty()
+                                       ? inlet.enthalpy_j_per_kg
+                                       : inlet.stream_enthalpy_j_per_kg[c]);
+        }
+        return CoreAnswer{.outlet_flow_kg_per_s = inlet.flow_kg_per_s,
                           .outlet_enthalpy_j_per_kg =
                               core.inlet_enthalpy_j_per_kg + (core.heat_w / core.flow_kg_per_s),
-                          .pressure_drop_pa = core.pressure_drop_pa};
+                          .pressure_drop_pa = core.pressure_drop_pa,
+                          .streams = {.inlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_enthalpy_j_per_kg = std::move(outlet)}};
     };
     CoreDerivatives derivatives;
     derivatives.by_flow.outlet_flow_kg_per_s = 1.0;
+    derivatives.by_enthalpy.streams.outlet_enthalpy_j_per_kg.assign(core.streams.place.size(), 1.0);
 
     const NetworkEquations equations(network, *mesh, conditions, circulates ? answers : imposed);
     std::expected<LoopUnknowns, std::string> start =

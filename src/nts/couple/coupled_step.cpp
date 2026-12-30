@@ -46,6 +46,7 @@ const TransientOptions& options_of(const Problem& problem) {
 CoreBoundary steady_boundary(const Problem& problem, const ThermalHydraulicState& steady) {
     CoreBoundary boundary = imposed_core_boundary(problem);
     boundary.inlet_boron_ppm = steady.node_states.front().boron_ppm;
+    boundary.stream_inlet_enthalpy_j_per_kg = steady.stream_inlet_enthalpy_j_per_kg;
     return boundary;
 }
 
@@ -103,9 +104,17 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
     set_largest_temperatures(steady, level_);
     if (loop != nullptr) {
         NTS_ASSERT(problem.input.loop_network.has_value(), "a loop has a network");
-        loop_.emplace(*problem.input.loop_network, *loop, boundary_);
-        level_.loop = loop_->level();
+        set_loop_level(loop_.emplace(*problem.input.loop_network, *loop, boundary_, layout.streams,
+                                     layout.channels.size()));
     }
+}
+
+void ThermalFeedback::set_loop_level(const LoopInTime& loop) {
+    kinetics::LoopLevel level = loop.level();
+    if (!layout_->bypass_walls.empty()) {
+        level.metal_energy_j = level.metal_energy_j.value_or(0.0) + bypass_metal_j_;
+    }
+    level_.loop = std::move(level);
 }
 
 void ThermalFeedback::start_step(const kinetics::PlantKnobs& knobs) {
@@ -127,7 +136,7 @@ std::optional<kinetics::PlantHeatBalance> ThermalFeedback::plant_heat_balance(do
     const double share = (at_start_w - without_w) / sum_of(power_w_);
     return kinetics::PlantHeatBalance{.end_power_w = (loop_->heat_wanted_w() - without_w) / share,
                                       .heating_k_per_w =
-                                          share * step_s / loop_->heat_capacity_j_per_k()};
+                                          share * step_s / loop_->heat_capacity_j_per_k(step_s)};
 }
 
 std::vector<double> ThermalFeedback::mean_powers(std::span<const double> power_w, double step_s,
@@ -203,15 +212,16 @@ std::expected<void, std::string> ThermalFeedback::finish(std::span<const double>
     double compression_j = 0.0; // V dp of the coolant
     if (loop_) {
         loop_->commit();
-        level_.loop = loop_->level();
+        bypass_metal_j_ += step->metal_energy_change_j;
         compression_j = coolant_volume_m3(*layout_) *
                         (loop_->boundary().system_pressure_pa - boundary_.system_pressure_pa);
         boundary_ = loop_->boundary();
+        set_loop_level(*loop_);
     }
-    level_.energy_defect =
-        (decay.fission_j + compression_j - (step->outflow_w * step_s) - step->fuel_energy_change_j -
-         (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
-        (steady_power_w_ * step_s);
+    level_.energy_defect = (decay.fission_j + compression_j - (step->outflow_w * step_s) -
+                            step->fuel_energy_change_j - step->metal_energy_change_j -
+                            (level_.coolant_energy_j - coolant_before_j) - decay.change_j) /
+                           (steady_power_w_ * step_s);
     level_.thermal_power_w = 0.0;
     const std::size_t groups = decay_constant_.size();
     for (std::size_t node = 0; node < power_w.size(); ++node) {

@@ -41,6 +41,7 @@ add_executable(nts_unit_tests
     plant/homologous_curve_test.cpp
     plant/loop_network_test.cpp
     plant/loop_step_test.cpp
+    plant/mixing_plane_test.cpp
     plant/small_plant.cpp
     plant/steady_loop_test.cpp
     solve/adjoint_test.cpp
@@ -58,6 +59,7 @@ add_executable(nts_unit_tests
     th/fuel_rod_test.cpp
     th/iapws_transport_test.cpp
     th/if97_test.cpp
+    th/metal_wall_test.cpp
     th/water_properties_test.cpp
     xs/control_rods_test.cpp
     xs/cross_section_model_test.cpp

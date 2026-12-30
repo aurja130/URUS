@@ -25,6 +25,7 @@ add_library(nts_th STATIC
     nts/th/fuel_rod.cpp
     nts/th/iapws_transport.cpp
     nts/th/if97.cpp
+    nts/th/metal_wall.cpp
     nts/th/water_properties.cpp
 )
 target_link_libraries(nts_th PUBLIC nts_common PRIVATE nts_warnings)
@@ -34,6 +35,7 @@ add_library(nts_plant STATIC
     nts/plant/loop_mesh.cpp
     nts/plant/loop_network.cpp
     nts/plant/loop_step.cpp
+    nts/plant/mixing_plane.cpp
     nts/plant/network_equations.cpp
     nts/plant/steady_loop.cpp
 )

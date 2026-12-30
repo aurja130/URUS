@@ -8,6 +8,7 @@
 
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 
 #include <cstddef>
@@ -25,6 +26,14 @@ struct SteadyCore {
     double flow_kg_per_s = 0.0;    // channels and bypass, > 0
     double heat_w = 0.0;           // to the coolant, >= 0
     double pressure_drop_pa = 0.0; // from the lower to the upper plenum, weight included
+    // Per channel, then of the bypass if there is one; needed with sectors. The enthalpy each gains
+    // does not depend on what enters it.
+    struct Streams {
+        std::vector<PlaneVector> place;
+        std::vector<double> flow_kg_per_s;
+        std::vector<double> gain_j_per_kg;
+    };
+    Streams streams = {};
 };
 
 struct LoopCellState {
@@ -37,14 +46,16 @@ struct LoopCellState {
 // The loop at one time: what a time step starts from.
 struct LoopTimeState {
     LoopUnknowns x;
-    std::vector<double> density_kg_per_m3; // per cell, at the system pressure
+    std::vector<double> density_kg_per_m3;  // per cell, at the system pressure
+    std::vector<double> wall_temperature_k; // of all layers, by CellWall::first_layer
     double system_pressure_pa = 0.0;
     double heat_scale_w = 0.0; // what residuals of energy are measured by, that of the steady state
 };
 
 struct SteadyLoop {
     // Per component of the network its cells in flow order; that of the core holds the state at its
-    // outlet and the pressure at its inlet; none for the pressure boundary.
+    // outlet and the pressure at its inlet; none for the pressure boundary; those of a plenum with
+    // sectors are the parts of its loops.
     std::vector<std::vector<LoopCellState>> cells;
     std::vector<double> connection_flow_kg_per_s; // of all parallel ones together
     double relative_speed = 0.0;                  // of every running pump, over its rated speed
@@ -58,6 +69,10 @@ struct SteadyLoop {
     double mass_residual = 0.0;
     double energy_residual = 0.0;
     double momentum_residual = 0.0;
+    // As in LoopIterate; empty without sectors.
+    std::vector<double> core_stream_inlet_j_per_kg;
+    std::vector<double> lower_share;
+    std::vector<double> upper_share;
     LoopTimeState state;
 };
 
@@ -87,7 +102,8 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
 // The cells of `at` by component, as SteadyLoop::cells, and the state a time step starts from.
 [[nodiscard]] std::vector<std::vector<LoopCellState>>
 cell_states(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& at);
-[[nodiscard]] LoopTimeState loop_time_state(const LoopIterate& at,
-                                            const LoopConditions& conditions);
+// `wall_temperature_k` at that time.
+[[nodiscard]] LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
+                                            std::vector<double> wall_temperature_k);
 
 } // namespace nts::plant

@@ -11,6 +11,7 @@
 #include "nts/plant/loop_step.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <gtest/gtest.h>
 
@@ -35,8 +36,9 @@ using nts::test::small_network;
 constexpr double tolerance = 1.0e-12;
 
 CoreFunction core_of(const SteadyCore& steady, double heat_w) {
-    return [steady, heat_w](double flow,
-                            double enthalpy) -> std::expected<CoreAnswer, std::string> {
+    return [steady, heat_w](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+        const double flow = inlet.flow_kg_per_s;
+        const double enthalpy = inlet.enthalpy_j_per_kg;
         const double ratio = flow / steady.flow_kg_per_s;
         return CoreAnswer{.outlet_flow_kg_per_s = flow,
                           .outlet_enthalpy_j_per_kg = enthalpy + (heat_w / flow),
@@ -48,7 +50,8 @@ CoreFunction core_of(const SteadyCore& steady, double heat_w) {
 class PlantRun {
 public:
     explicit PlantRun(LoopNetwork network, SteadyCore core = small_core())
-        : network_(std::move(network)), core_(core), mesh_(make_loop_mesh(network_).value()),
+        : network_(std::move(network)), core_(std::move(core)),
+          mesh_(make_loop_mesh(network_).value()),
           steady_(solve_steady_loop(network_, core_, tolerance).value()), state_(steady_.state),
           knobs_{.system_pressure_pa = core_.system_pressure_pa,
                  .heat_load_w = steady_.heat_load_w,
@@ -142,6 +145,57 @@ TEST(LoopStep, EnergyAndMassBalanceInEveryStep) {
     EXPECT_NEAR(loop_energy_j(run.mesh(), run.state()) - energy, energy_in + compression,
                 1e-9 * load * time);
     EXPECT_NE(mass_in, 0.0);
+}
+
+LoopNetwork with_walls() {
+    LoopNetwork network = small_network();
+    const auto put = [&network](const char* name, double thickness_m, std::size_t layers) {
+        network.components[index_of(network, name)].walls.push_back(
+            {.area_m2 = 40.0,
+             .thickness_m = thickness_m,
+             .material = nts::th::WallMaterial::stainless_steel,
+             .layers = layers,
+             .heat_transfer_coefficient_w_per_m2_k = 1.0e4});
+    };
+    put("hot", 0.06, 12);
+    put("boiler", 0.002, 1);
+    put("bottom", 0.2, 20);
+    put("bottom", 0.03, 3); // two walls at one water
+    put("surge", 0.03, 3);
+    return network;
+}
+
+// Walls at the temperature of their water change nothing. When the heat load falls they take up
+// heat: the water warms more slowly than without them, and every step balances with them.
+TEST(LoopStep, TheMetalStoresHeatAndTheStepBalances) {
+    PlantRun still(with_walls());
+    for (int n = 0; n < 200; ++n) {
+        EXPECT_NEAR(still.advance(0.5).metal_energy_change_j, 0.0, 1.0);
+    }
+    PlantRun run(with_walls());
+    PlantRun bare(small_network());
+    const double load = run.knobs().heat_load_w;
+    const double energy = loop_energy_j(run.mesh(), run.state());
+    double stored = 0.0;
+    double energy_in = 0.0;
+    for (const double step : {0.5, 0.5, 2.0, 5.0, 10.0, 30.0}) {
+        run.knobs().heat_load_w = 0.99 * load;
+        bare.knobs().heat_load_w = 0.99 * load;
+        const LoopStep taken = run.advance(step);
+        bare.advance(step);
+        stored += taken.metal_energy_change_j;
+        energy_in += (small_core().heat_w + taken.pump_power_w - taken.heat_load_w -
+                      taken.surge_enthalpy_w) *
+                     step;
+    }
+    EXPECT_LE(run.energy_defect(), 1e-9);
+    EXPECT_GT(stored, 0.05 * energy_in);
+    EXPECT_NEAR(loop_energy_j(run.mesh(), run.state()) - energy + stored, energy_in,
+                1e-9 * load * 48.0);
+    EXPECT_LT(run.state().x.enthalpy_j_per_kg[run.mesh().core],
+              bare.state().x.enthalpy_j_per_kg[bare.mesh().core] - 100.0);
+    EXPECT_GT(loop_heat_capacity_j_per_k(run.mesh(), run.state(), 1000.0),
+              1.05 * loop_heat_capacity_j_per_k(bare.mesh(), bare.state(), 1000.0));
 }
 
 // A cold leg of `cells` cells. The lower plenum is so large that what leaves the leg does not come
@@ -269,7 +323,9 @@ TEST(LoopStep, TheFlowRunsDownAgainstTheLosses) {
         // The core's drop: its loss alone, the weight of its water taken with it.
         const double weight = density * loop_gravity_m_per_s2 * 3.0;
         const CoreFunction answers =
-            [&](double flow, double enthalpy) -> std::expected<CoreAnswer, std::string> {
+            [&](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+            const double flow = inlet.flow_kg_per_s;
+            const double enthalpy = inlet.enthalpy_j_per_kg;
             const double ratio = flow / core.flow_kg_per_s;
             return CoreAnswer{.outlet_flow_kg_per_s = flow,
                               .outlet_enthalpy_j_per_kg = enthalpy,
@@ -419,7 +475,7 @@ TEST(LoopStep, TheCoresFailureIsPassedOn) {
     LoopStepMemory memory;
     const auto step = advance_loop(
         run.network(), run.mesh(), run.state(), run.knobs(), 1.0,
-        [](double, double) -> std::expected<CoreAnswer, std::string> {
+        [](const CoreInlet&) -> std::expected<CoreAnswer, std::string> {
             return std::unexpected(std::string("channel 7 boils"));
         },
         memory, tolerance);

@@ -8,6 +8,8 @@
 // between them (docs/contracts/problem_input.md §9a), and the rules a network meets before it can
 // be solved. SI units. Elevations are measured upwards from the bottom of the core's heated length.
 
+#include "nts/th/metal_wall.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -35,11 +37,22 @@ struct Pipe {
     std::optional<double> side_position;
 };
 
-// A mixed volume. A connection may sit at any height between its bottom and its top.
+// The loops' own parts of a plenum beside the core, and how their water is shared among the
+// assemblies (TM §17.2a).
+struct Sectors {
+    std::vector<std::string> component; // names, one per loop, connected to the plenum
+    // Where each enters, seen from the core's centre, from rising i towards rising j.
+    std::vector<double> direction_degree;
+    double mixing_width = 0.0; // over the core radius
+};
+
+// A mixed volume, or one per loop. A connection may sit at any height between its bottom and its
+// top.
 struct Plenum {
     double volume_m3 = 0.0;
     double bottom_elevation_m = 0.0;
     double top_elevation_m = 0.0;
+    std::optional<Sectors> sectors = std::nullopt;
 };
 
 // The primary side: inlet plenum, U-tubes in cells, outlet plenum. The height is linear along the
@@ -87,6 +100,9 @@ struct Pump {
 struct Core {
     // The heated length; not set when the reactor's description is unusable.
     std::optional<double> outlet_elevation_m;
+    // Of the whole core flow at the inlet, on that area.
+    double inlet_loss_coefficient = 0.0;
+    double inlet_flow_area_m2 = 1.0;
 };
 
 // Where the system pressure is imposed and the water that no longer fits leaves the loop.
@@ -100,6 +116,10 @@ struct Component {
     std::string name;
     std::size_t count = 1; // identical ones in parallel; the data are those of one
     ComponentData data;
+    // Metal that touches the water of one component: of a steam generator that in the tubes, of the
+    // core that of the bypass.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<th::MetalWall> walls = {};
 };
 
 // Where a connection takes hold of a component. Pipe: inlet, outlet, side; steam generator, pump

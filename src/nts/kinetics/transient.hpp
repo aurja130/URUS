@@ -61,6 +61,11 @@ struct LoopLevel {
     double residual = 0.0;                   // the largest of the last solve of the step
     std::int64_t iterations = 0;             // Newton steps, of all solves of the step
     std::int64_t core_solves = 0;            // of the core's channels, the same
+    // Of the channels, with sectors below the core.
+    std::optional<double> lowest_inlet_enthalpy_j_per_kg = std::nullopt;
+    std::optional<double> highest_inlet_enthalpy_j_per_kg = std::nullopt;
+    // Stored in all walls, those beside the bypass included, against the steady state.
+    std::optional<double> metal_energy_j = std::nullopt;
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

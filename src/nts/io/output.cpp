@@ -607,6 +607,10 @@ void write_thermal_hydraulics(const H5::H5File& file, const ReactorDescription& 
     write_double_array(group, "channel_outlet_enthalpy", outlet_enthalpy, channel_dims,
                        enthalpy_units);
     write_double_array(group, "channel_pressure_drop", pressure_drop, channel_dims, pressure_units);
+    if (const std::vector<double>& inlet = state.stream_inlet_enthalpy_j_per_kg; !inlet.empty()) {
+        write_double_array(group, "channel_inlet_enthalpy", std::span(inlet).first(channels),
+                           channel_dims, enthalpy_units);
+    }
     write_scalar_double(group, "core_pressure_drop", flow.core_pressure_drop_pa, pressure_units);
     write_scalar_double(group, "bypass_flow", flow.bypass_mass_flow_kg_per_s, mass_flow_units);
     write_scalar_double(group, "inlet_enthalpy", state.inlet_enthalpy_j_per_kg, enthalpy_units);
@@ -616,6 +620,35 @@ void write_thermal_hydraulics(const H5::H5File& file, const ReactorDescription& 
     write_scalar_double(balance, "relative_imbalance",
                         (state.coolant_heat_w - state.node_power_w) / state.node_power_w,
                         dimensionless_units);
+}
+
+// Output contract §5d, primary_loop/sectors/: the shares of the loops in every channel, for each
+// plenum with sectors.
+void write_sectors(const H5::Group& loop_group, const plant::LoopNetwork& network,
+                   const plant::SteadyLoop& loop, std::size_t channels) {
+    std::optional<H5::Group> group;
+    for (const plant::Connection& connection : network.connections) {
+        const plant::Component& from = network.components[connection.from.component];
+        const plant::Component& to = network.components[connection.to.component];
+        const bool below = std::holds_alternative<plant::Core>(to.data);
+        if (!below && !std::holds_alternative<plant::Core>(from.data)) {
+            continue;
+        }
+        const plant::Component& beside = below ? from : to;
+        const auto* plenum = std::get_if<plant::Plenum>(&beside.data);
+        if (plenum == nullptr || !plenum->sectors) {
+            continue;
+        }
+        const std::size_t loops = plenum->sectors->component.size();
+        const std::vector<double>& share = below ? loop.lower_share : loop.upper_share;
+        if (!group) {
+            group = loop_group.createGroup("sectors");
+        }
+        // The bypass, the last stream, is no channel.
+        write_double_array(
+            group->createGroup(beside.name), "share", std::span(share).first(channels * loops),
+            {static_cast<hsize_t>(channels), static_cast<hsize_t>(loops)}, dimensionless_units);
+    }
 }
 
 // Output contract §5d, primary_loop/: the cells of every component, the flows of the connections,
@@ -663,6 +696,8 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
                                 speed_units);
         }
     }
+
+    write_sectors(group, network, loop, output.channels);
 
     const H5::Group connections = group.createGroup("connections");
     std::vector<std::string> from;
@@ -940,6 +975,21 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     write("loop_energy_defect", &Level::energy_defect, dimensionless_units);
     write("loop_mass_defect", &Level::mass_defect, dimensionless_units);
     write("loop_residual", &Level::residual, dimensionless_units);
+    const auto write_optional = [&](const std::string& name, std::optional<double> Level::* member,
+                                    std::string_view units) {
+        std::vector<double> values;
+        for (const std::optional<double>& value : of_all(member)) {
+            if (!value) {
+                return; // the plant has none, at any level
+            }
+            values.push_back(*value);
+        }
+        write_double_array(group, name, values, dims, units);
+    };
+    write_optional("lowest_inlet_enthalpy", &Level::lowest_inlet_enthalpy_j_per_kg, enthalpy_units);
+    write_optional("highest_inlet_enthalpy", &Level::highest_inlet_enthalpy_j_per_kg,
+                   enthalpy_units);
+    write_optional("metal_energy", &Level::metal_energy_j, energy_units);
     const H5::Group pumps = group.createGroup("pumps");
     for (std::size_t pump = 0; pump < pump_names.size(); ++pump) {
         const H5::Group own = pumps.createGroup(pump_names[pump]);

@@ -591,11 +591,12 @@ LoopNetwork["Loop network"] -->|components and connections| LoopClosure["Loop cl
 LoopClosure -.->|flows, pressures, enthalpies| Plena
 Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
-Plena -->|water of each quarter| VesselMixing["Vessel mixing"]
+Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
 class LoopNetwork,Plena,LoopLegs,SteamGenerator,SystemPressure,LoopClosure implemented
 class Pump implemented
-class Pressurizer,VesselMixing,MetalHeat planned
+class VesselMixing,MetalHeat implemented
+class Pressurizer planned
 ```
 
 | Node | Meaning | Terms | Status |
@@ -608,8 +609,8 @@ class Pressurizer,VesselMixing,MetalHeat planned
 | `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." | loop closure, network solver, enthalpy | implemented |
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray and relief valves. Added 2026-12-29 on the Captain's decision. | pressurizer, surge flow | planned |
-| `VesselMixing` | How far the water of the loops mixes below and above the core: the vessel in quarters, one per loop, and a mixing fraction, so that each part of the core can get its own inlet temperature and boron. Added 2026-12-29. | vessel quarter, mixing fraction | planned |
-| `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal | planned |
+| `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
+| `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal, wall | implemented |
 
 ### L2 · Coupled solution (`Coupling`)
 ```mermaid

@@ -239,7 +239,7 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
     std::optional<nts::plant::SteadyLoop> loop;
     if (problem.input.loop_network && coupled->steady.convergence.converged) {
         std::expected<nts::plant::SteadyLoop, nts::couple::ThermalHydraulicFailure> solved =
-            nts::couple::initialize_loop(problem, coupled->thermal_hydraulics);
+            nts::couple::initialize_loop(problem, layout, coupled->thermal_hydraulics);
         if (!solved) {
             std::println(stderr, "urus: thermal-hydraulic failure: {}", solved.error().message);
             return std::unexpected(exit_thermal_hydraulic_failure);
@@ -423,7 +423,8 @@ int run_urus(int argc, char** argv) {
     if (forward->loop && problem.input.loop_network) {
         loop_output.emplace(nts::LoopOutput{.network = *problem.input.loop_network,
                                             .loop = *forward->loop,
-                                            .boron_ppm = node_states.front().boron_ppm});
+                                            .boron_ppm = node_states.front().boron_ppm,
+                                            .channels = forward->layout.channels.size()});
     }
     const std::expected<void, std::string> written = nts::write_output(
         output_file, problem.input.reactor, state, node_states, record, thermal_output, rods,

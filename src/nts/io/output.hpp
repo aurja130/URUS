@@ -143,6 +143,7 @@ struct LoopOutput {
     const plant::LoopNetwork& network;
     const plant::SteadyLoop& loop;
     double boron_ppm = 0.0;
+    std::size_t channels = 0; // of the core
 };
 
 // Output contract §5a: the cusping note of a run with partly rodded nodes; `urus` prints the same

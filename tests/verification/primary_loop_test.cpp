@@ -133,8 +133,10 @@ public:
         const SteadyCore given = core();
         const double height = number("core_state", "heated_length");
         const double loss = has("core_state", "loss") ? number("core_state", "loss") : 0.0;
-        return [given, height, loss](double flow,
-                                     double inlet) -> std::expected<CoreAnswer, std::string> {
+        return [given, height,
+                loss](const CoreInlet& enters) -> std::expected<CoreAnswer, std::string> {
+            const double flow = enters.flow_kg_per_s;
+            const double inlet = enters.enthalpy_j_per_kg;
             const double rise = given.heat_w / flow;
             const auto mean = loop_water(given.system_pressure_pa, inlet + (0.5 * rise));
             const auto cold = loop_water(given.system_pressure_pa, inlet);
@@ -150,14 +152,34 @@ public:
     }
 
     [[nodiscard]] SteadyCore core() const {
+        SteadyCore::Streams streams;
+        if (has("core_streams", "x")) {
+            const std::vector<double> x = numbers("core_streams", "x");
+            const std::vector<double> y = numbers("core_streams", "y");
+            const std::vector<double> heat = numbers("core_streams", "heat");
+            streams.flow_kg_per_s = numbers("core_streams", "flow");
+            for (std::size_t c = 0; c < x.size(); ++c) {
+                streams.place.push_back({.x = x[c], .y = y[c]});
+                streams.gain_j_per_kg.push_back(heat[c] / streams.flow_kg_per_s[c]);
+            }
+        }
         return SteadyCore{.system_pressure_pa = number("core_state", "system_pressure"),
                           .inlet_enthalpy_j_per_kg = number("core_state", "inlet_enthalpy"),
                           .flow_kg_per_s = number("core_state", "flow"),
                           .heat_w = number("core_state", "heat"),
-                          .pressure_drop_pa = number("core_state", "pressure_drop")};
+                          .pressure_drop_pa = number("core_state", "pressure_drop"),
+                          .streams = std::move(streams)};
     }
 
 private:
+    [[nodiscard]] std::optional<Sectors> sectors(const std::string& object) const {
+        if (!has(object, "mixing_width")) {
+            return std::nullopt;
+        }
+        return Sectors{.component = texts(object, "component"),
+                       .direction_degree = numbers(object, "direction"),
+                       .mixing_width = number(object, "mixing_width")};
+    }
     [[nodiscard]] std::vector<CurvePoint> branch(const std::string& object,
                                                  const std::string& member) const {
         const std::vector<double> flat = numbers(object, member);
@@ -189,7 +211,8 @@ private:
         if (kind == "plenum") {
             return Plenum{.volume_m3 = value("volume"),
                           .bottom_elevation_m = value("bottom_elevation"),
-                          .top_elevation_m = value("top_elevation")};
+                          .top_elevation_m = value("top_elevation"),
+                          .sectors = sectors(object)};
         }
         if (kind == "steam_generator") {
             return SteamGenerator{.tube_count = integer(object, "tube_count"),
@@ -217,7 +240,12 @@ private:
                         .torque = curve(object, "torque_curve")};
         }
         if (kind == "core") {
-            return Core{.outlet_elevation_m = number("core_state", "heated_length")};
+            Core core{.outlet_elevation_m = number("core_state", "heated_length")};
+            if (has(object, "inlet_loss_coefficient")) {
+                core.inlet_loss_coefficient = value("inlet_loss_coefficient");
+                core.inlet_flow_area_m2 = value("inlet_flow_area");
+            }
+            return core;
         }
         EXPECT_EQ(kind, "pressure_boundary");
         return PressureBoundary{.insurge_enthalpy_j_per_kg = value("insurge_enthalpy")};
@@ -280,6 +308,19 @@ TEST_P(PrimaryLoopReference, SteadyLoop) {
     }
     EXPECT_EQ(compared, 4 * (network.components.size() - 2)); // all but core and boundary
 
+    if (reference.has("result/core_streams", "inlet_enthalpy")) {
+        const std::vector<double> inlet =
+            reference.numbers("result/core_streams", "inlet_enthalpy");
+        ASSERT_EQ(loop.core_stream_inlet_j_per_kg.size(), inlet.size());
+        for (std::size_t c = 0; c < inlet.size(); ++c) {
+            expect_close(loop.core_stream_inlet_j_per_kg[c], inlet[c], inlet[c],
+                         std::format("inlet of stream {}", c));
+        }
+        EXPECT_GT(std::ranges::max(inlet) - std::ranges::min(inlet), 1.0e3);
+    } else {
+        EXPECT_TRUE(loop.core_stream_inlet_j_per_kg.empty());
+    }
+
     // A flow is compared on its own size, that of water at rest on the core's.
     const std::vector<double> flow = reference.numbers("result/connections", "flow");
     ASSERT_EQ(flow.size(), loop.connection_flow_kg_per_s.size());
@@ -293,7 +334,8 @@ TEST_P(PrimaryLoopReference, SteadyLoop) {
 
 INSTANTIATE_TEST_SUITE_P(Cases, PrimaryLoopReference,
                          testing::Values("zion_merged", "unequal_loops", "one_pump_at_rest",
-                                         "circulation_2", "circulation_3", "circulation_5"),
+                                         "circulation_2", "circulation_3", "circulation_5",
+                                         "sectors_cold_loop", "sectors_pump_at_rest"),
                          [](const auto& tested) { return std::string(tested.param); });
 
 // The network with every component that stands for n written n times; the surge line stays at the
@@ -387,7 +429,9 @@ LoopStep after_load_change(const LoopNetwork& network, const SteadyCore& core, b
     LoopStep last;
     double heat = core.heat_w;
     const CoreFunction answers =
-        [&core, &heat](double flow, double enthalpy) -> std::expected<CoreAnswer, std::string> {
+        [&core, &heat](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+        const double flow = inlet.flow_kg_per_s;
+        const double enthalpy = inlet.enthalpy_j_per_kg;
         const double ratio = flow / core.flow_kg_per_s;
         return CoreAnswer{.outlet_flow_kg_per_s = flow,
                           .outlet_enthalpy_j_per_kg = enthalpy + (heat / flow),
@@ -464,6 +508,44 @@ TEST(PrimaryLoop, NaturalCirculationGoesWithTheCubeRootOfThePower) {
               << flow_at("circulation_3") << ", " << flow_at("circulation_5") << " kg/s\n";
     EXPECT_NEAR(flow_at("circulation_3") / two, std::cbrt(3.0 / 2.0), 0.05 * std::cbrt(3.0 / 2.0));
     EXPECT_NEAR(flow_at("circulation_5") / two, std::cbrt(5.0 / 2.0), 0.05 * std::cbrt(5.0 / 2.0));
+}
+
+// Equal loops below a core that heats all water alike: every channel gets the same water, at any
+// width. The plenum above is mixed there, else the little water of the upper head, which has no
+// direction, would reach the hot legs unevenly. Without sectors below the core no channel has an
+// inlet of its own, whatever is above it.
+TEST(PrimaryLoop, EqualLoopsGiveEveryChannelTheSameWater) {
+    const ReferenceCase reference("sectors_cold_loop");
+    LoopNetwork network = reference.network();
+    const auto named = [&network](const std::string& name) -> Component& {
+        return *std::ranges::find(network.components, name, &Component::name);
+    };
+    named("steam_generator_1").data = named("steam_generator_2").data;
+    SteadyCore core = reference.core();
+    core.streams.gain_j_per_kg.assign(core.streams.gain_j_per_kg.size(),
+                                      core.heat_w / core.flow_kg_per_s);
+    std::optional<Sectors>& below = std::get<Plenum>(named("lower_plenum").data).sectors;
+    std::optional<Sectors>& above = std::get<Plenum>(named("upper_plenum").data).sectors;
+    const std::optional<Sectors> hot_legs = std::exchange(above, std::nullopt);
+    ASSERT_TRUE(below.has_value());
+    for (const double width : {0.05, 0.2, 5.0}) {
+        if (below) {
+            below->mixing_width = width;
+        }
+        const auto loop = solve_steady_loop(network, core, 1.0e-12);
+        ASSERT_TRUE(loop.has_value()) << loop.error();
+        ASSERT_EQ(loop->core_stream_inlet_j_per_kg.size(), 194U);
+        for (const double inlet : loop->core_stream_inlet_j_per_kg) {
+            EXPECT_NEAR(inlet, core.inlet_enthalpy_j_per_kg, 1.0e-12 * inlet) << width;
+        }
+    }
+    below.reset();
+    above = hot_legs;
+    const auto loop = solve_steady_loop(network, core, 1.0e-12);
+    ASSERT_TRUE(loop.has_value()) << loop.error();
+    EXPECT_TRUE(loop->core_stream_inlet_j_per_kg.empty());
+    EXPECT_TRUE(loop->lower_share.empty());
+    EXPECT_FALSE(loop->upper_share.empty());
 }
 
 // Zion's pump slowed down at its rated flow: the head goes without a jump to that of the locked

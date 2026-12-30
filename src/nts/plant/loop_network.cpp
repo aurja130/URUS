@@ -370,6 +370,65 @@ std::expected<ComponentEnd, std::string> find_end(std::span<const Component> com
                     holds<Pipe>(*found) ? "inlet, outlet and side" : "inlet and outlet"));
 }
 
+namespace {
+
+// What is wrong with the sectors of the plenum `c`: every loop is connected to it once.
+std::optional<std::string> sector_problem(const LoopNetwork& network, std::size_t c,
+                                          const Sectors& sectors) {
+    if (network.components[c].count != 1) {
+        return "a plenum with sectors stands for one";
+    }
+    bool beside_core = false;
+    std::vector<std::string_view> connected; // the names across each connection of the plenum
+    for (const Connection& connection : network.connections) {
+        for (const auto& [own, other] : {std::pair{connection.from, connection.to},
+                                         std::pair{connection.to, connection.from}}) {
+            if (own.component == c) {
+                connected.emplace_back(network.components[other.component].name);
+                beside_core = beside_core || holds<Core>(network.components[other.component]);
+            }
+        }
+    }
+    if (!beside_core) {
+        return "a plenum with sectors borders the core";
+    }
+    for (std::size_t n = 0; n < sectors.component.size(); ++n) {
+        const std::string& name = sectors.component[n];
+        const auto loop = std::ranges::find(network.components, name, &Component::name);
+        if (loop == network.components.end() || holds<Core>(*loop)) {
+            return std::format("sectors: '{}' is not a loop's component", name);
+        }
+        if (std::ranges::count(sectors.component, name) != 1) {
+            return std::format("sectors: {} is named more than once", name);
+        }
+        if (const auto times = std::ranges::count(connected, name); times != 1) {
+            return std::format("sectors: {} is connected {} times to the plenum instead of once",
+                               name, times);
+        }
+        if (loop->count != 1 && sectors.component.size() != 1) {
+            return std::format("sectors: {} stands for {} loops, which have no direction of their "
+                               "own beside others",
+                               name, loop->count);
+        }
+    }
+    return std::nullopt;
+}
+
+void check_sectors(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const Plenum* plenum = std::get_if<Plenum>(&network.components[c].data);
+        if (plenum == nullptr || !plenum->sectors) {
+            continue;
+        }
+        if (std::optional<std::string> problem = sector_problem(network, c, *plenum->sectors)) {
+            faults.push_back(NetworkFault{
+                .component = c, .connection = std::nullopt, .message = std::move(*problem)});
+        }
+    }
+}
+
+} // namespace
+
 std::vector<NetworkFault> check_network(const LoopNetwork& network) {
     std::vector<NetworkFault> faults;
     const std::vector<char> sound = check_components(network, faults);
@@ -380,6 +439,7 @@ std::vector<NetworkFault> check_network(const LoopNetwork& network) {
     if (faults.size() == before_ends && number_of<Core>(network) == 1) {
         check_paths(network, faults);
     }
+    check_sectors(network, faults);
     return faults;
 }
 
