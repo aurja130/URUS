@@ -720,7 +720,7 @@ std::optional<plant::Charging> read_charging(Reporter& reporter, const H5::Group
                              .flow_kg_per_s = read.number("flow", unit_kg_per_s, non_negative_rule),
                              .enthalpy_j_per_kg = enthalpy("temperature")};
     if (group->nameExists("seal_flow") != group->nameExists("seal_temperature")) {
-        reporter.add(path, "seal_flow and seal_temperature are given together");
+        reporter.add(path, "seal_flow and seal_temperature must be given together");
     } else if (group->nameExists("seal_flow")) {
         charging.seal_flow_kg_per_s = read.number("seal_flow", unit_kg_per_s, non_negative_rule);
         charging.seal_enthalpy_j_per_kg = enthalpy("seal_temperature");

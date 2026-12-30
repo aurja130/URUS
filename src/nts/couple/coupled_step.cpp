@@ -320,8 +320,9 @@ std::expected<void, std::string> ThermalFeedback::finish(std::span<const double>
             const double before_kg = boron_mass_kg_;
             const double received_kg = loop_->boron_received_kg(step_s);
             boron_mass_kg_ = boron_mass_kg(step->end.flow, *last_boron_, *loop_);
+            const double largest_kg = std::max(boron_mass_kg_, before_kg);
             boron_defect_ =
-                (boron_mass_kg_ - before_kg - received_kg) / std::max(boron_mass_kg_, before_kg);
+                largest_kg > 0.0 ? (boron_mass_kg_ - before_kg - received_kg) / largest_kg : 0.0;
         }
         loop_->commit();
         bypass_metal_j_ += step->metal_energy_change_j;

@@ -427,8 +427,16 @@ void LoopInTime::commit() {
 }
 
 double LoopInTime::heat_wanted_w() const {
-    return knobs_.heat_load_w - level_.pump_power_w +
-           (level_.charging ? level_.charging->heat_loss_w : 0.0);
+    double wanted_w = knobs_.heat_load_w - level_.pump_power_w;
+    const plant::ChargedWater water =
+        plant::charged_water(*network_, mesh_, knobs_.charging_kg_per_s);
+    for (const plant::ChargedWater::Entry& entry : water.enters) {
+        wanted_w -= entry.flow_kg_per_s * entry.enthalpy_j_per_kg;
+    }
+    if (mesh_.letdown) {
+        wanted_w += water.letdown_kg_per_s * committed_.x.enthalpy_j_per_kg[*mesh_.letdown];
+    }
+    return wanted_w;
 }
 
 double LoopInTime::heat_capacity_j_per_k(double step_s) const {

@@ -111,10 +111,12 @@ DATA: Final[Mapping[str, Printed]] = {
     "pump_volume": Printed(56.0, "ft^3", "UFSAR Table 5.4-1"),
     "motor_power": Printed(6000.0, "hp", "UFSAR Table 5.4-1"),
     # Charging, seal water and letdown (plan §3 4.7).
-    "charging_flow": Printed(55.0, "gal/min", "Westinghouse manual §4.1, into one cold leg"),
-    "charging_temperature": Printed(500.0, "degF", "Westinghouse manual §4.1"),
-    "seal_flow": Printed(5.0, "gal/min", "Westinghouse manual §4.1, into each pump"),
-    "seal_temperature": Printed(130.0, "degF", "Westinghouse manual §4.1"),
+    "charging_flow": Printed(
+        55.0, "gal/min", "Westinghouse manual (ML11223A214) §4.1, into one cold leg"
+    ),
+    "charging_temperature": Printed(500.0, "degF", "Westinghouse manual (ML11223A214) §4.1"),
+    "seal_flow": Printed(5.0, "gal/min", "Westinghouse manual (ML11223A214) §4.1, into each pump"),
+    "seal_temperature": Printed(130.0, "degF", "Westinghouse manual (ML11223A214) §4.1"),
     # Vessel.
     "vessel_diameter": Printed(173.0, "in", "UFSAR Table 5.3-1, ID at shell"),
     "lower_plenum_volume": Printed(1050.0, "ft^3", "UFSAR Table 5.3-1"),

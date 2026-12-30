@@ -880,7 +880,8 @@ TEST_F(PlantTest, ChargingIsRead) {
            "is not finite and non-negative");
     broken([](FixtureGroup& c) { c.datasets["temperature"] = float64_scalar(640.0, "K"); },
            "/temperature", "above saturation");
-    broken([](FixtureGroup& c) { c.datasets.erase("seal_temperature"); }, "", "are given together");
+    broken([](FixtureGroup& c) { c.datasets.erase("seal_temperature"); }, "",
+           "must be given together");
     broken([](FixtureGroup& c) { c.datasets["boron"] = float64_scalar(1.0, "ppm"); }, "/boron",
            "not a member");
 }

@@ -451,7 +451,7 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Loop without steam | 4.6-x1 | Every result of 4.6 | Bit-identical | Nothing may move where nothing boils |
 | Boron front | 4.7 | A step of boron through a pipe and a channel | As the transit row | TM §15.7 |
 | Boron mass | 4.7 | Injected less removed less the change of the content | 1e-10 relative | Linear sums |
-| Dilution | 4.7 | A well mixed loop without upper head: C₀ exp(−W_ch t/M) | 2 % after one tenth of M/W_ch (freeze) | The loop turns over some 370 times in that time |
+| Dilution | 4.7 | A well mixed loop without upper head: C₀ exp(−W t/M), W the letdown, all that comes in | 2 % after one tenth of M/W (freeze) | The loop turns over some 370 times in that time |
 
 ### 5.1 Scenarios and their hand estimates
 
