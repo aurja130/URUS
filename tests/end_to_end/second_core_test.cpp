@@ -25,6 +25,7 @@
 #include <iterator>
 #include <numeric>
 #include <print>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -802,6 +803,66 @@ TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
 }
 
+// The progress file (output contract §2a): one line per level with the values of the output, which
+// is the same with and without it.
+TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {
+    const std::string input = write_case(
+        "verification_core_rod_bank", "watched",
+        "--kernel finite_difference --plant --plant-pressurizer --plant-charging "
+        "--charged-boron-schedule 0:0 --transient-feedback --transient 3 0.5 --pump-trip pump_a=1");
+    const RunResult plain = run_urus(
+        std::format("{} -o plain.h5 --threads {}", shell_quote(input), NTS_TEST_THREADS), "plain");
+    ASSERT_EQ(plain.status, status_ok) << plain.err;
+    const RunResult watched =
+        run_urus(std::format("{} -o watched.h5 --progress watched.tsv --threads {}",
+                             shell_quote(input), NTS_TEST_THREADS),
+                 "watched");
+    ASSERT_EQ(watched.status, status_ok) << watched.err;
+    EXPECT_EQ(watched.out, plain.out);
+    const H5::H5File file((root_ / "watched.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File reference((root_ / "plain.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group history = file.openGroup("transient/history");
+    EXPECT_EQ(doubles(history, "power"),
+              doubles(reference.openGroup("transient/history"), "power"));
+
+    std::ifstream progress(root_ / "watched.tsv");
+    std::string line;
+    ASSERT_TRUE(std::getline(progress, line));
+    std::vector<std::string> names;
+    std::istringstream head(line);
+    for (std::string name; std::getline(head, name, '\t');) {
+        names.push_back(name);
+    }
+    std::vector<std::vector<double>> columns(names.size());
+    while (std::getline(progress, line)) {
+        std::istringstream row(line);
+        for (std::vector<double>& column : columns) {
+            double value = 0.0;
+            ASSERT_TRUE(row >> value) << line;
+            column.push_back(value);
+        }
+    }
+    for (const std::string name :
+         {"time", "power", "thermal_power", "heat_load", "core_flow", "core_inlet_enthalpy",
+          "system_pressure", "pressurizer/water_volume", "boron/core_inlet", "pumps/pump_a/flow",
+          "pumps/pump_b/flow"}) {
+        const auto found = std::ranges::find(names, name);
+        ASSERT_NE(found, names.end()) << name;
+        const std::vector<double>& column =
+            columns[static_cast<std::size_t>(std::distance(names.begin(), found))];
+        const std::vector<double> expected = doubles(history, name);
+        ASSERT_EQ(column.size(), expected.size()) << name;
+        for (std::size_t n = 0; n < column.size(); ++n) {
+            EXPECT_NEAR(column[n], expected[n], 1e-8 * std::abs(expected[n])) << name;
+        }
+    }
+    EXPECT_NE(std::ranges::find(names, "rod_bank_position/CTR"), names.end());
+
+    const RunResult nowhere =
+        run_urus(std::format("{} -o nowhere.h5 --progress none/p.tsv", shell_quote(input)), "no");
+    expect_no_output(nowhere, "nowhere.h5", "cannot write the progress file");
+}
+
 // Loops with sectors and walls of metal: what each channel gets, whose water it is, and the heat
 // in the metal, all in the output.
 TEST_F(SecondCoreEndToEnd, SectorsAndMetalAreInTheOutput) {
@@ -1241,6 +1302,14 @@ TEST_F(SecondCoreEndToEnd, PowerHeldByBoronFollowsItsSchedule) {
         record.openGroup("options").openGroup("transient").openDataSet("power_control");
     dataset.read(control, dataset.getStrType());
     EXPECT_EQ(control, "boron");
+
+    const RunResult watched =
+        run_urus(std::format("power_held/{} -o again.h5 --threads {} --progress held.tsv",
+                             problem_file, NTS_TEST_THREADS),
+                 "watched");
+    ASSERT_EQ(watched.status, status_ok) << watched.err;
+    std::ifstream progress(root_ / "held.tsv");
+    EXPECT_EQ(std::count(std::istreambuf_iterator<char>(progress), {}, '\n'), 12); // with the names
 }
 
 TEST_F(SecondCoreEndToEnd, TransientWithFiniteDifferencesMakesNoNodalUpdates) {

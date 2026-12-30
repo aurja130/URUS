@@ -213,7 +213,12 @@ def compare(engine: ps.Engine, library: Path) -> tuple[list[Listed], dict[str, p
         if test.run not in problems:
             resting = len(ps.PUMPS) - test.running
             start = _plant(library, ps.ZERO_POWER_W, flow[resting], resting)
-            problems[test.run] = engine.write(test.run, _trip(start, test.tripped, short))
+            marks = [
+                ps.Mark("core_flow", t.plant, [*enumerate(t.flow)], relative=True)
+                for t in COASTDOWNS
+                if t.run == test.run
+            ]
+            problems[test.run] = engine.write(test.run, _trip(start, test.tripped, short), marks)
     long = pi.TransientOptions(step_end_time_s=(60.0, 600.0, 7200.0), step_size_s=(0.5, 5.0, 30.0))
     pumps = ps.PUMP_HEAT_W - ps.CHARGING_LOSS_W
     circulation = {percent: f"circulation-{percent:g}" for percent in CIRCULATION_POWERS}

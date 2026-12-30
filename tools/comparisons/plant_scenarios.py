@@ -33,6 +33,7 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
+from tools.comparisons import live_view
 from tools.inputs import beavrs_core as core
 from tools.inputs import plant as loop
 from tools.inputs import problem_input as pi
@@ -439,6 +440,7 @@ SECOND_RUNS: Final[Mapping[str, Callable[[Path, Path], Path]]] = {
         )
     ),
 }
+SECOND_END_S: Final = 60.0
 SCENARIOS: Final = (*BEAVRS_RUNS, "rise", *SECOND_RUNS)
 
 
@@ -630,6 +632,16 @@ JUDGES: Final[Mapping[str, Callable[[str, History, Basis], Rows]]] = {
 
 
 @dataclass(frozen=True)
+class Mark:
+    """Points the live view draws with a column of the progress file."""
+
+    column: str
+    name: str
+    points: Sequence[tuple[float, float]]  # time in s, value
+    relative: bool = False  # values over the column's first
+
+
+@dataclass(frozen=True)
 class Engine:
     """`urus` with its threads, and the folder of the runs."""
 
@@ -644,9 +656,20 @@ class Engine:
     def solve(self, name: str, problem: Path) -> str:
         """Run `problem`; return an empty text, or why the run is not usable."""
         output = self.output(name)
+        progress = output.with_name(live_view.PROGRESS_FILE)
         output.unlink(missing_ok=True)
+        progress.unlink(missing_ok=True)
         result = subprocess.run(
-            [str(self.urus), str(problem), "-o", str(output), "--threads", str(self.threads)],
+            [
+                str(self.urus),
+                str(problem),
+                "-o",
+                str(output),
+                "--threads",
+                str(self.threads),
+                "--progress",
+                str(progress),
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -656,11 +679,20 @@ class Engine:
             return f"exit status {result.returncode}: {result.stderr.strip()[-300:]}"
         return ""
 
-    def write(self, name: str, problem: pi.ProblemInput) -> Path:
+    def write(self, name: str, problem: pi.ProblemInput, marks: Sequence[Mark] = ()) -> Path:
+        """Write `problem`, and beside it what the live view draws with it."""
         path = self.directory / name / "problem.h5"
         path.parent.mkdir(parents=True, exist_ok=True)
         pi.write_problem_input(problem, path)
+        if problem.settings is not None and problem.settings.transient is not None:
+            self.announce(name, problem.settings.transient.step_end_time_s[-1], marks)
         return path
+
+    def announce(self, name: str, end_s: float, marks: Sequence[Mark] = ()) -> None:
+        folder = self.directory / name
+        (folder / live_view.END_FILE).write_text(f"{end_s}\n", encoding="utf-8")
+        text = json.dumps([vars(mark) for mark in marks])
+        (folder / live_view.MARKS_FILE).write_text(text + "\n", encoding="utf-8")
 
     def solve_all(self, problems: Mapping[str, Path]) -> dict[str, str]:
         with ThreadPoolExecutor(self.jobs) as pool:
@@ -853,12 +885,15 @@ def run(
     if "rise" in names:
         _solved(engine, {"rise-start": rise_start(library)})
         heat_load = scalar(engine.output("rise-start"), "primary_loop/heat_load")
-        problems["rise"] = engine.write("rise", rise(library, basis, heat_load))
+        hours = [HOUR * h for h in basis.programme_h]
+        wanted = Mark("boron/core", "programme", list(zip(hours, basis.programme_ppm, strict=True)))
+        problems["rise"] = engine.write("rise", rise(library, basis, heat_load), [wanted])
     for name in names:
         if name in BEAVRS_RUNS:
             problems[name] = engine.write(name, BEAVRS_RUNS[name](library, basis))
         elif name in SECOND_RUNS:
             problems[name] = SECOND_RUNS[name](engine.directory / name, second_library)
+            engine.announce(name, SECOND_END_S)
     failures = engine.solve_all(problems)
     states = {name: read_state(failures[name], engine.output(name)) for name in names}
     rows: Rows = []

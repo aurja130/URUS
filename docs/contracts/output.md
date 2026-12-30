@@ -28,11 +28,11 @@ The engine writes it (`src/nts/io/output.hpp`); nothing in the engine reads it y
 ## 2. Command and exit status
 
 ```text
-urus <problem input> -o <output> [--threads <n>]
+urus <problem input> -o <output> [--threads <n>] [--progress <file>]
 ```
 
 The problem input and `-o <output>` are required, in this form; `--threads <n>` may follow
-them. `<n>` is the number of threads the solve uses, a decimal integer from 1 to 4096 written
+them, as may `--progress <file>` (§2a), in either order and each once. `<n>` is the number of threads the solve uses, a decimal integer from 1 to 4096 written
 with digits only; without the option the solve uses every hardware thread of the machine
 (`std::thread::hardware_concurrency()`, or 1 where it reports none). The results do not depend
 on the thread count: k_eff, the fields and the convergence state are bit-for-bit the same for
@@ -43,7 +43,7 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | Exit status | Meaning | Output written |
 |---|---|---|
 | 0 | Valid result: converged, no table clamp | yes |
-| 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
+| 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output or the progress file could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
@@ -53,6 +53,18 @@ When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The ou
 to a temporary file in the output's directory and renamed onto `<output>` when complete, so
 `<output>` is either the whole previous file, the whole new one, or absent. With status 1, 2
 or 5 an existing `<output>` is left untouched.
+
+## 2a. Progress file
+
+With `--progress <file>` a run with a transient also writes a text file while it runs, for plots in real time: one line per
+accepted time level, handed to the operating system as soon as the level is accepted, after a first line with the names of the columns.
+Columns are separated by tabs, numbers have nine significant digits. The first entry is the steady state, so the file starts when that has
+converged; a run without a transient, or whose steady state fails, leaves no lines. The names are paths below
+`/transient/history/` (§5c) with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
+`doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
+`system_pressure`, `secondary_temperature`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
+has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>` per rod bank. An existing file is replaced. It is a view, not a result: the
+output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
 ## 3. Root
 
@@ -509,3 +521,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `history/pressurizer/` (§5c) and the pressurizer's group in `primary_loop/components/` (§5d); `history/system_pressure` and `surge_flow` are then those of the pressurizer. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6-x1 (milestone 4 plan §3): `history/loop_steam_cells`, `loop_steam_quality`, `loop_steam_component` (§5c), `quality` of the loop's cells (§5d), `methods/loop_steam` (§6). |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `history/charging/`, `history/boron/` and `fields/boron` (§5c), `primary_loop/charging/` (§5d). |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |

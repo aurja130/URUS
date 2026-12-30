@@ -1094,10 +1094,10 @@ public:
     Run(const Problem& problem, const TransientOptions& options, const KnobSchedules& schedules,
         const SteadyState& steady, std::span<const NodeState> node_states,
         const std::optional<PoisonDensities>& poisons, const Parallelism& parallelism,
-        StepFeedback* feedback)
+        StepFeedback* feedback, const LevelObserver& observer)
         : problem_(&problem), schedules_(&schedules), options_(&options),
-          parallelism_(&parallelism), feedback_(feedback), inverse_k_(1.0 / steady.k_eff),
-          mesh_(problem.input.reactor),
+          parallelism_(&parallelism), feedback_(feedback), observer_(&observer),
+          inverse_k_(1.0 / steady.k_eff), mesh_(problem.input.reactor),
           core_(problem, mesh_, node_states, poisons, steady, parallelism) {
         const Knobs start = knobs_at(problem, schedules, 0.0);
         core_.set_knobs(start);
@@ -1531,6 +1531,9 @@ private:
             entry.edits = edits_->evaluate(core_, knobs, state_.flux, entry.nodal_updates > 0);
         }
         result_.history.push_back(std::move(entry));
+        if (*observer_) {
+            (*observer_)(result_.history.back());
+        }
         if (level.field < 0) {
             return;
         }
@@ -1556,7 +1559,8 @@ private:
     const TransientOptions* options_;
     const Parallelism* parallelism_;
     StepFeedback* feedback_;
-    double inverse_k_; // λ_0
+    const LevelObserver* observer_; // never null, may be empty
+    double inverse_k_;              // λ_0
     NodalMesh mesh_;
     CoreData core_;
     KineticState state_;
@@ -1632,7 +1636,8 @@ PoisonMeans poison_means(const ReactorDescription& reactor,
 Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           std::span<const NodeState> node_states,
                           const std::optional<PoisonDensities>& poisons,
-                          const Parallelism& parallelism, StepFeedback* feedback) {
+                          const Parallelism& parallelism, StepFeedback* feedback,
+                          const LevelObserver& observer) {
     NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
     NTS_ASSERT(problem.input.coupling_options.feedback == (feedback != nullptr),
                "the feedback comes with the setting");
@@ -1649,7 +1654,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
                "one delayed-fraction ratio per input composition is needed");
     const TransientOptions& options = *problem.input.transient;
     const TimeGrid grid = time_grid(options, problem.input.control_signals.schedules);
-    Run run(problem, options, grid.schedules, steady, node_states, poisons, parallelism, feedback);
+    Run run(problem, options, grid.schedules, steady, node_states, poisons, parallelism, feedback,
+            observer);
     StepCutting cutting(options);
     for (std::size_t n = 1; n < grid.levels.size(); ++n) {
         if (!run.advance(grid.levels[n - 1], grid.levels[n], cutting)) {

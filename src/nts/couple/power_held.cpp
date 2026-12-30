@@ -58,9 +58,9 @@ ThermalLevel thermal_level(const ThermalHydraulicState& state, double power_w) {
 class HeldRun {
 public:
     HeldRun(const Problem& problem, TransientOptions options, const HeldStart& start,
-            const Parallelism& parallelism)
+            const Parallelism& parallelism, const kinetics::LevelObserver& observer)
         : problem_(problem), options_(std::move(options)), parallelism_(&parallelism),
-          steady_power_w_(problem.input.operating_state.thermal_power_w),
+          observer_(&observer), steady_power_w_(problem.input.operating_state.thermal_power_w),
           start_boron_ppm_(start.node_states.front().boron_ppm), boron_ppm_(start_boron_ppm_) {
         grid_ = kinetics::time_grid(options_, problem_.input.control_signals.schedules);
         problem_.input.critical_boron.search = true;
@@ -245,6 +245,9 @@ private:
         }
         entry.poisons = kinetics::poison_means(reactor, last_.cross_sections.nodes, last_.poisons);
         result_.history.push_back(std::move(entry));
+        if (*observer_) {
+            (*observer_)(result_.history.back());
+        }
         if (level.field >= 0) {
             result_.fields.push_back(TransientFields{
                 .time_s = level.time_s,
@@ -258,6 +261,7 @@ private:
     Problem problem_; // at the power, the rods and the boron of the level
     TransientOptions options_;
     const Parallelism* parallelism_;
+    const kinetics::LevelObserver* observer_; // never null, may be empty
     double steady_power_w_;
     double start_boron_ppm_;
     double boron_ppm_;
@@ -272,13 +276,14 @@ private:
 } // namespace
 
 Transient solve_power_held(const Problem& problem, const HeldStart& start,
-                           const Parallelism& parallelism) {
+                           const Parallelism& parallelism,
+                           const kinetics::LevelObserver& observer) {
     NTS_ASSERT(problem.input.transient.has_value() && problem.input.transient->power_held,
                "the transient holds its power");
     NTS_ASSERT(start.steady != nullptr && start.poisons != nullptr && !start.node_states.empty(),
                "a transient with held power starts from a steady state with poisons");
     NTS_ASSERT(start.steady->convergence.converged, "a transient starts from a converged state");
-    return HeldRun(problem, *problem.input.transient, start, parallelism).run();
+    return HeldRun(problem, *problem.input.transient, start, parallelism, observer).run();
 }
 
 } // namespace nts::couple
