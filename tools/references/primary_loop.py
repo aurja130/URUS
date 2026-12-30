@@ -15,6 +15,10 @@ With pumps at rest the water has no march, since loops may run backwards: `one_p
 `circulation_2`, `_3` and `_5` are solved by Newton's method with a dense matrix of differences on
 `balances`, the check of the results, from a start that is no solution.
 
+With sectors (`sectors_cold_loop`, `sectors_pump_at_rest`) each plenum's loops meet the core
+through a mixing plane (TM 17.2a): a Sinkhorn split of the streams on the loops' directions and
+the channels' positions; a plenum with sectors has one pressure.
+
 Cases: `zion_merged`, the generic four-loop plant as one merged loop, whose upper head passes some
 water by the core; `unequal_loops`, the second plant with a tighter cold leg and a smaller steam
 generator in one of its two loops, so that they differ in flow and in temperature;
@@ -44,6 +48,7 @@ import numpy as np
 from tools.inputs import plant as loop
 from tools.inputs import second_plant, zion_plant
 from tools.references import coolant_channel as water
+from tools.references import rocom
 
 DESCRIPTION: Final = "Independent reference of the steady primary loop (milestone 4.2)."
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
@@ -51,6 +56,9 @@ REFERENCE_CSV: Final = REPO_ROOT / "tests" / "verification" / "primary_loop_refe
 CSV_COLUMNS: Final = ("case", "object", "member", "index", "value")
 GRAVITY_M_S2: Final = 9.80665
 RESIDUAL_LIMIT: Final = 1e-11
+BYPASS_SHARE: Final = 0.05  # of the core's flow, past its channels
+MAX_SINKHORN: Final = 200_000
+STRONGER: Final = 2.2  # of the cold loop's steam generator conductance
 
 type Row = tuple[str, str, str, int, str]
 
@@ -107,7 +115,7 @@ class Solution:
 
 def cases() -> dict[str, Case]:
     zion = Case(
-        plant=zion_plant.plant(3.6576, merged=True),
+        plant=zion_plant.plant(3.6576, merged=True, metal=False, sectors=False),
         core=CoreState(15.511e6, 549.93, 17010.0, 3250.0e6, 100.3e3, 3.6576),
         layout=Layout(
             loops=(
@@ -115,7 +123,7 @@ def cases() -> dict[str, Case]:
             ),
             meeting=(),
             downcomer="downcomer",
-            to_core=("lower_plenum", "core_inlet"),
+            to_core=("lower_plenum",),
             upper_plenum="upper_plenum",
             past_core=("head_inlet", "upper_head", "head_outlet"),
             surge=("surge_line",),
@@ -162,12 +170,38 @@ def cases() -> dict[str, Case]:
         for percent in (2, 3, 5)
     }
     resting = Case(plant=_one_loop_apart(zion.plant), core=full, layout=None, at_rest=("pump_d",))
+    # The four loops with sectors: one steam generator stronger, then one pump at rest.
+    sectors = _coarse(zion_plant.plant(3.6576, metal=False))
+    stronger = _stronger(sectors, "steam_generator_1", STRONGER)
     return {
         "zion_merged": zion,
         "unequal_loops": unequal,
         "one_pump_at_rest": resting,
         **circulating,
+        "sectors_cold_loop": Case(plant=stronger, core=full, layout=None),
+        "sectors_pump_at_rest": Case(plant=sectors, core=full, layout=None, at_rest=("pump_1",)),
     }
+
+
+def _coarse(plant: loop.Plant) -> loop.Plant:
+    """The plant with fewer cells per pipe and per tube: the same balances, a cheaper solve."""
+    components: dict[str, loop.Component] = {}
+    for name, part in plant.components.items():
+        if isinstance(part, loop.Pipe):
+            components[name] = replace(part, cells=min(part.cells, 2))
+        elif isinstance(part, loop.SteamGenerator):
+            components[name] = replace(part, tube_cells=4)
+        else:
+            components[name] = part
+    return replace(plant, components=components)
+
+
+def _stronger(plant: loop.Plant, name: str, factor: float) -> loop.Plant:
+    """The plant with one steam generator's conductance scaled."""
+    part = plant.components[name]
+    assert isinstance(part, loop.SteamGenerator)
+    scaled = replace(part, conductance_w_k=factor * part.conductance_w_k)
+    return replace(plant, components={**plant.components, name: scaled})
 
 
 def _without_head(plant: loop.Plant) -> loop.Plant:
@@ -309,7 +343,8 @@ def piece(part: loop.Component) -> Piece:
         )
     if isinstance(part, loop.Plenum):
         middle = 0.5 * (part.bottom_elevation_m + part.top_elevation_m)
-        return Piece((middle,), (math.nan, math.nan), (0.0, 0.0), (0.0, 0.0))
+        count = 1 if part.sectors is None else len(part.sectors.component)
+        return Piece((middle,) * count, (math.nan, math.nan), (0.0, 0.0), (0.0, 0.0))
     if isinstance(part, loop.Pump):
         height = part.elevation_m
         return Piece((height,), (height, height), (0.0, 0.0), (0.0, 0.0))
@@ -534,6 +569,7 @@ class March:
         own_piece = self.pieces[name]
         rho = density(self.pressure, self.inlet)
         pressure = result[name][-1] - core_flow**2 * own_piece.before[-1] / rho
+        pressure -= inlet_loss(self.parts["core"], core_flow, rho)
         pressure -= GRAVITY_M_S2 * rho * (0.0 - own_piece.middles[-1])
         result["core"] = [pressure]
         pressure -= self.core.pressure_drop_pa
@@ -679,6 +715,199 @@ class March:
         return Solution(speed, secondary, load, power, enthalpy, level, by_connection)
 
 
+@dataclass(frozen=True)
+class Stream:
+    """A stream at a mixing plane: its flow, its enthalpy, and the direction of its loop over the
+    core radius, (0, 0) for none."""
+
+    flow: float
+    enthalpy: float
+    direction: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Channel:
+    place: tuple[float, float]  # from the core's centre, over its radius
+    flow: float
+    heat: float
+
+
+def core_channels(core: CoreState) -> list[Channel]:
+    """The 193 channels of a four-loop core beside the bypass, with made-up flows and heats that
+    follow no symmetry."""
+    places = rocom.positions()
+    flows = [1.0 + 0.05 * math.sin(3.0 * n) for n in range(len(places))]
+    heats = [1.0 + 0.3 * x - 0.1 * y for x, y in places]
+    flow = (1.0 - BYPASS_SHARE) * core.flow_kg_s / math.fsum(flows)
+    heat = core.heat_w / math.fsum(heats)
+    return [
+        Channel(place, flow * w, heat * q) for place, w, q in zip(places, flows, heats, strict=True)
+    ]
+
+
+@dataclass
+class Mixing:
+    """The mixing planes of TM 17.2a; empty without sectors."""
+
+    mean: dict[str, float] = field(default_factory=dict[str, float])  # entering, per plane
+    rows: dict[str, float] = field(default_factory=dict[str, float])  # in less out, kg/s
+    cells: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
+    leaves: dict[tuple[str, int], float] = field(default_factory=dict[tuple[str, int], float])
+    core_in: list[float] = field(default_factory=list[float])  # the channels, then the bypass
+    core_out: list[float] = field(default_factory=list[float])
+    core_mean: float = 0.0
+
+
+def has_sectors(part: loop.Component) -> bool:
+    return isinstance(part, loop.Plenum) and part.sectors is not None
+
+
+def sectors_of(part: loop.Component) -> loop.Sectors:
+    assert isinstance(part, loop.Plenum)
+    assert part.sectors is not None
+    return part.sectors
+
+
+def sector_index(sectors: loop.Sectors, other: str) -> int | None:
+    """The sector that a loop's connection enters; None for a connection that is no loop's."""
+    return sectors.component.index(other) if other in sectors.component else None
+
+
+def inlet_loss(part: loop.Component, flow: float, rho: float) -> float:
+    """The core's inlet loss K W |W| / (2 rho A^2), on the density of the water that feeds it."""
+    assert isinstance(part, loop.Core)
+    if part.inlet_loss_coefficient is None:
+        return 0.0
+    assert part.inlet_flow_area_m2 is not None
+    coefficient = part.inlet_loss_coefficient / (2.0 * part.inlet_flow_area_m2**2)
+    return coefficient * flow * abs(flow) / rho
+
+
+def sinkhorn(entering: np.ndarray, leaving: np.ndarray, kernel: np.ndarray) -> np.ndarray:
+    """The split u_i kernel_ij v_j with row sums `entering` and column sums `leaving`, scaled to
+    the same total, by Sinkhorn's alternate scaling to 1e-15 relative change of the factors."""
+    target = leaving * (entering.sum() / leaving.sum())
+    v = np.ones(len(leaving))
+    for _ in range(MAX_SINKHORN):
+        u = entering / (kernel @ v)
+        updated = target / (kernel.T @ u)
+        change = float(np.max(np.abs(updated / v - 1.0)))
+        v = updated
+        if change <= 1e-15:
+            break
+    else:
+        raise ArithmeticError("the mixing plane does not settle")
+    u = entering / (kernel @ v)
+    return u[:, None] * kernel * v[None, :]
+
+
+def mixed(entering: Sequence[Stream], leaving: Sequence[Stream], width: float) -> list[float]:
+    """The enthalpy of each leaving stream, TM (17.3b), of the split (17.3a)."""
+    flows_in = np.array([s.flow for s in entering], dtype=float)
+    heat_in = np.array([s.enthalpy for s in entering], dtype=float)
+    flows_out = np.array([s.flow for s in leaving], dtype=float)
+    from_in = np.array([s.direction for s in entering], dtype=float).reshape(-1, 2)
+    to_out = np.array([s.direction for s in leaving], dtype=float).reshape(-1, 2)
+    split = sinkhorn(flows_in, flows_out, np.exp(from_in @ to_out.T / width))
+    return [float(h) for h in (split.T @ heat_in) / split.sum(axis=0)]
+
+
+def sector_streams(
+    name: str,
+    sectors: loop.Sectors,
+    net: Mapping[tuple[str, int], float],
+    enthalpy: Mapping[str, list[float]],
+) -> tuple[list[tuple[tuple[str, int], Stream]], list[tuple[tuple[str, int], Stream]]]:
+    """The sector cells that give water to their plane, and those that take it from it."""
+    enter: list[tuple[tuple[str, int], Stream]] = []
+    leave: list[tuple[tuple[str, int], Stream]] = []
+    for k, degree in enumerate(sectors.direction_degree):
+        radians = math.radians(degree)
+        direction = (math.cos(radians), math.sin(radians))
+        flow = net.get((name, k), 0.0)
+        if flow > 0.0:
+            enter.append(((name, k), Stream(flow, enthalpy[name][k], direction)))
+        elif flow < 0.0:
+            leave.append(((name, k), Stream(-flow, 0.0, direction)))
+    return enter, leave
+
+
+def flow_mean(streams: Sequence[Stream]) -> float:
+    return math.fsum(s.flow * s.enthalpy for s in streams) / math.fsum(s.flow for s in streams)
+
+
+def mix_planes(case: Case, solution: Solution, enthalpy: Mapping[str, list[float]]) -> Mixing:
+    """The mixing planes of TM 17.2a: the flow that each sector cell takes from its loop, the
+    streams that enter and leave each plane with their enthalpies, and the core's channels."""
+    core, parts = case.core, case.plant.components
+    planes = {name: sectors_of(part) for name, part in parts.items() if has_sectors(part)}
+    result = Mixing()
+    if not planes:
+        return result
+    net: dict[tuple[str, int], float] = {}
+    others: dict[str, list[Stream]] = {name: [] for name in planes}
+    for (source, target), flow in zip(case.plant.connections, solution.flow, strict=True):
+        ends = (source, target)
+        for k, text in enumerate(ends):
+            name = text.partition(".")[0]
+            if name not in planes:
+                continue
+            other_text = ends[1 - k]
+            other = other_text.partition(".")[0]
+            into = flow if k == 1 else -flow  # into the plane
+            cell = sector_index(planes[name], other)
+            if cell is not None:
+                net[(name, cell)] = net.get((name, cell), 0.0) + into
+            elif other != "core":
+                index = -1 if other_text.endswith("outlet") else 0
+                others[name].append(Stream(into, enthalpy[other][index], (0.0, 0.0)))
+    lower = next(s.partition(".")[0] for s, t in case.plant.connections if t == "core.inlet")
+    upper = next(t.partition(".")[0] for s, t in case.plant.connections if s == "core.outlet")
+    channels = core_channels(core)
+    bypass = BYPASS_SHARE * core.flow_kg_s
+
+    enter_lower, leave_lower = sector_streams(lower, planes[lower], net, enthalpy)
+    leaving = [Stream(channel.flow, 0.0, channel.place) for channel in channels]
+    leaving.append(Stream(bypass, 0.0, (0.0, 0.0)))
+    leaving.extend(s for _, s in leave_lower)
+    out = mixed([s for _, s in enter_lower], leaving, planes[lower].mixing_width)
+    channel_in = out[: len(channels)]
+    bypass_in = out[len(channels)]
+    for (cell, _), h in zip(leave_lower, out[len(channels) + 1 :], strict=True):
+        result.leaves[cell] = h
+
+    enter_upper, leave_upper = sector_streams(upper, planes[upper], net, enthalpy)
+    channel_out = [
+        h + channel.heat / channel.flow for channel, h in zip(channels, channel_in, strict=True)
+    ]
+    entering = [
+        Stream(channel.flow, h, channel.place)
+        for channel, h in zip(channels, channel_out, strict=True)
+    ]
+    entering.append(Stream(bypass, bypass_in, (0.0, 0.0)))
+    entering.extend(others[upper])
+    entering.extend(s for _, s in enter_upper)
+    leaving_up = [s for _, s in leave_upper]
+    out_up = mixed(entering, leaving_up, planes[upper].mixing_width)
+    for (cell, _), h in zip(leave_upper, out_up, strict=True):
+        result.leaves[cell] = h
+
+    result.mean = {lower: flow_mean([s for _, s in enter_lower]), upper: flow_mean(entering)}
+    result.rows = {
+        lower: math.fsum(s.flow for s in [s for _, s in enter_lower])
+        - math.fsum(s.flow for s in leaving),
+        upper: math.fsum(s.flow for s in entering) - math.fsum(s.flow for s in leaving_up),
+    }
+    result.cells = [
+        (name, k) for name, sectors in planes.items() for k in range(len(sectors.component))
+    ]
+    result.core_in = [*channel_in, bypass_in]
+    result.core_out = [*channel_out, bypass_in]
+    carried = [channel.flow * h for channel, h in zip(channels, channel_in, strict=True)]
+    result.core_mean = (math.fsum(carried) + bypass * bypass_in) / core.flow_kg_s
+    return result
+
+
 # ----- The check ------------------------------------------------------------------------------
 
 
@@ -713,26 +942,47 @@ def balances(case: Case, solution: Solution) -> Balances:
 
     enthalpy = dict(solution.enthalpy)
     enthalpy["core"] = [core.inlet_enthalpy + core.heat_w / core_flow]
+    mixing = mix_planes(case, solution, enthalpy)
     mass: dict[tuple[str, int], float] = {}
     energy: dict[tuple[str, int], float] = {}
     momentum: list[float] = []
 
-    def carry(source: tuple[str, int], target: tuple[str, int], flow: float) -> None:
+    def carry(source: tuple[str, int] | None, target: tuple[str, int] | None, flow: float) -> None:
+        # A stream from a plane is balanced by the plane, not by a cell.
         donor = source if flow >= 0.0 else target
         for cell, sign in ((source, -1.0), (target, 1.0)):
+            if cell is None:
+                continue
             mass[cell] = mass.get(cell, 0.0) + sign * flow
-            heat = sign * flow * (enthalpy[donor[0]][donor[1]] - core.inlet_enthalpy)
-            energy[cell] = energy.get(cell, 0.0) + heat
+            if donor is not None:
+                heat = sign * flow * (enthalpy[donor[0]][donor[1]] - core.inlet_enthalpy)
+                energy[cell] = energy.get(cell, 0.0) + heat
 
-    # One side of a junction: the cell, the pressure at the junction's height without the flow, and
-    # half a cell's loss over the density.
-    def side(text: str, height: float) -> tuple[tuple[str, int], float, float]:
+    def mean_at(name: str) -> float:
+        """The enthalpy where a plane's streams meet, or the state of a plenum."""
+        return mixing.mean[name] if name in mixing.mean else enthalpy[name][0]
+
+    # One side of a junction: its cell (None at a plane's common level), the pressure at the
+    # junction's height without the flow, and the loss per flow squared.
+    def side(text: str, height: float, other: str) -> tuple[tuple[str, int] | None, float, float]:
         name, _, end = text.partition(".")
         part = parts[name]
         if isinstance(part, loop.Core):
             drop = core_drop if end == "outlet" else 0.0
-            return (name, 0), solution.pressure[name][0] - drop, 0.0
+            loss = inlet_loss(part, 1.0, density(p_sys, mean_at(other))) if end == "inlet" else 0.0
+            return (name, 0), solution.pressure[name][0] - drop, loss
         own = march.pieces[name]
+        if name in mixing.mean:
+            cell = sector_index(sectors_of(part), other)
+            if cell is None:
+                rho = density(p_sys, mixing.mean[name])
+                level = solution.pressure[name][0] - rho * GRAVITY_M_S2 * (height - own.middles[0])
+                return None, level, 0.0
+            rho = density(p_sys, enthalpy[name][cell])
+            level = solution.pressure[name][cell] - rho * GRAVITY_M_S2 * (
+                height - own.middles[cell]
+            )
+            return (name, cell), level, 0.0
         cell, loss = 0, own.after[0]
         if end == "outlet":
             cell, loss = len(own.middles) - 1, own.before[-1]
@@ -761,31 +1011,35 @@ def balances(case: Case, solution: Solution) -> Balances:
         return march.pieces[name].borders[0 if end == "inlet" else -1]
 
     for (source, target), flow in zip(case.plant.connections, solution.flow, strict=True):
+        source_name, target_name = source.partition(".")[0], target.partition(".")[0]
         height = next(h for h in (height_of(source), height_of(target)) if h is not None)
-        start, p_start, loss_start = side(source, height)
-        name = source.partition(".")[0]
-        part = parts[name]
+        start, p_start, loss_start = side(source, height, target_name)
+        part = parts[source_name]
         if isinstance(part, loop.Pump):
-            own = enthalpy[name][0]
+            assert start is not None
+            own = enthalpy[source_name][0]
             relative = march.pump_flow(part, flow, own)
-            speed = 0.0 if name in case.at_rest else solution.relative_speed
+            speed = 0.0 if source_name in case.at_rest else solution.relative_speed
             head = curve(part.head_curve, relative, speed)
             p_start += density(p_sys, own) * GRAVITY_M_S2 * part.rated_head_m * head
             power = march.pump_power(part, flow, speed, own)
             energy[start] = energy.get(start, 0.0) + power
-        if isinstance(parts[target.partition(".")[0]], loop.PressureBoundary):
+        if isinstance(parts[target_name], loop.PressureBoundary):
+            assert start is not None
             momentum.append(p_start - p_sys - loss_start * flow * abs(flow))
             mass[start] = mass.get(start, 0.0) - flow
             energy[start] = energy.get(start, 0.0) - flow * (
                 enthalpy[start[0]][start[1]] - core.inlet_enthalpy
             )
             continue
-        stop, p_stop, loss_stop = side(target, height)
+        stop, p_stop, loss_stop = side(target, height, source_name)
         lost = (loss_start + loss_stop) * flow * abs(flow)
         momentum.append(p_start - p_stop - lost)
         carry(start, stop, flow)
     # The borders inside a component: a first pass gives its inflow.
     for name, own in march.pieces.items():
+        if name in mixing.mean:
+            continue  # a plane's cells meet through the plane
         part = parts[name]
         for k in range(1, len(own.middles)):
             flow = mass[(name, k - 1)]
@@ -807,10 +1061,23 @@ def balances(case: Case, solution: Solution) -> Balances:
                 t = temperature(p_sys, enthalpy[name][k])
                 excess = max(t - solution.secondary_temperature, 0.0)
                 energy[(name, k)] -= share * excess
-    del energy[("core", 0)]  # its heat is given; its enthalpy is not a result
+    # A sector cell: its loop's flow in, the plane's flow out, and the enthalpy each takes.
+    for cell in mixing.cells:
+        net = mass.pop(cell, 0.0)
+        gives, takes = max(net, 0.0), max(-net, 0.0)
+        here = enthalpy[cell[0]][cell[1]]
+        energy[cell] = (
+            energy.get(cell, 0.0)
+            - gives * (here - core.inlet_enthalpy)
+            + takes * (mixing.leaves.get(cell, 0.0) - core.inlet_enthalpy)
+        )
+    for plane, row in mixing.rows.items():
+        mass[(f"{plane} plane", 0)] = row
+    energy.pop(("core", 0), None)  # its heat is given; its enthalpy is not a result
     # The two imposed values: what enters the core, and how much.
     before = case.plant.connections[into_core][0].partition(".")[0]
-    energy[("core inlet", 0)] = core_flow * (enthalpy[before][-1] - core.inlet_enthalpy)
+    mean_in = mixing.core_mean if mixing.cells else enthalpy[before][-1]
+    energy[("core inlet", 0)] = core_flow * (mean_in - core.inlet_enthalpy)
     if case.core_loss_per_m4 is None:
         mass[("core inlet", 0)] = solution.flow[into_core] - core.flow_kg_s
     # Water at rest: the enthalpy of the cell it hangs on takes the place of the balance.
@@ -868,26 +1135,35 @@ class Balanced:
         self.case = case
         self.names = {name: len(own.middles) for name, own in March(case).pieces.items()}
         self.cells = sum(self.names.values())
+        parts = case.plant.components
+        # A plenum with sectors has one pressure for all its cells.
+        self.nodes = {
+            name: 1 if has_sectors(parts[name]) else count for name, count in self.names.items()
+        }
+        self.pressures = sum(self.nodes.values()) + 1  # the core's last
         self.flows = len(case.plant.connections)
         self.runs = case.core_loss_per_m4 is None  # some pump runs
 
     def solution(self, x: np.ndarray) -> Solution:
-        """x: enthalpies, pressures, that at the core's inlet last, connection flows, T_sec and,
+        """x: enthalpies, pressures per node, that of the core last, connection flows, T_sec and,
         with a running pump, the speed."""
-        n = self.cells
+        n, m = self.cells, self.pressures
         enthalpy = self.UNITS[0] * x[:n]
-        pressure = self.UNITS[1] * x[n : 2 * n + 1]
-        flow = self.UNITS[2] * x[2 * n + 1 : 2 * n + 1 + self.flows]
+        pressure = self.UNITS[1] * x[n : n + m]
+        flow = self.UNITS[2] * x[n + m : n + m + self.flows]
         result = Solution(
             relative_speed=float(x[-1]) if self.runs else 0.0,
-            secondary_temperature=self.UNITS[3] * float(x[2 * n + 1 + self.flows]),
+            secondary_temperature=self.UNITS[3] * float(x[n + m + self.flows]),
             flow=[float(value) for value in flow],
         )
-        first = 0
+        first = node = 0
         for name, count in self.names.items():
             result.enthalpy[name] = [float(h) for h in enthalpy[first : first + count]]
-            result.pressure[name] = [float(p) for p in pressure[first : first + count]]
+            span = self.nodes[name]
+            values = [float(p) for p in pressure[node : node + span]]
+            result.pressure[name] = values if span == count else values * count
             first += count
+            node += span
         result.pressure["core"] = [float(pressure[-1])]
         return result
 
@@ -896,10 +1172,11 @@ class Balanced:
         return np.array([*found.mass, *found.energy, *found.momentum])
 
     def start(self) -> np.ndarray:
-        core, n = self.case.core, self.cells
+        core = self.case.core
         flow = core.flow_kg_s if self.runs else 0.05 * core.flow_kg_s
         parts = self.case.plant.components
         many = max(getattr(part, "count", 1) for part in parts.values())
+        pumps = sum(isinstance(part, loop.Pump) for part in parts.values())
         flows: list[float] = []
         for source, target in self.case.plant.connections:
             ends = [text.partition(".")[0] for text in (source, target)]
@@ -913,7 +1190,7 @@ class Balanced:
             split = any(end.endswith("_d") for end in parts)
             loops = [end for end in ends if getattr(parts[end], "count", 1) == many]
             # A loop whose pump stands runs backwards with a tenth of the core's flow.
-            flows.append(-0.1 * flow if alone else 1.1 * flow if split and loops else flow)
+            flows.append(-0.1 * flow if alone else 1.1 * flow if split and loops else flow / pumps)
         outlet = core.inlet_enthalpy + core.heat_w / flow
         hot = {"upper_plenum", "hot_leg", "surge_line", "upper_head", "head_outlet"}
         enthalpy = [
@@ -925,7 +1202,7 @@ class Balanced:
         return np.array(
             [
                 *(h / self.UNITS[0] for h in enthalpy),
-                *([core.system_pressure_pa / self.UNITS[1]] * (n + 1)),
+                *([core.system_pressure_pa / self.UNITS[1]] * self.pressures),
                 *(w / self.UNITS[2] for w in flows),
                 (core.inlet_temperature_k - 5.0) / self.UNITS[3],
                 *speed,
@@ -963,11 +1240,17 @@ class Balanced:
                     break  # round-off
                 if fresh:
                     # Where a tube cell falls to the secondary temperature the slope changes, and
-                    # only a full step gets across.
+                    # only a full step gets across. A full step may leave the pump curves; then it
+                    # is not taken.
                     leaps += 1
-                    x = x + step
-                    miss = self.misses(x)
-                    best = float(np.abs(miss).max())
+                    try:
+                        leaped = self.misses(x + step)
+                    except (ValueError, ArithmeticError):
+                        leaped = None
+                    if leaped is not None:
+                        x = x + step
+                        miss = leaped
+                        best = float(np.abs(miss).max())
                 matrix, fresh = self.matrix(x, miss), True
                 continue
             x = x + part * step
@@ -1010,11 +1293,22 @@ def plant_rows(case: str, plant: loop.Plant) -> list[Row]:
         if "count" not in members:
             rows.append((case, name, "count", 0, "1"))
         for f in fields(part):
-            value = cast("float | loop.HomologousCurve | None", getattr(part, f.name))
+            value = cast("object", getattr(part, f.name))
             dataset = str(f.metadata[loop.DATASET])
             if value is None:
                 continue
-            if isinstance(value, loop.HomologousCurve):
+            if isinstance(value, Mapping):
+                assert not value, "the walls are not in the reference"
+            elif isinstance(value, loop.Sectors):
+                rows += [
+                    (case, name, "component", n, text) for n, text in enumerate(value.component)
+                ]
+                rows += [
+                    (case, name, "direction", n, repr(d))
+                    for n, d in enumerate(value.direction_degree)
+                ]
+                rows.append((case, name, "mixing_width", 0, repr(value.mixing_width)))
+            elif isinstance(value, loop.HomologousCurve):
                 for branch in fields(value):
                     points = cast("tuple[loop.Point, ...]", getattr(value, branch.name))
                     flat = [number for point in points for number in point]
@@ -1076,6 +1370,28 @@ def result_rows(name: str, case: Case, solution: Solution) -> list[Row]:
     rows += [
         (name, "result/connections", "flow", n, repr(value))
         for n, value in enumerate(solution.flow)
+    ]
+    mixing = mix_planes(case, solution, solution.enthalpy)
+    if mixing.cells:
+        channels = core_channels(core)
+        streams = {
+            "x": [*(channel.place[0] for channel in channels), 0.0],
+            "y": [*(channel.place[1] for channel in channels), 0.0],
+            "flow": [*(channel.flow for channel in channels), BYPASS_SHARE * core.flow_kg_s],
+            "heat": [*(channel.heat for channel in channels), 0.0],
+        }
+        rows += [
+            (name, "core_streams", member, n, repr(value))
+            for member, values in streams.items()
+            for n, value in enumerate(values)
+        ]
+    rows += [
+        (name, "result/core_streams", "inlet_enthalpy", n, repr(h))
+        for n, h in enumerate(mixing.core_in)
+    ]
+    rows += [
+        (name, "result/core_streams", "outlet_enthalpy", n, repr(h))
+        for n, h in enumerate(mixing.core_out)
     ]
     return rows
 

@@ -12,6 +12,8 @@
 
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/fuel_rod.hpp"
@@ -61,6 +63,14 @@ struct CoreLayout {
     // heated layers with the bypass flow area and wetted perimeter, heated perimeter 0, no grids,
     // no inlet or outlet loss.
     std::optional<th::ChannelDescription> bypass;
+    // The streams of the core, every channel, then the bypass if there is one: where a channel
+    // stands from the centre of all channels, over the radius of a circle of their area (TM
+    // §17.2a); the bypass at the centre.
+    std::vector<plant::PlaneVector> streams;
+    // With a plant whose core has walls: their parts at the cells of the bypass (TM §17.2), the
+    // area of each going with the height.
+    std::vector<plant::CellWall> bypass_walls;
+    std::size_t bypass_wall_layers = 0;
     // Per assembly type: the average fuel rod with the settings' ring counts.
     std::vector<th::FuelRodDescription> fuel_rods;
     // Per node (the reactor's node order).
@@ -81,8 +91,11 @@ struct ThermalHydraulicFailure {
 // whatever feeds the core, an imposed inlet or a loop. The outlet pressure is the system pressure.
 struct CoreBoundary {
     double system_pressure_pa = 0.0;
-    double core_flow_kg_per_s = 0.0; // including the bypass
-    double inlet_enthalpy_j_per_kg = 0.0;
+    double core_flow_kg_per_s = 0.0;      // including the bypass
+    double inlet_enthalpy_j_per_kg = 0.0; // the mean
+    // Per stream of CoreLayout::streams; empty when all get the mean.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<double> stream_inlet_enthalpy_j_per_kg = {};
     double inlet_boron_ppm = 0.0;
 };
 
@@ -106,9 +119,11 @@ struct ThermalHydraulicState {
     std::vector<std::vector<double>> ring_temperatures_k;
     // The flow distribution of the channels and the bypass.
     th::FlowDistributionSolution flow;
-    double inlet_enthalpy_j_per_kg = 0.0; // that of the core boundary
+    // Those of the core boundary.
+    double inlet_enthalpy_j_per_kg = 0.0;
+    std::vector<double> stream_inlet_enthalpy_j_per_kg;
     // Core energy balance (output contract §5): Σ P_T over the heated nodes, and
-    // Σ_c W_c (h_out,c − h_in) + W_b (h_out,b − h_in).
+    // Σ_c W_c (h_out,c − h_in,c) + W_b (h_out,b − h_in,b).
     double node_power_w = 0.0;
     double coolant_heat_w = 0.0;
     // Rod iteration aggregates over the heated nodes: the largest iteration count and last ring
@@ -139,6 +154,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
 struct ThermalTimeState {
     th::CoreFlowState flow;
     std::vector<std::vector<double>> ring_temperatures_k; // per node, empty at reflector nodes
+    std::vector<double> bypass_wall_temperature_k;        // of all layers, by CellWall::first_layer
 };
 // `boundary` is the one `steady` was solved with.
 [[nodiscard]] ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& layout,
@@ -154,8 +170,9 @@ using CoreClosure = std::function<std::expected<CoreBoundary, std::string>(const
 struct ThermalStep {
     ThermalHydraulicState state; // at the end of the step; its powers are the step means
     ThermalTimeState end;
-    double heat_to_coolant_w = 0.0;    // mean over the step: wall heat released and direct heat
-    double fuel_energy_change_j = 0.0; // of all rods
+    double heat_to_coolant_w = 0.0;     // mean over the step: wall heat released and direct heat
+    double fuel_energy_change_j = 0.0;  // of all rods
+    double metal_energy_change_j = 0.0; // of the walls beside the bypass, whose heat comes on top
     double outflow_w = 0.0; // of enthalpy from the channels and the bypass, less the inflow
 };
 

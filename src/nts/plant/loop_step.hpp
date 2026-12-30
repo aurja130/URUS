@@ -8,6 +8,7 @@
 
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 
@@ -25,6 +26,8 @@ struct LoopKnobs {
     double heat_load_w = 0.0;         // >= 0, of all steam generators
     double core_flow_kg_per_s = 0.0;  // > 0; imposed when a pump is driven for it, else a scale
     std::vector<PumpCondition> pumps; // per pump of the mesh
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<PlaneVector> core_streams = {}; // where they are; needed with sectors
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -43,15 +46,17 @@ struct LoopStep {
     std::vector<std::vector<LoopCellState>> cells; // as SteadyLoop::cells
     // What entered the core, and its answers, at the end of the step.
     double core_inlet_flow_kg_per_s = 0.0;
-    double core_inlet_enthalpy_j_per_kg = 0.0;
+    double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean
+    std::vector<double> core_stream_inlet_j_per_kg; // as in LoopIterate
     CoreAnswer core;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
     std::vector<double> pump_flow_kg_per_s; // per pump of the mesh
     double surge_flow_kg_per_s = 0.0;       // out of the loop through the pressure boundary
     double surge_enthalpy_w = 0.0;          // carried by it
-    // Over the step: change of the mass and the enthalpy of the loop outside the core less what
-    // came in, over the core flow and the heat scale times the step.
+    double metal_energy_change_j = 0.0;     // stored in the walls over the step
+    // Over the step: change of the mass and the enthalpy of the loop outside the core, and of the
+    // heat in its walls, less what came in, over the core flow and the heat scale times the step.
     double mass_defect = 0.0;
     double energy_defect = 0.0;
     std::size_t iterations = 0;
@@ -73,8 +78,9 @@ advance_loop(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSta
 // Σ V ρ and Σ V ρ h over the cells of the loop, the core not included, kg and J.
 [[nodiscard]] double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state);
 [[nodiscard]] double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state);
-// Σ V ρ c_p over the same cells, J/K.
-[[nodiscard]] double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& state);
+// Σ V ρ c_p over the same cells and what their walls take up within a step, J/K.
+[[nodiscard]] double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& state,
+                                                double step_s);
 // Σ V of the same cells, m^3.
 [[nodiscard]] double loop_volume_m3(const LoopMesh& mesh);
 

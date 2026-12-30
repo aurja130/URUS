@@ -51,6 +51,13 @@ Pump pump_at(double elevation) {
     return pump;
 }
 
+nts::plant::Sectors sectors(std::vector<std::string> names) {
+    const std::size_t count = names.size();
+    return {.component = std::move(names),
+            .direction_degree = std::vector<double>(count, 0.0),
+            .mixing_width = 0.2};
+}
+
 std::size_t index_of(const LoopNetwork& network, std::string_view name) {
     const auto found = std::ranges::find(network.components, name, &Component::name);
     EXPECT_NE(found, network.components.end()) << name;
@@ -299,7 +306,54 @@ std::vector<Mistake> mistakes() {
         at_connection(
             "AnOutletAsEnd",
             [](LoopNetwork& n) { std::swap(n.connections[1].from, n.connections[1].to); }, 1,
-            "to names core.outlet; an outlet belongs in from")};
+            "to names core.outlet; an outlet belongs in from"),
+        at_component(
+            "SectorsAwayFromTheCore",
+            [](LoopNetwork& n) {
+                n.components.push_back({.name = "drum",
+                                        .count = 1,
+                                        .data = Plenum{.volume_m3 = 1.0,
+                                                       .bottom_elevation_m = 7.0,
+                                                       .top_elevation_m = 9.0,
+                                                       .sectors = sectors({"surge"})}});
+                n.connections.back().to.component = n.components.size() - 1;
+                n.components.push_back({.name = "last", .count = 1, .data = pipe(1.0, 8.0, 8.0)});
+                connect(n, "drum", "last.inlet");
+                connect(n, "last.outlet", "pressure");
+            },
+            "drum", "a plenum with sectors borders the core"),
+        at_component(
+            "SectorsOfAnUnknownComponent",
+            [](LoopNetwork& n) { data_of<Plenum>(n, "top").sectors = sectors({"warm"}); }, "top",
+            "'warm' is not a loop's component"),
+        at_component(
+            "SectorsOfTheCore",
+            [](LoopNetwork& n) { data_of<Plenum>(n, "top").sectors = sectors({"core"}); }, "top",
+            "'core' is not a loop's component"),
+        at_component(
+            "SectorsOfAComponentElsewhere",
+            [](LoopNetwork& n) { data_of<Plenum>(n, "top").sectors = sectors({"cold"}); }, "top",
+            "cold is connected 0 times to the plenum instead of once"),
+        at_component(
+            "SectorsNamedTwice",
+            [](LoopNetwork& n) { data_of<Plenum>(n, "top").sectors = sectors({"hot", "hot"}); },
+            "top", "hot is named more than once"),
+        at_component(
+            "SectorsOfMergedLoopsBesideAnother",
+            [](LoopNetwork& n) {
+                data_of<Plenum>(n, "top").sectors = sectors({"hot", "vent"});
+                n.components.push_back({.name = "vent", .count = 1, .data = pipe(9.0, 4.0, 0.0)});
+                connect(n, "top", "vent.inlet");
+                connect(n, "vent.outlet", "bottom");
+            },
+            "top", "hot stands for 2 loops")};
+}
+
+// One loop that stands for several may have the plenum to itself.
+TEST(LoopNetwork, MergedLoopsAloneMayHaveSectors) {
+    LoopNetwork network = valid_network();
+    data_of<Plenum>(network, "top").sectors = sectors({"hot"});
+    EXPECT_TRUE(check_network(network).empty()) << text_of(check_network(network));
 }
 
 INSTANTIATE_TEST_SUITE_P(Rules, OneMistake, testing::ValuesIn(mistakes()),

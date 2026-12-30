@@ -9,6 +9,7 @@
 #include "nts/common/diagnostic.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <gtest/gtest.h>
 
@@ -115,6 +116,24 @@ FixtureGroup pump() {
     group.datasets["inertia"] = float64_scalar(200.0, "kg m^2");
     group.groups["head_curve"] = curve(-1.0);
     group.groups["torque_curve"] = curve(-0.75);
+    return group;
+}
+
+FixtureGroup wall(const std::string& material) {
+    FixtureGroup group;
+    group.datasets["area"] = float64_scalar(20.0, "m^2");
+    group.datasets["thickness"] = float64_scalar(0.06, "m");
+    group.datasets["material"] = string_scalar(material);
+    group.datasets["layers"] = integer_scalar(12);
+    group.datasets["heat_transfer_coefficient"] = float64_scalar(3.0e4, "W m^-2 K^-1");
+    return group;
+}
+
+FixtureGroup sectors() {
+    FixtureGroup group;
+    group.datasets["component"] = string_array({"hot"});
+    group.datasets["direction"] = float64_array({22.0}, {1}, "degree");
+    group.datasets["mixing_width"] = float64_scalar(0.2, "1");
     return group;
 }
 
@@ -226,6 +245,45 @@ TEST_F(PlantTest, EveryValueReachesItsPlace) {
     EXPECT_EQ(surge.from.kind, EndKind::side);
     EXPECT_EQ(network.components[surge.to.component].name, "pressure");
     EXPECT_EQ(surge.to.kind, EndKind::volume);
+}
+
+TEST_F(PlantTest, SectorsWallsAndTheCoresInletLossAreRead) {
+    components()["top"].groups["sectors"] = sectors();
+    components()["hot"].groups["walls"].groups["steel"] = wall("stainless_steel");
+    components()["boiler"].groups["walls"].groups["tubes"] = wall("inconel");
+    components()["core"].groups["walls"].groups["barrel"] = wall("stainless_steel");
+    components()["core"].datasets["inlet_loss_coefficient"] = float64_scalar(4.5, "1");
+    components()["core"].datasets["inlet_flow_area"] = float64_scalar(5.0, "m^2");
+    const Problem problem = accepted();
+    const LoopNetwork network = problem.input.loop_network.value_or(LoopNetwork{});
+    ASSERT_EQ(network.components.size(), 9U);
+    const auto& top = std::get<nts::plant::Plenum>(named(network, "top").data);
+    ASSERT_TRUE(top.sectors.has_value());
+    const nts::plant::Sectors read = top.sectors.value_or(nts::plant::Sectors{});
+    EXPECT_EQ(read.component, std::vector<std::string>{"hot"});
+    EXPECT_EQ(read.direction_degree, std::vector<double>{22.0});
+    EXPECT_EQ(read.mixing_width, 0.2);
+    EXPECT_FALSE(std::get<nts::plant::Plenum>(named(network, "bottom").data).sectors);
+    ASSERT_EQ(named(network, "hot").walls.size(), 1U);
+    const nts::th::MetalWall steel = named(network, "hot").walls.front();
+    EXPECT_EQ(steel.area_m2, 20.0);
+    EXPECT_EQ(steel.thickness_m, 0.06);
+    EXPECT_EQ(steel.material, nts::th::WallMaterial::stainless_steel);
+    EXPECT_EQ(steel.layers, 12U);
+    EXPECT_EQ(steel.heat_transfer_coefficient_w_per_m2_k, 3.0e4);
+    ASSERT_EQ(named(network, "boiler").walls.size(), 1U);
+    EXPECT_EQ(named(network, "boiler").walls.front().material, nts::th::WallMaterial::inconel);
+    EXPECT_EQ(named(network, "core").walls.size(), 1U);
+    const auto& core = std::get<nts::plant::Core>(named(network, "core").data);
+    EXPECT_EQ(core.inlet_loss_coefficient, 4.5);
+    EXPECT_EQ(core.inlet_flow_area_m2, 5.0);
+}
+
+TEST_F(PlantTest, WallsOfTheCoreNeedABypass) {
+    components()["core"].groups["walls"].groups["barrel"] = wall("stainless_steel");
+    reactor().groups["thermal_hydraulics"].datasets["bypass_fraction"] = float64_scalar(0.0, "1");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/plant/components/core/walls",
+                               "touch the water of the bypass, and it has none"));
 }
 
 TEST_F(PlantTest, WithoutAPlantThereIsNoNetwork) {
@@ -404,6 +462,55 @@ INSTANTIATE_TEST_SUITE_P(
         BrokenRule{"BoundaryWithACount",
                    [](Parts& parts) { parts["pressure"].datasets["count"] = integer_scalar(2); },
                    "pressure/count", "not a member of the problem input contract"},
+        BrokenRule{"LossWithoutItsArea",
+                   [](Parts& parts) {
+                       parts["core"].datasets["inlet_loss_coefficient"] = float64_scalar(1.0, "1");
+                   },
+                   "core", "inlet_loss_coefficient and inlet_flow_area are given together"},
+        BrokenRule{"WallOfAnUnknownMaterial",
+                   [](Parts& parts) { parts["hot"].groups["walls"].groups["w"] = wall("copper"); },
+                   "hot/walls/w/material", "unknown material 'copper'"},
+        BrokenRule{"WallWithoutLayers",
+                   [](Parts& parts) {
+                       parts["hot"].groups["walls"].groups["w"] = wall("inconel");
+                       parts["hot"].groups["walls"].groups["w"].datasets["layers"] =
+                           integer_scalar(0);
+                   },
+                   "hot/walls/w/layers", "value 0 is not at least 1"},
+        BrokenRule{"WallWithoutMaterial",
+                   [](Parts& parts) {
+                       parts["hot"].groups["walls"].groups["w"] = wall("inconel");
+                       parts["hot"].groups["walls"].groups["w"].datasets.erase("material");
+                   },
+                   "hot/walls/w/material", "dataset is missing"},
+        BrokenRule{
+            "WallsOfTheBoundary",
+            [](Parts& parts) { parts["pressure"].groups["walls"].groups["w"] = wall("inconel"); },
+            "pressure/walls", "not a member of the problem input contract"},
+        BrokenRule{"MixingWidthOfZero",
+                   [](Parts& parts) {
+                       parts["top"].groups["sectors"] = sectors();
+                       parts["top"].groups["sectors"].datasets["mixing_width"] =
+                           float64_scalar(0.0, "1");
+                   },
+                   "top/sectors/mixing_width", "is not finite and positive"},
+        BrokenRule{"DirectionsOfAnotherNumber",
+                   [](Parts& parts) {
+                       parts["top"].groups["sectors"] = sectors();
+                       parts["top"].groups["sectors"].datasets["direction"] =
+                           float64_array({22.0, 158.0}, {2}, "degree");
+                   },
+                   "top/sectors/direction", "shape [2] is not [1], one per component"},
+        BrokenRule{"DirectionThatIsNoNumber",
+                   [](Parts& parts) {
+                       parts["top"].groups["sectors"] = sectors();
+                       parts["top"].groups["sectors"].datasets["direction"] =
+                           float64_array({nan_value}, {1}, "degree");
+                   },
+                   "top/sectors/direction", "a value is not finite"},
+        BrokenRule{"SectorsOfAnotherComponent",
+                   [](Parts& parts) { parts["bottom"].groups["sectors"] = sectors(); }, "bottom",
+                   "hot is connected 0 times to the plenum instead of once"},
         BrokenRule{"HeightOfTheTubes",
                    [](Parts& parts) {
                        parts["boiler"].datasets["tube_length"] = float64_scalar(7.0, "m");

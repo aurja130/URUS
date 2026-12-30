@@ -40,6 +40,7 @@ UNIT_SI: Final[Mapping[str, tuple[float, float]]] = {
     "m": (1.0, 0.0),
     "m^2": (1.0, 0.0),
     "kg/s": (1.0, 0.0),
+    "t": (1000.0, 0.0),
     "K": (1.0, 0.0),
     "MPa": (1.0e6, 0.0),
     "MW": (1.0e6, 0.0),
@@ -149,6 +150,62 @@ DATA: Final[Mapping[str, Printed]] = {
     "bemuse_hot_leg_inlet_pressure": Printed(15.53, "MPa", "BEMUSE Table A.2"),
     "bemuse_lower_plenum_height": Printed(0.2, "m", "BEMUSE Table A.2, above the vessel's bottom"),
     "system_volume": Printed(12710.0, "ft^3", "UFSAR Table 5.1-1"),
+    # Heat structures of BEMUSE (plan §8.3), the whole vessel: radii; areas of the water on the
+    # left (inner) and right (outer) side of a cylinder; thickness and area of a plate.
+    "bemuse_3000_inner_radius": Printed(2.172, "m", "BEMUSE heat structure 3000"),
+    "bemuse_3000_outer_radius": Printed(2.445, "m", "BEMUSE heat structure 3000"),
+    "bemuse_3000_left_area": Printed(53.37, "m^2", "BEMUSE heat structure 3000"),
+    "bemuse_3150_inner_radius": Printed(2.013, "m", "BEMUSE heat structure 3150"),
+    "bemuse_3150_outer_radius": Printed(2.083, "m", "BEMUSE heat structure 3150"),
+    "bemuse_3150_left_area": Printed(70.03, "m^2", "BEMUSE heat structure 3150"),
+    "bemuse_3150_right_area": Printed(72.46, "m^2", "BEMUSE heat structure 3150"),
+    "bemuse_3160_inner_radius": Printed(2.197, "m", "BEMUSE heat structure 3160"),
+    "bemuse_3160_outer_radius": Printed(2.416, "m", "BEMUSE heat structure 3160"),
+    "bemuse_3160_left_area": Printed(76.44, "m^2", "BEMUSE heat structure 3160"),
+    "bemuse_3200_inner_radius": Printed(1.880, "m", "BEMUSE heat structure 3200"),
+    "bemuse_3200_outer_radius": Printed(1.937, "m", "BEMUSE heat structure 3200"),
+    "bemuse_3200_left_area": Printed(48.14, "m^2", "BEMUSE heat structure 3200"),
+    "bemuse_3200_right_area": Printed(49.61, "m^2", "BEMUSE heat structure 3200"),
+    "bemuse_3220_inner_radius": Printed(2.240, "m", "BEMUSE heat structure 3220"),
+    "bemuse_3220_outer_radius": Printed(2.382, "m", "BEMUSE heat structure 3220"),
+    "bemuse_3220_left_area": Printed(7.79, "m^2", "BEMUSE heat structure 3220"),
+    "bemuse_3230_inner_radius": Printed(2.240, "m", "BEMUSE heat structure 3230, hemisphere"),
+    "bemuse_3230_outer_radius": Printed(2.382, "m", "BEMUSE heat structure 3230, hemisphere"),
+    "bemuse_3250_inner_radius": Printed(1.880, "m", "BEMUSE heat structure 3250"),
+    "bemuse_3250_outer_radius": Printed(1.937, "m", "BEMUSE heat structure 3250"),
+    "bemuse_3250_left_area": Printed(17.25, "m^2", "BEMUSE heat structure 3250"),
+    "bemuse_3250_right_area": Printed(17.78, "m^2", "BEMUSE heat structure 3250"),
+    "bemuse_3270_thickness": Printed(0.076, "m", "BEMUSE heat structure 3270"),
+    "bemuse_3270_area": Printed(117.69, "m^2", "BEMUSE heat structure 3270"),
+    "bemuse_3350_inner_radius": Printed(2.044, "m", "BEMUSE heat structure 3350"),
+    "bemuse_3350_outer_radius": Printed(2.072, "m", "BEMUSE heat structure 3350"),
+    "bemuse_3350_left_area": Printed(47.00, "m^2", "BEMUSE heat structure 3350"),
+    "bemuse_3350_right_area": Printed(47.66, "m^2", "BEMUSE heat structure 3350"),
+    "bemuse_3500_inner_radius": Printed(1.880, "m", "BEMUSE heat structure 3500"),
+    "bemuse_3500_outer_radius": Printed(1.937, "m", "BEMUSE heat structure 3500"),
+    "bemuse_3500_left_area": Printed(46.20, "m^2", "BEMUSE heat structure 3500"),
+    "bemuse_3500_right_area": Printed(47.60, "m^2", "BEMUSE heat structure 3500"),
+    "bemuse_3510_thickness": Printed(0.015, "m", "BEMUSE heat structure 3510"),
+    "bemuse_3510_area": Printed(354.81, "m^2", "BEMUSE heat structure 3510"),
+    "bemuse_3550_inner_radius": Printed(2.178, "m", "BEMUSE heat structure 3550, hemisphere"),
+    "bemuse_3550_outer_radius": Printed(2.367, "m", "BEMUSE heat structure 3550, hemisphere"),
+    "bemuse_3560_thickness": Printed(0.144, "m", "BEMUSE heat structure 3560"),
+    "bemuse_3560_area": Printed(46.57, "m^2", "BEMUSE heat structure 3560"),
+    "bemuse_3570_inner_radius": Printed(2.178, "m", "BEMUSE heat structure 3570"),
+    "bemuse_3570_outer_radius": Printed(2.367, "m", "BEMUSE heat structure 3570"),
+    "bemuse_3570_left_area": Printed(11.25, "m^2", "BEMUSE heat structure 3570"),
+    # Pipe walls, per pipe.
+    "inlet_piping_wall": Printed(2.38, "in", "UFSAR Table 5.4-13"),
+    "outlet_piping_wall": Printed(2.50, "in", "UFSAR Table 5.4-13"),
+    "pump_suction_wall": Printed(2.66, "in", "UFSAR Table 5.4-13"),
+    "surge_line_wall": Printed(1.406, "in", "UFSAR Table 5.4-13"),
+    # Tube sheet of a steam generator.
+    "tube_sheet_thickness": Printed(21.03, "in", "EPRI 1014982 Table 3-11, series 51"),
+    "tube_sheet_diameter": Printed(135.00, "in", "EPRI 1014982 Table 3-11, series 51"),
+    # Pump casing: a sphere shell of Doel 2's heat structure 1400 (the four layers sum to 0.282 m).
+    "pump_casing_inner_radius": Printed(1.228, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
+    "pump_casing_thickness": Printed(0.282, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
+    "pump_casing_mass": Printed(52.0, "t", "NUREG/IA-0008 Table 4.2, Doel 2"),
 }
 
 LOOPS: Final = 4
@@ -267,6 +324,48 @@ ZION_HEATED_LENGTH_M: Final = 3.6576
 # downcomer's: 0.372 and 0.124 bar at Doel 2, NUREG/IA-0008 Table 4.4. BEMUSE does not divide it.
 INLET_NOZZLE_SHARE: Final = 0.75
 
+# [OURS] Water in the Dittus-Boelter correlation at 15.5 MPa: the viscosity and the Prandtl number
+# come from tools/references/coolant_channel.py at the vessel's inlet (549.9 K, cold), the mean
+# (567.7 K) and the outlet (585.5 K, hot). The conductivity is an estimate, not computed.
+WATER_CONDUCTIVITY_W_M_K: Final = 0.55
+
+
+@dataclass(frozen=True)
+class Water:
+    """Water at the plant's pressure, at one temperature."""
+
+    viscosity_pa_s: float
+    prandtl: float
+
+
+COLD_WATER: Final = Water(viscosity_pa_s=9.781e-5, prandtl=0.894)
+MEAN_WATER: Final = Water(viscosity_pa_s=9.068e-5, prandtl=0.879)
+HOT_WATER: Final = Water(viscosity_pa_s=8.361e-5, prandtl=0.885)
+
+# The materials of the walls. All steel counts as stainless, as in BEMUSE.
+STAINLESS: Final = "stainless_steel"
+INCONEL: Final = "inconel"
+# BEMUSE Tables A.8 and A.10 between their points about 560 K; the engine has the whole tables.
+HEAT_CAPACITY_J_M3_K: Final[Mapping[str, float]] = {
+    STAINLESS: 4.114e6 + (560.0 - 477.59) / (588.59 - 477.59) * 0.110e6,
+    INCONEL: 4.086e6 + (560.0 - 473.0) / 100.0 * 0.115e6,
+}
+# [OURS] A wall has layers of at most this thickness, m: half a minute after a step of the water's
+# temperature the heat is then right within 2 %.
+LAYER_M: Final = 0.005
+# [OURS] Natural convection on the upper head and on the surge line, W/(m^2 K).
+NATURAL_CONVECTION_W_M2_K: Final = 1000.0
+# [OURS] The core bypass takes this share of the coolant flow.
+BYPASS_FRACTION: Final = 0.05
+# [OURS] Mixing width of a plenum's sectors.
+MIXING_WIDTH: Final = 0.2
+# Where the legs of loops 1 to 4 join the vessel, in degrees. 67 and 22 are the inlet and the outlet
+# nozzle of Diablo Canyon 1, another four-loop Westinghouse vessel (ML26180A296, Figs. 6-3 and 6-4);
+# the others follow by symmetry. [OURS] Which side of the core map is 0, and the numbers of the
+# loops; approved by the Captain 2026-12-30.
+COLD_LEG_DIRECTIONS: Final = (67.0, 113.0, 247.0, 293.0)
+HOT_LEG_DIRECTIONS: Final = (22.0, 158.0, 202.0, 338.0)
+
 
 def _si(name: str) -> float:
     return DATA[name].si
@@ -371,7 +470,180 @@ def vessel_losses() -> VesselLosses:
     )
 
 
-def _steam_generator(loop_flow: float, count: int) -> loop.SteamGenerator:
+def _upper_plenum_volume() -> float:
+    """The upper plenum's water: its cross-section times its height."""
+    return _si("upper_plenum_area") * _si("upper_plenum_length")
+
+
+def _casing_metal_m3() -> float:
+    """The metal of the pump casing, a sphere shell of the printed inner radius and thickness."""
+    inner = _si("pump_casing_inner_radius")
+    outer = inner + _si("pump_casing_thickness")
+    return 4.0 / 3.0 * math.pi * (outer**3 - inner**3)
+
+
+def metal_heat_capacity_j_k(wall: loop.Wall) -> float:
+    """The heat capacity of a wall's metal at 560 K, J/K, from the points of BEMUSE's tables."""
+    return wall.area_m2 * wall.thickness_m * HEAT_CAPACITY_J_M3_K[wall.material]
+
+
+def _wall(metal_m3: float, area_m2: float, material: str, coefficient: float) -> loop.Wall:
+    """A wall of `metal_m3` wetted over `area_m2`. Its thickness is the metal over the area, so the
+    heat capacity of a curved wall stays right (plan §8.3)."""
+    thickness = metal_m3 / area_m2
+    return loop.Wall(
+        area_m2=area_m2,
+        thickness_m=thickness,
+        material=material,
+        layers=max(1, math.ceil(thickness / LAYER_M)),
+        heat_transfer_coefficient_w_m2_k=coefficient,
+    )
+
+
+def _dittus_boelter(mass_flux_kg_m2_s: float, diameter_m: float, water: Water) -> float:
+    """[OURS] The heat transfer coefficient of water along a wall of this diameter, W/(m^2 K)."""
+    reynolds = mass_flux_kg_m2_s * diameter_m / water.viscosity_pa_s
+    nusselt = 0.023 * reynolds**0.8 * water.prandtl**0.4
+    return nusselt * WATER_CONDUCTIVITY_W_M_K / diameter_m
+
+
+def _plenum_coefficient(volume_m3: float, height_m: float, water: Water) -> float:
+    """[OURS] A plenum's water crosses its horizontal section, volume over height, at the whole
+    flow; the vessel's diameter is the diameter."""
+    flux = _si("coolant_flow") / (volume_m3 / height_m)
+    return _dittus_boelter(flux, _si("vessel_diameter"), water)
+
+
+def _downcomer_coefficient() -> float:
+    """[OURS] The downcomer at the whole flow; its wetted perimeter from BEMUSE's radii."""
+    perimeter = 2.0 * math.pi * (_si("bemuse_3160_inner_radius") + _si("bemuse_3200_outer_radius"))
+    diameter = 4.0 * _si("downcomer_area") / perimeter
+    return _dittus_boelter(_si("coolant_flow") / _si("downcomer_area"), diameter, COLD_WATER)
+
+
+def _bypass_coefficient() -> float:
+    """[OURS] The gap between the barrel and the baffle, with the bypass's share of the flow."""
+    inner = _si("bemuse_3200_inner_radius")
+    outer = _si("bemuse_3350_outer_radius")
+    area = math.pi * (outer**2 - inner**2)
+    diameter = 4.0 * area / (2.0 * math.pi * (inner + outer))
+    return _dittus_boelter(BYPASS_FRACTION * _si("coolant_flow") / area, diameter, COLD_WATER)
+
+
+def _cylinder_metal_m3(number: int) -> float:
+    """The metal of BEMUSE heat structure `number`, a cylinder as tall as its left area says."""
+    inner = _si(f"bemuse_{number}_inner_radius")
+    outer = _si(f"bemuse_{number}_outer_radius")
+    height = _si(f"bemuse_{number}_left_area") / (2.0 * math.pi * inner)
+    return math.pi * (outer**2 - inner**2) * height
+
+
+def _cylinder_wall(number: int, side: str, sides: int, coefficient: float) -> loop.Wall:
+    """A cylinder's wall on its `side` ("left" inner, "right" outer). `sides` is 2 when the water
+    is on both sides, and then the wall takes half the metal."""
+    area = _si(f"bemuse_{number}_{side}_area")
+    return _wall(_cylinder_metal_m3(number) / sides, area, STAINLESS, coefficient)
+
+
+def _sphere_wall(number: int, coefficient: float) -> loop.Wall:
+    """A hemisphere's wall on its inside."""
+    inner = _si(f"bemuse_{number}_inner_radius")
+    outer = _si(f"bemuse_{number}_outer_radius")
+    metal = 2.0 / 3.0 * math.pi * (outer**3 - inner**3)
+    return _wall(metal, 2.0 * math.pi * inner**2, STAINLESS, coefficient)
+
+
+def _plate_wall(number: int, coefficient: float) -> loop.Wall:
+    """A flat plate of BEMUSE heat structure `number`."""
+    area = _si(f"bemuse_{number}_area")
+    return _wall(area * _si(f"bemuse_{number}_thickness"), area, STAINLESS, coefficient)
+
+
+def _vessel_walls(metal: bool) -> dict[str, dict[str, loop.Wall]]:
+    """BEMUSE's heat structures for the whole vessel, by the component they wet. A wall wetted on
+    both sides is two walls of half the metal, each on its own area. Without metal all are empty."""
+    walls: dict[str, dict[str, loop.Wall]] = {
+        "lower_plenum": {},
+        "upper_plenum": {},
+        "upper_head": {},
+        "downcomer": {},
+        "core": {},
+    }
+    if not metal:
+        return walls
+    lower = _plenum_coefficient(_si("lower_plenum_volume"), _lower_plenum_depth(), COLD_WATER)
+    upper = _plenum_coefficient(_upper_plenum_volume(), _si("upper_plenum_length"), HOT_WATER)
+    downcomer = _downcomer_coefficient()
+    bypass = _bypass_coefficient()
+    natural = NATURAL_CONVECTION_W_M2_K
+    lower_walls = walls["lower_plenum"]
+    lower_walls["vessel_head"] = _sphere_wall(3230, lower)
+    lower_walls["vessel_cylinder"] = _cylinder_wall(3220, "left", 1, lower)
+    lower_walls["internals"] = _plate_wall(3270, lower)
+    lower_walls["barrel_inner"] = _cylinder_wall(3250, "left", 2, lower)
+    walls["upper_plenum"]["barrel_inner"] = _cylinder_wall(3500, "left", 2, upper)
+    walls["upper_plenum"]["internals"] = _plate_wall(3510, upper)
+    head = walls["upper_head"]
+    head["vessel_head"] = _sphere_wall(3550, natural)
+    head["vessel_cylinder"] = _cylinder_wall(3570, "left", 1, natural)
+    head["support_plates"] = _plate_wall(3560, natural)
+    down = walls["downcomer"]
+    down["vessel_upper"] = _cylinder_wall(3000, "left", 1, downcomer)
+    down["thermal_shield_inner"] = _cylinder_wall(3150, "left", 2, downcomer)
+    down["thermal_shield_outer"] = _cylinder_wall(3150, "right", 2, downcomer)
+    down["vessel_lower"] = _cylinder_wall(3160, "left", 1, downcomer)
+    down["barrel_beside_core"] = _cylinder_wall(3200, "right", 2, downcomer)
+    down["barrel_below_core"] = _cylinder_wall(3250, "right", 2, downcomer)
+    down["barrel_above_core"] = _cylinder_wall(3500, "right", 2, downcomer)
+    core = walls["core"]
+    core["barrel"] = _cylinder_wall(3200, "left", 2, bypass)
+    core["baffle_inner"] = _cylinder_wall(3350, "left", 2, bypass)
+    core["baffle_outer"] = _cylinder_wall(3350, "right", 2, bypass)
+    return walls
+
+
+def _per_loop(walls: Mapping[str, loop.Wall]) -> dict[str, loop.Wall]:
+    """One loop's share of walls of the whole vessel: a quarter of the area, the same thickness."""
+    return {name: replace(wall, area_m2=wall.area_m2 / LOOPS) for name, wall in walls.items()}
+
+
+def _pipe_walls(
+    metal: bool, inner_m: float, wall_m: float, length_m: float, coefficient: float
+) -> dict[str, loop.Wall]:
+    """A steel pipe's wall on the water inside, of one pipe of `length_m`."""
+    if not metal:
+        return {}
+    outer = inner_m + 2.0 * wall_m
+    metal_m3 = 0.25 * math.pi * (outer**2 - inner_m**2) * length_m
+    return {"pipe": _wall(metal_m3, math.pi * inner_m * length_m, STAINLESS, coefficient)}
+
+
+def _steam_generator_walls(
+    loop_flow: float, tubes: float, outer: float, inner: float, length: float, flow_area: float
+) -> dict[str, loop.Wall]:
+    """The tubes, wetted inside, and the tube sheet, wetted in its 2 x tubes holes (plan §8.3). The
+    sheet's metal is its disc less the holes of the tubes' outer diameter. The channel head is
+    missing: no source gives its thickness yet."""
+    coefficient = _dittus_boelter(loop_flow / flow_area, inner, MEAN_WATER)
+    tube_metal = tubes * 0.25 * math.pi * (outer**2 - inner**2) * length
+    holes = 2.0 * tubes
+    sheet = _si("tube_sheet_thickness")
+    sheet_metal = (circle_area(_si("tube_sheet_diameter")) - holes * circle_area(outer)) * sheet
+    return {
+        "tubes": _wall(tube_metal, tubes * math.pi * inner * length, INCONEL, coefficient),
+        "tube_sheet": _wall(sheet_metal, holes * math.pi * inner * sheet, STAINLESS, coefficient),
+    }
+
+
+def _pump_casing(loop_flow: float) -> loop.Wall:
+    """The casing of a pump of Doel 2, wetted inside (plan §8.3). [OURS] Its water's flux is the
+    loop's flow over the sphere's cross-section."""
+    inner = _si("pump_casing_inner_radius")
+    coefficient = _dittus_boelter(loop_flow / (math.pi * inner**2), 2.0 * inner, COLD_WATER)
+    return _wall(_casing_metal_m3(), 4.0 * math.pi * inner**2, STAINLESS, coefficient)
+
+
+def _steam_generator(loop_flow: float, count: int, metal: bool) -> loop.SteamGenerator:
     """Mean tube length from the heat transfer area, the plena from the volume left after the
     tubes, the conductance from the heat over the logarithmic mean temperature difference, the
     tubes' top as if the bend were straight (plan §8.3)."""
@@ -385,6 +657,7 @@ def _steam_generator(loop_flow: float, count: int) -> loop.SteamGenerator:
     cold = _si("vessel_inlet_temperature") - _si("steam_temperature")
     mean_difference = (hot - cold) / math.log(hot / cold)
     sheet = _si("tube_sheet_elevation")
+    walls = _steam_generator_walls(loop_flow, tubes, outer, inner, length, area) if metal else {}
     return loop.SteamGenerator(
         tube_count=round(tubes),
         tube_inner_diameter_m=inner,
@@ -399,12 +672,14 @@ def _steam_generator(loop_flow: float, count: int) -> loop.SteamGenerator:
         nozzle_elevation_m=_si("steam_generator_plenum_elevation"),
         tube_sheet_elevation_m=sheet,
         tube_top_elevation_m=sheet + 0.5 * length,
+        walls=walls,
         count=count,
     )
 
 
-def _pump(count: int) -> loop.Pump:
+def _pump(count: int, metal: bool) -> loop.Pump:
     speed = _si("pump_speed")
+    walls = {"casing": _pump_casing(_si("coolant_flow") / LOOPS)} if metal else {}
     return loop.Pump(
         elevation_m=_si("leg_elevation"),
         volume_m3=_si("pump_volume"),
@@ -416,18 +691,22 @@ def _pump(count: int) -> loop.Pump:
         inertia_kg_m2=_si("pump_inertia"),
         head_curve=HEAD_CURVE,
         torque_curve=TORQUE_CURVE,
+        walls=walls,
         count=count,
     )
 
 
-def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
+def _loop_components(suffix: str, count: int, metal: bool) -> dict[str, loop.Component]:
     """One loop with its quarter of the downcomer, or `count` equal ones."""
     flow = _si("coolant_flow") / LOOPS
     leg, low = _si("leg_elevation"), _si("suction_leg_lowest_elevation")
     nozzle = _si("steam_generator_plenum_elevation")
-    hot_area = circle_area(_si("hot_leg_diameter"))
-    suction_area = circle_area(_si("suction_leg_diameter"))
-    cold_area = circle_area(_si("cold_leg_diameter"))
+    hot_diameter = _si("hot_leg_diameter")
+    suction_diameter = _si("suction_leg_diameter")
+    cold_diameter = _si("cold_leg_diameter")
+    hot_area = circle_area(hot_diameter)
+    suction_area = circle_area(suction_diameter)
+    cold_area = circle_area(cold_diameter)
     downcomer_area = _si("downcomer_area") / LOOPS
     # [OURS] The suction leg is two pipes that meet at its lowest point, each with half of the
     # horizontal length and half of the loss.
@@ -435,6 +714,9 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
         _si("suction_leg_drop"), flow, suction_area, COLD_DENSITY_KG_M3
     )
     horizontal = 0.5 * (_si("suction_leg_length") - (nozzle - low) - (leg - low))
+    down_length = nozzle - low + horizontal
+    up_length = leg - low + horizontal
+    suction_coefficient = _dittus_boelter(flow / suction_area, suction_diameter, COLD_WATER)
     cold_length = (
         _si("cold_leg_length_one_loop") + (LOOPS - 1) * _si("cold_leg_length_three_loops")
     ) / LOOPS
@@ -448,6 +730,7 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
         + losses.core_pa
     )
     opening = head_flow * math.sqrt(OPENING_LOSS / (2.0 * BEMUSE_COLD_DENSITY_KG_M3 * across))
+    walls = _vessel_walls(metal)
     return {
         f"hot_leg{suffix}": loop.Pipe(
             length_m=_si("hot_leg_length"),
@@ -458,28 +741,41 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
             inlet_elevation_m=leg,
             outlet_elevation_m=nozzle,
             cells=HOT_LEG_CELLS,
+            walls=_pipe_walls(
+                metal,
+                hot_diameter,
+                _si("outlet_piping_wall"),
+                _si("hot_leg_length"),
+                _dittus_boelter(flow / hot_area, hot_diameter, HOT_WATER),
+            ),
             count=count,
         ),
-        f"steam_generator{suffix}": _steam_generator(flow, count),
+        f"steam_generator{suffix}": _steam_generator(flow, count, metal),
         f"suction_down{suffix}": loop.Pipe(
-            length_m=nozzle - low + horizontal,
+            length_m=down_length,
             flow_area_m2=suction_area,
             loss_coefficient=suction_loss,
             inlet_elevation_m=nozzle,
             outlet_elevation_m=low,
             cells=SUCTION_CELLS,
+            walls=_pipe_walls(
+                metal, suction_diameter, _si("pump_suction_wall"), down_length, suction_coefficient
+            ),
             count=count,
         ),
         f"suction_up{suffix}": loop.Pipe(
-            length_m=leg - low + horizontal,
+            length_m=up_length,
             flow_area_m2=suction_area,
             loss_coefficient=suction_loss,
             inlet_elevation_m=low,
             outlet_elevation_m=leg,
             cells=SUCTION_CELLS,
+            walls=_pipe_walls(
+                metal, suction_diameter, _si("pump_suction_wall"), up_length, suction_coefficient
+            ),
             count=count,
         ),
-        f"pump{suffix}": _pump(count),
+        f"pump{suffix}": _pump(count, metal),
         f"cold_leg{suffix}": loop.Pipe(
             length_m=cold_length,
             flow_area_m2=cold_area,
@@ -491,6 +787,13 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
             inlet_elevation_m=leg,
             outlet_elevation_m=leg,
             cells=COLD_LEG_CELLS,
+            walls=_pipe_walls(
+                metal,
+                cold_diameter,
+                _si("inlet_piping_wall"),
+                cold_length,
+                _dittus_boelter(flow / cold_area, cold_diameter, COLD_WATER),
+            ),
             count=count,
         ),
         f"downcomer{suffix}": loop.Pipe(
@@ -501,6 +804,7 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
             outlet_elevation_m=0.0,
             cells=DOWNCOMER_CELLS,
             side_position=0.0,
+            walls=_per_loop(walls["downcomer"]),
             count=count,
         ),
         f"head_inlet{suffix}": loop.Pipe(
@@ -515,38 +819,52 @@ def _loop_components(suffix: str, count: int) -> dict[str, loop.Component]:
     }
 
 
-def _shared_components(heated_length_m: float) -> dict[str, loop.Component]:
-    """The vessel's plena, the upper head's outlet, the surge line and the pressure boundary."""
+def _shared_components(
+    heated_length_m: float,
+    metal: bool,
+    lower_sectors: loop.Sectors | None,
+    upper_sectors: loop.Sectors | None,
+) -> dict[str, loop.Component]:
+    """The vessel's plena, the core, the upper head's outlet, the surge line and the pressure
+    boundary."""
     leg = _si("leg_elevation")
     vessel_area = circle_area(_si("vessel_diameter"))
     lower_volume = _si("lower_plenum_volume")
-    # [OURS] The last piece of the way to the core, where the flows of all loops have joined.
-    core_inlet = loop.Pipe(
-        length_m=OPENING_LENGTH_M,
-        flow_area_m2=_core_flow_area(),
-        loss_coefficient=vessel_losses().core_inlet,
-        inlet_elevation_m=-OPENING_LENGTH_M,
-        outlet_elevation_m=0.0,
-        cells=1,
-    )
-    upper_volume = _si("upper_plenum_area") * _si("upper_plenum_length")
+    upper_volume = _upper_plenum_volume()
     upper_top = heated_length_m + _si("upper_plenum_length")
     # The upper head is all vessel water outside the flow path (plan, Proposal 2).
     head_volume = _si("vessel_water_volume") - (
         lower_volume + _si("core_water_volume") + upper_volume + _si("downcomer_area") * leg
     )
     surge_height = leg + SURGE_POSITION * (_si("steam_generator_plenum_elevation") - leg)
+    walls = _vessel_walls(metal)
     return {
         "lower_plenum": loop.Plenum(
-            lower_volume - core_inlet.flow_area_m2 * core_inlet.length_m,
+            lower_volume,
             -_lower_plenum_depth(),
             0.0,
+            sectors=lower_sectors,
+            walls=walls["lower_plenum"],
         ),
-        "core_inlet": core_inlet,
-        "core": loop.Core(),
-        "upper_plenum": loop.Plenum(upper_volume, heated_length_m, upper_top),
+        "core": loop.Core(
+            inlet_loss_coefficient=vessel_losses().core_inlet,
+            inlet_flow_area_m2=_core_flow_area(),
+            walls=walls["core"],
+        ),
+        "upper_plenum": loop.Plenum(
+            upper_volume,
+            heated_length_m,
+            upper_top,
+            sectors=upper_sectors,
+            walls=walls["upper_plenum"],
+        ),
         # [OURS] From the legs' height up, as high as its water stands in the vessel.
-        "upper_head": loop.Plenum(head_volume, leg, leg + head_volume / vessel_area),
+        "upper_head": loop.Plenum(
+            head_volume,
+            leg,
+            leg + head_volume / vessel_area,
+            walls=walls["upper_head"],
+        ),
         "head_outlet": loop.Pipe(
             length_m=OPENING_LENGTH_M,
             flow_area_m2=HEAD_OUTLET_AREA_M2,
@@ -562,20 +880,51 @@ def _shared_components(heated_length_m: float) -> dict[str, loop.Component]:
             inlet_elevation_m=surge_height,
             outlet_elevation_m=surge_height,
             cells=1,
+            walls=_pipe_walls(
+                metal,
+                _si("surge_line_diameter"),
+                _si("surge_line_wall"),
+                SURGE_LINE_LENGTH_M,
+                NATURAL_CONVECTION_W_M2_K,
+            ),
         ),
         "pressure_boundary": loop.PressureBoundary(SATURATED_ENTHALPY_J_KG),
     }
 
 
-def plant(heated_length_m: float, *, merged: bool = False) -> loop.Plant:
+def _sectors(directions: tuple[float, ...], name: str, mixing_width: float) -> loop.Sectors:
+    """The loop-own parts of a plenum: `name_n` at the direction of loop n."""
+    return loop.Sectors(
+        component=tuple(f"{name}_{number}" for number in range(1, LOOPS + 1)),
+        direction_degree=directions,
+        mixing_width=mixing_width,
+    )
+
+
+def plant(
+    heated_length_m: float,
+    *,
+    merged: bool = False,
+    mixing_width: float = MIXING_WIDTH,
+    metal: bool = True,
+    sectors: bool = True,
+) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
-    four. The losses of the core itself are the engine's (plan, Proposal 8)."""
-    components = _shared_components(heated_length_m)
-    connections = loop.chain("=lower_plenum", "core_inlet", "core", "=upper_plenum")
+    four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
+    are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
+    plant is merged."""
+    split = sectors and not merged
+    components = _shared_components(
+        heated_length_m,
+        metal,
+        _sectors(COLD_LEG_DIRECTIONS, "downcomer", mixing_width) if split else None,
+        _sectors(HOT_LEG_DIRECTIONS, "hot_leg", mixing_width) if split else None,
+    )
+    connections = loop.chain("=lower_plenum", "core", "=upper_plenum")
     connections += loop.chain("=upper_head", "head_outlet", "=upper_plenum")
     suffixes = [""] if merged else [f"_{number}" for number in range(1, LOOPS + 1)]
     for suffix in suffixes:
-        components |= _loop_components(suffix, LOOPS if merged else 1)
+        components |= _loop_components(suffix, LOOPS if merged else 1, metal)
         around = ("hot_leg", "steam_generator", "suction_down", "suction_up", "pump", "cold_leg")
         names = [f"{name}{suffix}" for name in (*around, "downcomer")]
         connections += loop.chain("=upper_plenum", *names, "=lower_plenum")

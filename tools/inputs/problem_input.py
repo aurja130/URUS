@@ -31,13 +31,16 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast, runtime_checkable
 
 import h5py
 import numpy as np
 from numpy.typing import NDArray
 
 from tools.inputs import plant as loop
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 FORMAT_VERSION = 3  # contract §2
 OPERATING_STATE_SOURCE = "stated"  # contract §7
@@ -710,24 +713,45 @@ def _write_plant(root: _Group, plant: loop.Plant) -> None:
     for name, component in plant.components.items():
         group = components.create_group(name)
         group.attrs["kind"] = component.KIND
-        for stored in fields(component):
-            dataset = cast(str, stored.metadata[loop.DATASET])
-            units = cast("str | None", stored.metadata[loop.UNITS])
-            value = cast(object, getattr(component, stored.name))
-            if isinstance(value, loop.HomologousCurve):
-                curve = group.create_group(dataset)
-                for branch in fields(value):
-                    points = np.asarray(getattr(value, branch.name), dtype=np.float64)
-                    _put(curve, branch.name, points, units=units)
-            elif units is None:
-                if stored.name != "count" or value != 1:
-                    _put(group, dataset, np.asarray(value, dtype=np.int64))
-            elif value is not None:
-                _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
+        _write_members(group, component)
     connections = root.create_group("connections")
     for position, name in enumerate(("from", "to")):
         ends = [connection[position] for connection in plant.connections]
         _put(connections, name, np.asarray(ends, dtype=object), dtype=h5py.string_dtype())
+
+
+def _write_members(group: _Group, owner: DataclassInstance) -> None:
+    """Write each member of `owner` that is set, under its dataset name. Walls and sectors are
+    groups of their own; an empty walls group is not written."""
+    for stored in fields(owner):
+        dataset = cast(str, stored.metadata[loop.DATASET])
+        units = cast("str | None", stored.metadata[loop.UNITS])
+        value = cast(object, getattr(owner, stored.name))
+        if value is None:
+            continue
+        if isinstance(value, loop.HomologousCurve):
+            curve = group.create_group(dataset)
+            for branch in fields(value):
+                points = np.asarray(getattr(value, branch.name), dtype=np.float64)
+                _put(curve, branch.name, points, units=units)
+        elif isinstance(value, Mapping):
+            if value:
+                walls = group.create_group(dataset)
+                for wall_name, wall in cast(Mapping[str, loop.Wall], value).items():
+                    _write_members(walls.create_group(wall_name), wall)
+        elif isinstance(value, loop.Sectors):
+            _write_members(group.create_group(dataset), value)
+        elif isinstance(value, str):
+            _put(group, dataset, value, dtype=h5py.string_dtype())
+        elif isinstance(value, tuple) and units is None:
+            _put(group, dataset, np.asarray(value, dtype=object), dtype=h5py.string_dtype())
+        elif isinstance(value, tuple):
+            _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
+        elif units is None:
+            if stored.name != "count" or value != 1:
+                _put(group, dataset, np.asarray(value, dtype=np.int64))
+        else:
+            _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
 
 
 def _put(
@@ -1406,13 +1430,28 @@ def _read_plant(root: _Group) -> loop.Plant:
 
 def _read_component(group: _Group) -> loop.Component:
     kind = loop.COMPONENT_KINDS[_text(group.attrs["kind"])]
+    return _read_record(group, kind)
+
+
+def _read_record[T: DataclassInstance](group: _Group, cls: type[T]) -> T:
+    """The dataclass `cls` of the members that `group` stores; the others take their defaults."""
+    return cast(Callable[..., T], cls)(**_read_members(group, cls))
+
+
+def _read_members(group: _Group, cls: type[DataclassInstance]) -> dict[str, object]:
     values: dict[str, object] = {}
-    for stored in fields(kind):
+    for stored in fields(cls):
         dataset = cast(str, stored.metadata[loop.DATASET])
         if dataset not in group:
             continue
-        if stored.metadata[loop.UNITS] is None:
-            values[stored.name] = _int_scalar(group, dataset)
+        units = cast("str | None", stored.metadata[loop.UNITS])
+        if dataset == loop.WALLS:
+            walls = _group(group, dataset)
+            values[stored.name] = {
+                name: _read_record(_group(walls, name), loop.Wall) for name in sorted(walls.keys())
+            }
+        elif dataset == loop.SECTORS:
+            values[stored.name] = _read_record(_group(group, dataset), loop.Sectors)
         elif dataset.endswith("_curve"):
             curve = _group(group, dataset)
             values[stored.name] = loop.HomologousCurve(
@@ -1421,8 +1460,18 @@ def _read_component(group: _Group) -> loop.Component:
                 by_reversed_flow=_points(curve, "by_reversed_flow"),
             )
         else:
-            values[stored.name] = _float_scalar(group, dataset)
-    return cast(Callable[..., loop.Component], kind)(**values)
+            values[stored.name] = _stored_value(group, dataset, units)
+    return values
+
+
+def _stored_value(group: _Group, name: str, units: str | None) -> object:
+    """A stored string, integer or float; a scalar or an array."""
+    value = np.asarray(_dataset(group, name)[()])
+    if value.dtype.kind in "OSU":
+        return _texts(group, name) if value.ndim else _text(_dataset(group, name)[()])
+    if units is None:
+        return _int_scalar(group, name)
+    return _float_tuple(group, name) if value.ndim else _float_scalar(group, name)
 
 
 def _points(group: _Group, name: str) -> tuple[loop.Point, ...]:

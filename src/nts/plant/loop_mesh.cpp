@@ -6,6 +6,7 @@
 
 #include "nts/common/invariant.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,12 +51,24 @@ public:
             mesh_.first_cell.push_back(mesh_.cells.size());
             std::visit([this, c](const auto& data) { add_cells(c, data); },
                        network_.components[c].data);
+            add_walls(c);
         }
         mesh_.first_cell.push_back(mesh_.cells.size());
         for (const Connection& connection : network_.connections) {
             add_connection(connection);
         }
+        for (MixingPlane& plane : planes_) {
+            for (MixingPlane::Stream& stream : plane.streams) {
+                if (stream.loop) { // so far an index into the borders inside components
+                    stream.junction += mesh_.junctions.size();
+                }
+            }
+        }
         std::ranges::move(inside_, std::back_inserter(mesh_.junctions));
+        for (MixingPlane& plane : planes_) {
+            const bool below = mesh_.junctions[mesh_.core_inlet].from == plane.cell;
+            (below ? mesh_.lower_plane : mesh_.upper_plane) = std::move(plane);
+        }
         return std::move(mesh_);
     }
 
@@ -74,7 +87,8 @@ private:
                                        .elevation_m = elevation,
                                        .conductance_w_per_k = conductance,
                                        .volume_m3 = volume_m3 * count_of(component),
-                                       .hangs_on = std::nullopt});
+                                       .hangs_on = std::nullopt,
+                                       .mixing_plane = false});
     }
     // The border between the last two cells.
     void add_border(double elevation, const HalfCell& from, const HalfCell& to) {
@@ -101,7 +115,36 @@ private:
         }
     }
     void add_cells(std::size_t c, const Plenum& plenum) {
-        add_cell(c, 0.5 * (plenum.bottom_elevation_m + plenum.top_elevation_m), plenum.volume_m3);
+        const double middle = 0.5 * (plenum.bottom_elevation_m + plenum.top_elevation_m);
+        if (!plenum.sectors) {
+            add_cell(c, middle, plenum.volume_m3);
+            return;
+        }
+        // One part per loop, and the plane they share with the core; no pressure is lost between.
+        const Sectors& sectors = *plenum.sectors;
+        const std::size_t loops = sectors.component.size();
+        const std::size_t first = mesh_.cells.size();
+        MixingPlane plane{.component = c,
+                          .cell = first + loops,
+                          .mixing_width = sectors.mixing_width,
+                          .streams = {}};
+        for (std::size_t loop = 0; loop < loops; ++loop) {
+            add_cell(c, middle, plenum.volume_m3 / static_cast<double>(loops));
+            const double angle = sectors.direction_degree[loop] * std::numbers::pi / 180.0;
+            plane.streams.push_back({.junction = inside_.size(),
+                                     .direction = {.x = std::cos(angle), .y = std::sin(angle)},
+                                     .loop = loop});
+            inside_.push_back(LoopJunction{.from = first + loop,
+                                           .to = plane.cell,
+                                           .elevation_m = middle,
+                                           .from_loss = 0.0,
+                                           .to_loss = 0.0,
+                                           .inertia_per_m = 0.0,
+                                           .pump = std::nullopt});
+        }
+        add_cell(c, middle, 0.0);
+        mesh_.cells.back().mixing_plane = true;
+        planes_.push_back(std::move(plane));
     }
     void add_cells(std::size_t c, const SteamGenerator& generator) {
         const double sheet = generator.tube_sheet_elevation_m;
@@ -145,6 +188,31 @@ private:
         add_cell(c, 0.0, 0.0); // the elevation of its connection, set there
     }
 
+    // The walls of a component over its cells: of a steam generator over the tubes, the area in
+    // equal parts, that of a plenum over the parts of the loops.
+    void add_walls(std::size_t c) {
+        const Component& component = network_.components[c];
+        if (std::holds_alternative<Core>(component.data)) {
+            return;
+        }
+        std::size_t first = mesh_.first_cell[c];
+        std::size_t end = mesh_.cells.size();
+        if (std::holds_alternative<SteamGenerator>(component.data)) {
+            ++first;
+            --end;
+        } else if (mesh_.cells[end - 1].mixing_plane) {
+            --end;
+        }
+        for (const th::MetalWall& wall : component.walls) {
+            for (std::size_t cell = first; cell < end; ++cell) {
+                CellWall own{.cell = cell, .wall = wall, .first_layer = mesh_.wall_layers};
+                own.wall.area_m2 *= count_of(c) / static_cast<double>(end - first);
+                mesh_.wall_layers += wall.layers;
+                mesh_.walls.push_back(own);
+            }
+        }
+    }
+
     [[nodiscard]] double count_of(std::size_t component) const {
         return static_cast<double>(network_.components[component].count);
     }
@@ -156,7 +224,19 @@ private:
                             (static_cast<double>(pipe.cells) * pipe.flow_area_m2 * count_of(c))};
     }
 
-    [[nodiscard]] Side side_of(const ComponentEnd& end) const {
+    // Where the component `across` takes hold of a plenum with sectors: a loop at its own part,
+    // anything else at the mixing plane.
+    [[nodiscard]] std::size_t plenum_cell(std::size_t plenum, std::size_t across) const {
+        const auto& sectors = std::get<Plenum>(network_.components[plenum].data).sectors;
+        const std::size_t first = mesh_.first_cell[plenum];
+        if (!sectors) {
+            return first;
+        }
+        const auto loop = std::ranges::find(sectors->component, network_.components[across].name);
+        return first + static_cast<std::size_t>(loop - sectors->component.begin());
+    }
+
+    [[nodiscard]] Side side_of(const ComponentEnd& end, std::size_t across) const {
         const Component& component = network_.components[end.component];
         const std::size_t first = mesh_.first_cell[end.component];
         const std::size_t last = mesh_.first_cell[end.component + 1] - 1;
@@ -175,6 +255,8 @@ private:
                 side.elevation_m =
                     end.kind == EndKind::inlet ? pipe->inlet_elevation_m : pipe->outlet_elevation_m;
             }
+        } else if (std::holds_alternative<Plenum>(component.data)) {
+            side.cell = plenum_cell(end.component, across);
         } else if (const auto* generator = std::get_if<SteamGenerator>(&component.data)) {
             side.elevation_m = generator->nozzle_elevation_m;
         } else if (const Pump* pump = std::get_if<Pump>(&component.data)) {
@@ -187,8 +269,8 @@ private:
     }
 
     void add_connection(const Connection& connection) {
-        const Side from = side_of(connection.from);
-        const Side to = side_of(connection.to);
+        Side from = side_of(connection.from, connection.to.component);
+        const Side to = side_of(connection.to, connection.from.component);
         const std::optional<double> elevation =
             from.elevation_m ? from.elevation_m : to.elevation_m;
         NTS_ASSERT(elevation.has_value(), "one side of a connection has a height");
@@ -198,6 +280,10 @@ private:
         }
         if (to.cell == mesh_.core) {
             mesh_.core_inlet = junction;
+            const Core& core = std::get<Core>(network_.components[connection.to.component].data);
+            // On the density of the water that comes in.
+            from.half.loss += core.inlet_loss_coefficient /
+                              (2.0 * core.inlet_flow_area_m2 * core.inlet_flow_area_m2);
         }
         if (from.cell == mesh_.core) {
             mesh_.core_outlet = junction;
@@ -216,11 +302,19 @@ private:
                          .to_loss = to.half.loss,
                          .inertia_per_m = from.half.inertia_per_m + to.half.inertia_per_m,
                          .pump = pump});
+        for (MixingPlane& plane : planes_) {
+            const bool there = from.cell == plane.cell || to.cell == plane.cell;
+            if (there && from.cell != mesh_.core && to.cell != mesh_.core) {
+                plane.streams.push_back(
+                    {.junction = junction, .direction = {}, .loop = std::nullopt});
+            }
+        }
     }
 
     const LoopNetwork& network_;
     LoopMesh mesh_;
     std::vector<LoopJunction> inside_;
+    std::vector<MixingPlane> planes_;
 };
 
 // The cells reached from the core without the junction `without`, each with the cell it was

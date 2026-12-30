@@ -11,6 +11,7 @@
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/th/coolant_channel.hpp"
@@ -22,8 +23,10 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts::couple {
@@ -39,9 +42,13 @@ plant::LoopMesh mesh_of(const plant::LoopNetwork& network) {
 plant::CoreAnswer answer_of(const th::CoreFlowStep& step) {
     double flow = 0.0;
     double enthalpy_w = 0.0;
+    plant::CoreAnswer::Streams streams;
     const auto add = [&](const th::ChannelSolution& channel, const th::ChannelTimeState& end) {
         flow += end.edge_mass_flow_kg_per_s.back();
         enthalpy_w += end.edge_mass_flow_kg_per_s.back() * channel.edge_enthalpy_j_per_kg.back();
+        streams.inlet_flow_kg_per_s.push_back(end.edge_mass_flow_kg_per_s.front());
+        streams.outlet_flow_kg_per_s.push_back(end.edge_mass_flow_kg_per_s.back());
+        streams.outlet_enthalpy_j_per_kg.push_back(channel.edge_enthalpy_j_per_kg.back());
     };
     for (std::size_t c = 0; c < step.flow.channels.size(); ++c) {
         add(step.flow.channels[c], step.end.channels[c]);
@@ -51,13 +58,46 @@ plant::CoreAnswer answer_of(const th::CoreFlowStep& step) {
     }
     return plant::CoreAnswer{.outlet_flow_kg_per_s = flow,
                              .outlet_enthalpy_j_per_kg = enthalpy_w / flow,
-                             .pressure_drop_pa = step.flow.core_pressure_drop_pa};
+                             .pressure_drop_pa = step.flow.core_pressure_drop_pa,
+                             .streams = std::move(streams)};
+}
+
+// The same of the steady core, as the steady loop takes it.
+plant::SteadyCore::Streams streams_of(const CoreLayout& layout,
+                                      const th::FlowDistributionSolution& flow) {
+    plant::SteadyCore::Streams streams{
+        .place = layout.streams, .flow_kg_per_s = flow.mass_flow_kg_per_s, .gain_j_per_kg = {}};
+    const auto add_gain = [&streams](const th::ChannelSolution& channel) {
+        streams.gain_j_per_kg.push_back(channel.edge_enthalpy_j_per_kg.back() -
+                                        channel.edge_enthalpy_j_per_kg.front());
+    };
+    for (const th::ChannelSolution& channel : flow.channels) {
+        add_gain(channel);
+    }
+    if (flow.bypass) {
+        streams.flow_kg_per_s.push_back(flow.bypass_mass_flow_kg_per_s);
+        add_gain(*flow.bypass);
+    }
+    return streams;
 }
 
 } // namespace
 
+bool loop_shapes_inlet(const Problem& problem) {
+    if (!problem.input.loop_network) {
+        return false;
+    }
+    const plant::LoopNetwork& network = *problem.input.loop_network;
+    return std::ranges::any_of(network.connections, [&network](const plant::Connection& c) {
+        const auto* plenum = std::get_if<plant::Plenum>(&network.components[c.from.component].data);
+        return plenum != nullptr && plenum->sectors &&
+               std::holds_alternative<plant::Core>(network.components[c.to.component].data);
+    });
+}
+
 std::expected<plant::SteadyLoop, ThermalHydraulicFailure>
-initialize_loop(const Problem& problem, const ThermalHydraulicState& thermal) {
+initialize_loop(const Problem& problem, const CoreLayout& layout,
+                const ThermalHydraulicState& thermal) {
     NTS_ASSERT(problem.input.loop_network.has_value(), "the problem has a loop network");
     const CoreBoundary boundary = imposed_core_boundary(problem);
     std::expected<plant::SteadyLoop, std::string> loop = plant::solve_steady_loop(
@@ -66,7 +106,8 @@ initialize_loop(const Problem& problem, const ThermalHydraulicState& thermal) {
                           .inlet_enthalpy_j_per_kg = boundary.inlet_enthalpy_j_per_kg,
                           .flow_kg_per_s = boundary.core_flow_kg_per_s,
                           .heat_w = thermal.coolant_heat_w,
-                          .pressure_drop_pa = thermal.flow.core_pressure_drop_pa},
+                          .pressure_drop_pa = thermal.flow.core_pressure_drop_pa,
+                          .streams = streams_of(layout, thermal.flow)},
         problem.input.control_signals.pumps_at_rest, plant::CoreFunction{},
         plant::network_tolerance);
     return loop.transform_error([](const std::string& message) {
@@ -75,8 +116,10 @@ initialize_loop(const Problem& problem, const ThermalHydraulicState& thermal) {
 }
 
 LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoop& steady,
-                       const CoreBoundary& boundary)
-    : network_(&network), mesh_(mesh_of(network)), steady_heat_load_w_(steady.heat_load_w),
+                       const CoreBoundary& boundary, std::vector<plant::PlaneVector> streams,
+                       std::size_t channels)
+    : network_(&network), mesh_(mesh_of(network)), streams_(std::move(streams)),
+      channels_(channels), steady_heat_load_w_(steady.heat_load_w),
       steady_core_flow_kg_per_s_(boundary.core_flow_kg_per_s),
       steady_pressure_pa_(boundary.system_pressure_pa),
       steady_energy_j_(plant::loop_energy_j(mesh_, steady.state)),
@@ -94,6 +137,20 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     }
     steady_speed_ = steady.state.x.relative_speed;
     level_.secondary_temperature_k = steady.secondary_temperature_k;
+    set_channel_inlets();
+    if (!mesh_.walls.empty()) {
+        level_.metal_energy_j = 0.0;
+    }
+}
+
+void LoopInTime::set_channel_inlets() {
+    const std::vector<double>& inlet = boundary_.stream_inlet_enthalpy_j_per_kg;
+    if (!inlet.empty()) {
+        // The bypass, at the centre, is no channel.
+        const auto [lowest, highest] = std::ranges::minmax(std::span(inlet).first(channels_));
+        level_.lowest_inlet_enthalpy_j_per_kg = lowest;
+        level_.highest_inlet_enthalpy_j_per_kg = highest;
+    }
 }
 
 void LoopInTime::forget_step() {
@@ -131,22 +188,26 @@ void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
                               .heat_load_w = steady_heat_load_w_ * knobs.heat_load_fraction,
                               .core_flow_kg_per_s =
                                   steady_core_flow_kg_per_s_ * knobs.flow_fraction.value_or(1.0),
-                              .pumps = pump_conditions(knobs)};
+                              .pumps = pump_conditions(knobs),
+                              .core_streams = streams_};
 }
 
 std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& solve, double step_s,
                                                              double tolerance) {
-    const auto boundary_at = [this](double flow, double enthalpy) {
-        return CoreBoundary{.system_pressure_pa = knobs_.system_pressure_pa,
-                            .core_flow_kg_per_s = flow,
-                            .inlet_enthalpy_j_per_kg = enthalpy,
-                            .inlet_boron_ppm = boundary_.inlet_boron_ppm};
+    const auto boundary_at = [this](double flow, double enthalpy,
+                                    std::span<const double> stream_enthalpy) {
+        return CoreBoundary{
+            .system_pressure_pa = knobs_.system_pressure_pa,
+            .core_flow_kg_per_s = flow,
+            .inlet_enthalpy_j_per_kg = enthalpy,
+            .stream_inlet_enthalpy_j_per_kg = {stream_enthalpy.begin(), stream_enthalpy.end()},
+            .inlet_boron_ppm = boundary_.inlet_boron_ppm};
     };
     const plant::CoreFunction core =
-        [&](double flow, double enthalpy) -> std::expected<plant::CoreAnswer, std::string> {
-        return solve(boundary_at(flow, enthalpy)).transform([](const th::CoreFlowStep* step) {
-            return answer_of(*step);
-        });
+        [&](const plant::CoreInlet& inlet) -> std::expected<plant::CoreAnswer, std::string> {
+        return solve(boundary_at(inlet.flow_kg_per_s, inlet.enthalpy_j_per_kg,
+                                 inlet.stream_enthalpy_j_per_kg))
+            .transform([](const th::CoreFlowStep* step) { return answer_of(*step); });
     };
     std::expected<plant::LoopStep, std::string> step =
         plant::advance_loop(*network_, mesh_, committed_, knobs_, step_s, core, memory_, tolerance);
@@ -156,12 +217,14 @@ std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& so
     iterations_ += step->iterations;
     core_solves_ += step->core_solves;
     last_ = std::move(*step);
-    return boundary_at(last_->core_inlet_flow_kg_per_s, last_->core_inlet_enthalpy_j_per_kg);
+    return boundary_at(last_->core_inlet_flow_kg_per_s, last_->core_inlet_enthalpy_j_per_kg,
+                       last_->core_stream_inlet_j_per_kg);
 }
 
 void LoopInTime::commit() {
     NTS_ASSERT(last_.has_value(), "a step of the loop is taken before it is committed");
     plant::LoopStep& step = *last_;
+    const std::optional<double> metal_before = level_.metal_energy_j;
     level_ = kinetics::LoopLevel{
         .heat_load_w = step.heat_load_w,
         .pump_power_w = step.pump_power_w,
@@ -183,7 +246,12 @@ void LoopInTime::commit() {
     boundary_ = CoreBoundary{.system_pressure_pa = knobs_.system_pressure_pa,
                              .core_flow_kg_per_s = step.core_inlet_flow_kg_per_s,
                              .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
+                             .stream_inlet_enthalpy_j_per_kg = step.core_stream_inlet_j_per_kg,
                              .inlet_boron_ppm = boundary_.inlet_boron_ppm};
+    set_channel_inlets();
+    if (metal_before) {
+        level_.metal_energy_j = *metal_before + step.metal_energy_change_j;
+    }
     committed_ = std::move(step.end);
     committed_derivatives_ = memory_.derivatives;
     forget_step();
@@ -193,8 +261,8 @@ double LoopInTime::heat_wanted_w() const {
     return knobs_.heat_load_w - level_.pump_power_w;
 }
 
-double LoopInTime::heat_capacity_j_per_k() const {
-    return plant::loop_heat_capacity_j_per_k(mesh_, committed_);
+double LoopInTime::heat_capacity_j_per_k(double step_s) const {
+    return plant::loop_heat_capacity_j_per_k(mesh_, committed_, step_s);
 }
 
 void LoopInTime::reject() {

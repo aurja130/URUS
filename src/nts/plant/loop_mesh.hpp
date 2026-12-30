@@ -8,6 +8,8 @@
 // the data of the equations that do not change with the state. SI units.
 
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
+#include "nts/th/metal_wall.hpp"
 
 #include <cstddef>
 #include <expected>
@@ -17,7 +19,8 @@
 
 namespace nts::plant {
 
-// One enthalpy and one pressure. The pressure boundary has a cell too, whose pressure is given.
+// One enthalpy and one pressure. The pressure boundary has a cell too, whose pressure is given, and
+// a mixing plane one without water: its enthalpy is the mean of what enters it.
 struct LoopCell {
     std::size_t component = 0;        // index into LoopNetwork::components
     double elevation_m = 0.0;         // where the pressure holds
@@ -25,6 +28,7 @@ struct LoopCell {
     double volume_m3 = 0.0; // of all parallel ones; 0 for the core and the pressure boundary
     // Set in a branch without flow at steady state: the cell it hangs on.
     std::optional<std::size_t> hangs_on;
+    bool mixing_plane = false;
 };
 
 // One mass flow, that of all parallel ones together, positive from `from` to `to`.
@@ -44,6 +48,28 @@ struct LoopPump {
     std::size_t junction = 0; // at its outlet
 };
 
+// The plane between a plenum with sectors and the core (TM §17.2a). The parts of the plenum are the
+// cells before it, one per loop in the order of the sectors.
+struct MixingPlane {
+    std::size_t component = 0; // the plenum
+    std::size_t cell = 0;
+    double mixing_width = 0.0;
+    // Every junction of the plane but that to the core.
+    struct Stream {
+        std::size_t junction = 0;
+        PlaneVector direction;           // zero for one without a direction
+        std::optional<std::size_t> loop; // of the sectors
+    };
+    std::vector<Stream> streams;
+};
+
+// A wall of the plant, or its part at one cell.
+struct CellWall {
+    std::size_t cell = 0;
+    th::MetalWall wall;          // the area of all parallel components at this cell
+    std::size_t first_layer = 0; // index into LoopTimeState::wall_temperature_k
+};
+
 struct LoopMesh {
     std::vector<LoopCell> cells;         // component by component, in flow order
     std::vector<std::size_t> first_cell; // per component, and one past the last
@@ -54,6 +80,12 @@ struct LoopMesh {
     std::size_t boundary = 0;
     std::size_t core_inlet = 0; // the junctions beside the core
     std::size_t core_outlet = 0;
+    // Below and above the core, where the plenum there has sectors.
+    std::optional<MixingPlane> lower_plane;
+    std::optional<MixingPlane> upper_plane;
+    std::vector<CellWall> walls; // those of the core are not the loop's
+    std::size_t wall_layers = 0; // of all of them
+    [[nodiscard]] bool has_planes() const { return lower_plane || upper_plane; }
 };
 
 // Precondition: check_network finds no fault. The error names a branch that joins the rest at one

@@ -2430,6 +2430,10 @@ ScheduleBanks schedule_banks(bool rod_banks_present, const RodBankReading& readi
     return banks;
 }
 
+bool has_bypass(const std::optional<ThermalHydraulicDescription>& hydraulics) {
+    return hydraulics && hydraulics->bypass_fraction > 0.0;
+}
+
 } // namespace
 
 // The search range of the critical boron search (§7): the largest first point and the smallest
@@ -2651,7 +2655,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         Reporter plant_reporter(plant.file.string());
         input.loop_network =
             read_plant(plant_reporter, plant, input.coupling_options.feedback, power_held,
-                       heated_length_m(input.reactor, input.thermal_hydraulics));
+                       heated_length_m(input.reactor, input.thermal_hydraulics),
+                       has_bypass(input.thermal_hydraulics));
         reporter.append(plant_reporter.take());
         Reporter pump_reporter(control_file.string());
         input.control_signals.pumps_at_rest = read_pumps_at_rest(

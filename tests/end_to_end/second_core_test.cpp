@@ -13,6 +13,7 @@
 
 #include <H5Cpp.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -799,6 +800,46 @@ TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     EXPECT_LT(tripped[3], tripped[2]);
     EXPECT_NEAR(slowed.back(), 0.9 * slowed.front(), 1e-12);
     EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
+}
+
+// Loops with sectors and walls of metal: what each channel gets, whose water it is, and the heat
+// in the metal, all in the output.
+TEST_F(SecondCoreEndToEnd, SectorsAndMetalAreInTheOutput) {
+    const RunResult result =
+        solve("verification_core", "sectors",
+              "--kernel finite_difference --plant --plant-sectors --plant-metal "
+              "--pump-at-rest pump_a --transient-feedback --transient 5 0.5 "
+              "--heat-load 0:1,5:0.9");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "sectors.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group thermal = file.openGroup("thermal_hydraulics");
+    const std::vector<double> inlet = doubles(thermal, "channel_inlet_enthalpy");
+    const std::vector<double> flow = doubles(thermal, "channel_inlet_flow");
+    ASSERT_EQ(inlet.size(), flow.size());
+    const H5::Group sectors = file.openGroup("primary_loop/sectors");
+    ASSERT_EQ(sectors.getNumObjs(), 2U);
+    for (hsize_t p = 0; p < 2; ++p) {
+        const std::vector<double> share =
+            doubles(sectors.openGroup(sectors.getObjnameByIdx(p)), "share");
+        ASSERT_EQ(share.size(), 2 * inlet.size());
+        for (std::size_t c = 0; c < inlet.size(); ++c) {
+            EXPECT_GE(share[2 * c], 0.0);
+            EXPECT_LE(share[2 * c] + share[(2 * c) + 1], 1.0 + 1e-12);
+        }
+    }
+    const H5::Group history = file.openGroup("transient/history");
+    const std::vector<double> mean = doubles(history, "core_inlet_enthalpy");
+    const std::vector<double> lowest = doubles(history, "lowest_inlet_enthalpy");
+    const std::vector<double> highest = doubles(history, "highest_inlet_enthalpy");
+    const std::vector<double> metal = doubles(history, "metal_energy");
+    ASSERT_EQ(metal.size(), 11U);
+    for (std::size_t n = 0; n < metal.size(); ++n) {
+        EXPECT_LE(lowest[n], mean[n] * (1.0 + 1e-12));
+        EXPECT_GE(highest[n], mean[n] * (1.0 - 1e-12));
+    }
+    EXPECT_NEAR(*std::ranges::min_element(inlet), lowest.front(), 1e-9 * lowest.front());
+    EXPECT_EQ(metal.front(), 0.0);
+    EXPECT_GT(metal.back(), 0.0); // less heat leaves: the water warms, and the metal with it
 }
 
 // One pump stands still at the start and is then started: its loop runs backwards, then forwards.

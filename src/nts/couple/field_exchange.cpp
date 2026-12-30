@@ -8,10 +8,14 @@
 #include "nts/common/parallel.hpp"
 #include "nts/common/units.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/th/closures.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/fuel_rod.hpp"
+#include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
 #include <algorithm>
@@ -23,11 +27,14 @@
 #include <format>
 #include <limits>
 #include <numbers>
+#include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts::couple {
@@ -162,6 +169,97 @@ th::FlowDistributionOptions flow_options(const CouplingOptions& coupling) {
     };
 }
 
+// The places of the channels at the in-plane positions `channels`, and of the bypass.
+std::vector<plant::PlaneVector> stream_places(const ReactorDescription& reactor,
+                                              std::span<const std::size_t> channels, bool bypass) {
+    const auto middles = [](std::span<const double> widths_cm) {
+        std::vector<double> result;
+        double edge = 0.0;
+        for (const double width : widths_cm) {
+            result.push_back(edge + (0.5 * width));
+            edge += width;
+        }
+        return result;
+    };
+    const std::vector<double> x = middles(reactor.width_x_cm);
+    const std::vector<double> y = middles(reactor.width_y_cm);
+    const std::size_t nx = reactor.nx();
+    double area = 0.0;
+    plant::PlaneVector centre;
+    for (const std::size_t p : channels) {
+        const double own = reactor.width_x_cm[p % nx] * reactor.width_y_cm[p / nx];
+        area += own;
+        centre.x += own * x[p % nx];
+        centre.y += own * y[p / nx];
+    }
+    centre.x /= area;
+    centre.y /= area;
+    const double radius = std::sqrt(area / std::numbers::pi);
+    std::vector<plant::PlaneVector> places;
+    for (const std::size_t p : channels) {
+        places.push_back(
+            {.x = (x[p % nx] - centre.x) / radius, .y = (y[p / nx] - centre.y) / radius});
+    }
+    if (bypass) {
+        places.emplace_back();
+    }
+    return places;
+}
+
+// The walls of the plant's core over the cells of the bypass.
+void add_bypass_walls(const Problem& problem, CoreLayout& layout) {
+    if (!problem.input.loop_network || !layout.bypass) {
+        return;
+    }
+    const std::vector<double>& heights = layout.bypass->cell_heights_m;
+    const double whole = std::accumulate(heights.begin(), heights.end(), 0.0);
+    for (const plant::Component& component : problem.input.loop_network->components) {
+        if (!std::holds_alternative<plant::Core>(component.data)) {
+            continue;
+        }
+        for (const th::MetalWall& wall : component.walls) {
+            for (std::size_t cell = 0; cell < heights.size(); ++cell) {
+                plant::CellWall own{
+                    .cell = cell, .wall = wall, .first_layer = layout.bypass_wall_layers};
+                own.wall.area_m2 *= heights[cell] / whole;
+                layout.bypass_wall_layers += wall.layers;
+                layout.bypass_walls.push_back(own);
+            }
+        }
+    }
+}
+
+// What those walls give each cell of the bypass over a step.
+std::vector<th::WallExchange> bypass_metal(const CoreLayout& layout,
+                                           std::span<const double> temperature_k, double step_s) {
+    if (!layout.bypass || layout.bypass_walls.empty()) {
+        return {};
+    }
+    std::vector<th::WallExchange> metal(layout.bypass->cell_heights_m.size());
+    for (const plant::CellWall& wall : layout.bypass_walls) {
+        metal[wall.cell] = th::together(
+            metal[wall.cell],
+            th::wall_exchange(wall.wall, temperature_k.subspan(wall.first_layer, wall.wall.layers),
+                              step_s));
+    }
+    return metal;
+}
+
+// Takes the layers `temperature_k` of those walls through the step beside `bypass`, at the end of
+// it; the heat they take up, J.
+double advance_bypass_walls(const CoreLayout& layout,
+                            const std::optional<th::ChannelSolution>& bypass, double step_s,
+                            std::span<double> temperature_k) {
+    double change_j = 0.0;
+    if (bypass) {
+        for (const plant::CellWall& wall : layout.bypass_walls) {
+            change_j += th::advance_wall(wall.wall, bypass->cells[wall.cell].temperature_k, step_s,
+                                         temperature_k.subspan(wall.first_layer, wall.wall.layers));
+        }
+    }
+    return change_j;
+}
+
 } // namespace
 
 CoreLayout make_core_layout(const Problem& problem) {
@@ -252,6 +350,9 @@ CoreLayout make_core_layout(const Problem& problem) {
         };
     }
 
+    layout.streams = stream_places(reactor, layout.channel_positions, layout.bypass.has_value());
+    add_bypass_walls(problem, layout);
+
     // The average rod of each type with the settings' ring counts (TM §14).
     for (const AssemblyType& assembly : hydraulics.assembly_types) {
         th::FuelRodDescription rod = assembly.fuel_rod;
@@ -285,15 +386,15 @@ double heated_node_power(const CoreLayout& layout, std::span<const double> node_
 
 // The core coolant heat (output contract §5): each channel's and the bypass's mass flow times
 // its enthalpy rise over the inlet.
-double coolant_heat_of(const th::FlowDistributionSolution& flow, double h_in) {
+double coolant_heat_of(const th::FlowDistributionSolution& flow) {
     double total = 0.0;
     for (std::size_t c = 0; c < flow.channels.size(); ++c) {
-        total +=
-            flow.mass_flow_kg_per_s[c] * (flow.channels[c].edge_enthalpy_j_per_kg.back() - h_in);
+        total += flow.mass_flow_kg_per_s[c] * (flow.channels[c].edge_enthalpy_j_per_kg.back() -
+                                               flow.channels[c].edge_enthalpy_j_per_kg.front());
     }
     if (flow.bypass.has_value()) {
-        total +=
-            flow.bypass_mass_flow_kg_per_s * (flow.bypass->edge_enthalpy_j_per_kg.back() - h_in);
+        total += flow.bypass_mass_flow_kg_per_s * (flow.bypass->edge_enthalpy_j_per_kg.back() -
+                                                   flow.bypass->edge_enthalpy_j_per_kg.front());
     }
     return total;
 }
@@ -361,6 +462,7 @@ th::CoreChannels core_channels(const Problem& problem, const CoreLayout& layout,
         .bypass_fraction = hydraulics_of(problem).bypass_fraction,
         .core_mass_flow_kg_per_s = boundary.core_flow_kg_per_s,
         .inlet_enthalpy_j_per_kg = boundary.inlet_enthalpy_j_per_kg,
+        .stream_inlet_enthalpy_j_per_kg = boundary.stream_inlet_enthalpy_j_per_kg,
         .outlet_pressure_pa = boundary.system_pressure_pa,
     };
 }
@@ -387,6 +489,7 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
     ThermalHydraulicState state;
     state.flow = std::move(flow);
     state.inlet_enthalpy_j_per_kg = h_in;
+    state.stream_inlet_enthalpy_j_per_kg = boundary.stream_inlet_enthalpy_j_per_kg;
     constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
     state.node_states.assign(node_count, NodeState{});
     state.centreline_temperature_k.assign(node_count, not_a_number);
@@ -433,7 +536,7 @@ thermal_state(const Problem& problem, const CoreLayout& layout, th::FlowDistribu
     }
 
     state.node_power_w = heated_node_power(layout, node_power_w);
-    state.coolant_heat_w = coolant_heat_of(state.flow, h_in);
+    state.coolant_heat_w = coolant_heat_of(state.flow);
     return state;
 }
 
@@ -530,11 +633,10 @@ double cells_energy_j(const th::ChannelDescription& channel, const th::ChannelTi
 }
 
 // What crosses the outlet less what crosses the inlet (the sum of TM Eq. (15.11) over the cells).
-double enthalpy_outflow_w(const th::CoreFlowStep& step, double inlet_enthalpy) {
-    const auto of = [inlet_enthalpy](const th::ChannelSolution& channel,
-                                     const th::ChannelTimeState& state) {
+double enthalpy_outflow_w(const th::CoreFlowStep& step) {
+    const auto of = [](const th::ChannelSolution& channel, const th::ChannelTimeState& state) {
         return (state.edge_mass_flow_kg_per_s.back() * channel.edge_enthalpy_j_per_kg.back()) -
-               (state.edge_mass_flow_kg_per_s.front() * inlet_enthalpy);
+               (state.edge_mass_flow_kg_per_s.front() * channel.edge_enthalpy_j_per_kg.front());
     };
     double outflow = 0.0;
     for (std::size_t c = 0; c < step.flow.channels.size(); ++c) {
@@ -579,8 +681,17 @@ ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& la
                                     const ThermalHydraulicState& steady) {
     const th::CoreChannels core = core_channels(
         problem, layout, std::vector<th::ChannelHeat>(layout.channels.size()), boundary);
+    // Every wall has the temperature of its water.
+    std::vector<double> walls;
+    walls.reserve(layout.bypass_wall_layers);
+    if (const std::optional<th::ChannelSolution>& bypass = steady.flow.bypass; bypass) {
+        for (const plant::CellWall& wall : layout.bypass_walls) {
+            walls.insert(walls.end(), wall.wall.layers, bypass->cells[wall.cell].temperature_k);
+        }
+    }
     return ThermalTimeState{.flow = th::core_flow_state(core, steady.flow),
-                            .ring_temperatures_k = steady.ring_temperatures_k};
+                            .ring_temperatures_k = steady.ring_temperatures_k,
+                            .bypass_wall_temperature_k = std::move(walls)};
 }
 
 std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
@@ -649,12 +760,15 @@ std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
             step.heat_to_coolant_w += heat.wall_heat_w[cell] + heat.direct_heat_w[cell];
         }
     }
+    core.bypass_heat.metal = bypass_metal(layout, start.bypass_wall_temperature_k, step_s);
+    std::vector<double> walls = start.bypass_wall_temperature_k;
     th::CoreFlowStep flow;
     if (advance_coolant) {
         const CoreSolve solve =
             [&](const CoreBoundary& at) -> std::expected<const th::CoreFlowStep*, std::string> {
             core.core_mass_flow_kg_per_s = at.core_flow_kg_per_s;
             core.inlet_enthalpy_j_per_kg = at.inlet_enthalpy_j_per_kg;
+            core.stream_inlet_enthalpy_j_per_kg = at.stream_inlet_enthalpy_j_per_kg;
             core.outlet_pressure_pa = at.system_pressure_pa;
             auto advanced =
                 th::advance_flow(core, start.flow, step_s, flow_options(coupling), parallelism);
@@ -675,10 +789,11 @@ std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
         } else if (auto alone = solve(boundary); !alone) {
             return std::unexpected(ThermalHydraulicFailure{.message = std::move(alone.error())});
         }
+        step.metal_energy_change_j = advance_bypass_walls(layout, flow.flow.bypass, step_s, walls);
     } else {
         flow = {.flow = previous.flow, .end = start.flow};
     }
-    step.outflow_w = enthalpy_outflow_w(flow, boundary.inlet_enthalpy_j_per_kg);
+    step.outflow_w = enthalpy_outflow_w(flow);
     auto state =
         thermal_state(problem, layout, std::move(flow.flow), solved, mean_power_w, boundary);
     if (!state.has_value()) {
@@ -686,7 +801,8 @@ std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
     }
     step.state = std::move(*state);
     step.end = ThermalTimeState{.flow = std::move(flow.end),
-                                .ring_temperatures_k = step.state.ring_temperatures_k};
+                                .ring_temperatures_k = step.state.ring_temperatures_k,
+                                .bypass_wall_temperature_k = std::move(walls)};
     return step;
 }
 

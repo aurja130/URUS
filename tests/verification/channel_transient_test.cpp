@@ -247,6 +247,38 @@ TEST(ChannelTransient, MassAndEnergyBalance) {
     }
 }
 
+// Metal beside the channel (TM §17.2): the step is that of the heat the metal gives at the
+// temperatures the step ends with, given as direct heat.
+TEST(ChannelTransient, MetalGivesItsHeatAtTheEndOfTheStep) {
+    constexpr std::size_t cells = 8;
+    const th::ChannelDescription description = channel(cells);
+    const th::ChannelHeat steady_heat = sine_heat(cells, 5.0e6);
+    const th::ChannelTimeState start = steady_start(description, steady_heat, inlet());
+    for (const double step_s : {0.01, 1.0, 1.0e3}) {
+        th::ChannelHeat heat = steady_heat;
+        heat.metal.assign(cells, {.conductance_w_per_k = 2.0e4, .rest_temperature_k = 595.0});
+        const auto with = th::advance_channel(description, start, heat, inlet(), step_s);
+        ASSERT_TRUE(with.has_value()) << with.error().message;
+        th::ChannelHeat explicit_heat = steady_heat;
+        double given = 0.0;
+        for (std::size_t k = 0; k < cells; ++k) {
+            const double own = heat.metal[k].heat_w(with->solution.cells[k].temperature_k);
+            explicit_heat.direct_heat_w[k] += own;
+            given += own;
+        }
+        EXPECT_GT(given, 1.0e5);
+        const auto without =
+            th::advance_channel(description, start, explicit_heat, inlet(), step_s);
+        ASSERT_TRUE(without.has_value()) << without.error().message;
+        EXPECT_LE(largest_relative(with->end, without->end), 1.0e-12) << step_s;
+    }
+    th::ChannelHeat heat;
+    heat.metal.assign(cells, {});
+    EXPECT_FALSE(th::solve_channel(description, heat, inlet()).has_value()); // steady: no storage
+    heat.metal.pop_back();
+    EXPECT_FALSE(th::advance_channel(description, start, heat, inlet(), 1.0).has_value());
+}
+
 TEST(ChannelTransient, InertiaIsTheFirstTermOfTheMomentumBalance) {
     const th::ChannelDescription description = channel(12);
     const th::ChannelTimeState start = steady_start(description, {}, inlet());

@@ -294,9 +294,9 @@ loops' water this way (OECD/NEA V1000CT-2 Vol. 4, Appendix G). Dropped: A, the a
 - *Default widths for Zion: 0.2 below and above the core.* Below: the fit to ROCOM's run with four equal loops. Above: chosen equal; with one colder loop the hot legs then differ by 0.46 of what the cold legs do, against 0.5 in the tests the old mixing fractions came from (§8.3).
 - *Steady state.* The operating state still gives the mean enthalpy that enters the core; the differences between assemblies come from the loops. The loop is therefore solved in every coupled pass when a plenum has sectors, no longer once at the end. This also holds for equal loops: a core whose quadrants differ in power sends different water to the hot legs.
 - *Core's inlet loss* becomes a member of the core, since a common pipe would mix the sectors again. The Zion plant loses its pipe `core_inlet`; its 0.2 m of water returns to the lower plenum.
-- *Metal* is a list of walls per component, each a slab in contact with the component's water on one side, insulated on the other, divided into layers; its heat goes to the water in the same step (TM (17.2b)). At steady state it has the temperature of its water, so steady results do not change. A wall wetted on both sides is two walls of half the thickness.
+- *Metal* is a list of walls per component, each a slab in contact with the component's water on one side, insulated on the other, divided into layers; its heat goes to the water in the same step (TM (17.2b)). At steady state it has the temperature of its water, so steady results do not change. A wall wetted on both sides is two walls of half the metal. *Changed 2026-12-30 by the Captain:* the core takes walls too, baffle and core barrel, which touch the water of its bypass (was: every component but the core).
 - *Heat transfer from water to metal* is a constant coefficient per wall, from Dittus-Boelter at full flow [OURS]. At a twentieth of the flow it would be 11 times smaller: a 6 cm pipe then follows its water in some 90 s instead of 8, still fast beside the minutes over which such a loop cools; a vessel wall is slowed by its own conduction either way.
-- *Where the loops enter* is input, as the direction of each loop in the core map. For BEAVRS we take the directions usual for a four-loop Westinghouse vessel, cold legs at 67, 113, 247 and 293°, hot legs at 22, 158, 202 and 338° [OURS, **to be sourced or approved by the Captain before results are shown**]. The metal values of §8.3 become exact from BEMUSE Tables A.27 to A.40.
+- *Where the loops enter* is input, as the direction of each loop in the core map. For BEAVRS we take the directions usual for a four-loop Westinghouse vessel, cold legs at 67, 113, 247 and 293°, hot legs at 22, 158, 202 and 338° [OURS], approved by the Captain 2026-12-30 (§8.3).
 - A plant without sectors and metal keeps its results bit for bit; so does a run without a plant.
 
 *Trial before the freeze* (scratch script; loop 1's share at all 193 positions read from FLOMIX-R D10 Figs. 1-9, 1-11, 1-12, 1-14). Width 0.201 fitted to run 01 alone; the other runs are predicted. Root mean square miss in percentage points:
@@ -314,6 +314,45 @@ loops' water this way (OECD/NEA V1000CT-2 Vol. 4, Appendix G). Dropped: A, the a
 - *The mixing is wider with fewer loops:* fitted run by run, 0.21 with four equal loops, 0.46 to 0.63 with two. Hence the second width of 0.5 for every result with unequal loops.
 - *Not covered:* the report prints no map for three running loops, the case of one tripped pump. Natural circulation with cold water from one loop is outside the form as well.
 - Fixed wedges around the core's centre in place of straight borders missed every run by 0.5 to 2.2 points more.
+
+**Result.** The reference is met within 1e-9 with one loop 8 to 12 K colder and with a pump at rest, in each of 193 channels. The ROCOM misses are those of the trial. 1,000 steps keep the steady state within 2.2e-11 on both cores, also with a pump at rest.
+A plant without sectors and metal, and every run without a plant, give the same bits as before.
+
+BEAVRS on four Zion loops, 2 × 2 nodes per assembly (scratch script `build/interim/beavrs45.py`). Every run converged; Newton residuals of the loop below 1e-10, energy defects of a step below 2.4e-9 (core, as in 4.4) and 2.6e-10 (loop), 2.2 to 2.4 coupled passes per step.
+Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the outlet.
+
+*Pump of loop 1 at rest, steady,* 70 % power, 73 % flow. The resting loop brings 553 K water back above the core, where most of it goes into the hot leg beside it.
+
+| Quantity | Width 0.2 | Width 0.5 |
+|---|---|---|
+| Hot legs 2, 3, 4 (K) | 599.8, 599.4, 591.4 | 599.0, 599.2, 592.4 |
+| Cold legs 2, 3, 4 (K) | 568.4, 568.3, 565.5 | 568.1, 568.2, 565.8 |
+| Coldest to hottest assembly inlet (K) | 2.8 | 1.7 |
+| Power, half towards rising i over the other | −0.8 % | −0.5 % |
+| Power, half towards rising j over the other | +1.4 % | +0.7 % |
+| Critical boron (ppm) | 663.77 | 663.81 |
+
+*One of four pumps trips at 1 s.* The loop turns round after some 40 s.
+
+| Quantity | Scram, 0.2 | Scram, 0.5 | At power, 0.2 | At power, 0.5 |
+|---|---|---|---|---|
+| Largest spread of the assembly inlets (K) | 9.6 | 5.5 | 4.7 | 2.1 |
+| Core flow after 60 s, over the start's | 0.712 | 0.712 | 0.740 | 0.741 |
+| Flow of the tripped loop after 60 s | −0.142 | −0.142 | −0.159 | −0.159 |
+| Power after 60 s | 0.039 | 0.039 | 0.945 | 0.945 |
+
+*Heat load down by 10 % in 10 s,* pumps running. The metal takes up 2.2 GJ and slows the warming; the end is the same.
+
+| Time (s) | Inlet, with metal (K) | Inlet, without (K) | Power, with | Power, without |
+|---|---|---|---|---|
+| 11 | +0.93 | +1.09 | 0.985 | 0.982 |
+| 30 | +4.74 | +5.18 | 0.934 | 0.928 |
+| 60 | +6.59 | +6.94 | 0.908 | 0.903 |
+| 600 | +6.93 | +6.95 | 0.900 | 0.900 |
+
+*All four pumps trip, scram, heat load down to 4 %:* natural circulation at 5.9 % of the flow after 600 s at 2.2 % of the power; by then the metal has given back 4.2 GJ, since more heat leaves than the core makes.
+- *Cost.* 200 to 280 s for 240 steps with sectors at 6 threads and three runs side by side, against 127 to 142 s alone at 8 threads in 4.4; not a like comparison.
+- The spread at one tripped pump depends on the width by a factor of about two, and no measured map for three loops exists to settle it.
 
 ### 4.6 Pressurizer
 
@@ -371,7 +410,7 @@ Verification cases run at the verification tolerance. A tolerance marked (freeze
 | Sector reference | 4.5 | `primary_loop.py`: Zion with one loop 10 K colder and with one pump at rest, shares by another method, core channels of given heat | 1e-9 relative in every temperature and flow | As the steady loop |
 | Vanishing loop | 4.5 | One loop's flow through zero from 1e-3 to −1e-3 of the core's | Every assembly's inlet enthalpy changes by less than 2 % of the loops' difference | No jump when a sector closes |
 | ROCOM maps | 4.5 | Loop 1's share at 193 positions, FLOMIX-R D10, runs 01, 06, 07, 08, 09 at width 0.2 | Root mean square 18 points at most; run 05 reported, not judged | **Set with the trial's results known** (§3 4.5), so it guards the code and proves nothing new |
-| Metal | 4.5 | A thin wall: the exponential of two heat capacities; a thick wall: the series solution of a slab | Order 1 ± 0.1 in the step; 2 % in the wall's heat with the default layers (freeze) | Closed forms |
+| Metal | 4.5 | A thin wall: the exponential of two heat capacities; a thick wall: the series solution of a slab | Order 1 ± 0.1 in the step; 2 % in the wall's heat from 30 s on, with layers of 5 mm (3 cm was planned: 20 % off after a minute) | Closed forms |
 | Region 3 of the water properties | 4.6 | The release's verification values, Table 33 and those of Eqs. (5), (6) | All printed digits | IAPWS R7-97(2012) |
 | Saturation above 16.53 MPa | 4.6 | Pressure and Gibbs energy of water and steam at the saturation line, Eq. (30), up to 20 MPa; both sides of the borders between regions | Within the inconsistencies the release states for its regions (freeze) | The release's equations meet at their borders only to a stated tolerance |
 | Water below the old limit | 4.6 | The properties before the change, over the old range | Bit-identical | Earlier results must not move |
@@ -489,11 +528,12 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Loss coefficients on each part's own area | hot leg 0.29; steam generator 17.9 on the tube area; suction leg 0.36; cold leg 0.33 | The pressure drops above. FLECHT prints 0.308 for its hot leg |
 | Losses in the vessel outside the fuel, at BEMUSE's flow (Proposal 8) | cold leg to lower plenum 103.0 kPa; to the bottom of the fuel 34.6; top of the fuel to hot leg 39.1; together 176.7 | Differences of p + ρgz + ½ρv² between the points of BEMUSE Table A.2: 15.77, 15.81, 15.75, 15.65, 15.53 MPa at 17,357 kg/s, 603 K above the core, 3250 MW. The table is printed to 10 kPa, so each is good to about ±10 kPa. The fuel itself loses 74.3 kPa there; not used, for comparison with the engine's core (added 2026-12-29) |
 | Their loss coefficients | vessel inlet nozzle 0.88, on the cold leg's area and in the cold leg, which then has 1.21; downcomer 2.93; core inlet 4.46 on the core's 5.15 m²; outlet nozzle 0.49, on the hot leg's area and in the hot leg, which then has 0.78 | From the losses. BEMUSE does not divide the first one: three quarters at the nozzle, as at Doel 2 (0.372 and 0.124 bar, NUREG/IA-0008 Table 4.4). Plausible: 1.18 in all on the cold leg's area against 1 for a jet that loses all its speed, 0.49 against 0.5 for a sharp entrance (added 2026-12-29) |
-| Core inlet | a pipe of 0.2 m between lower plenum and core, its 1.03 m³ taken from the plenum | The flows of all loops have joined there, so the loss goes with the total flow (added 2026-12-29) |
+| Core inlet | a loss of the core itself, on the total flow. Changed 2026-12-30; was a pipe of 0.2 m between lower plenum and core, which would mix the sectors again | §3 4.5 |
 | Downcomer volume | 25.3 m³ | Flow area times the height from the fuel's bottom to the legs |
 | Upper plenum volume | 23.6 m³ | Flow area times length |
 | Upper head volume | 42.5 m³ | The rest of the vessel's water (Proposal 2) |
-| Mixing width, lower and upper plenum. Changed 2026-12-30; was a mixing fraction of 0.1 and 0.44 | 0.2 and 0.2 core radii | Below: fit to ROCOM run 01 (§3 4.5). Above: the same; it gives a ratio of 0.46 between the differences of hot and cold legs, against 0.5 in MSLB §5.1, tests at the Oconee plant, chosen there on the cautious side. **For the Captain's approval** |
+| Mixing width, lower and upper plenum. Changed 2026-12-30; was a mixing fraction of 0.1 and 0.44 | 0.2 and 0.2 core radii | Below: fit to ROCOM run 01 (§3 4.5). Above: the same; it gives a ratio of 0.46 between the differences of hot and cold legs, against 0.5 in MSLB §5.1, tests at the Oconee plant, chosen there on the cautious side. Approved by the Captain 2026-12-30; results with unequal loops also at 0.5 |
+| Directions of the loops in the core map | cold legs 67, 113, 247, 293°; hot legs 22, 158, 202, 338°, loops 1 to 4 round the vessel, 0° along rising i | Nozzles at 22° and 67° from an axis of the core: Diablo Canyon 1, surveillance capsule B report (ML26180A296), Figs. 6-3 and 6-4, a four-loop vessel of the same maker. Which loop feeds which side of BEAVRS's core is our choice [OURS], approved by the Captain 2026-12-30 |
 | Suction leg | two pipes that meet at the lowest point, 5.885 and 5.415 m, K 0.18 each | The horizontal length and the loss halved (added 2026-12-29, 4.1) |
 | Lower plenum, depth | 2.69 m below the fuel | A hemisphere of the vessel's inner diameter (173 in, UFSAR 5.3-1) and a cylinder on it that hold its volume (added 2026-12-29) |
 | Upper head, height | 5.22 to 8.03 m | From the legs up, its volume over the vessel's cross section (added 2026-12-29) |
@@ -506,7 +546,9 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Metal properties | conductivity and heat capacity of stainless steel 304 and Inconel 600 | BEMUSE Tables A.7 to A.10. Like BEMUSE all steel counts as stainless, also the vessel's wall, which is low-alloy steel. Approved 2026-12-29 |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
 | Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |
-| Metal, rough | steam generator tubes 194 t, 95 MJ/K; pipes 126 t, 67 MJ/K; vessel and internals 640 t, 339 MJ/K | Tubes and pipes from UFSAR's dimensions; vessel from BEMUSE Tables A.27 to A.40, the two heads from their radii; densities and heat capacities of steel and Inconel from general knowledge, to be sourced before 4.5. Without steam generator shells and pump casings |
+| Metal at 560 K, all loops. Changed 2026-12-30; was a rough sum of 501 MJ/K without tube sheets and pump casings | 691 MJ/K: downcomer 174, steam generators 160 (tubes 101, tube sheets 59), pumps 112, lower plenum 65, upper head 63, suction legs 34.6, upper plenum 28, cold legs 20.4, hot legs 18.5, core 11.5, surge line 3 | Vessel and internals: BEMUSE Tables A.27 to A.40, the two heads from their radii. Pipes and tubes: UFSAR's dimensions. Tube sheet: 21.03 in thick, 135.00 in across, EPRI 1014982 Table 3-11, its heat spread along the tubes. Pump casing: 52 t, Doel 2, NUREG/IA-0008 Table 4.2; a model 93 casing has nearly the same inner radius, 1.237 m against 1.228 m (WCAP-15363 Fig. 2-1). Thickness of a wall: volume of its metal over the wetted area |
+| Metal left out | channel heads of the steam generators, some 37 to 78 MJ/K, 2 to 4 % of water and metal together | Their thickness is blanked out in the reports on the series 51 (ML041970453 Fig. 4.3-1, ML042920319 Fig. 3-2). Other models: 5 in (F), 7.5 in (D5), 9.7 in (44F), WCAP-17091. **Open for the Captain:** leave out, or take 7.5 in, some 58 MJ/K |
+| Heat transfer from metal to water | Dittus-Boelter at full flow; 1000 W/(m² K) in upper head and surge line | §3 4.5; the 1000 is an estimate [OURS] |
 | How fast metal follows | tubes and thin internals: seconds; core barrel: minutes; vessel wall, 22 to 27 cm: half an hour to an hour | Thickness squared over thermal diffusivity |
 
 ### 8.4 Checks of the set against itself
@@ -534,7 +576,7 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 - The secondary side and heat losses.
 - The heat the pressurizer loses to its surroundings: set so that it balances the heaters at the operating pressure together with the steady spray, about 190 kW [OURS], approved by the Captain 2026-12-29 as an
   exception to Proposal 5's "no heat loss to the outside".
-- Which loop feeds which quadrant of BEAVRS's core map (an input, §3 4.5).
+- Which loop feeds which quadrant of BEAVRS's core map: an input, chosen by us (§8.3).
 - Mixing in a Westinghouse vessel: better data are welcome (`PAPER_WISHLIST.md`).
 - Pump friction torque (Proposal 7).
 

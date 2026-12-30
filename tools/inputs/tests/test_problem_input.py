@@ -1309,7 +1309,15 @@ def test_the_plant_document_holds_every_component_and_connection(tmp_path: Path)
         assert "side_position" not in _group(file, "components/hot_leg_2")
         assert "count" not in leg
         assert len(_group(file, "components")) == len(plant.components)
-        assert len(_group(file, "components/core")) == 0
+        core = _group(file, "components/core")
+        assert set(core.keys()) == {"inlet_loss_coefficient", "inlet_flow_area", "walls"}
+        assert len(_group(file, "components/downcomer_1/walls")) == 7
+        assert "walls" not in _group(file, "components/head_outlet")
+        assert set(_group(file, "components/lower_plenum/sectors").keys()) == {
+            "component",
+            "direction",
+            "mixing_width",
+        }
 
 
 def test_write_document_writes_the_document_at_the_file_root(tmp_path: Path) -> None:

@@ -10,7 +10,7 @@ import math
 import pytest
 
 from tools.inputs import plant as loop
-from tools.inputs import zion_plant
+from tools.inputs import second_plant, zion_plant
 from tools.references import coolant_channel as water
 
 # The SI column of plan §8.2, with its printed digits.
@@ -181,12 +181,19 @@ def test_the_plant_repeats_the_bemuse_pressures() -> None:
     assert pressure == pytest.approx(15.81e6, abs=10.0)
 
     fuel_flow = flow - 22.2 - 220.7
-    pressure -= loss("core_inlet", flow - 22.2, cold) - cold * g * lower
-    pressure -= head(_component(plant, "core_inlet", loop.Pipe), fuel_flow, cold)
+    core = _component(plant, "core", loop.Core)
+    core_area = core.inlet_flow_area_m2
+    core_loss = core.inlet_loss_coefficient
+    assert core_area is not None and core_loss is not None
+
+    def core_head(mass_flow: float, density: float) -> float:
+        return mass_flow**2 / (2.0 * density * core_area**2)
+
+    pressure -= core_loss * core_head(flow - 22.2, cold) - cold * g * lower
+    pressure -= core_head(fuel_flow, cold)
     assert pressure == pytest.approx(15.75e6, abs=10.0)
 
-    top = _component(plant, "core_inlet", loop.Pipe)
-    pressure = 15.65e6 + head(top, fuel_flow, zion_plant.BEMUSE_CORE_TOP_DENSITY_KG_M3)
+    pressure = 15.65e6 + core_head(fuel_flow, zion_plant.BEMUSE_CORE_TOP_DENSITY_KG_M3)
     pressure -= loss("hot_leg_1", flow / 4, hot, own_hot) + head(hot_leg, flow / 4, hot)
     pressure -= hot * g * (leg - 3.6576)
     assert pressure == pytest.approx(15.53e6, abs=10.0)
@@ -225,3 +232,58 @@ def test_the_merged_plant_holds_the_same_water_and_tubes_as_the_four_loops() -> 
     four = totals(zion_plant.plant(3.6576))
     merged = totals(zion_plant.plant(3.6576, merged=True))
     assert merged == pytest.approx(four)
+
+
+def _metal(plant: loop.Plant) -> dict[str, float]:
+    """The heat capacity of the metal at 560 K by component, all loops together, MJ/K."""
+    result: dict[str, float] = {}
+    for name, part in plant.components.items():
+        if isinstance(part, loop.PressureBoundary):
+            continue
+        count = 1 if isinstance(part, loop.Core) else part.count
+        capacity = sum(zion_plant.metal_heat_capacity_j_k(wall) for wall in part.walls.values())
+        kind = name.rstrip("_1234")
+        result[kind] = result.get(kind, 0.0) + 1e-6 * count * capacity
+    return result
+
+
+def test_the_metal_is_that_of_the_plan() -> None:
+    """The tubes, the pipes and the vessel against the estimates of plan §8.3; the tube sheets and
+    the pump casings came later."""
+    metal = _metal(zion_plant.plant(3.6576))
+    generator = _component(zion_plant.plant(3.6576), "steam_generator_1", loop.SteamGenerator)
+    tubes = 4e-6 * zion_plant.metal_heat_capacity_j_k(generator.walls["tubes"])
+    pipes = sum(
+        metal[name] for name in ("hot_leg", "suction_down", "suction_up", "cold_leg", "surge_line")
+    )
+    vessel = sum(
+        metal[name] for name in ("lower_plenum", "upper_plenum", "upper_head", "downcomer", "core")
+    )
+    assert tubes == pytest.approx(95.0, rel=0.15)
+    assert pipes == pytest.approx(67.0, rel=0.15)
+    assert vessel == pytest.approx(339.0, rel=0.15)
+    casing = _component(zion_plant.plant(3.6576), "pump_1", loop.Pump).walls["casing"]
+    assert 7850.0 * casing.area_m2 * casing.thickness_m == pytest.approx(52.0e3, rel=0.02)
+
+
+def test_four_loops_and_the_merged_one_hold_the_same_metal() -> None:
+    assert _metal(zion_plant.plant(3.6576, merged=True)) == pytest.approx(
+        _metal(zion_plant.plant(3.6576))
+    )
+    assert not any(_metal(zion_plant.plant(3.6576, metal=False)).values())
+
+
+@pytest.mark.parametrize(
+    "plant", [zion_plant.plant(3.6576), second_plant.plant(3.0, sectors=True, metal=True)]
+)
+def test_the_sectors_name_components_beside_their_plenum(plant: loop.Plant) -> None:
+    with_sectors = 0
+    for name, part in plant.components.items():
+        if isinstance(part, loop.Plenum) and part.sectors is not None:
+            with_sectors += 1
+            beside = {
+                end.partition(".")[0] for ends in plant.connections if name in ends for end in ends
+            }
+            assert set(part.sectors.component) <= beside
+            assert len(part.sectors.direction_degree) == len(part.sectors.component)
+    assert with_sectors == 2

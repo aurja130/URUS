@@ -8,6 +8,7 @@
 #include "nts/plant/homologous_curve.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/th/water_properties.hpp"
 
@@ -19,7 +20,9 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -119,9 +122,9 @@ class LoopAssembly {
 public:
     // `out` holds the state, the core's answers and the water.
     LoopAssembly(const NetworkEquations& equations, const CoreDerivatives& derivatives,
-                 LoopIterate& out)
+                 const PlaneWater& planes, LoopIterate& out)
         : eq_(equations), mesh_(*equations.mesh_), given_(*equations.conditions_), x_(out.x),
-          core_(derivatives), out_(out) {
+          core_(derivatives), planes_(planes), out_(out) {
         out_.residual = Eigen::VectorXd::Zero(index(eq_.size()));
     }
 
@@ -133,6 +136,7 @@ public:
         for (std::size_t cell = 0; cell < eq_.cells(); ++cell) {
             add_secondary_heat(cell);
             add_storage(cell);
+            add_metal(cell);
             if (const std::optional<std::size_t> from = eq_.held_by(cell)) {
                 hold_enthalpy(cell, *from);
             }
@@ -162,21 +166,41 @@ private:
         return cell != mesh_.core && cell != mesh_.boundary && !eq_.held_by(cell);
     }
 
+    // What a mixing plane sends down junction j, whose water comes from cell `donor`; null when the
+    // water is the cell's own.
+    [[nodiscard]] const MixedWater* water_from_plane(std::size_t j, std::size_t donor) const {
+        if (!mesh_.cells[donor].mixing_plane) {
+            return nullptr;
+        }
+        const std::optional<MixedWater>& leaves = planes_.leaves[j];
+        return leaves ? &*leaves : nullptr;
+    }
+
     // Mass and energy that the junction carries, TM (17.9).
     void add_flow(std::size_t j) {
         const LoopJunction& junction = mesh_.junctions[j];
         const double flow = x_.flow_kg_per_s[j];
         const std::size_t donor = flow >= 0.0 ? junction.from : junction.to;
-        const double carried = x_.enthalpy_j_per_kg[donor];
         for (const auto& [cell, sign] :
              {std::pair{junction.from, -1.0}, std::pair{junction.to, 1.0}}) {
             if (has_mass_row(cell)) {
                 add(mass_row(cell), sign * flow);
                 derive(mass_row(cell), eq_.flow_of(j), sign);
             }
-            if (has_energy_row(cell)) {
-                add(energy_row(cell), sign * flow * carried);
-                derive(energy_row(cell), eq_.flow_of(j), sign * carried);
+            if (!has_energy_row(cell)) {
+                continue;
+            }
+            // The balance of the plane itself gives the mean of what enters it.
+            const MixedWater* mixed = cell != donor ? water_from_plane(j, donor) : nullptr;
+            const double carried =
+                mixed != nullptr ? mixed->enthalpy_j_per_kg : x_.enthalpy_j_per_kg[donor];
+            add(energy_row(cell), sign * flow * carried);
+            derive(energy_row(cell), eq_.flow_of(j), sign * carried);
+            if (mixed != nullptr) {
+                for (const auto& [column, slope] : mixed->by) {
+                    derive(energy_row(cell), column, sign * flow * slope);
+                }
+            } else {
                 derive(energy_row(cell), enthalpy(donor), sign * flow);
             }
         }
@@ -297,6 +321,17 @@ private:
         derive(energy_row(cell), eq_.secondary(), conductance);
     }
 
+    // What the walls give the water of a cell over a time step, TM (17.2b).
+    void add_metal(std::size_t cell) {
+        if (given_.metal.empty() || given_.metal[cell].conductance_w_per_k == 0.0) {
+            return;
+        }
+        const LoopWater& water = out_.water[cell];
+        add(energy_row(cell), given_.metal[cell].heat_w(water.temperature_k));
+        derive(energy_row(cell), enthalpy(cell),
+               -given_.metal[cell].conductance_w_per_k * water.temperature_by_enthalpy);
+    }
+
     // Water at rest has the enthalpy of the cell it hangs on.
     void hold_enthalpy(std::size_t cell, std::size_t from) {
         const double flow = given_.core_flow_kg_per_s; // makes it a residual of energy
@@ -327,9 +362,10 @@ private:
 
     // Derivatives by what enters the core.
     void derive_by_inlet(std::size_t row, double by_flow, double by_enthalpy) {
-        const LoopJunction& inlet = mesh_.junctions[mesh_.core_inlet];
         derive(row, eq_.flow_of(mesh_.core_inlet), by_flow);
-        derive(row, enthalpy(inlet.from), by_enthalpy);
+        for (const auto& [column, slope] : planes_.into_core.by) {
+            derive(row, column, by_enthalpy * slope);
+        }
     }
 
     // The core's answers, the pressure boundary, and the two conditions that close the system.
@@ -360,10 +396,11 @@ private:
         if (given_.start) {
             close_heat_load(heat_row);
         } else {
-            const std::size_t before = mesh_.junctions[mesh_.core_inlet].from;
             add(heat_row,
-                flow * (given_.core_inlet_enthalpy_j_per_kg - x_.enthalpy_j_per_kg[before]));
-            derive(heat_row, enthalpy(before), -flow);
+                flow * (given_.core_inlet_enthalpy_j_per_kg - planes_.into_core.enthalpy_j_per_kg));
+            for (const auto& [column, slope] : planes_.into_core.by) {
+                derive(heat_row, column, -flow * slope);
+            }
         }
 
         close_drives();
@@ -440,6 +477,7 @@ private:
     const LoopConditions& given_;
     const LoopUnknowns& x_;
     const CoreDerivatives& core_;
+    const PlaneWater& planes_;
     LoopIterate& out_;
 };
 
@@ -463,6 +501,9 @@ double NetworkEquations::unit(std::size_t column) const {
 
 std::string NetworkEquations::name_of(std::size_t cell) const {
     const std::size_t component = mesh_->cells[cell].component;
+    if (mesh_->cells[cell].mixing_plane) {
+        return std::format("{}, mixing plane", network_->components[component].name);
+    }
     return std::format("{}, cell {}", network_->components[component].name,
                        cell - mesh_->first_cell[component]);
 }
@@ -482,10 +523,247 @@ double NetworkEquations::secondary_temperature(const std::vector<LoopWater>& wat
     return secondary_temperature_k(temperature, conductance, conditions_->heat_load_w);
 }
 
-std::expected<CoreAnswer, std::string> NetworkEquations::answer(double flow,
-                                                                double enthalpy) const {
+std::expected<CoreAnswer, std::string> NetworkEquations::answer(const CoreInlet& inlet) const {
     ++core_solves_;
-    return (*core_)(flow, enthalpy);
+    std::expected<CoreAnswer, std::string> result = (*core_)(inlet);
+    if (result && mesh_->has_planes()) {
+        const std::size_t count = conditions_->core_streams.size();
+        const CoreAnswer::Streams& streams = result->streams;
+        NTS_ASSERT(count > 0 && streams.inlet_flow_kg_per_s.size() == count &&
+                       streams.outlet_flow_kg_per_s.size() == count &&
+                       streams.outlet_enthalpy_j_per_kg.size() == count,
+                   "beside a mixing plane the core answers stream by stream");
+    }
+    return result;
+}
+
+double NetworkEquations::inflow(const MixingPlane& plane, const MixingPlane::Stream& stream,
+                                const LoopUnknowns& x) const {
+    const double flow = x.flow_kg_per_s[stream.junction];
+    return mesh_->junctions[stream.junction].to == plane.cell ? flow : -flow;
+}
+
+namespace {
+
+// The streams on one side of a mixing plane.
+struct SideStreams {
+    std::vector<double> flow_kg_per_s;
+    std::vector<PlaneVector> place;
+    std::vector<const MixingPlane::Stream*> stream; // of those that are not the core's
+
+    void add(const MixingPlane::Stream& own, double flow) {
+        flow_kg_per_s.push_back(flow);
+        place.push_back(own.direction);
+        stream.push_back(&own);
+    }
+    [[nodiscard]] PlaneStreams view() const {
+        return {.flow_kg_per_s = flow_kg_per_s, .place = place};
+    }
+};
+
+// The core's streams with `flow`, scaled to `total`.
+SideStreams core_side(std::span<const PlaneVector> place, std::span<const double> flow,
+                      double total) {
+    NTS_ASSERT(!place.empty() && place.size() == flow.size(),
+               "every stream of the core has a flow");
+    const double scale = total / std::accumulate(flow.begin(), flow.end(), 0.0);
+    SideStreams side;
+    for (std::size_t c = 0; c < place.size(); ++c) {
+        side.flow_kg_per_s.push_back(scale * flow[c]);
+        side.place.push_back(place[c]);
+    }
+    return side;
+}
+
+// The parts `share` of the core's streams, the first of the many, that belong to the few, by the
+// loops of the plane.
+std::vector<double> by_loop(const std::vector<double>& share, const SideStreams& few,
+                            std::size_t core_streams, const MixingPlane& plane) {
+    const auto loops = static_cast<std::size_t>(std::ranges::count_if(
+        plane.streams, [](const MixingPlane::Stream& stream) { return stream.loop.has_value(); }));
+    std::vector<double> result(core_streams * loops, 0.0);
+    const std::size_t count = few.stream.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        if (const std::optional<std::size_t> loop = few.stream[i]->loop; loop) {
+            for (std::size_t c = 0; c < core_streams; ++c) {
+                result[(c * loops) + *loop] = share[(c * count) + i];
+            }
+        }
+    }
+    return result;
+}
+
+// Adds to the water of a stream that leaves the plane above the core what the core's streams bring,
+// `part` of which each makes up, with its slopes by what enters the core below and by the flow
+// through the core, unknown `core_flow`.
+void add_core(MixedWater& mixed, std::span<const double> part, const PlaneWater& water,
+              const CoreAnswer& core, const CoreDerivatives& derivatives, std::size_t core_flow) {
+    const std::vector<double>& outlet = core.streams.outlet_enthalpy_j_per_kg;
+    const std::vector<double>& by_inlet = derivatives.by_enthalpy.streams.outlet_enthalpy_j_per_kg;
+    const std::vector<double>& by_flow = derivatives.by_flow.streams.outlet_enthalpy_j_per_kg;
+    const std::size_t sources = water.entering.size();
+    std::vector<double> by_source(sources, 0.0);
+    double by_core_flow = 0.0;
+    for (std::size_t c = 0; c < outlet.size(); ++c) {
+        mixed.enthalpy_j_per_kg += part[c] * outlet[c];
+        by_core_flow += by_flow.empty() ? 0.0 : part[c] * by_flow[c];
+    }
+    for (std::size_t c = 0; c < by_inlet.size(); ++c) {
+        for (std::size_t i = 0; i < sources; ++i) {
+            by_source[i] += part[c] * by_inlet[c] * water.part[(c * sources) + i];
+        }
+    }
+    for (std::size_t i = 0; i < sources; ++i) {
+        mixed.by.emplace_back(water.entering[i], by_source[i]);
+    }
+    mixed.by.emplace_back(core_flow, by_core_flow);
+}
+
+} // namespace
+
+std::expected<void, std::string> NetworkEquations::mix_below(LoopIterate& at,
+                                                             PlaneWater& water) const {
+    const std::size_t before = mesh_->junctions[mesh_->core_inlet].from;
+    if (!mesh_->lower_plane) {
+        water.into_core = {.enthalpy_j_per_kg = at.x.enthalpy_j_per_kg[before],
+                           .by = {{before, 1.0}}};
+        if (mesh_->upper_plane) {
+            water.entering = {before};
+            water.part.assign(conditions_->core_streams.size(), 1.0);
+        }
+        return {};
+    }
+    const MixingPlane& plane = *mesh_->lower_plane;
+    const double core_flow = at.x.flow_kg_per_s[mesh_->core_inlet];
+    if (!(core_flow > 0.0)) {
+        return std::unexpected(std::string("the flow into the core is not upward"));
+    }
+    SideStreams enter;
+    SideStreams leave =
+        core_side(conditions_->core_streams, at.x.core_stream_flow_kg_per_s, core_flow);
+    for (const MixingPlane::Stream& stream : plane.streams) {
+        const double flow = inflow(plane, stream, at.x);
+        flow > 0.0 ? enter.add(stream, flow) : leave.add(stream, -flow);
+    }
+    if (enter.stream.empty()) {
+        return std::unexpected(std::string("no loop brings water to the core"));
+    }
+    const std::expected<std::vector<double>, std::string> share =
+        stream_shares(enter.view(), leave.view(), plane.mixing_width);
+    if (!share) {
+        return std::unexpected(std::format("{}: {}", name_of(plane.cell), share.error()));
+    }
+    const std::size_t count = enter.stream.size();
+    for (const MixingPlane::Stream* stream : enter.stream) {
+        const LoopJunction& junction = mesh_->junctions[stream->junction];
+        water.entering.push_back(junction.to == plane.cell ? junction.from : junction.to);
+    }
+    const auto mixed = [&](std::size_t j) {
+        MixedWater result;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double part = (*share)[(j * count) + i];
+            result.enthalpy_j_per_kg += part * at.x.enthalpy_j_per_kg[water.entering[i]];
+            result.by.emplace_back(water.entering[i], part);
+        }
+        return result;
+    };
+    const std::size_t streams = conditions_->core_streams.size();
+    water.part.assign(share->begin(),
+                      share->begin() + static_cast<std::ptrdiff_t>(streams * count));
+    for (const std::size_t column : water.entering) {
+        water.into_core.by.emplace_back(column, 0.0);
+    }
+    for (std::size_t c = 0; c < streams; ++c) {
+        const MixedWater own = mixed(c);
+        const double weight = leave.flow_kg_per_s[c] / core_flow;
+        at.core_stream_inlet_j_per_kg.push_back(own.enthalpy_j_per_kg);
+        water.into_core.enthalpy_j_per_kg += weight * own.enthalpy_j_per_kg;
+        for (std::size_t i = 0; i < count; ++i) {
+            water.into_core.by[i].second += weight * own.by[i].second;
+        }
+    }
+    for (std::size_t j = 0; j < leave.stream.size(); ++j) {
+        water.leaves[leave.stream[j]->junction] = mixed(streams + j);
+    }
+    at.lower_share = by_loop(*share, enter, streams, plane);
+    return {};
+}
+
+std::expected<void, std::string> NetworkEquations::mix_above(LoopIterate& at,
+                                                             const CoreDerivatives& derivatives,
+                                                             PlaneWater& water) const {
+    if (!mesh_->upper_plane) {
+        return {};
+    }
+    const MixingPlane& plane = *mesh_->upper_plane;
+    const CoreAnswer::Streams& core = at.core.streams;
+    const double core_flow = at.x.flow_kg_per_s[mesh_->core_outlet];
+    if (!(core_flow > 0.0)) {
+        return std::unexpected(std::string("the flow out of the core is not upward"));
+    }
+    SideStreams leave;
+    SideStreams enter = core_side(conditions_->core_streams, core.outlet_flow_kg_per_s, core_flow);
+    for (const MixingPlane::Stream& stream : plane.streams) {
+        const double flow = inflow(plane, stream, at.x);
+        flow < 0.0 ? leave.add(stream, -flow) : enter.add(stream, flow);
+    }
+    if (leave.stream.empty()) {
+        return std::unexpected(std::string("no loop takes water from the core"));
+    }
+    const std::expected<std::vector<double>, std::string> share =
+        stream_shares(leave.view(), enter.view(), plane.mixing_width);
+    if (!share) {
+        return std::unexpected(std::format("{}: {}", name_of(plane.cell), share.error()));
+    }
+    const std::size_t streams = conditions_->core_streams.size();
+    const std::size_t count = leave.stream.size();
+    for (std::size_t l = 0; l < count; ++l) {
+        std::vector<double> part(enter.flow_kg_per_s.size());
+        double whole = 0.0;
+        for (std::size_t j = 0; j < part.size(); ++j) {
+            part[j] = enter.flow_kg_per_s[j] * (*share)[(j * count) + l];
+            whole += part[j];
+        }
+        for (double& own : part) {
+            own /= whole;
+        }
+        MixedWater mixed;
+        add_core(mixed, part, water, at.core, derivatives, flow_of(mesh_->core_inlet));
+        for (std::size_t j = 0; j < enter.stream.size(); ++j) {
+            const LoopJunction& junction = mesh_->junctions[enter.stream[j]->junction];
+            const std::size_t donor = junction.to == plane.cell ? junction.from : junction.to;
+            mixed.enthalpy_j_per_kg += part[streams + j] * at.x.enthalpy_j_per_kg[donor];
+            mixed.by.emplace_back(donor, part[streams + j]);
+        }
+        water.leaves[leave.stream[l]->junction] = std::move(mixed);
+    }
+    at.upper_share = by_loop(*share, leave, streams, plane);
+    return {};
+}
+
+double NetworkEquations::plane_energy_miss_w(const LoopIterate& at, const PlaneWater& water) const {
+    const auto miss = [&](const MixingPlane& plane) {
+        // Against the plane's mean, so that what is missing of the mass does not count here.
+        const double mean = at.x.enthalpy_j_per_kg[plane.cell];
+        double sum = 0.0;
+        for (const MixingPlane::Stream& stream : plane.streams) {
+            const LoopJunction& junction = mesh_->junctions[stream.junction];
+            const double flow = inflow(plane, stream, at.x);
+            const std::size_t across = junction.to == plane.cell ? junction.from : junction.to;
+            const std::optional<MixedWater>& leaves = water.leaves[stream.junction];
+            sum += flow *
+                   ((leaves ? leaves->enthalpy_j_per_kg : at.x.enthalpy_j_per_kg[across]) - mean);
+        }
+        const CoreAnswer::Streams& core = at.core.streams;
+        const bool below = plane.cell == mesh_->junctions[mesh_->core_inlet].from;
+        for (std::size_t c = 0; c < core.inlet_flow_kg_per_s.size(); ++c) {
+            sum += below ? -core.inlet_flow_kg_per_s[c] * (at.core_stream_inlet_j_per_kg[c] - mean)
+                         : core.outlet_flow_kg_per_s[c] * (core.outlet_enthalpy_j_per_kg[c] - mean);
+        }
+        return std::abs(sum);
+    };
+    return std::max(mesh_->lower_plane ? miss(*mesh_->lower_plane) : 0.0,
+                    mesh_->upper_plane ? miss(*mesh_->upper_plane) : 0.0);
 }
 
 std::expected<LoopIterate, std::string>
@@ -507,35 +785,75 @@ NetworkEquations::evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) c
     if (conditions_->start) {
         at.x.secondary_temperature_k = secondary_temperature(at.water);
     }
-    const LoopJunction& inlet = mesh_->junctions[mesh_->core_inlet];
+    PlaneWater planes;
+    if (mesh_->has_planes()) {
+        planes.leaves.resize(junctions());
+    }
+    if (std::expected<void, std::string> mixed = mix_below(at, planes); !mixed) {
+        return std::unexpected(std::move(mixed.error()));
+    }
     std::expected<CoreAnswer, std::string> core =
-        answer(at.x.flow_kg_per_s[mesh_->core_inlet], at.x.enthalpy_j_per_kg[inlet.from]);
+        answer({.flow_kg_per_s = at.x.flow_kg_per_s[mesh_->core_inlet],
+                .enthalpy_j_per_kg = planes.into_core.enthalpy_j_per_kg,
+                .stream_enthalpy_j_per_kg = at.core_stream_inlet_j_per_kg});
     if (!core) {
         return std::unexpected(std::move(core.error()));
     }
-    at.core = *core;
-    LoopAssembly(*this, derivatives, at).run();
+    at.core = std::move(*core);
+    at.core_inlet_enthalpy_j_per_kg = planes.into_core.enthalpy_j_per_kg;
+    if (mesh_->lower_plane) {
+        const std::vector<double>& flow = at.core.streams.inlet_flow_kg_per_s;
+        at.core_inlet_enthalpy_j_per_kg =
+            std::inner_product(flow.begin(), flow.end(), at.core_stream_inlet_j_per_kg.begin(),
+                               0.0) /
+            std::accumulate(flow.begin(), flow.end(), 0.0);
+    }
+    if (std::expected<void, std::string> mixed = mix_above(at, derivatives, planes); !mixed) {
+        return std::unexpected(std::move(mixed.error()));
+    }
+    LoopAssembly(*this, derivatives, planes, at).run();
+    if (mesh_->has_planes()) {
+        at.largest.energy = std::max(at.largest.energy,
+                                     plane_energy_miss_w(at, planes) / conditions_->heat_scale_w);
+        at.x.core_stream_flow_kg_per_s = at.core.streams.inlet_flow_kg_per_s;
+    }
     return at;
 }
 
 std::expected<CoreDerivatives, std::string>
 NetworkEquations::core_derivatives(const LoopIterate& at) const {
     const double flow = at.x.flow_kg_per_s[mesh_->core_inlet];
-    const double enthalpy = at.x.enthalpy_j_per_kg[mesh_->junctions[mesh_->core_inlet].from];
+    const double enthalpy = at.core_inlet_enthalpy_j_per_kg;
     const double flow_step = 1.0e-5 * conditions_->core_flow_kg_per_s;
     constexpr double enthalpy_step = 1.0e3; // J/kg, some 0.2 K
-    const std::expected<CoreAnswer, std::string> more = answer(flow + flow_step, enthalpy);
-    const std::expected<CoreAnswer, std::string> hotter = answer(flow, enthalpy + enthalpy_step);
+    std::vector<double> streams = at.core_stream_inlet_j_per_kg;
+    const std::expected<CoreAnswer, std::string> more =
+        answer({.flow_kg_per_s = flow + flow_step,
+                .enthalpy_j_per_kg = enthalpy,
+                .stream_enthalpy_j_per_kg = streams});
+    for (double& own : streams) {
+        own += enthalpy_step;
+    }
+    const std::expected<CoreAnswer, std::string> hotter =
+        answer({.flow_kg_per_s = flow,
+                .enthalpy_j_per_kg = enthalpy + enthalpy_step,
+                .stream_enthalpy_j_per_kg = streams});
     if (!more || !hotter) {
         return std::unexpected(more ? hotter.error() : more.error());
     }
     const auto slope = [&at](const CoreAnswer& there, double step) {
-        return CoreAnswer{
+        CoreAnswer result{
             .outlet_flow_kg_per_s =
                 (there.outlet_flow_kg_per_s - at.core.outlet_flow_kg_per_s) / step,
             .outlet_enthalpy_j_per_kg =
                 (there.outlet_enthalpy_j_per_kg - at.core.outlet_enthalpy_j_per_kg) / step,
             .pressure_drop_pa = (there.pressure_drop_pa - at.core.pressure_drop_pa) / step};
+        const std::vector<double>& here = at.core.streams.outlet_enthalpy_j_per_kg;
+        for (std::size_t c = 0; c < here.size(); ++c) {
+            result.streams.outlet_enthalpy_j_per_kg.push_back(
+                (there.streams.outlet_enthalpy_j_per_kg[c] - here[c]) / step);
+        }
+        return result;
     };
     return CoreDerivatives{.by_flow = slope(*more, flow_step),
                            .by_enthalpy = slope(*hotter, enthalpy_step)};

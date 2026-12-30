@@ -12,6 +12,7 @@
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 
@@ -24,17 +25,23 @@
 namespace nts::couple {
 
 // The loop initialization (TM §18.2 step 5): the steady loop around the converged core `thermal`.
-// The operating state imposes the core's inlet, so the loop does not act back on the core.
-// Precondition: the problem has a loop network and passed load_problem.
+// The operating state imposes the mean at the core's inlet; the loop decides only how it differs
+// from channel to channel. Precondition: the problem has a loop network and passed load_problem.
 [[nodiscard]] std::expected<plant::SteadyLoop, ThermalHydraulicFailure>
-initialize_loop(const Problem& problem, const ThermalHydraulicState& thermal);
+initialize_loop(const Problem& problem, const CoreLayout& layout,
+                const ThermalHydraulicState& thermal);
+
+// Whether the plant's plenum below the core has sectors, so that the loop shapes the core's inlet.
+[[nodiscard]] bool loop_shapes_inlet(const Problem& problem);
 
 // The loop of a transient, step by step (TM §17.8, §18.3). It starts from the steady loop `steady`
-// of `network`, whose core had `boundary`; the network outlives the object.
+// of `network`, whose core had `boundary` and the `streams` of its layout, the first `channels` of
+// them channels; the network outlives the object.
 class LoopInTime {
 public:
     LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoop& steady,
-               const CoreBoundary& boundary);
+               const CoreBoundary& boundary, std::vector<plant::PlaneVector> streams,
+               std::size_t channels);
 
     // Begins a step from the committed state, with the knobs at its end.
     void start_step(const kinetics::PlantKnobs& knobs);
@@ -45,8 +52,9 @@ public:
     void commit();
     void reject();
     // Of the step under way.
-    [[nodiscard]] double heat_wanted_w() const;         // from the core, for a steady loop
-    [[nodiscard]] double heat_capacity_j_per_k() const; // of the water outside the core
+    [[nodiscard]] double heat_wanted_w() const; // from the core, for a steady loop
+    // Of the water outside the core and what the metal there takes up within the step.
+    [[nodiscard]] double heat_capacity_j_per_k(double step_s) const;
 
     // Of the committed state.
     [[nodiscard]] const CoreBoundary& boundary() const { return boundary_; }
@@ -54,11 +62,14 @@ public:
 
 private:
     void forget_step();
+    void set_channel_inlets(); // of the level, from the boundary
     [[nodiscard]] std::vector<plant::PumpCondition>
     pump_conditions(const kinetics::PlantKnobs& knobs) const;
 
     const plant::LoopNetwork* network_;
     plant::LoopMesh mesh_;
+    std::vector<plant::PlaneVector> streams_;
+    std::size_t channels_; // the first of them
     double steady_heat_load_w_;
     double steady_core_flow_kg_per_s_;
     double steady_pressure_pa_;

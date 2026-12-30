@@ -2778,7 +2778,9 @@ G_{1/2}=\frac{A}{1/\alpha+d/2\lambda_1},\quad G_{i+1/2}=\frac{2A/d}{1/\lambda_i+
 \tag{17.2b}
 $$
 
-The layers are eliminated from the inside outwards, so that the heat to the water, $-G_{1/2}(T_0^n-T_1^n)$, is linear in the water's temperature and adds no unknown to Newton's system. The heat stored is counted with the same $c_i$, so the balance of a step closes to round-off. In a pipe or in tubes the area is divided equally among the cells. At steady state every layer has the temperature of its water.
+The layers are eliminated from the inside outwards, so that the heat to the water, $-G_{1/2}(T_0^n-T_1^n)$, is linear in the water's temperature and adds no unknown to Newton's system. The heat stored is counted with the same $c_i$, so the balance of a step closes to round-off. In a pipe or in tubes the area is divided equally among the cells. At steady state every layer has the temperature of its water. The layers are at most 5 mm thick: with 3 cm the heat after a minute misses the series solution of a slab by about 20 %, with 5 mm by less than 2 % from half a minute on. Before that the innermost layer still answers too slowly.
+
+*Steel around the core.* Baffle and core barrel touch the water of the bypass, so their walls belong to the core's component and their area is divided over the bypass cells by height. In (15.10) the bypass cell then gains the wall's heat, linear in the cell's temperature at the end of the step; the cell's enthalpy follows from a one-dimensional root. The heat is counted in the energy balance of the core's step.
 
 ### 17.2a Mixing in the vessel [OURS, 4.5, frozen 2026-12-30]
 
@@ -2960,7 +2962,7 @@ $T_\text{sec}$, common to all steam generators, and the relative speed $a=N/N_R$
 that enters the core and the core flow. The heat load is a result, (17.7) summed, and so equals (17.8).
 
 The core gives its answers from the converged coupled solve: $h_\text{core,out}=h_\text{in}+Q_\text{coolant}/W_\text{core}$ and $\Delta p_\text{core}$. Since the inlet is imposed the loop does not
-act back on it, and one solve after the coupled iteration is enough.
+act back on it, and one solve after the coupled iteration is enough. With sectors (§17.2a) it does: each channel's inlet comes from the loops. The loop is then solved in every coupled pass, and the pass counts as converged only when the inlets have settled as well: the largest relative change of a channel's inlet enthalpy must meet the tolerance of the fields.
 
 *Water at rest.* A branch that joins the rest at one place only, such as the surge line, carries no flow at steady state, and (17.9) leaves its enthalpy open. Its cells take the enthalpy and the boron of the
 cell they hang on [OURS]: the water that left the loop last. Such a branch must not contain a closed path of its own, which would have no temperature level, nor a pump or a steam generator, whose heat would change the standing water without end; the run stops and names it.

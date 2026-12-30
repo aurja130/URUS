@@ -45,6 +45,12 @@ std::optional<ChannelError> validate(const CoreChannels& core,
                 std::format("channel {}: flow area must be finite and positive", i));
         }
     }
+    const std::size_t inlets = core.stream_inlet_enthalpy_j_per_kg.size();
+    if (inlets != 0 && inlets != core.channels.size() + (core.bypass ? 1U : 0U)) {
+        return invalid_input(std::format("{} inlet enthalpies for {} channels{}", inlets,
+                                         core.channels.size(),
+                                         core.bypass ? " and the bypass" : ""));
+    }
     const double fraction = core.bypass_fraction;
     if (!std::isfinite(fraction) || fraction < 0.0 || fraction >= 1.0) {
         return invalid_input(std::format("bypass fraction {} is not in [0, 1)", fraction));
@@ -80,7 +86,7 @@ using ChannelSolver =
 ChannelSolver steady_solver(const CoreChannels& core, const ChannelOptions& options) {
     return [&core, &options](std::size_t index, double mass_flow_kg_per_s) {
         const ChannelBoundary boundary{
-            .inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+            .inlet_enthalpy_j_per_kg = core.channel_inlet_j_per_kg(index),
             .outlet_pressure_pa = core.outlet_pressure_pa,
             .mass_flow_kg_per_s = mass_flow_kg_per_s,
         };
@@ -312,7 +318,7 @@ distribute_flow(const CoreChannels& core, const FlowDistributionOptions& options
     if (core.bypass && core.bypass_fraction > 0.0) {
         bypass_flow_kg_per_s = core.bypass_fraction * core.core_mass_flow_kg_per_s;
         const ChannelBoundary boundary{
-            .inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+            .inlet_enthalpy_j_per_kg = core.bypass_inlet_j_per_kg(),
             .outlet_pressure_pa = core.outlet_pressure_pa,
             .mass_flow_kg_per_s = bypass_flow_kg_per_s,
         };
@@ -378,8 +384,8 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
                 invalid_input(std::format("channel {}: the start of the step is empty", i)));
         }
     }
-    const auto boundary = [&core](double mass_flow_kg_per_s) {
-        return ChannelBoundary{.inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+    const auto boundary = [&core](double inlet_enthalpy_j_per_kg, double mass_flow_kg_per_s) {
+        return ChannelBoundary{.inlet_enthalpy_j_per_kg = inlet_enthalpy_j_per_kg,
                                .outlet_pressure_pa = core.outlet_pressure_pa,
                                .mass_flow_kg_per_s = mass_flow_kg_per_s};
     };
@@ -391,8 +397,9 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
     std::optional<ChannelSolution> bypass;
     if (has_bypass) {
         bypass_flow_kg_per_s = core.bypass_fraction * core.core_mass_flow_kg_per_s;
-        auto advanced = advance_channel(*core.bypass, *start.bypass, core.bypass_heat,
-                                        boundary(bypass_flow_kg_per_s), step_s);
+        auto advanced =
+            advance_channel(*core.bypass, *start.bypass, core.bypass_heat,
+                            boundary(core.bypass_inlet_j_per_kg(), bypass_flow_kg_per_s), step_s);
         if (!advanced) {
             return std::unexpected(with_label(advanced.error(), "bypass"));
         }
@@ -403,8 +410,9 @@ std::expected<CoreFlowStep, ChannelError> advance_flow(const CoreChannels& core,
     const ChannelSolver solve =
         [&](std::size_t index,
             double mass_flow_kg_per_s) -> std::expected<ChannelSolution, ChannelError> {
-        auto advanced = advance_channel(core.channels[index], start.channels[index],
-                                        core.heat[index], boundary(mass_flow_kg_per_s), step_s);
+        auto advanced = advance_channel(
+            core.channels[index], start.channels[index], core.heat[index],
+            boundary(core.channel_inlet_j_per_kg(index), mass_flow_kg_per_s), step_s);
         if (!advanced) {
             return std::unexpected(with_label(advanced.error(), std::format("channel {}", index)));
         }

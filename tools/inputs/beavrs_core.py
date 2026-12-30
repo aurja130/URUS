@@ -117,6 +117,9 @@ class CoreCase:
     transient: pi.TransientOptions | None = None
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     plant: str | None = None  # "four_loops" or "merged": the generic four-loop plant
+    mixing_width: float = zion_plant.MIXING_WIDTH  # of its sectors
+    plant_sectors: bool = True
+    plant_metal: bool = True
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -414,7 +417,13 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
     plant = None
     if case.plant is not None:
         plant = pi.PlantDocument(
-            zion_plant.plant(pi.heated_length_m(core), merged=case.plant == "merged")
+            zion_plant.plant(
+                pi.heated_length_m(core),
+                merged=case.plant == "merged",
+                mixing_width=case.mixing_width,
+                sectors=case.plant_sectors,
+                metal=case.plant_metal,
+            )
         )
     return pi.ProblemInput(
         reactor=core,
@@ -502,6 +511,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=("four_loops", "merged"),
         help="the generic four-loop plant around the core, or its loops merged into one",
     )
+    parser.add_argument(
+        "--mixing-width",
+        type=float,
+        default=zion_plant.MIXING_WIDTH,
+        help="with --plant: blurs the borders between the loops' sectors, over the core radius",
+    )
+    parser.add_argument(
+        "--no-sectors", action="store_true", help="with --plant: the plena mix perfectly"
+    )
+    parser.add_argument(
+        "--no-metal", action="store_true", help="with --plant: the metal stores no heat"
+    )
     args = parser.parse_args(argv)
     if args.reference_transient is not None:
         print(
@@ -518,6 +539,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         critical_boron=case.critical_boron and not args.fixed_boron,
         target_eigenvalue=args.target_eigenvalue,
         plant=args.plant,
+        mixing_width=args.mixing_width,
+        plant_sectors=not args.no_sectors,
+        plant_metal=not args.no_metal,
         inlet_temperature_f=(
             case.inlet_temperature_f
             if args.inlet_temperature_f is None

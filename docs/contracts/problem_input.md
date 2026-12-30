@@ -563,11 +563,11 @@ identical ones in parallel; its data are those of one.
 | | `rated_density` | float64 | `kg m^-3` | > 0: the torque goes with the density of the water over this one; the head in m does not depend on it |
 | | `inertia` | float64 | `kg m^2` | > 0: the rotor with its motor |
 | | `head_curve`, `torque_curve` | groups | — | the homologous curves, below |
-| `core` | `inlet_loss_coefficient` | float64 | `1` | optional (4.5), ≥ 0, on `inlet_flow_area`: a loss of the whole core flow at its inlet; default 0 |
+| `core` | `inlet_loss_coefficient` | float64 | `1` | optional, ≥ 0, on `inlet_flow_area`: a loss of the whole core flow at its inlet; default 0 |
 | | `inlet_flow_area` | float64 | `m^2` | > 0; given exactly with a loss coefficient. The core is the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
 | `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there, taken at most as that of saturated water. The pressure is `system_pressure` (§7) |
 
-**Sectors of a plenum** (TM §17.2a; frozen at the start of milestone 4 sub-milestone 4.5; rejected as an unknown member until it is built). The group `sectors` holds:
+**Sectors of a plenum** (TM §17.2a). The optional group `sectors` holds:
 
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
@@ -577,7 +577,7 @@ identical ones in parallel; its data are those of one.
 
 The volume of the plenum is divided equally among the loops. Its other connections, the core's apart, have no direction. A plenum without the group is one mixed volume.
 
-**Metal** (TM §17.2; frozen as above). Every kind but `core` and `pressure_boundary` takes an optional group `walls` with one group per wall, of any name:
+**Metal** (TM §17.2). Every kind but `pressure_boundary` takes an optional group `walls` with one group per wall, of any name. Those of the `core` touch the water of the bypass (§6), which must then have a flow; their area is divided over its cells by height:
 
 | Dataset | Type | Units | Rule |
 |---|---|---|---|
@@ -771,3 +771,4 @@ changes and of the problem input.
 | 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): `schedules/heat_load`, `schedules/flow`, `schedules/pressure`; a transient with a plant is accepted, except with the power held by boron. |
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `schedules/pumps`. |
 | 2026-12-30 | Format version 3 kept, the Captain's decisions (milestone 4 plan §3 4.4-x1): `pumps_at_rest`; without `schedules/flow` the pumps hold their speeds and the core flow follows (was: the core flow stayed imposed unless a pump had a schedule); a pump's `speed` is a fraction of the running pumps' steady speed. |
+| 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.5 and built there (milestone 4 plan §3 4.5): `sectors` of a plenum, `walls` of a component, the core's `inlet_loss_coefficient` and `inlet_flow_area` (§9a). Changed after the freeze by the Captain: the core takes `walls` too, those that touch the water of the bypass. A plant without them keeps its meaning and its result bit for bit. |
