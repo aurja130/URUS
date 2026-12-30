@@ -434,6 +434,12 @@ int run_urus(int argc, char** argv) {
         return exit_usage;
     }
 
+    if (loop_output) {
+        if (const std::optional<std::string> note =
+                nts::loop_steam_note(*loop_output, transient ? &*transient : nullptr)) {
+            std::println("{}", *note);
+        }
+    }
     std::println("k_eff = {:.10f}", state.k_eff);
     if (forward->boron_search) {
         const nts::couple::CriticalBoronResult& search = *forward->boron_search;

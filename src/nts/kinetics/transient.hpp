@@ -92,6 +92,11 @@ struct LoopLevel {
     // Stored in all walls, those beside the bypass included, against the steady state.
     std::optional<double> metal_energy_j = std::nullopt;
     std::optional<PressurizerLevel> pressurizer = std::nullopt; // for a plant that has one
+    // Steam outside the core and the branch to a pressurizer: cells, and the largest part of the
+    // mass with its component, empty without steam.
+    std::int64_t steam_cells = 0;
+    double steam_quality = 0.0;
+    std::string steam_component = {};
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

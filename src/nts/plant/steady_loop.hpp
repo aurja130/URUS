@@ -43,6 +43,16 @@ struct LoopCellState {
     double temperature_k = 0.0;
     double density_kg_per_m3 = 0.0; // at the system pressure
     double pressure_pa = 0.0;       // static and velocity head, at the middle of the cell
+    double quality = 0.0;           // the steam's part of the mass
+};
+
+// Steam in the loop, but for the core, whose channels count their own, and the branch to a
+// pressurizer, where it is no surprise.
+struct LoopSteam {
+    std::size_t cells = 0;
+    // Where its part of the mass is largest, an index into the components; unset without steam.
+    std::optional<std::size_t> component;
+    double quality = 0.0; // there
 };
 
 // The loop at one time: what a time step starts from.
@@ -76,6 +86,7 @@ struct SteadyLoop {
     std::vector<double> lower_share;
     std::vector<double> upper_share;
     LoopTimeState state;
+    LoopSteam steam = {};
     // The pressurizer that holds the loop's pressure, for a plant that has one. The loop's solve
     // does not need it and leaves it out.
     std::optional<PressurizerState> pressurizer = std::nullopt;
@@ -107,6 +118,7 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
 // The cells of `at` by component, as SteadyLoop::cells, and the state a time step starts from.
 [[nodiscard]] std::vector<std::vector<LoopCellState>>
 cell_states(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& at);
+[[nodiscard]] LoopSteam steam_in(const LoopMesh& mesh, const LoopIterate& at);
 // `wall_temperature_k` at that time.
 [[nodiscard]] LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
                                             std::vector<double> wall_temperature_k);

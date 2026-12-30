@@ -12,6 +12,7 @@
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/th/metal_wall.hpp"
+#include "nts/th/water_properties.hpp"
 
 #include <gtest/gtest.h>
 
@@ -467,6 +468,52 @@ TEST(LoopStep, NoHeatLoadHeatsTheLoop) {
               loop_energy_j(run.mesh(), run.steady().state));
     EXPECT_GT(step.surge_flow_kg_per_s, 0.0); // it expands
     EXPECT_LE(run.energy_defect(), 1e-9);
+}
+
+// The imposed pressure falls until the hot leg boils: water and steam in equilibrium, every balance
+// held, and the steam counted where it is. Back at the old pressure it is gone.
+TEST(LoopStep, TheLoopBoilsAsThePressureFalls) {
+    PlantRun run(small_network());
+    LoopStep step = run.advance(0.5);
+    EXPECT_EQ(step.steam.cells, 0U);
+    EXPECT_FALSE(step.steam.component.has_value());
+    const auto go_to = [&](double pressure_pa) {
+        const double from = run.state().system_pressure_pa;
+        for (int n = 1; n <= 40; ++n) {
+            run.knobs().system_pressure_pa = from + ((pressure_pa - from) * n / 40.0);
+            step = run.advance(0.5);
+        }
+    };
+    go_to(9.5e6);
+    ASSERT_TRUE(step.steam.component.has_value());
+    EXPECT_GT(step.steam.cells, 0U);
+    EXPECT_LT(step.steam.cells, run.mesh().cells.size()); // the cold side is water
+    const std::size_t place = step.steam.component.value_or(0);
+    double largest = 0.0;
+    for (const LoopCellState& cell : step.cells[place]) {
+        largest = std::max(largest, cell.quality);
+        if (cell.quality > 0.0) { // the closed form of the mixture
+            const auto saturated = nts::th::saturation_at(9.5e6).value();
+            const double volume = (cell.quality / saturated.vapour.density_kg_per_m3) +
+                                  ((1.0 - cell.quality) / saturated.liquid.density_kg_per_m3);
+            EXPECT_NEAR(cell.density_kg_per_m3 * volume, 1.0, 1e-12);
+            EXPECT_EQ(cell.temperature_k, saturated.temperature_k);
+        }
+    }
+    EXPECT_EQ(step.steam.quality, largest);
+    EXPECT_GT(loop_heat_capacity_j_per_k(run.mesh(), run.state(), 1.0), 1.0e8);
+    go_to(15.5e6);
+    EXPECT_EQ(step.steam.cells, 0U);
+    EXPECT_LE(run.mass_defect(), 1e-9);
+    EXPECT_LE(run.energy_defect(), 1e-9);
+}
+
+// Steam without water ends the step by name.
+TEST(LoopStep, SteamAloneIsRefused) {
+    EXPECT_TRUE(loop_water(9.5e6, 2.0e6).has_value());
+    const auto steam = loop_water(9.5e6, 2.9e6);
+    ASSERT_FALSE(steam.has_value());
+    EXPECT_TRUE(steam.error().contains("steam without water")) << steam.error();
 }
 
 // The core's failure ends the step with its message.

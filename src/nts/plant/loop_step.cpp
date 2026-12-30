@@ -162,13 +162,15 @@ double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& sta
     }
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
         if (mesh.cells[cell].volume_m3 > 0.0) {
-            const auto water = loop_water(state.system_pressure_pa, state.x.enthalpy_j_per_kg[cell],
-                                          mesh.cells[cell].may_boil);
-            NTS_ASSERT(water.has_value(), "the state of a loop is liquid water");
-            if (water->temperature_by_enthalpy > 0.0) { // boiling water does not follow the loop
-                capacity += mesh.cells[cell].volume_m3 * water->density_kg_per_m3 /
-                            water->temperature_by_enthalpy;
-            }
+            // Water that boils counts as if it were just saturated.
+            const auto saturated = th::saturation_at(state.system_pressure_pa);
+            NTS_ASSERT(saturated.has_value(), "the pressure of a loop has a saturated state");
+            const auto water =
+                loop_water(state.system_pressure_pa, std::min(state.x.enthalpy_j_per_kg[cell],
+                                                              saturated->liquid.enthalpy_j_per_kg));
+            NTS_ASSERT(water.has_value(), "the state of a loop is water");
+            capacity += mesh.cells[cell].volume_m3 * water->density_kg_per_m3 /
+                        water->temperature_by_enthalpy;
         }
     }
     return capacity;
@@ -255,6 +257,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.iterations = iterations;
     step.core_solves = equations.core_solves();
     step.residuals = now->largest;
+    step.steam = steam_in(mesh, *now);
     for (const LoopPump& pump : mesh.pumps) {
         step.pump_flow_kg_per_s.push_back(now->x.flow_kg_per_s[pump.junction]);
     }

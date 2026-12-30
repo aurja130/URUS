@@ -29,9 +29,6 @@ struct LoopCell {
     // Set in a branch without flow at steady state: the cell it hangs on.
     std::optional<std::size_t> hangs_on;
     bool mixing_plane = false;
-    // On the branch to a pressurizer, whose saturated water boils as the pressure falls: water and
-    // steam may be in equilibrium here (TM §17.3).
-    bool may_boil = false;
 };
 
 // One mass flow, that of all parallel ones together, positive from `from` to `to`.

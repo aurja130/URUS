@@ -146,6 +146,11 @@ struct LoopOutput {
     std::size_t channels = 0; // of the core
 };
 
+// Output contract §6, `methods/loop_steam`: what a run with steam in the loop has to say about it,
+// nothing without; `urus` prints the same text. `transient` may be null.
+[[nodiscard]] std::optional<std::string> loop_steam_note(const LoopOutput& loop,
+                                                         const kinetics::Transient* transient);
+
 // Output contract §5a: the cusping note of a run with partly rodded nodes; `urus` prints the same
 // text after the eigenvalue.
 inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {

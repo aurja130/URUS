@@ -29,17 +29,19 @@ namespace nts::plant {
 
 inline constexpr double loop_gravity_m_per_s2 = 9.80665;
 
-// Liquid water at the system pressure, as the loop takes it.
+// Water at the system pressure, as the loop takes it: liquid, or beyond saturation water and steam
+// in equilibrium that move together (TM §17.3), whose temperature does not change with the
+// enthalpy.
 struct LoopWater {
     double temperature_k = 0.0;
     double density_kg_per_m3 = 0.0;
-    double temperature_by_enthalpy = 0.0; // 1 / c_p
+    double temperature_by_enthalpy = 0.0; // 1 / c_p; 0 with steam
     double density_by_enthalpy = 0.0;
+    double quality = 0.0; // the steam's part of the mass
 };
-// The same where water may boil: beyond saturation water and steam in equilibrium, moving together
-// (TM §17.3). Its temperature does not change with the enthalpy.
-[[nodiscard]] std::expected<LoopWater, std::string>
-loop_water(double pressure_pa, double enthalpy_j_per_kg, bool may_boil = false);
+// The error is that of a state outside the water properties, or of steam without water.
+[[nodiscard]] std::expected<LoopWater, std::string> loop_water(double pressure_pa,
+                                                               double enthalpy_j_per_kg);
 
 // The state of a network: a value per cell or junction of its mesh.
 struct LoopUnknowns {
