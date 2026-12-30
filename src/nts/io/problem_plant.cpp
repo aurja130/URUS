@@ -9,6 +9,7 @@
 #include "nts/io/problem_reading.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/th/metal_wall.hpp"
+#include "nts/th/water_properties.hpp"
 
 #include <H5Cpp.h>
 
@@ -92,6 +93,8 @@ constexpr std::array<std::string_view, 4> spray_members{"capacity", "none_at", "
 constexpr std::array<std::string_view, 5> relief_tank_members{
     "volume", "water_volume", "temperature", "pressure", "rupture_pressure"};
 constexpr std::array<std::string_view, 2> connection_members{"from", "to"};
+constexpr std::array<std::string_view, 6> charging_members{
+    "into", "letdown_from", "flow", "temperature", "seal_flow", "seal_temperature"};
 
 // The members of one component group, each read into a value of its type. An unusable member is
 // diagnosed and gives a default, which no one uses since the problem is then rejected.
@@ -671,6 +674,60 @@ void check_operating_pressure(Reporter& reporter, const std::string& root_path,
     }
 }
 
+// The charging of the document (§9a), whose pipes are those of `components`.
+std::optional<plant::Charging> read_charging(Reporter& reporter, const H5::Group& root,
+                                             const std::string& root_path,
+                                             const std::vector<Component>& components,
+                                             std::optional<double> system_pressure_pa) {
+    if (!root.nameExists("charging")) {
+        return std::nullopt;
+    }
+    const std::string path = child_location(root_path, "charging");
+    const std::optional<H5::Group> group = open_group(reporter, root, root_path, "charging");
+    if (!group) {
+        return std::nullopt;
+    }
+    check_members(reporter, *group, path, charging_members);
+    const auto pipe = [&](const std::string& name) {
+        const std::string text = read_text(reporter, *group, path, name).value_or(std::string());
+        const auto found = std::ranges::find(components, text, &Component::name);
+        if (!text.empty() &&
+            (found == components.end() || !std::holds_alternative<plant::Pipe>(found->data))) {
+            reporter.add(child_location(path, name),
+                         std::format("{} is not a pipe of the plant", text));
+        }
+        return text;
+    };
+    const ComponentReader read(reporter, *group, path);
+    // Water of the temperature `name` at the system pressure.
+    const auto enthalpy = [&](const std::string& name) {
+        const double temperature = read.number(name, unit_kelvin, positive_rule);
+        if (!system_pressure_pa || temperature == 0.0) {
+            return 0.0;
+        }
+        const auto water = th::water_state_pt(*system_pressure_pa, temperature);
+        if (!water || water->phase != th::WaterPhase::liquid) {
+            reporter.add(
+                child_location(path, name),
+                water ? std::format("{} K is above saturation at the system pressure", temperature)
+                      : water.error().message);
+            return 0.0;
+        }
+        return water->properties.enthalpy_j_per_kg;
+    };
+    plant::Charging charging{.into = pipe("into"),
+                             .letdown_from = pipe("letdown_from"),
+                             .flow_kg_per_s = read.number("flow", unit_kg_per_s, non_negative_rule),
+                             .enthalpy_j_per_kg = enthalpy("temperature")};
+    if (group->nameExists("seal_flow") != group->nameExists("seal_temperature")) {
+        reporter.add(path, "seal_flow and seal_temperature must be given together");
+    } else if (group->nameExists("seal_flow")) {
+        charging.seal_flow_kg_per_s = read.number("seal_flow", unit_kg_per_s, non_negative_rule);
+        charging.seal_enthalpy_j_per_kg = enthalpy("seal_temperature");
+    }
+    return charging;
+}
+
 } // namespace
 
 std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
@@ -721,8 +778,11 @@ std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
     if (!components || reporter.count() > before_network) {
         return std::nullopt;
     }
+    std::optional<plant::Charging> charging =
+        read_charging(reporter, *plant.root, plant.root_path, *components, system_pressure_pa);
     LoopNetwork network{.components = std::move(*components),
-                        .connections = std::move(connections)};
+                        .connections = std::move(connections),
+                        .charging = std::move(charging)};
     report_faults(reporter, plant.root_path, network);
     if (system_pressure_pa && reporter.count() == before_network) {
         check_operating_pressure(reporter, plant.root_path, network, *system_pressure_pa);

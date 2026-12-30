@@ -284,6 +284,25 @@ inline std::optional<double> read_ruled_scalar(Reporter& reporter, const H5::Gro
     return value;
 }
 
+// The string scalar `name` of `group`; nullopt when unusable (diagnosed).
+inline std::optional<std::string> read_text(Reporter& reporter, const H5::Group& group,
+                                            const std::string& path, const std::string& name) {
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return std::nullopt;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return std::nullopt;
+    }
+    return single_element(reporter, location, texts);
+}
+
 template <typename Choice, std::size_t Count>
 inline void read_named_choice(Reporter& reporter, const H5::Group& group, const std::string& path,
                               const std::string& name, const std::array<Choice, Count>& choices,
@@ -293,19 +312,7 @@ inline void read_named_choice(Reporter& reporter, const H5::Group& group, const 
         return;
     }
     const std::string location = child_location(path, name);
-    const auto dataset = open_scalar(reporter, group, path, name);
-    if (!dataset) {
-        return;
-    }
-    if (dataset->getTypeClass() != H5T_STRING) {
-        reporter.add(location, "not a string dataset");
-        return;
-    }
-    std::vector<std::string> texts;
-    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
-        return;
-    }
-    const std::optional<std::string> text = single_element(reporter, location, texts);
+    const std::optional<std::string> text = read_text(reporter, group, path, name);
     if (!text) {
         return;
     }
@@ -436,6 +443,12 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
 void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,
                                 const std::optional<plant::LoopNetwork>& network,
                                 KnobSchedules& schedules);
+
+// Check 18 (§9), in problem_transient.cpp: the schedules of the charging of `network`, not beside a
+// change of the boron everywhere. Without a usable network or a transient nothing is read.
+void read_charging_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                             const std::optional<plant::LoopNetwork>& network,
+                             KnobSchedules& schedules);
 
 // In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
 // (diagnosed).

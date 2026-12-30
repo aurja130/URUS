@@ -69,6 +69,13 @@ private:
     advance(std::span<const double> power_w, double step_s, double theta, bool advance_coolant,
             double loop_tolerance, Decay& decay);
 
+    // The boron of core and loop at the end of `step`, which advanced the coolant.
+    [[nodiscard]] std::expected<void, std::string> advance_boron(const ThermalStep& step,
+                                                                 double step_s);
+    // What core, loop and pressurizer hold, kg, with `core` the coolant there.
+    [[nodiscard]] double boron_mass_kg(const th::CoreFlowState& core, const CoreBoronState& boron,
+                                       const LoopInTime& loop) const;
+
     // The loop's level with the heat in the metal beside the bypass.
     void set_loop_level(const LoopInTime& loop);
 
@@ -77,9 +84,13 @@ private:
     const Parallelism* parallelism_;
     CoreBoundary boundary_; // at the start of the step, with the boron of the steady state
     std::optional<LoopInTime> loop_;
-    double bypass_metal_j_ = 0.0;            // against the steady state
-    std::span<const double> decay_constant_; // per group; empty with decay heat off
-    std::vector<double> decay_fraction_;     // [node][group]
+    double bypass_metal_j_ = 0.0;         // against the steady state
+    std::optional<CoreBoronState> boron_; // where it moves with the water, at the start of the step
+    std::optional<CoreBoronState> last_boron_; // and at its end in the last pass
+    double boron_defect_ = 0.0;                // of the last step taken
+    double boron_mass_kg_ = 0.0;               // of core, loop and pressurizer, at the start
+    std::span<const double> decay_constant_;   // per group; empty with decay heat off
+    std::vector<double> decay_fraction_;       // [node][group]
     // Committed: the start of the step.
     ThermalTimeState start_;
     ThermalHydraulicState committed_;

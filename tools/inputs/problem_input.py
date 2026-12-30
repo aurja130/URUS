@@ -447,6 +447,9 @@ class Schedules:
     pressurizer_heaters: KnobTable | None = None
     pressurizer_spray: KnobTable | None = None
     pressurizer_relief_valves: KnobTable | None = None
+    # Of a plant with charging. The water that comes in has the loop's boron up to the first time.
+    charging_flow_kg_s: KnobTable | None = None
+    charged_boron_ppm: KnobTable | None = None
 
 
 @dataclass(frozen=True)
@@ -722,6 +725,8 @@ def _write_plant(root: _Group, plant: loop.Plant) -> None:
     for position, name in enumerate(("from", "to")):
         ends = [connection[position] for connection in plant.connections]
         _put(connections, name, np.asarray(ends, dtype=object), dtype=h5py.string_dtype())
+    if plant.charging is not None:
+        _write_members(root.create_group("charging"), plant.charging)
 
 
 def _write_members(group: _Group, owner: DataclassInstance) -> None:
@@ -1162,6 +1167,15 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
         for name, table in by_hand.items():
             if table is not None:
                 _write_knob(devices.create_group(name), table, value_name="fraction", units="1")
+    charged = {
+        "flow": (schedules.charging_flow_kg_s, "kg s^-1"),
+        "boron": (schedules.charged_boron_ppm, "ppm"),
+    }
+    if any(table is not None for table, _ in charged.values()):
+        charging = root.create_group("charging")
+        for name, (table, units) in charged.items():
+            if table is not None:
+                _write_knob(charging.create_group(name), table, value_name=name, units=units)
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1439,6 +1453,9 @@ def _read_plant(root: _Group) -> loop.Plant:
     return loop.Plant(
         components={name: _read_component(_group(group, name)) for name in sorted(group.keys())},
         connections=tuple(zip(_texts(connections, "from"), _texts(connections, "to"), strict=True)),
+        charging=(
+            _read_record(_group(root, "charging"), loop.Charging) if "charging" in root else None
+        ),
     )
 
 
@@ -1517,6 +1534,8 @@ def _read_schedules(group: _Group) -> Schedules:
         pressurizer_heaters=by_hand("heaters"),
         pressurizer_spray=by_hand("spray"),
         pressurizer_relief_valves=by_hand("relief_valves"),
+        charging_flow_kg_s=knob("charging/flow", "flow"),
+        charged_boron_ppm=knob("charging/boron", "boron"),
     )
 
 

@@ -44,6 +44,29 @@ struct PlantKnobs {
     std::optional<double> heaters = std::nullopt;
     std::optional<double> spray = std::nullopt;
     std::optional<double> relief_valves = std::nullopt;
+    // Of a plant with charging; unset: the flow of the steady state, and water with its boron.
+    std::optional<double> charging_flow_kg_per_s = std::nullopt;
+    std::optional<double> charged_boron_ppm = std::nullopt;
+};
+
+// What comes into the loop from outside at a level, and as much that leaves it (TM §17.7).
+struct ChargingLevel {
+    double flow_kg_per_s = 0.0;
+    double seal_flow_kg_per_s = 0.0; // into all pumps
+    double heat_loss_w = 0.0;        // carried away by the letdown beyond what comes in
+};
+
+// Boron moving with the water at a level (output contract §5c), ppm but for the last two.
+struct BoronLevel {
+    double charged_ppm = 0.0;
+    double core_inlet_ppm = 0.0;   // the mean over the flow
+    double lowest_inlet_ppm = 0.0; // of the channels
+    double highest_inlet_ppm = 0.0;
+    double core_ppm = 0.0; // the means over the water
+    double loop_ppm = 0.0;
+    std::optional<double> pressurizer_ppm = std::nullopt;
+    double mass_kg = 0.0; // of boron in core, loop and pressurizer
+    double defect = 0.0;  // of the step (output contract §5c)
 };
 
 // The pressurizer at a level (output contract §5c); flows and powers are those of the step.
@@ -92,6 +115,8 @@ struct LoopLevel {
     // Stored in all walls, those beside the bypass included, against the steady state.
     std::optional<double> metal_energy_j = std::nullopt;
     std::optional<PressurizerLevel> pressurizer = std::nullopt; // for a plant that has one
+    std::optional<ChargingLevel> charging = std::nullopt;       // the same
+    std::optional<BoronLevel> boron = std::nullopt; // where the charged water has its own boron
     // Steam outside the core and the branch to a pressurizer: cells, and the largest part of the
     // mass with its component, unset without steam.
     std::int64_t steam_cells = 0;

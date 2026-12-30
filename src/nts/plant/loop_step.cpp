@@ -86,7 +86,7 @@ void set_defects(const LoopMesh& mesh, const LoopTimeState& start, double core_f
     const double energy_in = (core.outlet_flow_kg_per_s * core.outlet_enthalpy_j_per_kg) -
                              (step.core_inlet_flow_kg_per_s * step.core_inlet_enthalpy_j_per_kg) +
                              step.pump_power_w - step.heat_load_w - step.surge_enthalpy_w -
-                             step.spray_enthalpy_w;
+                             step.spray_enthalpy_w + step.charging_w;
     const double compression =
         loop_volume_m3(mesh) * (step.end.system_pressure_pa - start.system_pressure_pa);
     step.mass_defect =
@@ -212,7 +212,8 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                               .heat_scale_w = start.heat_scale_w,
                               .core_streams = knobs.core_streams,
                               .metal = metal_of(mesh, start, step_s),
-                              .spray = knobs.spray};
+                              .spray = knobs.spray,
+                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s)};
     const NetworkEquations equations(network, mesh, conditions, core);
     std::size_t iterations = 0;
     std::expected<LoopIterate, std::string> now =
@@ -254,6 +255,9 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.pump_power_w = now->pump_power_w;
     step.spray_flow_kg_per_s = now->spray_kg_per_s;
     step.spray_enthalpy_w = now->spray_w;
+    step.spray_leg_flow_kg_per_s = now->spray_leg_kg_per_s;
+    step.spray_leg_flow_kg_per_s.resize(mesh.spray_legs.size());
+    step.charging_w = now->charging_w;
     step.iterations = iterations;
     step.core_solves = equations.core_solves();
     step.residuals = now->largest;
@@ -261,6 +265,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     for (const LoopPump& pump : mesh.pumps) {
         step.pump_flow_kg_per_s.push_back(now->x.flow_kg_per_s[pump.junction]);
     }
+    step.charged = std::move(conditions.charged);
     set_surge(mesh, now->x, step);
     set_defects(mesh, start, knobs.core_flow_kg_per_s, step_s, step);
     return step;

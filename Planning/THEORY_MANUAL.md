@@ -2511,7 +2511,8 @@ A\,\Delta z_k\frac{(\rho_mC)_k^{\,n}-(\rho_mC)_k^{\,n-1}}{\Delta t}+W_{k+1/2}^{\
 \tag{15.14}
 $$
 
-The node value for the cross sections is $\bar C_k=\tfrac12(C_{k-1}+C_k)$. The upwind scheme
+The node value for the cross sections is $C_k$, the boron of the water in the cell, as the enthalpy of an unheated cell is what leaves it (15.11). Changed 2026-12-30, when built (4.7); was $\tfrac12(C_{k-1}+C_k)$, which is not what the balance puts into the cell. With the mass balance (15.10) taken out,
+$C_k^n=C_k^{n-1}+W_{k-1/2}\,(C_{k-1}^n-C_k^{n-1})/(M_k^{n-1}/\Delta t+W_{k-1/2})$ with $M_k=A\Delta z_k\rho_k$: uniform boron stays uniform to round-off whatever the flows do. In a cell with steam $C$ counts the mass of water and steam together. At a reflector node the boron is that of the coolant next to it (§18.1). The upwind scheme
 smears a boron front over a growing number of cells; this is numerical diffusion, not mixing,
 and its size has to be shown by axial and time-step refinement for every boron transient
 that is reported. Neither reference code transports boron; both take it as input.
@@ -2985,11 +2986,26 @@ critical search (§6.3). In a transient two modes are offered and O6 chooses the
 
 - *Uniform.* $C_B(t)$ is imposed in every volume and every node. No transport. This is how
   PARCS takes boron (PARCS §10.2.4, "external perturbations").
-- *Injection.* A charging flow $W_\text{ch}(t)$ with concentration $C_\text{ch}(t)$ enters
-  the cold leg and an equal letdown flow leaves at the local concentration:
-  $S_{B}=W_\text{ch}\left(C_\text{ch}-C_j\right)$ in that volume. Boron is then transported
+- *Charging.* The boron of the charged water $C_\text{ch}(t)$ is given. Boron is then transported
   by (17.3) and (15.14), and the core sees the change after the transit delay and at the
   dilution rate of the whole inventory.
+
+*Charging, seal water and letdown* [OURS, 4.7, frozen 2026-12-30; before: an equal letdown out of the same volume]. A plant may have a charging flow $W_\text{ch}(t)$ into the last cell of a pipe, seal water $W_\text{seal}$, constant, into every pump, and a letdown out of the first cell of a pipe, equal to all that comes in, so that the water level needs no control. What comes in has a fixed enthalpy, that of its temperature at the steady pressure, and all of it the boron $C_\text{ch}$; the letdown has the state of its cell. In (17.1) and (17.2) of these cells stand
+
+$$
++W_\text{in},\qquad +W_\text{in}h_\text{in},\qquad -W_\text{let},\qquad -W_\text{let}h_j ,\qquad W_\text{let}=W_\text{ch}+\sum_\text{pumps}W_\text{seal},
+$$
+
+also at the steady state, where the steam generators then remove less by $W_\text{let}h_\text{let}-\sum W_\text{in}h_\text{in}$. In (17.3) $S_{B,j}=W_\text{in}C_\text{ch}-W_\text{let}C_j$. At the steady state $C_\text{ch}$ is the boron of the loop.
+
+*The boron of a step.* The flows of a step depend on the boron only through the core's power, so (17.3) is solved after them, in every coupled pass, one linear equation per cell, implicit and upwind. With (17.1) taken out it reads, for a cell with the mass $M_j$,
+
+$$
+\frac{M_j^{n-1}}{\Delta t}\left(C_j^n-C_j^{n-1}\right)=\sum_\text{in}W\left(C_\text{up}^n-C_j^n\right).
+$$
+
+A stream of the core answers linearly, $C_\text{out}=a+b\,C_\text{in}$, from (15.14); the mixing planes share boron as they share enthalpy, (17.3b). The pressurizer's water is one cell of its own: surge and spray bring boron and the outsurge takes it, steam that boils off or condenses carries none,
+$M_w^nC_w^n=M_w^{n-1}C_w^{n-1}+\Delta t\,(\sum_\text{in}WC_\text{up}-W_\text{out}C_w^n)$. Water that enters at an imposed pressure has the boron of the steady state.
 
 ### 17.8 The network solver
 

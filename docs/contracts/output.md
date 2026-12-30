@@ -223,7 +223,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
 | `history/reactivity/total` | float64 `[S+1]` | `1` | ρ of TM Eq. (9.2), weighted with the steady state's adjoint flux |
 | `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
-| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
+| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron: the knob, or what the water carries to each node |
 | `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
 | `history/reactivity/doppler`, `history/reactivity/moderator` | float64 `[S+1]` | `1` | the same for T_D alone, and for T_m and ρ_m together; with `feedback` 1 |
 | `history/reactivity/xenon_samarium` | float64 `[S+1]` | `1` | the same for the xenon and samarium densities; with moving xenon (problem input contract §8.1) |
@@ -258,6 +258,11 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/pressurizer/spray_flow`, `relief_valve_flow`, `safety_valve_flow` | float64 `[S+1]` | `kg s^-1` | out of the cold legs into the steam, and out of the vessel |
 | `history/pressurizer/volume_defect` | float64 `[S+1]` | `1` | the volumes of water and steam over that of the vessel, less 1 (TM (17.4c)); at most 1e-10 times 1 + the core flow times the step over the vessel's mass |
 | `history/pressurizer/relief_tank/temperature`, `pressure`, `broken` | float64, float64, integer `[S+1]` | `K`, `Pa`, — | of the relief tank, present with one; `broken` 1 once its rupture disks are, after which it keeps its state |
+| `history/charging/flow`, `seal_flow`, `heat_loss` | float64 `[S+1]` | `kg s^-1`, `kg s^-1`, `W` | the charging flow, the seal water of all pumps, and the enthalpy the letdown carries away beyond what comes in; present for a plant with charging (TM §17.7). The letdown is the sum of the two flows |
+| `history/boron/charged` | float64 `[S+1]` | `ppm` | of the water that comes in; this group is present with `schedules/charging/boron`, when the boron moves with the water |
+| `history/boron/core_inlet`, `lowest_inlet`, `highest_inlet` | float64 `[S+1]` | `ppm` | the mean of what enters the core over the flow, and the extremes of the channels |
+| `history/boron/core`, `loop`, `pressurizer` | float64 `[S+1]` | `ppm` | means over the water of core and loop, and the pressurizer's water, the last with one |
+| `history/boron/mass`, `defect` | float64 `[S+1]` | `kg`, `1` | the boron in core, loop and pressurizer; its change over the step less what came in and plus what left, over the larger of the two contents |
 | `history/loop_steam_cells` | integer `[S+1]` | — | cells of the loop with steam in the water, without the core and the branch to the pressurizer or the pressure boundary (TM §17.3) |
 | `history/loop_steam_quality`, `history/loop_steam_component` | float64, string `[S+1]` | `1`, — | the largest part of the mass that is steam in those cells, and the component it is in (the first of equals); 0 and empty without |
 | `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
@@ -267,6 +272,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/loop_iterations`, `history/loop_core_solves` | integer `[S+1]` | — | Newton steps of the loop, and solves of the core's channels they took, over all passes of the step |
 | `history/iodine_density`, `history/xenon_density`, `history/promethium_density`, `history/samarium_density` | float64 `[S+1]` | `cm^-3` | volume mean of the density over the nodes with fission; with moving xenon |
 | `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
+| `fields/boron` | float64 `[M][nz][ny][nx]` | `ppm` | the boron at each node, when it moves with the water |
 | `fields/iodine_density`, `fields/xenon_density`, `fields/promethium_density`, `fields/samarium_density` | float64 `[M][nz][ny][nx]` | `cm^-3` | the densities, with moving xenon |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
@@ -278,10 +284,11 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 
 | Dataset | Type and shape | Units | Value |
 |---|---|---|---|
-| `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)) |
+| `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)), less the `charging/heat_loss` of a plant with charging |
 | `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
 | `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
 | `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
+| `charging/flow`, `seal_flow`, `heat_loss` | float64 scalar | `kg s^-1`, `kg s^-1`, `W` | as in `transient/history/charging/`; present for a plant with charging |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `quality`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `1`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; `quality` is the part of the mass that is steam; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
 | `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated (TM §17.3); the heat loss is what its heaters give |
 | `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
@@ -501,3 +508,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.5 (milestone 4 plan §3 4.5): `thermal_hydraulics/channel_inlet_enthalpy` (§5), `primary_loop/sectors/` (§5d), `history/lowest_inlet_enthalpy`, `highest_inlet_enthalpy` and `metal_energy` (§5c); a plenum with sectors has one cell per loop, in the order of its `component` list. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `history/pressurizer/` (§5c) and the pressurizer's group in `primary_loop/components/` (§5d); `history/system_pressure` and `surge_flow` are then those of the pressurizer. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6-x1 (milestone 4 plan §3): `history/loop_steam_cells`, `loop_steam_quality`, `loop_steam_component` (§5c), `quality` of the loop's cells (§5d), `methods/loop_steam` (§6). |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `history/charging/`, `history/boron/` and `fields/boron` (§5c), `primary_loop/charging/` (§5d). |

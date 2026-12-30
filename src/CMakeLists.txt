@@ -18,6 +18,7 @@ target_link_libraries(nts_common PRIVATE nts_warnings OpenMP::OpenMP_CXX)
 add_dependencies(nts_common nts_build_info)
 
 add_library(nts_th STATIC
+    nts/th/boron_transport.cpp
     nts/th/closures.cpp
     nts/th/coolant_channel.cpp
     nts/th/flow_distribution.cpp
@@ -32,6 +33,7 @@ target_link_libraries(nts_th PUBLIC nts_common PRIVATE nts_warnings)
 
 add_library(nts_plant STATIC
     nts/plant/homologous_curve.cpp
+    nts/plant/loop_boron.cpp
     nts/plant/loop_mesh.cpp
     nts/plant/loop_network.cpp
     nts/plant/loop_step.cpp

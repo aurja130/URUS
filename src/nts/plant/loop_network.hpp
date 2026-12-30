@@ -176,9 +176,22 @@ struct Connection {
     ComponentEnd to;
 };
 
+// Water that comes into the loop from outside, and as much that leaves it (TM §17.7): the charging
+// flow into the last cell of a pipe, seal water into every single pump, the letdown out of the
+// first cell of a pipe. The enthalpies are those at the system pressure of the steady state.
+struct Charging {
+    std::string into;
+    std::string letdown_from;
+    double flow_kg_per_s = 0.0; // at the steady state; seal water comes on top
+    double enthalpy_j_per_kg = 0.0;
+    double seal_flow_kg_per_s = 0.0; // per pump
+    double seal_enthalpy_j_per_kg = 0.0;
+};
+
 struct LoopNetwork {
     std::vector<Component> components;
     std::vector<Connection> connections;
+    std::optional<Charging> charging = std::nullopt;
 };
 
 // Two heights closer than this are the same height.

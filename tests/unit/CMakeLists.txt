@@ -42,6 +42,7 @@ add_executable(nts_unit_tests
     plant/loop_network_test.cpp
     plant/loop_step_test.cpp
     plant/mixing_plane_test.cpp
+    plant/loop_boron_test.cpp
     plant/pressurized_step_test.cpp
     plant/pressurizer_test.cpp
     plant/small_plant.cpp
@@ -54,6 +55,7 @@ add_executable(nts_unit_tests
     solve/nodal_mesh_test.cpp
     solve/steady_state_test.cpp
     solve/thread_invariance_test.cpp
+    th/boron_transport_test.cpp
     th/closures_test.cpp
     th/coolant_channel_test.cpp
     th/flow_distribution_test.cpp

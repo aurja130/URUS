@@ -194,6 +194,18 @@ struct ThermalStep {
     std::span<const double> mean_power_w, double step_s, bool advance_coolant,
     const Parallelism& parallelism, const CoreClosure& closure = {});
 
+// Boron moving with the water of the core, ppm: per stream of the layout what enters it, and its
+// cells.
+struct CoreBoronState {
+    double mean_inlet_ppm = 0.0; // over the flow
+    std::vector<double> inlet_ppm;
+    std::vector<std::vector<double>> cell_ppm;
+};
+
+// The boron every node's cross sections see (TM §18.1): that of its cell, at a reflector node that
+// of the coolant next to it, without a bypass the mean of what enters the core.
+void set_boron(const CoreLayout& layout, const CoreBoronState& boron, std::span<NodeState> states);
+
 // The initial node powers of TM §18.2 step 1, W per node, summing to the thermal power, 0 at
 // reflector nodes. flat: P ∝ V^m over the heated nodes. cosine: P ∝ V^m (1/h_k) ∫ cos(π (z −
 // z_mid)/H) dz over the node's height, H the heated length and z_mid its centre.

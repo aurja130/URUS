@@ -102,14 +102,15 @@ KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
 class FlowKnob implemented
 class HeatLoadKnob implemented
 class RodKnob implemented
-class BoronKnob,KnobSchedule partial
+class BoronKnob implemented
+class KnobSchedule partial
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
-| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
+| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. The second is worked by the charging flow and the boron of the charged water. Changed 2026-12-30; was "… Injection is the target; uniform concentration comes first." | knob, boron, boron transport, charging flow | implemented |
 | `FlowKnob` | Primary coolant flow as an operator control, given as the speed or the trip of each pump, or as an imposed flow. Without either the pumps hold their speed and the flow follows; a pump may stand still from the start. Changed 2026-12-30; was an imposed constant flow without a knob. | knob, pump speed, pump at rest | implemented |
 | `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | implemented |
 
@@ -457,7 +458,8 @@ WaterProperties["Water properties"] -->|properties| CoolantChannel
 Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChannel
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
-class CrossFlow,BoronTransport planned
+class CrossFlow planned
+class BoronTransport implemented
 class WaterProperties,Closures implemented
 class FlowDistribution implemented
 class CoolantChannel implemented
@@ -472,7 +474,7 @@ class FuelRod implemented
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
-| `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. | boron transport, boron | planned |
+| `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. The loop and the pressurizer carry it in the same way. | boron transport, boron | implemented |
 
 #### L3 · Fuel rod (`FuelRod`)
 ```mermaid
@@ -598,8 +600,10 @@ MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
 class LoopNetwork,Plena,LoopLegs,SteamGenerator implemented
 class Pump implemented
 class VesselMixing,MetalHeat implemented
+Charging["Charging and letdown"] -->|water, heat, boron| LoopLegs
 class LoopClosure implemented
 class Pressurizer,SystemPressure implemented
+class Charging implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -612,6 +616,7 @@ class Pressurizer,SystemPressure implemented
 | `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. | loop closure, network solver, enthalpy, quality | implemented |
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | implemented |
+| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
 | `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal, wall | implemented |
 

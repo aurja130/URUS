@@ -324,3 +324,17 @@ def test_the_sectors_name_components_beside_their_plenum(plant: loop.Plant) -> N
             assert set(part.sectors.component) <= beside
             assert len(part.sectors.direction_degree) == len(part.sectors.component)
     assert with_sectors == 2
+
+
+def test_the_charging_of_zion_is_the_manuals() -> None:
+    charging = zion_plant.plant(3.6576).charging
+    assert charging is not None
+    assert (charging.into, charging.letdown_from) == ("cold_leg_3", "cold_leg_3")
+    # 55 and 5 US gallons of cold water per minute; 500 and 130 degrees Fahrenheit.
+    assert charging.flow_kg_s == pytest.approx(3.47, abs=0.005)
+    assert charging.seal_flow_kg_s == pytest.approx(0.3155, abs=0.0005)
+    assert charging.temperature_k == pytest.approx(533.15, abs=0.01)
+    assert charging.seal_temperature_k == pytest.approx(327.59, abs=0.01)
+    merged = zion_plant.plant(3.6576, merged=True).charging
+    assert merged is not None and merged.into == "cold_leg"
+    assert zion_plant.plant(3.6576, charging=False).charging is None

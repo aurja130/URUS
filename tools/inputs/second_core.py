@@ -252,6 +252,8 @@ class TransientCase:
     heaters_schedule: pi.KnobTable | None = None  # of the pressurizer, as the next two
     spray_schedule: pi.KnobTable | None = None
     relief_valves_schedule: pi.KnobTable | None = None
+    charging_schedule: pi.KnobTable | None = None  # kg/s, with charging, as the next one
+    charged_boron_schedule: pi.KnobTable | None = None  # ppm
     feedback: bool = False
 
 
@@ -706,6 +708,8 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 pressurizer_heaters=transient.heaters_schedule,
                 pressurizer_spray=transient.spray_schedule,
                 pressurizer_relief_valves=transient.relief_valves_schedule,
+                charging_flow_kg_s=transient.charging_schedule,
+                charged_boron_ppm=transient.charged_boron_schedule,
             ),
         ),
     )
@@ -722,13 +726,14 @@ def write_case(
     plant_sectors: bool = False,
     plant_metal: bool = False,
     plant_pressurizer: bool = False,
+    plant_charging: bool = False,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`, with sectors, walls and a pressurizer on request, of which `pumps_at_rest` stand
-    still at the start.
+    `second_plant`, with sectors, walls, a pressurizer and charging on request, of which
+    `pumps_at_rest` stand still at the start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -763,6 +768,7 @@ def write_case(
                     metal=plant_metal,
                     core_metal=plant_metal and not options.no_bypass,
                     pressurizer=plant_pressurizer,
+                    charging=plant_charging,
                 )
             )
             if plant
@@ -891,6 +897,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("heaters", "FRACTION", "heaters of the pressurizer by hand, of their capacity"),
         ("spray", "FRACTION", "spray of the pressurizer by hand, of its capacity, from 0"),
         ("relief-valves", "FRACTION", "relief valves by hand, of their capacity, from 0"),
+        ("charging", "KG_S", "charging flow, from that of the plant"),
+        ("charged-boron", "PPM", "boron of the charged water, from its first time on"),
     ):
         parser.add_argument(
             f"--{name}-schedule",
@@ -938,6 +946,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="with --plant: a pressurizer in the place of the pressure boundary",
     )
+    parser.add_argument(
+        "--plant-charging",
+        action="store_true",
+        help="with --plant: charging, seal water and letdown",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -951,13 +964,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.heaters_schedule is not None
         or args.spray_schedule is not None
         or args.relief_valves_schedule is not None
+        or args.charging_schedule is not None
+        or args.charged_boron_schedule is not None
         or args.pump_speed
         or args.pump_trip
         or args.transient_feedback
     ):
         parser.error(
             "the schedules of the bank, the boron, the power, the heat load, the flow, the "
-            "pressure, the pumps and the pressurizer, and --transient-feedback require --transient"
+            "pressure, the pumps, the pressurizer and the charging, and --transient-feedback "
+            "require --transient"
         )
     if {name for name, _ in args.pump_speed} & {name for name, _ in args.pump_trip}:
         parser.error("a pump takes --pump-speed or --pump-trip, not both")
@@ -979,6 +995,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             heaters_schedule=args.heaters_schedule,
             spray_schedule=args.spray_schedule,
             relief_valves_schedule=args.relief_valves_schedule,
+            charging_schedule=args.charging_schedule,
+            charged_boron_schedule=args.charged_boron_schedule,
             feedback=args.transient_feedback,
         )
     options = Overrides(
@@ -1008,6 +1026,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 plant_sectors=args.plant_sectors,
                 plant_metal=args.plant_metal,
                 plant_pressurizer=args.plant_pressurizer,
+                plant_charging=args.plant_charging,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )
         )
