@@ -36,6 +36,7 @@ EXPECTED_STEPS = [
     "preset release-gcc",
     "clang-tidy",
 ]
+SANITIZERS = {"preset asan-ubsan-clang", "preset tsan-clang"}
 PRESET_STEPS = [name for name in EXPECTED_STEPS if name.startswith("preset ")]
 
 
@@ -515,8 +516,14 @@ def test_steps_for_changes_always_includes_the_cheap_steps() -> None:
     assert lc.steps_for_changes([], []) == ALWAYS
     assert lc.steps_for_changes(["Planning/x.md"], [("external/s", "dm1_sizing/a.py")]) == ALWAYS
     assert lc.steps_for_changes(["tools/a.py"], [("external/s", "x.hdf5")]) == (
-        ALWAYS | PYTHON | CPP
+        ALWAYS | PYTHON | CPP - SANITIZERS
     )
+
+
+def test_a_change_never_selects_the_sanitizers() -> None:
+    for path in ("src/a.cpp", "CMakePresets.json", "tools/ci/local_ci.py", "unforeseen.txt"):
+        assert not lc.steps_for_changes([path], []) & SANITIZERS
+    assert set(_names(lc.select_steps(None))) >= SANITIZERS  # the full local CI has them
 
 
 def _git_run(cwd: Path, *args: str) -> str:
@@ -672,6 +679,6 @@ def test_changed_since_names_each_file_that_selects_every_step(
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == [
         "2 file(s) changed since abc123",
-        "    every step: manifests/toolchain.txt",
+        "    every step but the sanitizers: manifests/toolchain.txt",
     ]
-    assert lines[2:] == EXPECTED_STEPS
+    assert lines[2:] == [name for name in EXPECTED_STEPS if name not in SANITIZERS]
