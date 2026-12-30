@@ -1572,6 +1572,14 @@ SCHEDULE_CASES: list[pi.Schedules] = [
         flow_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.9)),
         pressure_change_pa=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -1.0e5)),
     ),
+    pi.Schedules(
+        pumps={
+            "pump_1": pi.PumpSchedule(trip_time_s=1.5),
+            "pump_2": pi.PumpSchedule(
+                speed_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.0))
+            ),
+        }
+    ),
     _schedules(),
 ]
 

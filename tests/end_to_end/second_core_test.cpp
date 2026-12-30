@@ -780,6 +780,24 @@ TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheHeatLoadOfItsPlant) {
     }
 }
 
+// A pump trips: the output names both pumps and shows the coastdown.
+TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
+    const RunResult result =
+        solve("verification_core", "trip",
+              "--kernel finite_difference --plant --transient-feedback --transient 5 0.5 "
+              "--pump-trip pump_a=1 --pump-speed pump_b=0:1,5:0.9");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "trip.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group pumps = file.openGroup("transient/history/pumps");
+    const std::vector<double> tripped = doubles(pumps.openGroup("pump_a"), "relative_speed");
+    const std::vector<double> slowed = doubles(pumps.openGroup("pump_b"), "relative_speed");
+    ASSERT_EQ(tripped.size(), 11U);
+    EXPECT_NEAR(tripped[2], tripped[0], 1e-12); // up to the trip at 1 s
+    EXPECT_LT(tripped[3], tripped[2]);
+    EXPECT_NEAR(slowed.back(), 0.9 * slowed.front(), 1e-12);
+    EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
+}
+
 // The generic four-loop plant, with four loops and with one merged loop, around a core of BEAVRS's
 // heated length: the second core with its layers stretched from 3 m to 3.6576 m. One outer
 // iteration is enough, since the input is what is judged.

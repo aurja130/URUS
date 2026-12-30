@@ -36,7 +36,12 @@ struct LoopJunction {
     double from_loss = 0.0;
     double to_loss = 0.0;
     double inertia_per_m = 0.0;      // length over flow area, half a cell of each side
-    std::optional<std::size_t> pump; // the component whose outlet this is
+    std::optional<std::size_t> pump; // whose outlet this is, index into LoopMesh::pumps
+};
+
+struct LoopPump {
+    std::size_t component = 0;
+    std::size_t junction = 0; // at its outlet
 };
 
 struct LoopMesh {
@@ -44,7 +49,8 @@ struct LoopMesh {
     std::vector<std::size_t> first_cell; // per component, and one past the last
     // The connections of the network in their order, then the borders inside components.
     std::vector<LoopJunction> junctions;
-    std::size_t core = 0; // the cells of the core and the pressure boundary
+    std::vector<LoopPump> pumps; // in the order of the connections
+    std::size_t core = 0;        // the cells of the core and the pressure boundary
     std::size_t boundary = 0;
     std::size_t core_inlet = 0; // the junctions beside the core
     std::size_t core_outlet = 0;
@@ -53,5 +59,8 @@ struct LoopMesh {
 // Precondition: check_network finds no fault. The error names a branch that joins the rest at one
 // place and contains a closed path, a pump or a steam generator (TM §17.8, water at rest).
 [[nodiscard]] std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network);
+
+// The names of the pumps in the order of LoopMesh::pumps.
+[[nodiscard]] std::vector<std::string> pump_names(const LoopNetwork& network);
 
 } // namespace nts::plant

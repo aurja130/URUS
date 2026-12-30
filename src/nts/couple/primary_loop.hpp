@@ -19,6 +19,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace nts::couple {
 
@@ -53,6 +54,8 @@ public:
 
 private:
     void forget_step();
+    [[nodiscard]] std::vector<plant::PumpCondition>
+    pump_conditions(const kinetics::PlantKnobs& knobs) const;
 
     const plant::LoopNetwork* network_;
     plant::LoopMesh mesh_;
@@ -61,6 +64,7 @@ private:
     double steady_pressure_pa_;
     double steady_energy_j_;
     double steady_mass_kg_;
+    std::vector<double> steady_speed_; // relative, per pump of the mesh
     plant::LoopTimeState committed_;
     std::optional<plant::CoreDerivatives> committed_derivatives_; // of the last step taken
     CoreBoundary boundary_;

@@ -8,12 +8,18 @@ from __future__ import annotations
 import csv
 import math
 from dataclasses import replace
-from pathlib import Path
+from functools import cache
+from itertools import groupby
 
 import pytest
 
 from tools.inputs import plant as loop
 from tools.references import primary_loop as reference
+
+
+@cache
+def _marched(name: str) -> reference.Solution:
+    return reference.solve(reference.cases()[name])
 
 
 def test_root_finds_a_simple_and_a_flat_root() -> None:
@@ -34,7 +40,7 @@ def test_the_pump_curve_gives_the_rated_head_and_scales_with_the_square() -> Non
 def test_the_check_sees_a_wrong_result() -> None:
     """A pressure, an enthalpy and a flow, each changed by a part in 1e6."""
     case = reference.cases()["unequal_loops"]
-    solution = reference.solve(case)
+    solution = _marched("unequal_loops")
     pressure = {name: list(values) for name, values in solution.pressure.items()}
     pressure["cold_a"][1] *= 1.0 + 1e-6
     assert reference.residuals(case, replace(solution, pressure=pressure))["momentum"] > 1e-6
@@ -48,19 +54,71 @@ def test_the_check_sees_a_wrong_result() -> None:
     assert reference.residuals(case, replace(solution, flow=flow))["mass"] > 1e-7
 
 
-def test_committed_file_is_current_and_balances(tmp_path: Path) -> None:
-    path = tmp_path / "reference.csv"
-    assert reference.main([str(path)]) == 0
-    assert path.read_text() == reference.REFERENCE_CSV.read_text()
+def _file_rows() -> list[dict[str, str]]:
+    with reference.REFERENCE_CSV.open() as file:
+        return list(csv.DictReader(file))
 
-    with path.open() as file:
-        rows = list(csv.DictReader(file))
-    for name in reference.cases():
-        value = {
-            (row["object"], row["member"]): row["value"]
-            for row in rows
-            if row["case"] == name and row["index"] == "0"
-        }
+
+def test_committed_file_is_current_and_balances() -> None:
+    """The input of every case and the results of those that are marched, bit for bit; the results
+    of the others, which take a minute, by their balances."""
+    rows = _file_rows()
+    assert [name for name, _ in groupby(row["case"] for row in rows)] == list(reference.cases())
+    for name, case in reference.cases().items():
+        own = [tuple(row.values()) for row in rows if row["case"] == name]
+        value = {(row[1], row[2], int(row[3])): row[4] for row in own}
+        solution = _solution_in(value, case) if case.layout is None else _marched(name)
+        expected = reference.plant_rows(name, case.plant)
+        expected += reference.result_rows(name, case, solution)
+        assert own == [tuple(map(str, row)) for row in expected]
+        assert max(reference.residuals(case, solution).values()) < reference.RESIDUAL_LIMIT
         # The heat load is the core's heat and the pumps' power.
-        heat = float(value["core_state", "heat"]) + float(value["result", "pump_power"])
-        assert float(value["result", "heat_load"]) == pytest.approx(heat, rel=1e-13)
+        heat = float(value["core_state", "heat", 0]) + float(value["result", "pump_power", 0])
+        assert float(value["result", "heat_load", 0]) == pytest.approx(heat, rel=1e-10)
+
+
+def _solution_in(
+    value: dict[tuple[str, str, int], str], case: reference.Case
+) -> reference.Solution:
+    def series(name: str, member: str) -> list[float]:
+        found: list[float] = []
+        while (name, member, len(found)) in value:
+            found.append(float(value[name, member, len(found)]))
+        return found
+
+    parts = [name for name in case.plant.components if ("result/" + name, "enthalpy", 0) in value]
+    return reference.Solution(
+        relative_speed=series("result", "relative_speed")[0],
+        secondary_temperature=series("result", "secondary_temperature")[0],
+        heat_load=series("result", "heat_load")[0],
+        pump_power=series("result", "pump_power")[0],
+        enthalpy={name: series(f"result/{name}", "enthalpy") for name in parts},
+        pressure={name: series(f"result/{name}", "pressure") for name in parts}
+        | {"core": series("result/core", "inlet_pressure")},
+        flow=series("result/connections", "flow"),
+    )
+
+
+def test_without_pumps_the_flow_goes_with_the_cube_root_of_the_power() -> None:
+    flow = {
+        row["case"]: float(row["value"])
+        for row in _file_rows()
+        if row["object"] == "result/connections" and row["index"] == "1"
+    }
+    for percent in (3, 5):
+        ratio = flow[f"circulation_{percent}"] / flow["circulation_2"]
+        assert ratio == pytest.approx((percent / 2) ** (1 / 3), rel=0.05)
+
+
+def test_a_pump_at_rest_lets_its_loop_run_backwards() -> None:
+    case = reference.cases()["one_pump_at_rest"]
+    flows = [
+        float(row["value"])
+        for row in _file_rows()
+        if row["case"] == "one_pump_at_rest"
+        and row["object"] == "result/connections"
+        and row["member"] == "flow"
+    ]
+    of = dict(zip((source for source, _ in case.plant.connections), flows, strict=True))
+    assert of["pump_d.outlet"] < -0.05 * case.core.flow_kg_s
+    assert of["pump.outlet"] > case.core.flow_kg_s

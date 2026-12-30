@@ -18,6 +18,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/xs/poisons.hpp"
 
@@ -317,7 +318,7 @@ void expect_null(const Case& from) {
         const double loop =
             std::max({relative(now.inlet_enthalpy_j_per_kg, then.inlet_enthalpy_j_per_kg),
                       relative(now.core_flow_kg_per_s, then.core_flow_kg_per_s),
-                      relative(now.relative_pump_speed, then.relative_pump_speed),
+                      relative(now.relative_pump_speed.at(0), then.relative_pump_speed.at(0)),
                       relative(now.secondary_temperature_k, then.secondary_temperature_k)});
         std::cout << "loop " << loop << "; ";
         EXPECT_LE(loop, 1.0e-9);
@@ -474,6 +475,7 @@ void expect_same(const kinetics::Transient& a, const kinetics::Transient& b) {
             EXPECT_EQ(x.inlet_enthalpy_j_per_kg, y.inlet_enthalpy_j_per_kg);
             EXPECT_EQ(x.relative_pump_speed, y.relative_pump_speed);
             EXPECT_EQ(x.secondary_temperature_k, y.secondary_temperature_k);
+            EXPECT_EQ(x.pump_flow_kg_per_s, y.pump_flow_kg_per_s);
             EXPECT_EQ(x.surge_flow_kg_per_s, y.surge_flow_kg_per_s);
             EXPECT_EQ(x.core_solves, y.core_solves);
         }
@@ -634,6 +636,64 @@ TEST_F(CoupledTransient, WithAPlantARejectedStepLeavesNoTrace) {
     set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
     options_of(problem).step_power_change_limit = 0.03;
     expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// One pump of two trips and the core shuts down: its rotor runs down, the other pump takes over,
+// the water of its loop turns round, and every balance holds.
+Problem one_pump_trips(const Case& from, double end_s, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    KnobSchedules& schedules = problem.input.control_signals.schedules;
+    schedules.heat_load_fraction = {.time_s = {0.0, 1.0, 5.0}, .value = {1.0, 1.0, 0.2}};
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 0.0, 1000.0}});
+    if (!problem.input.loop_network) {
+        fail("the problem has no plant");
+    }
+    const std::vector<plant::Component>& components = problem.input.loop_network->components;
+    const auto pump = std::ranges::find(components, "pump_a", &plant::Component::name);
+    schedules.pumps = {
+        {.component = static_cast<std::size_t>(pump - components.begin()), .trip_time_s = 1.0}};
+    return problem;
+}
+
+TEST_F(CoupledTransient, WithAPlantTheLoopOfATrippedPumpTurnsRound) {
+    const Case& from = case_of("verification_core plant");
+    Problem problem = one_pump_trips(from, 121.0, 1.0);
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    double before = loop_of(transient.history.front()).relative_pump_speed.at(0);
+    for (const kinetics::TransientLevel& level : transient.history) {
+        const kinetics::LoopLevel& loop = loop_of(level);
+        EXPECT_LE(std::abs(loop.energy_defect), 1.0e-9) << level.time_s;
+        EXPECT_LE(std::abs(loop.mass_defect), 1.0e-9) << level.time_s;
+        EXPECT_GE(loop.relative_pump_speed.at(0), 0.0);
+        EXPECT_LE(loop.relative_pump_speed.at(0), before) << level.time_s;
+        EXPECT_NEAR(loop.relative_pump_speed.at(1),
+                    loop_of(transient.history.front()).relative_pump_speed.at(1), 1.0e-9);
+        before = loop.relative_pump_speed.at(0);
+    }
+    const kinetics::LoopLevel& start = loop_of(transient.history.front());
+    const kinetics::LoopLevel& end = loop_of(transient.history.back());
+    std::cout << "flows at the end over the start's: "
+              << end.pump_flow_kg_per_s.at(0) / start.pump_flow_kg_per_s.at(0) << " and "
+              << end.pump_flow_kg_per_s.at(1) / start.pump_flow_kg_per_s.at(1) << ", core "
+              << end.core_flow_kg_per_s / start.core_flow_kg_per_s << ", speed "
+              << end.relative_pump_speed.at(0) / start.relative_pump_speed.at(0) << "\n";
+    EXPECT_LT(end.pump_flow_kg_per_s.at(0), 0.0);
+    EXPECT_GT(end.pump_flow_kg_per_s.at(1), start.pump_flow_kg_per_s.at(1));
+}
+
+TEST_F(CoupledTransient, WithAPlantATrippedPumpIsTheSameOnEveryThreadCountAndAfterARejectedStep) {
+    const Case& from = case_of("verification_core plant");
+    const Problem problem = one_pump_trips(from, 2.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    expect_same(one, run(problem, from, 8));
+    Problem cut = one_pump_trips(from, 3.0, 0.5);
+    options_of(cut).step_power_change_limit = 0.3;
+    options_of(cut).nodal_update_threshold = 0.0;
+    expect_no_trace_of_rejected_steps(cut, from);
 }
 
 // Steps far longer than a turn of the loop: the power goes to the heat load and the water stays

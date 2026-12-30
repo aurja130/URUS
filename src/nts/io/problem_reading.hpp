@@ -417,6 +417,13 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
                              bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
 
+// Check 18 (§9), in problem_transient.cpp: the schedules and trips of the pumps of `network`, added
+// to `pumps`. Without a
+// usable network or without a transient nothing is read.
+void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                         const std::optional<plant::LoopNetwork>& network,
+                         std::vector<PumpSchedule>& pumps);
+
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
 // the critical boron search is off and table clamps are not allowed. Each change adds to the stated
 // boron of every node (there are none with feedback 1) and must keep it within the boron axis of

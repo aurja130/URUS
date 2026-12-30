@@ -4,9 +4,11 @@
 
 // The steady primary loop against tools/references/primary_loop.py, which solves the equations of
 // TM §17 by nested roots around the ring (milestone 4 plan §5): the merged Zion loop with its upper
-// head, and two unequal loops; four loops against the merged one, steady and in time; and Zion's
-// pump speed.
+// head, two unequal loops, one loop running backwards through a pump at rest, and natural
+// circulation; four loops against the merged one, steady and in time, its pumps running and
+// tripped; a stopped pump; and Zion's pump speed.
 
+#include "nts/plant/homologous_curve.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
@@ -22,6 +24,7 @@
 #include <expected>
 #include <format>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -111,6 +114,39 @@ public:
         }
         EXPECT_TRUE(check_network(result).empty());
         return result;
+    }
+
+    // Components of `network` whose pumps stand still.
+    [[nodiscard]] std::vector<std::size_t> pumps_at_rest(const LoopNetwork& network) const {
+        std::vector<std::size_t> result;
+        for (std::size_t c = 0; c < network.components.size(); ++c) {
+            if (has("at_rest/" + network.components[c].name, "speed")) {
+                result.push_back(c);
+            }
+        }
+        return result;
+    }
+
+    // With a loss of the core: its weight at the mean enthalpy, and the loss on the inlet's
+    // density.
+    [[nodiscard]] CoreFunction circulating_core() const {
+        const SteadyCore given = core();
+        const double height = number("core_state", "heated_length");
+        const double loss = has("core_state", "loss") ? number("core_state", "loss") : 0.0;
+        return [given, height, loss](double flow,
+                                     double inlet) -> std::expected<CoreAnswer, std::string> {
+            const double rise = given.heat_w / flow;
+            const auto mean = loop_water(given.system_pressure_pa, inlet + (0.5 * rise));
+            const auto cold = loop_water(given.system_pressure_pa, inlet);
+            if (!mean || !cold) {
+                return std::unexpected(std::string("the core's water is not liquid"));
+            }
+            return CoreAnswer{.outlet_flow_kg_per_s = flow,
+                              .outlet_enthalpy_j_per_kg = inlet + rise,
+                              .pressure_drop_pa =
+                                  (mean->density_kg_per_m3 * loop_gravity_m_per_s2 * height) +
+                                  (loss * flow * std::abs(flow) / cold->density_kg_per_m3)};
+        };
     }
 
     [[nodiscard]] SteadyCore core() const {
@@ -207,7 +243,10 @@ TEST_P(PrimaryLoopReference, SteadyLoop) {
     const ReferenceCase reference(GetParam());
     const LoopNetwork network = reference.network();
     const SteadyCore core = reference.core();
-    const SteadyLoop loop = solved(network, core);
+    const auto found = solve_steady_loop(network, core, reference.pumps_at_rest(network),
+                                         reference.circulating_core(), verification_tolerance);
+    ASSERT_TRUE(found.has_value()) << found.error();
+    const SteadyLoop& loop = *found;
     ASSERT_EQ(loop.cells.size(), network.components.size());
 
     const auto scalar = [&](const char* member, double actual) {
@@ -241,18 +280,20 @@ TEST_P(PrimaryLoopReference, SteadyLoop) {
     }
     EXPECT_EQ(compared, 4 * (network.components.size() - 2)); // all but core and boundary
 
-    // A flow is compared on its own size, that of the water at rest on the core's.
+    // A flow is compared on its own size, that of water at rest on the core's.
     const std::vector<double> flow = reference.numbers("result/connections", "flow");
     ASSERT_EQ(flow.size(), loop.connection_flow_kg_per_s.size());
     for (std::size_t n = 0; n < flow.size(); ++n) {
         expect_close(loop.connection_flow_kg_per_s[n], flow[n],
-                     flow[n] == 0.0 ? core.flow_kg_per_s : std::abs(flow[n]),
+                     std::abs(flow[n]) < 1.0e-9 * core.flow_kg_per_s ? core.flow_kg_per_s
+                                                                     : std::abs(flow[n]),
                      std::format("flow {}", n));
     }
 }
 
 INSTANTIATE_TEST_SUITE_P(Cases, PrimaryLoopReference,
-                         testing::Values("zion_merged", "unequal_loops"),
+                         testing::Values("zion_merged", "unequal_loops", "one_pump_at_rest",
+                                         "circulation_2", "circulation_3", "circulation_5"),
                          [](const auto& tested) { return std::string(tested.param); });
 
 // The network with every component that stands for n written n times; the surge line stays at the
@@ -337,26 +378,32 @@ TEST(PrimaryLoop, FourLoopsAreTheMergedOne) {
     EXPECT_EQ(next, four.connections.size());
 }
 
-// `network` through a load change of 20 s, with the core of its steady state: its drop goes with
-// the square of the flow, and it holds no water.
-LoopStep after_load_change(const LoopNetwork& network, const SteadyCore& core) {
+// `network` through a load change of 20 s, at an imposed flow or with all pumps tripped, with the
+// core of its steady state: its drop goes with the square of the flow, and it holds no water.
+LoopStep after_load_change(const LoopNetwork& network, const SteadyCore& core, bool trip) {
     const LoopMesh mesh = make_loop_mesh(network).value();
     const SteadyLoop steady = solved(network, core);
     LoopTimeState state = steady.state;
     LoopStep last;
+    double heat = core.heat_w;
     const CoreFunction answers =
-        [&core](double flow, double enthalpy) -> std::expected<CoreAnswer, std::string> {
+        [&core, &heat](double flow, double enthalpy) -> std::expected<CoreAnswer, std::string> {
         const double ratio = flow / core.flow_kg_per_s;
         return CoreAnswer{.outlet_flow_kg_per_s = flow,
-                          .outlet_enthalpy_j_per_kg = enthalpy + (core.heat_w / flow),
+                          .outlet_enthalpy_j_per_kg = enthalpy + (heat / flow),
                           .pressure_drop_pa = core.pressure_drop_pa * ratio * ratio};
     };
     for (int n = 1; n <= 20; ++n) {
         const double part = std::min(1.0, 0.1 * n);
-        const LoopKnobs knobs{.system_pressure_pa = core.system_pressure_pa,
-                              .heat_load_w = steady.heat_load_w * (1.0 - (0.2 * part)),
-                              .core_flow_kg_per_s = core.flow_kg_per_s * (1.0 - (0.1 * part)),
-                              .relative_speed = std::nullopt};
+        LoopKnobs knobs{.system_pressure_pa = core.system_pressure_pa,
+                        .heat_load_w = steady.heat_load_w * (1.0 - (0.2 * part)),
+                        .core_flow_kg_per_s = core.flow_kg_per_s * (1.0 - (0.1 * part)),
+                        .pumps = pumps_for_core_flow(mesh)};
+        for (std::size_t pump = 0; trip && pump < mesh.pumps.size(); ++pump) {
+            knobs.pumps[pump] = {.drive = PumpDrive::coasting,
+                                 .relative_speed = state.x.relative_speed[pump]};
+        }
+        heat = trip ? core.heat_w * (1.0 - (0.9 * part)) : core.heat_w; // a shutdown with it
         LoopStepMemory memory;
         const auto step =
             advance_loop(network, mesh, state, knobs, 1.0, answers, memory, verification_tolerance);
@@ -383,15 +430,61 @@ TEST(PrimaryLoop, FourLoopsAreTheMergedOneInTime) {
     surge->from = find_end(merged.components, "upper_plenum").value();
     ASSERT_TRUE(check_network(merged).empty());
     const SteadyCore core = reference.core();
-    const LoopStep one = after_load_change(merged, core);
-    const LoopStep many = after_load_change(written_out(merged), core);
-    expect_close(many.end.x.relative_speed, one.end.x.relative_speed, 1.0, "speed");
-    expect_close(many.core_inlet_enthalpy_j_per_kg, one.core_inlet_enthalpy_j_per_kg,
-                 one.core_inlet_enthalpy_j_per_kg, "inlet enthalpy");
-    expect_close(many.end.x.secondary_temperature_k, one.end.x.secondary_temperature_k, 500.0,
-                 "secondary");
-    expect_close(many.surge_flow_kg_per_s, one.surge_flow_kg_per_s, core.flow_kg_per_s, "surge");
-    EXPECT_NE(one.surge_flow_kg_per_s, 0.0);
+    for (const bool trip : {false, true}) {
+        SCOPED_TRACE(trip ? "pumps tripped" : "flow imposed");
+        const LoopStep one = after_load_change(merged, core, trip);
+        const LoopStep many = after_load_change(written_out(merged), core, trip);
+        expect_close(many.end.x.relative_speed.at(0), one.end.x.relative_speed.at(0), 1.0, "speed");
+        expect_close(many.core_inlet_enthalpy_j_per_kg, one.core_inlet_enthalpy_j_per_kg,
+                     one.core_inlet_enthalpy_j_per_kg, "inlet enthalpy");
+        expect_close(many.end.x.secondary_temperature_k, one.end.x.secondary_temperature_k, 500.0,
+                     "secondary");
+        expect_close(many.surge_flow_kg_per_s, one.surge_flow_kg_per_s, core.flow_kg_per_s,
+                     "surge");
+        expect_close(many.core_inlet_flow_kg_per_s, one.core_inlet_flow_kg_per_s,
+                     core.flow_kg_per_s, "flow");
+        EXPECT_NE(one.surge_flow_kg_per_s, 0.0);
+    }
+}
+
+// The flow without pumps rises as the cube root of the power: losses go with its square, the weight
+// that drives it with the power over it (plan §5).
+TEST(PrimaryLoop, NaturalCirculationGoesWithTheCubeRootOfThePower) {
+    const auto flow_at = [](const char* name) {
+        const ReferenceCase reference(name);
+        const LoopNetwork network = reference.network();
+        const auto loop =
+            solve_steady_loop(network, reference.core(), reference.pumps_at_rest(network),
+                              reference.circulating_core(), verification_tolerance);
+        EXPECT_TRUE(loop.has_value()) << (loop ? "" : loop.error());
+        return loop ? loop->connection_flow_kg_per_s.at(0) : 0.0;
+    };
+    const double two = flow_at("circulation_2");
+    std::cout << "natural circulation at 2, 3 and 5 % of full power: " << two << ", "
+              << flow_at("circulation_3") << ", " << flow_at("circulation_5") << " kg/s\n";
+    EXPECT_NEAR(flow_at("circulation_3") / two, std::cbrt(3.0 / 2.0), 0.05 * std::cbrt(3.0 / 2.0));
+    EXPECT_NEAR(flow_at("circulation_5") / two, std::cbrt(5.0 / 2.0), 0.05 * std::cbrt(5.0 / 2.0));
+}
+
+// Zion's pump slowed down at its rated flow: the head goes without a jump to that of the locked
+// rotor (BEMUSE Table A.41), -0.96 and +1.40 of the rated head.
+TEST(PrimaryLoop, AStoppedPumpResistsTheFlowEitherWay) {
+    const LoopNetwork network = ReferenceCase("zion_merged").network();
+    const auto component = std::ranges::find(network.components, "pump", &Component::name);
+    ASSERT_NE(component, network.components.end());
+    const Pump& pump = std::get<Pump>(component->data);
+    EXPECT_EQ(evaluate(pump.head, 1.0, 0.0).value, -0.96);
+    EXPECT_EQ(evaluate(pump.head, -1.0, 0.0).value, 1.40);
+    for (const double flow : {1.0, -1.0}) {
+        double before = evaluate(pump.head, flow, 1.5).value;
+        for (int step = 1500; step >= 0; --step) {
+            const double speed = 1.0e-3 * step;
+            const double head = evaluate(pump.head, flow, speed).value;
+            EXPECT_NEAR(head, before, 1.0e-2) << flow << " at speed " << speed;
+            before = head;
+        }
+        EXPECT_NEAR(before, evaluate(pump.head, flow, 0.0).value, 1.0e-2);
+    }
 }
 
 // Zion at its own flow, inlet temperature and power, with the losses BEMUSE has in vessel and core.

@@ -53,7 +53,7 @@ public:
           knobs_{.system_pressure_pa = core_.system_pressure_pa,
                  .heat_load_w = steady_.heat_load_w,
                  .core_flow_kg_per_s = core_.flow_kg_per_s,
-                 .relative_speed = std::nullopt} {}
+                 .pumps = pumps_for_core_flow(mesh_)} {}
 
     LoopKnobs& knobs() { return knobs_; }
     [[nodiscard]] const LoopNetwork& network() const { return network_; }
@@ -107,7 +107,7 @@ TEST(LoopStep, TheSteadyStateStays) {
     }
     const double inlet = small_core().inlet_enthalpy_j_per_kg;
     EXPECT_NEAR(last.core_inlet_enthalpy_j_per_kg, inlet, 1e-9 * inlet);
-    EXPECT_NEAR(last.end.x.relative_speed, run.steady().relative_speed, 1e-9);
+    EXPECT_NEAR(last.end.x.relative_speed.at(0), run.steady().relative_speed, 1e-9);
     EXPECT_NEAR(last.surge_flow_kg_per_s, 0.0, 1e-6);
 }
 
@@ -291,7 +291,7 @@ TEST(LoopStep, TheFlowRunsDownAgainstTheLosses) {
         const LoopKnobs knobs{.system_pressure_pa = core.system_pressure_pa,
                               .heat_load_w = 0.0,
                               .core_flow_kg_per_s = core.flow_kg_per_s,
-                              .relative_speed = 0.0};
+                              .pumps = {{.drive = PumpDrive::imposed, .relative_speed = 0.0}}};
         const auto steps = static_cast<int>(divisions);
         double flow = 0.0;
         for (int n = 0; n < steps; ++n) {
@@ -307,6 +307,65 @@ TEST(LoopStep, TheFlowRunsDownAgainstTheLosses) {
     EXPECT_LT(error.back(), 2e-3);
     EXPECT_NEAR(std::log2(error[0] / error[1]), 1.0, 0.1);
     EXPECT_NEAR(std::log2(error[1] / error[2]), 1.0, 0.1);
+}
+
+// The network with a pump whose hydraulic torque goes with the square of its speed, whatever the
+// flow, as long as the relative flow is below the relative speed.
+LoopNetwork with_plain_torque() {
+    LoopNetwork network = small_network();
+    Pump& pump = std::get<Pump>(network.components[index_of(network, "pump")].data);
+    pump.torque.by_speed = {{-1.0, 1.0}, {1.0, 1.0}};
+    pump.rated_flow_m3_per_s *= 4.0;
+    return network;
+}
+
+// A tripped pump against such a torque: N0 / (1 + t / tau), tau = I omega0 / torque0 (plan §5).
+TEST(LoopStep, ARotorRunsDownAgainstATorqueWithTheSquareOfItsSpeed) {
+    const LoopNetwork network = with_plain_torque();
+    const Pump& pump = std::get<Pump>(network.components[index_of(network, "pump")].data);
+    std::vector<double> error;
+    for (const double divisions : {40.0, 80.0, 160.0}) {
+        PlantRun run(network, core_without_power());
+        run.set_accuracy(1e-9); // of the pumps' power; round-off
+        const double start = run.state().x.relative_speed.at(0);
+        const LoopPump& at = run.mesh().pumps.at(0);
+        const double density =
+            run.state().density_kg_per_m3[run.mesh().junctions[at.junction].from];
+        const double torque =
+            pump.rated_torque_n_m * density / pump.rated_density_kg_per_m3 * start * start;
+        const double tau = pump.inertia_kg_m2 * start * pump.rated_speed_rad_per_s / torque;
+        LoopStep step;
+        for (int n = 0; n < static_cast<int>(divisions / 2.0); ++n) {
+            run.knobs().pumps = {{.drive = PumpDrive::coasting,
+                                  .relative_speed = run.state().x.relative_speed.at(0)}};
+            step = run.advance(tau / divisions);
+        }
+        const double flow = step.pump_flow_kg_per_s.at(0) / (density * pump.rated_flow_m3_per_s);
+        ASSERT_LT(flow, step.end.x.relative_speed.at(0)); // still on the branch of plain torque
+        error.push_back(std::abs((step.end.x.relative_speed.at(0) / start) - (1.0 / 1.5)));
+    }
+    EXPECT_LT(error.back(), 2e-3);
+    EXPECT_NEAR(std::log2(error[0] / error[1]), 1.0, 0.1);
+    EXPECT_NEAR(std::log2(error[1] / error[2]), 1.0, 0.1);
+}
+
+// The ratchet: a torque that would turn the rotor backwards leaves it at rest, and one that drives
+// it, water through a pump at rest, sets it going.
+TEST(LoopStep, ARotorStopsAndIsDrivenButDoesNotTurnBackwards) {
+    for (const double torque : {1.0, -1.0}) {
+        LoopNetwork network = small_network();
+        Pump& pump = std::get<Pump>(network.components[index_of(network, "pump")].data);
+        pump.torque.by_forward_flow = {{0.0, torque}, {1.0, torque}};
+        PlantRun run(network);
+        run.state().x.relative_speed.at(0) = 0.0;
+        run.knobs().pumps = {{.drive = PumpDrive::coasting, .relative_speed = 0.0}};
+        const double speed = run.advance(0.1).end.x.relative_speed.at(0);
+        if (torque > 0.0) {
+            EXPECT_EQ(speed, 0.0);
+        } else {
+            EXPECT_GT(speed, 0.0);
+        }
+    }
 }
 
 // Steps far longer than a turn of the loop (critique T-2): converged, in at most twice the Newton

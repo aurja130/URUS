@@ -89,6 +89,22 @@ TEST(TimeGrid, LandsOnEveryScheduleAndFieldTimeUpToTheEnd) {
     EXPECT_EQ(jumps, (std::vector<int>{0, 0, 0, 1, 0}));
 }
 
+// A trip between two steps, one at the start and one after the end. The speed is continuous there.
+TEST(TimeGrid, ATripIsALevelButNoJump) {
+    KnobSchedules schedules;
+    for (const double trip : {0.0, 1.3, 7.0}) {
+        PumpSchedule pump;
+        pump.trip_time_s = trip;
+        schedules.pumps.push_back(pump);
+    }
+    const TimeGrid grid = time_grid(one_interval(2.0, 1.0), schedules);
+    EXPECT_EQ(times_of(grid), (std::vector<double>{0.0, 0.65, 1.3, 2.0}));
+    for (const TimeLevel& level : grid.levels) {
+        EXPECT_FALSE(level.jump) << level.time_s;
+    }
+    EXPECT_EQ(grid.schedules.pumps.at(1).trip_time_s, 1.3);
+}
+
 TEST(TimeGrid, AJumpAtTheStartMarksLevelZeroAndEqualValuesAreNoJump) {
     KnobSchedules schedules;
     schedules.boron_change_ppm = KnobTable{.time_s = {0.0, 0.0}, .value = {0.0, -50.0}};

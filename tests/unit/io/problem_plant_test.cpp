@@ -548,6 +548,51 @@ TEST_F(PlantTest, TheKnobsOfThePlantAreRead) {
     }
 }
 
+TEST_F(PlantTest, APumpHasAScheduleOrATrip) {
+    add_transient(settings());
+    std::string name;
+    for (const auto& [component, group] : document("plant").groups["components"].groups) {
+        if (group.datasets.contains("rated_head")) {
+            name = component;
+        }
+    }
+    ASSERT_FALSE(name.empty());
+    FixtureGroup& schedules = control_signals().groups["schedules"];
+    FixtureGroup& pumps = schedules.groups["pumps"];
+    const std::string at = "/control_signals/schedules/pumps/" + name;
+
+    pumps.groups[name].datasets["trip_time"] = float64_scalar(0.5, "s");
+    const nts::Problem tripped = accepted();
+    ASSERT_EQ(tripped.input.control_signals.schedules.pumps.size(), 1U);
+    const nts::PumpSchedule& trip = tripped.input.control_signals.schedules.pumps.front();
+    EXPECT_EQ(trip.trip_time_s, 0.5);
+    EXPECT_FALSE(trip.speed_fraction.has_value());
+    ASSERT_TRUE(tripped.input.loop_network.has_value());
+    if (tripped.input.loop_network) {
+        EXPECT_EQ(tripped.input.loop_network->components[trip.component].name, name);
+    }
+
+    pumps.groups[name].datasets["trip_time"] = float64_scalar(-0.5, "s");
+    expect_one(rejected(), at + "/trip_time", "not finite and non-negative");
+    pumps.groups[name].datasets["trip_time"] = float64_scalar(0.5, "s");
+    pumps.groups[name].datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+    expect_one(rejected(), at, "a pump has one of the two");
+    pumps.groups[name].datasets.erase("trip_time");
+    pumps.groups[name].datasets["speed"] = float64_array({1.0, 0.0}, {2}, "1");
+    const nts::Problem slowed = accepted();
+    const nts::PumpSchedule& speed = slowed.input.control_signals.schedules.pumps.front();
+    EXPECT_EQ(speed.speed_fraction ? speed.speed_fraction->value : std::vector<double>{},
+              (std::vector<double>{1.0, 0.0}));
+
+    schedules.groups["flow"].datasets["time"] = float64_array({0.0}, {1}, "s");
+    schedules.groups["flow"].datasets["fraction"] = float64_array({1.0}, {1}, "1");
+    expect_one(rejected(), "/control_signals/schedules/pumps", "rejected with schedules/flow");
+    schedules.groups.erase("flow");
+    pumps.groups["no pump"] = std::move(pumps.groups[name]);
+    pumps.groups.erase(name);
+    expect_one(rejected(), "/control_signals/schedules/pumps/no pump", "is not a pump");
+}
+
 // An unusable description of the core is reported alone: its outlet is then not compared.
 TEST_F(PlantTest, AnUnusableCoreDescriptionAddsNoFaultOfThePlant) {
     reactor().groups["thermal_hydraulics"].datasets["bypass_fraction"] = float64_scalar(1.5, "1");

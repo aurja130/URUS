@@ -47,7 +47,7 @@ struct SteadyLoop {
     // outlet and the pressure at its inlet; none for the pressure boundary.
     std::vector<std::vector<LoopCellState>> cells;
     std::vector<double> connection_flow_kg_per_s; // of all parallel ones together
-    double relative_speed = 0.0;                  // of every pump, over its rated speed
+    double relative_speed = 0.0;                  // of every running pump, over its rated speed
     double secondary_temperature_k = 0.0;
     double heat_load_w = 0.0;  // of all steam generators
     double pump_power_w = 0.0; // shaft power of all pumps, all of it heat of the coolant
@@ -68,6 +68,15 @@ inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, p
 [[nodiscard]] std::expected<SteadyLoop, std::string>
 solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
                   double tolerance = network_tolerance);
+
+// The same with the pumps `at_rest`, components of the network, standing still. When all do, water
+// circulates by its weight alone: `core` then gives inlet, heat and a first guess of the flow, and
+// `answers` what leaves the core and its pressure drop at any flow. With running pumps `answers` is
+// not used.
+[[nodiscard]] std::expected<SteadyLoop, std::string>
+solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
+                  std::span<const std::size_t> at_rest, const CoreFunction& answers,
+                  double tolerance);
 
 // The secondary temperature at which cells of these temperatures and conductances give off
 // `heat_w` > 0 together, none of them taking heat up (TM (17.7)).

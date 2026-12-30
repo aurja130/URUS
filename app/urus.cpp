@@ -19,6 +19,7 @@
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
@@ -406,7 +407,11 @@ int run_urus(int argc, char** argv) {
     std::optional<nts::TransientOutput> transient_output;
     if (transient) {
         transient_output.emplace(nts::TransientOutput{
-            .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
+            .transient = *transient,
+            .delayed_fraction_ratio = problem.delayed_fraction_ratio,
+            .pump_names = problem.input.loop_network
+                              ? nts::plant::pump_names(*problem.input.loop_network)
+                              : std::vector<std::string>{}});
     }
     std::optional<nts::LoopOutput> loop_output;
     if (forward->loop && problem.input.loop_network) {

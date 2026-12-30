@@ -133,6 +133,8 @@ struct RodOutput {
 struct TransientOutput {
     const kinetics::Transient& transient;
     std::span<const double> delayed_fraction_ratio;
+    // With a plant, in the order of kinetics::LoopLevel::relative_pump_speed.
+    std::vector<std::string> pump_names;
 };
 
 // Output contract §5d: the steady loop around the core, whose boron is that of the core. Present

@@ -257,6 +257,23 @@ Corrected: only the reach of 10 K decides, and the first power is above 0. Test 
 **Builds.** Head and torque for forward and reversed flow, the rotor balance with its ratchet, the speed schedule and the trip, each pump by itself; natural circulation.
 **Acceptance.** §5 rows: rotor coastdown, stopped pump, reversed loop, natural circulation.
 
+*Contract, frozen 2026-12-30* (TM §17.4, §17.8; problem input contract §9, §10; output contract §5c):
+- Knobs per pump, by the name of its component: `schedules/pumps/<name>` holds either `time` and `speed`, a fraction of the pump's steady speed (first value 1), or `trip_time`. A tripped pump has no motor: its rotor follows its own balance, with a ratchet and without friction (Proposal 7). A merged pump trips as one.
+- With a knob for any pump the core flow is no longer imposed: it follows from the pumps, the losses and the weights. A pump without a knob keeps its steady speed. Pump knobs and `schedules/flow` exclude each other. **Choice for the Captain:** without pump knobs a transient still imposes the core flow, as in 4.3; the alternative is that pumps always keep their speed.
+- Flow may run backwards through loops; the core's stays upward (Proposal 3). A core channel that turns stops the run with its name.
+- The loops still meet in one lower plenum: with unequal loops every assembly gets the mixed water until 4.5.
+- The steady solver takes pumps at rest, for the reference cases and as a start; the input has no way to ask for them yet. **Choice for the Captain.**
+- The history holds speed and flow of every pump in the place of 4.3's one speed.
+
+*As built, 2026-12-30.*
+- *Pump at rest* (reference): Zion at full core flow with one of four pumps standing, 1,239 kg/s backwards through it, the other three at 1.308 of the rated speed. *Natural circulation* (reference): 711, 821 and 986 kg/s at 2, 3 and 5 % of full power, within 2.2 % of the cube root, with *locked* rotors. The scenario's estimate of 960 kg/s at 3 % (§5) has rotors that the water turns, which resist about a quarter as much; the reviewer's estimate for that is 970 kg/s.
+  These three cases have no upper head: without pumps its water stands still, at a temperature that no balance settles.
+- *BEAVRS on four loops*, steps of 0.25 s, then 2 s; trips at 1 s, shutdown by rods from 2 s. One pump tripped: half its speed 12 s later, its loop turns round some 40 s after the trip, the core keeps 71 % of its flow after a minute. All four: half the flow after 13 s, 6.0 % after 10 minutes at 2.2 % decay heat.
+  A demonstration with a boundary of ours (a heat load falling to 4 %), no comparison with data.
+- Largest defects of the loop in these runs: energy 6e-10, mass 6e-11 per step. The core's energy defect reached 2.4e-9 at the default tolerance of the fuel rods.
+- *Review* (two reviewers on `1bcc901`): no blocker. Remarks taken up: a trip between two steps tested, no second diagnostic of a group already diagnosed, the steady part of TM §17.8, and a wrong comparison in this paragraph (locked against free rotors).
+- Without a pump knob nothing changed: 4.3's runs keep their results.
+
 ### 4.5 Vessel mixing and metal
 
 **Open, for the Captain** (2026-12-29): within the quarters, A, their average for every assembly; C, A with the water sorted by where it came from; or B, sectors that widen and narrow with the loops' flows. Measured at ROCOM (FLOMIX-R D10,
@@ -498,3 +515,5 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-29 | The Captain decides what 4.3 to 4.7 need: no pump friction, a pressurizer of two regions, the real steady spray with a constant heat loss of the pressurizer, and the data on heaters, metal, surge line and charging (§8.3), after a search for sources in place of our estimates. Open: 4.5, the water within the quarters. Sub-milestones 4.3 and 4.4 run in this session, each closed and merged as usual; then it stops for her decision on 4.5. A check that is not met keeps its tolerance and is reported. |
 | 2026-12-29 | 4.3 started; its contract frozen (§3 4.3) with the theory manual's §17.8. |
 | 2026-12-30 | 4.3 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | 4.4 started; its contract frozen (§3 4.4) with the theory manual's §17.4 and §17.8. |
+| 2026-12-30 | 4.4 done; gate in `CURRENT_PROJECT_STATE.md` §3. The work stops here for her decision on 4.5. |

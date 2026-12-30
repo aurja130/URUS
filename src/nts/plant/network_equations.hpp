@@ -14,10 +14,12 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nts::plant {
@@ -39,7 +41,7 @@ struct LoopUnknowns {
     std::vector<double> enthalpy_j_per_kg;
     std::vector<double> pressure_pa;
     std::vector<double> flow_kg_per_s;
-    double relative_speed = 0.0;
+    std::vector<double> relative_speed; // per pump of the mesh
     double secondary_temperature_k = 0.0;
 };
 
@@ -67,13 +69,24 @@ struct LoopStepStart {
     double step_s = 0.0;
 };
 
-// What the equations hold fixed. The flow into the core is imposed, or the relative speed of the
-// pumps when that is set; so is, at steady state, the enthalpy that enters the core, and over a
+// What decides the speed of a pump.
+enum class PumpDrive : std::uint8_t {
+    core_flow, // all these pumps turn at the one relative speed at which the core gets its flow
+    imposed,
+    coasting, // no motor: the balance of the rotor over a time step, TM (17.6a)
+};
+struct PumpCondition {
+    PumpDrive drive = PumpDrive::core_flow;
+    double relative_speed = 0.0; // the imposed one, or the one at the start of the step; >= 0
+};
+
+// What the equations hold fixed. The flow into the core is imposed when a pump is driven for it;
+// so is, at steady state, the enthalpy that enters the core, and over a
 // time step the heat load.
 struct LoopConditions {
     double system_pressure_pa = 0.0;
-    double core_flow_kg_per_s = 0.0; // also what residuals of mass are measured by
-    std::optional<double> relative_speed;
+    double core_flow_kg_per_s = 0.0;           // also what residuals of mass are measured by
+    std::vector<PumpCondition> pumps;          // per pump of the mesh
     double core_inlet_enthalpy_j_per_kg = 0.0; // steady state
     double heat_load_w = 0.0;                  // time step
     double insurge_enthalpy_j_per_kg = 0.0;    // time step: of water that comes in
@@ -135,8 +148,9 @@ public:
     newton_move(LoopIterate& now, const CoreDerivatives& derivatives, double tolerance) const;
 
     // The flows and pressures with every loss linear about the last iterate, from those in `x`, at
-    // one density and one pressure drop of the core; returns the pressure rise of every pump over
-    // its rated one.
+    // one density and one pressure drop of the core; returns the pressure rise of every running
+    // pump over its rated one. Pumps with an imposed speed only resist, as at rest, unless none
+    // is driven for the core flow; then all drive it.
     [[nodiscard]] std::expected<double, std::string>
     linear_flows(double density_kg_per_m3, double core_pressure_drop_pa, LoopUnknowns& x) const;
 
@@ -151,16 +165,16 @@ private:
     friend class LoopAssembly;
 
     // Rows: mass per cell, energy per cell, momentum per junction, then what closes the system:
-    // the enthalpy into the core or the heat load, and the core flow. Columns: enthalpy and
-    // pressure per cell, flow per junction, secondary temperature, speed.
+    // the enthalpy into the core or the heat load, and the drive of every pump. Columns: enthalpy
+    // and pressure per cell, flow per junction, secondary temperature, speed per pump.
     [[nodiscard]] std::size_t cells() const { return mesh_->cells.size(); }
     [[nodiscard]] std::size_t junctions() const { return mesh_->junctions.size(); }
-    [[nodiscard]] std::size_t size() const { return (2 * cells()) + junctions() + 2; }
+    [[nodiscard]] std::size_t size() const { return speed(mesh_->pumps.size()); }
     [[nodiscard]] std::size_t flow_of(std::size_t junction) const {
         return (2 * cells()) + junction;
     }
-    [[nodiscard]] std::size_t secondary() const { return size() - 2; }
-    [[nodiscard]] std::size_t speed() const { return size() - 1; }
+    [[nodiscard]] std::size_t secondary() const { return (2 * cells()) + junctions(); }
+    [[nodiscard]] std::size_t speed(std::size_t pump) const { return secondary() + 1 + pump; }
     // The unit of each unknown, so that all entries of the matrix are of like size.
     [[nodiscard]] double unit(std::size_t column) const;
     [[nodiscard]] double count_of(std::size_t component) const {
@@ -176,6 +190,12 @@ private:
     [[nodiscard]] std::optional<std::size_t> held_by(std::size_t cell) const {
         return conditions_->start ? std::nullopt : mesh_->cells[cell].hangs_on;
     }
+    // Of linear_flows, for a flow of this size: the loss per flow over the core flow, and the rise
+    // of a pump that is driven, both over the pressure scale.
+    [[nodiscard]] std::pair<double, double> linear_junction(const LoopJunction& junction,
+                                                            double density_kg_per_m3,
+                                                            double flow_kg_per_s,
+                                                            bool some_run) const;
     [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const;
     [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;

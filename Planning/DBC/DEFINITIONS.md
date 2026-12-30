@@ -184,8 +184,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | mixing fraction | The part of the temperature or boron difference between the vessel quarters that a plenum evens out: 0 none, 1 perfect mixing. For Zion 0.1 below and 0.44 above the core, from tests at another plant type; every result with unequal loops is also run at 1. | Milestone 4 plan, Proposal 4, §8.3, approved 2026-12-29 |
 | heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. | Milestone 4 plan, Proposal 5, approved 2026-12-29; replaces the neglect of TM §17.2 |
 | reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. Supported in the loops, not in the core channels. | The Captain, 2026-12-29; milestone 4 plan, Proposal 3 |
-| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped. | TM §17.4, §17.9 |
+| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped; their rotors stand locked or, without a motor, are turned by the water, which leaves more flow. | TM §17.4, §17.9 |
 | coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
+| pump trip | The motor of a pump switched off: from then on its rotor follows its own balance. | TM §17.4, 2026-12-30 |
+| ratchet | The device on a reactor coolant pump that lets its rotor stand still but not turn backwards. | TM §17.4; milestone 4 plan, Proposal 3 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
 | hot leg | The pipe from the upper plenum to the steam generator. | TM §17.1 |
 | cold leg | The pipe from the pump to the lower plenum. | TM §17.1 |
@@ -196,7 +198,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
-| relative pump speed | The speed of a pump over its rated speed; one value for all pumps of a steady loop, found so that the core gets its flow. | TM §17.8, 2026-12-29 |
+| relative pump speed | The speed of a pump over its rated speed. One value for all running pumps while the core flow is imposed, found so that the core gets it; else each pump has its own. Changed 2026-12-30; was one value for all pumps of a steady loop. | TM §17.8, 2026-12-29 |
 | pump power | The shaft power of the pumps, torque times speed; all of it ends as heat in the coolant. | TM §17.4, 2026-12-29 |
 | loop cell | A piece of a loop component with one enthalpy, one boron concentration and one pressure. | TM §17.1, 2026-12-29 |
 | loop junction | The border between two loop cells, inside a component or at a connection, with one mass flow. | TM §17.1, 2026-12-29 |
