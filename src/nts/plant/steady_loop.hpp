@@ -46,8 +46,8 @@ struct LoopCellState {
     double quality = 0.0;           // the steam's part of the mass
 };
 
-// Steam in the loop, but for the core, whose channels count their own, and the branch to a
-// pressurizer, where it is no surprise.
+// Steam in the loop, but for the core, whose channels count their own, and the branch to the
+// pressurizer or the pressure boundary, where it is no surprise.
 struct LoopSteam {
     std::size_t cells = 0;
     // Where its part of the mass is largest, an index into the components; unset without steam.

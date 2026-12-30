@@ -141,11 +141,16 @@ std::vector<std::vector<LoopCellState>> cell_states(const LoopNetwork& network,
 }
 
 LoopSteam steam_in(const LoopMesh& mesh, const LoopIterate& at) {
+    std::vector<bool> beside_boundary(mesh.cells.size(), false);
+    for (std::optional<std::size_t> cell = mesh.boundary; cell && mesh.cells[*cell].hangs_on;
+         cell = mesh.cells[*cell].hangs_on) {
+        beside_boundary[*cell] = true;
+    }
     LoopSteam steam;
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
         const LoopCell& own = mesh.cells[cell];
         const double quality = at.water[cell].quality;
-        if (quality > 0.0 && cell != mesh.core && !own.mixing_plane && !own.hangs_on) {
+        if (quality > 0.0 && cell != mesh.core && !own.mixing_plane && !beside_boundary[cell]) {
             ++steam.cells;
             if (quality > steam.quality) {
                 steam.quality = quality;

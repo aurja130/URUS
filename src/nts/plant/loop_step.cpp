@@ -160,11 +160,11 @@ double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& sta
     for (const th::WallExchange& metal : metal_of(mesh, state, step_s)) {
         capacity += metal.conductance_w_per_k * step_s;
     }
+    const auto saturated = th::saturation_at(state.system_pressure_pa);
+    NTS_ASSERT(saturated.has_value(), "the pressure of a loop has a saturated state");
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
         if (mesh.cells[cell].volume_m3 > 0.0) {
             // Water that boils counts as if it were just saturated.
-            const auto saturated = th::saturation_at(state.system_pressure_pa);
-            NTS_ASSERT(saturated.has_value(), "the pressure of a loop has a saturated state");
             const auto water =
                 loop_water(state.system_pressure_pa, std::min(state.x.enthalpy_j_per_kg[cell],
                                                               saturated->liquid.enthalpy_j_per_kg));
