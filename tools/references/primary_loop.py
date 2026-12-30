@@ -863,6 +863,8 @@ def mix_planes(case: Case, solution: Solution, enthalpy: Mapping[str, list[float
                 others[name].append(Stream(into, enthalpy[other][index], (0.0, 0.0)))
     lower = next(s.partition(".")[0] for s, t in case.plant.connections if t == "core.inlet")
     upper = next(t.partition(".")[0] for s, t in case.plant.connections if s == "core.outlet")
+    if others[lower] or any(stream.flow < 0.0 for stream in others[upper]):
+        raise ValueError("a plane's other connections may only bring water in, above the core")
     channels = core_channels(core)
     bypass = BYPASS_SHARE * core.flow_kg_s
 

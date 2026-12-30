@@ -709,7 +709,7 @@ not listed. The rules checked, in this order, all of them on every run:
     at `/plant/components/<name>`, a connection at `/plant/connections` as `index <n>` with the first rule it breaks (its heights only when the
     geometry of both components is in order), the
     number of components of a kind at `/plant/components`; and when every connection and end is in order, the paths. The height
-    of the core's outlet is not compared when §6 is unusable.
+    of the core's outlet is not compared, nor the bypass asked for that walls of the core need, when §6 is unusable.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition

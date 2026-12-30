@@ -135,7 +135,7 @@ NaN.
 | `channel_position` | integer `[C][2]` | — | (i, j) of each channel |
 | `channel_inlet_flow` | float64 `[C]` | `kg s^-1` | W_c, the channel mass flow (TM §15.8) |
 | `channel_outlet_enthalpy` | float64 `[C]` | `J kg^-1` | the enthalpy at the channel's top edge |
-| `channel_inlet_enthalpy` | float64 `[C]` | `J kg^-1` | what enters each channel; present when a plenum of the plant has sectors (problem input contract §9a) |
+| `channel_inlet_enthalpy` | float64 `[C]` | `J kg^-1` | what enters each channel; present when the plenum below the core has sectors (problem input contract §9a) |
 | `channel_pressure_drop` | float64 `[C]` | `Pa` | inlet pressure − outlet pressure, losses and gravity included |
 | `core_pressure_drop` | float64 scalar | `Pa` | Δp_core of TM (15.15) under `equal_pressure_drop`; the flow-weighted mean of the channel drops under `uniform_mass_flux` |
 | `bypass_flow` | float64 scalar | `kg s^-1` | f_b W_core; 0 without a bypass |
@@ -247,7 +247,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/heat_load`, `history/pump_power` | float64 `[S+1]` | `W` | heat to the secondary sides, and the shaft power of the pumps that goes into the water, of all loops; this and the rows down to `loop_core_solves` are present with a plant (TM §17.8) |
 | `history/core_flow` | float64 `[S+1]` | `kg s^-1` | into the core, bypass included |
 | `history/core_inlet_enthalpy`, `history/core_outlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the water that enters the core, with sectors its mean over the flow, and the mean of what leaves channels and bypass |
-| `history/lowest_inlet_enthalpy`, `history/highest_inlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the channels; present with sectors |
+| `history/lowest_inlet_enthalpy`, `history/highest_inlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the channels; present when the plenum below the core has sectors |
 | `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary |
 | `history/pumps/<name>/relative_speed`, `history/pumps/<name>/flow` | float64 `[S+1]` | `1`, `kg s^-1` | per pump of the plant: its speed over the rated one, and the flow through it, of all it stands for, negative when it runs backwards |
 | `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |

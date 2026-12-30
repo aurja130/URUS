@@ -512,6 +512,44 @@ TEST(PrimaryLoop, NaturalCirculationGoesWithTheCubeRootOfThePower) {
 
 // Zion's pump slowed down at its rated flow: the head goes without a jump to that of the locked
 // rotor (BEMUSE Table A.41), -0.96 and +1.40 of the rated head.
+// Equal loops below a core that heats all water alike: every channel gets the same water, at any
+// width. The plenum above is mixed there, else the little water of the upper head, which has no
+// direction, would reach the hot legs unevenly. Without sectors below the core no channel has an
+// inlet of its own, whatever is above it.
+TEST(PrimaryLoop, EqualLoopsGiveEveryChannelTheSameWater) {
+    const ReferenceCase reference("sectors_cold_loop");
+    LoopNetwork network = reference.network();
+    const auto named = [&network](const std::string& name) -> Component& {
+        return *std::ranges::find(network.components, name, &Component::name);
+    };
+    named("steam_generator_1").data = named("steam_generator_2").data;
+    SteadyCore core = reference.core();
+    core.streams.gain_j_per_kg.assign(core.streams.gain_j_per_kg.size(),
+                                      core.heat_w / core.flow_kg_per_s);
+    std::optional<Sectors>& below = std::get<Plenum>(named("lower_plenum").data).sectors;
+    std::optional<Sectors>& above = std::get<Plenum>(named("upper_plenum").data).sectors;
+    const std::optional<Sectors> hot_legs = std::exchange(above, std::nullopt);
+    ASSERT_TRUE(below.has_value());
+    for (const double width : {0.05, 0.2, 5.0}) {
+        if (below) {
+            below->mixing_width = width;
+        }
+        const auto loop = solve_steady_loop(network, core, 1.0e-12);
+        ASSERT_TRUE(loop.has_value()) << loop.error();
+        ASSERT_EQ(loop->core_stream_inlet_j_per_kg.size(), 194U);
+        for (const double inlet : loop->core_stream_inlet_j_per_kg) {
+            EXPECT_NEAR(inlet, core.inlet_enthalpy_j_per_kg, 1.0e-12 * inlet) << width;
+        }
+    }
+    below.reset();
+    above = hot_legs;
+    const auto loop = solve_steady_loop(network, core, 1.0e-12);
+    ASSERT_TRUE(loop.has_value()) << loop.error();
+    EXPECT_TRUE(loop->core_stream_inlet_j_per_kg.empty());
+    EXPECT_TRUE(loop->lower_share.empty());
+    EXPECT_FALSE(loop->upper_share.empty());
+}
+
 TEST(PrimaryLoop, AStoppedPumpResistsTheFlowEitherWay) {
     const LoopNetwork network = ReferenceCase("zion_merged").network();
     const auto component = std::ranges::find(network.components, "pump", &Component::name);

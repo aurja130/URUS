@@ -248,20 +248,26 @@ def _metal(plant: loop.Plant) -> dict[str, float]:
 
 
 def test_the_metal_is_that_of_the_plan() -> None:
-    """The tubes, the pipes and the vessel against the estimates of plan §8.3; the tube sheets and
-    the pump casings came later."""
+    """Every component against the table of plan §8.3, MJ/K at 560 K."""
     metal = _metal(zion_plant.plant(3.6576))
     generator = _component(zion_plant.plant(3.6576), "steam_generator_1", loop.SteamGenerator)
     tubes = 4e-6 * zion_plant.metal_heat_capacity_j_k(generator.walls["tubes"])
-    pipes = sum(
-        metal[name] for name in ("hot_leg", "suction_down", "suction_up", "cold_leg", "surge_line")
-    )
-    vessel = sum(
-        metal[name] for name in ("lower_plenum", "upper_plenum", "upper_head", "downcomer", "core")
-    )
-    assert tubes == pytest.approx(95.0, rel=0.15)
-    assert pipes == pytest.approx(67.0, rel=0.15)
-    assert vessel == pytest.approx(339.0, rel=0.15)
+    expected = {
+        "lower_plenum": 65.0,
+        "core": 11.5,
+        "upper_plenum": 28.0,
+        "upper_head": 63.0,
+        "surge_line": 3.0,
+        "hot_leg": 18.5,
+        "steam_generator": 160.0,
+        "pump": 112.0,
+        "cold_leg": 20.4,
+        "downcomer": 174.0,
+    }
+    assert {name: metal[name] for name in expected} == pytest.approx(expected, rel=0.02)
+    assert metal["suction_down"] + metal["suction_up"] == pytest.approx(34.6, rel=0.02)
+    assert tubes == pytest.approx(101.0, rel=0.02)
+    assert sum(metal.values()) == pytest.approx(688.0, rel=0.01)
     casing = _component(zion_plant.plant(3.6576), "pump_1", loop.Pump).walls["casing"]
     assert 7850.0 * casing.area_m2 * casing.thickness_m == pytest.approx(52.0e3, rel=0.02)
 

@@ -281,9 +281,12 @@ TEST_F(PlantTest, SectorsWallsAndTheCoresInletLossAreRead) {
 
 TEST_F(PlantTest, WallsOfTheCoreNeedABypass) {
     components()["core"].groups["walls"].groups["barrel"] = wall("stainless_steel");
-    reactor().groups["thermal_hydraulics"].datasets["bypass_fraction"] = float64_scalar(0.0, "1");
-    EXPECT_TRUE(has_diagnostic(rejected(), "/plant/components/core/walls",
-                               "touch the water of the bypass, and it has none"));
+    auto& hydraulics = reactor().groups["thermal_hydraulics"].datasets;
+    hydraulics["bypass_fraction"] = float64_scalar(0.0, "1");
+    hydraulics.erase("bypass_flow_area");
+    hydraulics.erase("bypass_wetted_perimeter");
+    expect_one(rejected(), "/plant/components/core/walls",
+               "touch the water of the bypass, and it has none");
 }
 
 TEST_F(PlantTest, WithoutAPlantThereIsNoNetwork) {
@@ -731,8 +734,10 @@ TEST_F(PlantTest, APumpMayStandStillAtTheStart) {
     expect_one(rejected(), at, "needs a plant");
 }
 
-// An unusable description of the core is reported alone: its outlet is then not compared.
+// An unusable description of the core is reported alone: its outlet is then not compared,
+// nor the bypass missed that its walls need.
 TEST_F(PlantTest, AnUnusableCoreDescriptionAddsNoFaultOfThePlant) {
+    components()["core"].groups["walls"].groups["barrel"] = wall("stainless_steel");
     reactor().groups["thermal_hydraulics"].datasets["bypass_fraction"] = float64_scalar(1.5, "1");
     const nts::Diagnostics diagnostics = rejected();
     for (const nts::Diagnostic& diagnostic : diagnostics) {

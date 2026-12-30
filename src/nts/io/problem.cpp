@@ -2430,8 +2430,12 @@ ScheduleBanks schedule_banks(bool rod_banks_present, const RodBankReading& readi
     return banks;
 }
 
-bool has_bypass(const std::optional<ThermalHydraulicDescription>& hydraulics) {
-    return hydraulics && hydraulics->bypass_fraction > 0.0;
+// nullopt without a usable description.
+std::optional<bool> has_bypass(const std::optional<ThermalHydraulicDescription>& hydraulics) {
+    if (!hydraulics) {
+        return std::nullopt;
+    }
+    return hydraulics->bypass_fraction > 0.0;
 }
 
 } // namespace

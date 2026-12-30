@@ -57,7 +57,8 @@ TEST(MetalWall, AThinWallAndItsWaterMeetExponentially) {
                        (step_s * given.conductance_w_per_k * given.rest_temperature_k)) /
                       (water_j_per_k + (step_s * given.conductance_w_per_k));
             const double stored = advance_wall(wall, water_k, step_s, layer);
-            EXPECT_NEAR(stored, -given.heat_w(water_k) * step_s, 1e-7 * metal_j_per_k);
+            // Round-off of the layer's temperature, 600 K, not of the small heat.
+            EXPECT_NEAR(stored, -given.heat_w(water_k) * step_s, 1e-12 * metal_j_per_k);
         }
         error.push_back(std::abs(((water_k - layer[0]) / difference_k) - std::exp(-1.0)));
         EXPECT_NEAR((water_j_per_k * (water_k - start_k - difference_k)) +
@@ -115,6 +116,24 @@ TEST(MetalWall, AThickWallTakesHeatAsASlab) {
         EXPECT_NEAR(part, expected, 0.02 * expected) << time_s;
     }
     EXPECT_TRUE(std::ranges::is_sorted(layers, std::ranges::greater{})); // warmest at the water
+}
+
+TEST(MetalWall, AWallAtTheTemperatureOfItsWaterGivesNothing) {
+    const MetalWall wall{.area_m2 = 3.0,
+                         .thickness_m = 0.05,
+                         .material = WallMaterial::stainless_steel,
+                         .layers = 10,
+                         .heat_transfer_coefficient_w_per_m2_k = 1.0e4};
+    std::vector<double> layers(wall.layers, 565.0);
+    const WallExchange given = wall_exchange(wall, layers, 2.0);
+    EXPECT_NEAR(given.heat_w(565.0), 0.0, 1e-12 * given.conductance_w_per_k * 565.0);
+    EXPECT_NEAR(given.heat_w(564.0), given.conductance_w_per_k,
+                1e-12 * given.conductance_w_per_k * 565.0);
+    EXPECT_NEAR(advance_wall(wall, 565.0, 2.0, layers), 0.0,
+                1e-12 * wall.area_m2 * wall.thickness_m * 4.0e6 * 565.0);
+    for (const double layer : layers) {
+        EXPECT_NEAR(layer, 565.0, 1e-12 * 565.0);
+    }
 }
 
 TEST(MetalWall, TwoWallsActAsTheirSum) {

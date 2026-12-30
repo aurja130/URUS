@@ -315,10 +315,10 @@ loops' water this way (OECD/NEA V1000CT-2 Vol. 4, Appendix G). Dropped: A, the a
 - *Not covered:* the report prints no map for three running loops, the case of one tripped pump. Natural circulation with cold water from one loop is outside the form as well.
 - Fixed wedges around the core's centre in place of straight borders missed every run by 0.5 to 2.2 points more.
 
-**Result.** The reference is met within 1e-9 with one loop 8 to 12 K colder and with a pump at rest, in each of 193 channels. The ROCOM misses are those of the trial. 1,000 steps keep the steady state within 2.2e-11 on both cores, also with a pump at rest.
+**Result.** The review gave two blockers, both corrected: a false message about the bypass beside an unusable description of the core, and the missing test of equal loops. The reference is met within 1e-9 with one loop 8 to 12 K colder and with a pump at rest, in each of 193 channels. The ROCOM misses are those of the trial. 1,000 steps keep the steady state within 2.2e-11 on both cores, also with a pump at rest.
 A plant without sectors and metal, and every run without a plant, give the same bits as before.
 
-BEAVRS on four Zion loops, 2 × 2 nodes per assembly (scratch script `build/interim/beavrs45.py`). Every run converged; Newton residuals of the loop below 1e-10, energy defects of a step below 2.4e-9 (core, as in 4.4) and 2.6e-10 (loop), 2.2 to 2.4 coupled passes per step.
+BEAVRS on four Zion loops, 2 × 2 nodes per assembly (scratch script `build/interim/beavrs45.py`). Every run converged; Newton residuals of the loop below 1e-10, energy defects of a step below 2.4e-9 (core, as in 4.4) and 3.6e-10 (loop), 2.2 to 2.4 coupled passes per step.
 Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the outlet.
 
 *Pump of loop 1 at rest, steady,* 70 % power, 73 % flow. The resting loop brings 553 K water back above the core, where most of it goes into the hot leg beside it.
@@ -339,19 +339,19 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 | Largest spread of the assembly inlets (K) | 9.6 | 5.5 | 4.7 | 2.1 |
 | Core flow after 60 s, over the start's | 0.712 | 0.712 | 0.740 | 0.741 |
 | Flow of the tripped loop after 60 s | −0.142 | −0.142 | −0.159 | −0.159 |
-| Power after 60 s | 0.039 | 0.039 | 0.945 | 0.945 |
+| Power after 60 s | 0.039 | 0.039 | 0.944 | 0.945 |
 
 *Heat load down by 10 % in 10 s,* pumps running. The metal takes up 2.2 GJ and slows the warming; the end is the same.
 
 | Time (s) | Inlet, with metal (K) | Inlet, without (K) | Power, with | Power, without |
 |---|---|---|---|---|
 | 11 | +0.93 | +1.09 | 0.985 | 0.982 |
-| 30 | +4.74 | +5.18 | 0.934 | 0.928 |
+| 30 | +4.73 | +5.18 | 0.934 | 0.928 |
 | 60 | +6.59 | +6.94 | 0.908 | 0.903 |
 | 600 | +6.93 | +6.95 | 0.900 | 0.900 |
 
-*All four pumps trip, scram, heat load down to 4 %:* natural circulation at 5.9 % of the flow after 600 s at 2.2 % of the power; by then the metal has given back 4.2 GJ, since more heat leaves than the core makes.
-- *Cost.* 200 to 280 s for 240 steps with sectors at 6 threads and three runs side by side, against 127 to 142 s alone at 8 threads in 4.4; not a like comparison.
+*All four pumps trip, scram, heat load down to 4 %:* natural circulation at 5.9 % of the flow after 600 s at 2.2 % of the power; by then the metal has given back 4.3 GJ, since more heat leaves than the core makes.
+- *Cost.* 210 to 270 s for 240 steps with sectors at 6 threads and three runs side by side, against 127 to 142 s alone at 8 threads in 4.4; not a like comparison.
 - The spread at one tripped pump depends on the width by a factor of about two, and no measured map for three loops exists to settle it.
 
 ### 4.6 Pressurizer
@@ -546,7 +546,7 @@ Reference point: Zion at full power, 3250 MW, 15.5 MPa. Heights are measured fro
 | Metal properties | conductivity and heat capacity of stainless steel 304 and Inconel 600 | BEMUSE Tables A.7 to A.10. Like BEMUSE all steel counts as stainless, also the vessel's wall, which is low-alloy steel. Approved 2026-12-29 |
 | Water entering at the pressure boundary | 1.630 MJ/kg | Saturated at 15.51 MPa (added 2026-12-29) |
 | Cells | hot leg 4, suction 3 + 3, cold leg 4, downcomer 4, tubes 20 | 0.1 to 0.3 s of flow each; refinement in 4.3 (added 2026-12-29) |
-| Metal at 560 K, all loops. Changed 2026-12-30; was a rough sum of 501 MJ/K without tube sheets and pump casings | 691 MJ/K: downcomer 174, steam generators 160 (tubes 101, tube sheets 59), pumps 112, lower plenum 65, upper head 63, suction legs 34.6, upper plenum 28, cold legs 20.4, hot legs 18.5, core 11.5, surge line 3 | Vessel and internals: BEMUSE Tables A.27 to A.40, the two heads from their radii. Pipes and tubes: UFSAR's dimensions. Tube sheet: 21.03 in thick, 135.00 in across, EPRI 1014982 Table 3-11, its heat spread along the tubes. Pump casing: 52 t, Doel 2, NUREG/IA-0008 Table 4.2; a model 93 casing has nearly the same inner radius, 1.237 m against 1.228 m (WCAP-15363 Fig. 2-1). Thickness of a wall: volume of its metal over the wetted area |
+| Metal at 560 K, all loops. Changed 2026-12-30; was a rough sum of 501 MJ/K without tube sheets and pump casings | 688 MJ/K: downcomer 173, steam generators 160 (tubes 101, tube sheets 59), pumps 112, lower plenum 64, upper head 63, suction legs 34, upper plenum 28, cold legs 20, hot legs 18, core 11, surge line 3 | Vessel and internals: BEMUSE Tables A.27 to A.40, the two heads from their radii. Pipes and tubes: UFSAR's dimensions. Tube sheet: 21.03 in thick, 135.00 in across, EPRI 1014982 Table 3-11, its heat spread along the tubes. Pump casing: 52 t, Doel 2, NUREG/IA-0008 Table 4.2; a model 93 casing has nearly the same inner radius, 1.237 m against 1.228 m (WCAP-15363 Fig. 2-1). Thickness of a wall: volume of its metal over the wetted area |
 | Metal left out | channel heads of the steam generators, some 37 to 78 MJ/K, 2 to 4 % of water and metal together | Their thickness is blanked out in the reports on the series 51 (ML041970453 Fig. 4.3-1, ML042920319 Fig. 3-2). Other models: 5 in (F), 7.5 in (D5), 9.7 in (44F), WCAP-17091. **Open for the Captain:** leave out, or take 7.5 in, some 58 MJ/K |
 | Heat transfer from metal to water | Dittus-Boelter at full flow; 1000 W/(m² K) in upper head and surge line | §3 4.5; the 1000 is an estimate [OURS] |
 | How fast metal follows | tubes and thin internals: seconds; core barrel: minutes; vessel wall, 22 to 27 cm: half an hour to an hour | Thickness squared over thermal diffusivity |

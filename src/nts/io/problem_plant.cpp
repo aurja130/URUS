@@ -377,7 +377,8 @@ ComponentData read_pump(const ComponentReader& read) {
 // The component `name` at `path`, or nullopt when its kind is unknown (diagnosed).
 std::optional<Component> read_component(Reporter& reporter, const H5::Group& group,
                                         const std::string& path, const std::string& name,
-                                        std::optional<double> heated_length_m, bool has_bypass) {
+                                        std::optional<double> heated_length_m,
+                                        std::optional<bool> has_bypass) {
     const std::optional<std::string> kind =
         detail::read_string_attribute(reporter, group, path, "kind");
     if (!kind) {
@@ -414,7 +415,7 @@ std::optional<Component> read_component(Reporter& reporter, const H5::Group& gro
     }
     if (*kind == "core") {
         check_members(reporter, group, path, core_members);
-        if (group.nameExists("walls") && !has_bypass) {
+        if (group.nameExists("walls") && !has_bypass.value_or(true)) {
             reporter.add(child_location(path, "walls"),
                          "the walls of the core touch the water of the bypass, and it has none");
         }
@@ -442,7 +443,7 @@ std::optional<Component> read_component(Reporter& reporter, const H5::Group& gro
 std::optional<std::vector<Component>> read_components(Reporter& reporter, const H5::Group& root,
                                                       const std::string& root_path,
                                                       std::optional<double> heated_length_m,
-                                                      bool has_bypass) {
+                                                      std::optional<bool> has_bypass) {
     const std::string path = child_location(root_path, "components");
     const std::optional<H5::Group> group = open_group(reporter, root, root_path, "components");
     std::vector<std::string> names;
@@ -579,7 +580,7 @@ std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const
 
 std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
                                       bool power_held, std::optional<double> heated_length_m,
-                                      bool has_bypass) {
+                                      std::optional<bool> has_bypass) {
     if (!plant.root) {
         return std::nullopt;
     }
