@@ -510,8 +510,6 @@ TEST(PrimaryLoop, NaturalCirculationGoesWithTheCubeRootOfThePower) {
     EXPECT_NEAR(flow_at("circulation_5") / two, std::cbrt(5.0 / 2.0), 0.05 * std::cbrt(5.0 / 2.0));
 }
 
-// Zion's pump slowed down at its rated flow: the head goes without a jump to that of the locked
-// rotor (BEMUSE Table A.41), -0.96 and +1.40 of the rated head.
 // Equal loops below a core that heats all water alike: every channel gets the same water, at any
 // width. The plenum above is mixed there, else the little water of the upper head, which has no
 // direction, would reach the hot legs unevenly. Without sectors below the core no channel has an
@@ -550,6 +548,8 @@ TEST(PrimaryLoop, EqualLoopsGiveEveryChannelTheSameWater) {
     EXPECT_FALSE(loop->upper_share.empty());
 }
 
+// Zion's pump slowed down at its rated flow: the head goes without a jump to that of the locked
+// rotor (BEMUSE Table A.41), -0.96 and +1.40 of the rated head.
 TEST(PrimaryLoop, AStoppedPumpResistsTheFlowEitherWay) {
     const LoopNetwork network = ReferenceCase("zion_merged").network();
     const auto component = std::ranges::find(network.components, "pump", &Component::name);

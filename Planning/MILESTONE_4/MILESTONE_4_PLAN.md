@@ -1,7 +1,7 @@
 # Milestone 4 Plan · Primary loop
 
 **Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 decided the same day (§1.2).
-Open: how the loops' water is shared among the core's assemblies when loops differ (4.5). Each sub-milestone's contract freezes when its session starts (§4).
+Open: the channel heads of the steam generators (§8.3). Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow, pressure and boron, so that all four knobs act
 where they act in a plant: load changes, pump speed changes and coastdown, one pump of four tripped, boron injection with its delay, rod moves with
@@ -599,3 +599,5 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | The Captain decides after 4.4: pumps hold their speed without a schedule, the input can start with pumps at rest, the thread sanitizer runs only tests with several threads (§3 4.4-x1, done first); 4.5 with sectors that follow the loop flows (B), after a review of other codes and of the ROCOM tests. |
 | 2026-12-30 | 4.5: contract frozen (§3 4.5) with the theory manual's §17.1, §17.2 and §17.2a, after a trial on the ROCOM maps. Proposal 4 changed from quarters to sectors. |
 | 2026-12-30 | 4.4-x1 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
+| 2026-12-30 | 4.5: the Captain approves the loop directions and the mixing width 0.2, results with unequal loops also at 0.5; adds walls beside the core's bypass; asks for sources on heads, tube sheets and pump casings (§8.3); names the four runs of §3 4.5. |
+| 2026-12-30 | 4.5 done; gate in `CURRENT_PROJECT_STATE.md` §3. |

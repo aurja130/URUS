@@ -448,8 +448,7 @@ void check_boron_schedule(Reporter& reporter, const Document& control, const Pro
 // Check 20 (§9a, §10 item 20), in problem_plant.cpp: the loop network of the plant document, or
 // nullopt when it is absent or unusable (diagnosed). `power_held` tells whether the run is a
 // transient with its power held by the boron; `heated_length_m` is the core's, nullopt when its
-// description is unusable; `has_bypass` whether it has a
-// bypass, likewise.
+// description is unusable; `has_bypass` whether it has a bypass, likewise.
 std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
                                              bool feedback, bool power_held,
                                              std::optional<double> heated_length_m,

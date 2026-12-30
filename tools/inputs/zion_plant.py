@@ -622,8 +622,9 @@ def _steam_generator_walls(
     loop_flow: float, tubes: float, outer: float, inner: float, length: float, flow_area: float
 ) -> dict[str, loop.Wall]:
     """The tubes, wetted inside, through both passages of the tube sheet, and the tube sheet, wetted
-    in its 2 x tubes holes (plan §8.3). `length` is that of a tube outside the sheet. The
-    sheet's metal is its disc less the holes of the tubes' outer diameter. The channel head is
+    in its 2 x tubes holes (plan §8.3). `length` is that of a tube outside the sheet. Inside
+    the sheet both walls count the same bore; the tubes follow their water within 0.2 s either way.
+    The sheet's metal is its disc less the holes of the tubes' outer diameter. The channel head is
     missing: no source gives its thickness yet."""
     coefficient = _dittus_boelter(loop_flow / flow_area, inner, MEAN_WATER)
     holes = 2.0 * tubes
