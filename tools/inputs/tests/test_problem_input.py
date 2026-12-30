@@ -1588,6 +1588,11 @@ SCHEDULE_CASES: list[pi.Schedules] = [
             ),
         }
     ),
+    pi.Schedules(
+        pressurizer_heaters=pi.KnobTable(time=(0.0, 4.0), value=(0.25, 1.0)),
+        pressurizer_spray=pi.KnobTable(time=(0.0, 4.0), value=(0.0, 0.5)),
+        pressurizer_relief_valves=pi.KnobTable(time=(0.0,), value=(0.0,)),
+    ),
     _schedules(),
 ]
 
@@ -1650,6 +1655,20 @@ def test_schedules_raw_layout_matches_contract_section_9(tmp_path: Path) -> None
         boron = _group(schedules, "boron")
         _check_node_dataset(boron, "time", (2,), "s")
         _check_node_dataset(boron, "change", (2,), "ppm")
+
+
+def test_the_devices_of_the_pressurizer_have_a_schedule_each(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    spray = pi.Schedules(pressurizer_spray=pi.KnobTable(time=(0.0, 4.0), value=(0.0, 0.5)))
+    pi.write_problem_input(_transient_problem(None, spray), path)
+    with h5py.File(str(path), "r") as file:
+        devices = _group(file, "control_signals/schedules/pressurizer")
+        assert set(devices.keys()) == {"spray"}
+        _check_node_dataset(_group(devices, "spray"), "time", (2,), "s")
+        _check_node_dataset(_group(devices, "spray"), "fraction", (2,), "1")
+        vessel = _group(file, "plant/components/pressurizer")
+        assert _attr(vessel, "kind") == "pressurizer"
+        assert set(_group(vessel, "spray").keys()) == {"capacity", "none_at", "full_at", "from"}
 
 
 def test_transient_and_schedules_are_written_only_when_given(tmp_path: Path) -> None:

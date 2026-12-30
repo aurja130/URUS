@@ -77,11 +77,16 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
             // The trip is a time level: a step that ends after it starts at or after it.
             .tripped = pump.trip_time_s && *pump.trip_time_s < time_s});
     }
+    const auto by_hand = [time_s](const std::optional<KnobTable>& table) {
+        return table.transform([time_s](const KnobTable& own) { return knob_value(own, time_s); });
+    };
     return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
-                      .flow_fraction = schedules.flow_fraction.transform(
-                          [time_s](const KnobTable& table) { return knob_value(table, time_s); }),
+                      .flow_fraction = by_hand(schedules.flow_fraction),
                       .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
-                      .pumps = std::move(pumps)};
+                      .pumps = std::move(pumps),
+                      .heaters = by_hand(schedules.pressurizer_heaters),
+                      .spray = by_hand(schedules.pressurizer_spray),
+                      .relief_valves = by_hand(schedules.pressurizer_relief_valves)};
 }
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change

@@ -65,8 +65,22 @@ std::expected<Eigen::VectorXd, std::string> solve(const Triplets& entries,
 
 } // namespace
 
-std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enthalpy_j_per_kg) {
+std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enthalpy_j_per_kg,
+                                                 bool may_boil) {
     const auto state = th::water_state_ph(pressure_pa, enthalpy_j_per_kg);
+    if (!state && may_boil && state.error().kind == th::WaterStateErrorKind::two_phase) {
+        const auto saturated = th::saturation_at(pressure_pa);
+        NTS_ASSERT(saturated.has_value(), "a two-phase state has a saturated one");
+        const double h_f = saturated->liquid.enthalpy_j_per_kg;
+        const double v_f = saturated->liquid.specific_volume_m3_per_kg;
+        const double volume_by_enthalpy = (saturated->vapour.specific_volume_m3_per_kg - v_f) /
+                                          (saturated->vapour.enthalpy_j_per_kg - h_f);
+        const double density = 1.0 / (v_f + (volume_by_enthalpy * (enthalpy_j_per_kg - h_f)));
+        return LoopWater{.temperature_k = saturated->temperature_k,
+                         .density_kg_per_m3 = density,
+                         .temperature_by_enthalpy = 0.0,
+                         .density_by_enthalpy = -density * density * volume_by_enthalpy};
+    }
     if (!state) {
         return std::unexpected(state.error().message);
     }
@@ -82,17 +96,6 @@ std::expected<LoopWater, std::string> loop_water(double pressure_pa, double enth
                      .density_kg_per_m3 = p.density_kg_per_m3,
                      .temperature_by_enthalpy = 1.0 / p.cp_j_per_kg_k,
                      .density_by_enthalpy = by_temperature / p.cp_j_per_kg_k};
-}
-
-std::expected<double, std::string>
-insurge_enthalpy_j_per_kg(const LoopNetwork& network, const LoopMesh& mesh, double pressure_pa) {
-    const auto saturated = th::saturation_at(pressure_pa);
-    if (!saturated) {
-        return std::unexpected(saturated.error().message);
-    }
-    const Component& boundary = network.components[mesh.cells[mesh.boundary].component];
-    return std::min(std::get<PressureBoundary>(boundary.data).insurge_enthalpy_j_per_kg,
-                    saturated->liquid.enthalpy_j_per_kg);
 }
 
 double rated_pump_power_w(const LoopNetwork& network) {
@@ -132,6 +135,11 @@ public:
         for (std::size_t j = 0; j < eq_.junctions(); ++j) {
             add_flow(j);
             add_momentum(j);
+        }
+        if (given_.spray.leg_kg_per_s > 0.0) {
+            for (std::size_t leg = 0; leg < mesh_.spray_legs.size(); ++leg) {
+                add_spray(leg);
+            }
         }
         for (std::size_t cell = 0; cell < eq_.cells(); ++cell) {
             add_secondary_heat(cell);
@@ -305,6 +313,24 @@ private:
                                (water.density_kg_per_m3 * torque.by_flow * flow_by_enthalpy)));
             }
         }
+    }
+
+    // What the pressurizer's spray takes out of a leg.
+    void add_spray(std::size_t leg) {
+        const auto [cell, junction] = mesh_.spray_legs[leg];
+        const double full = given_.spray.leg_kg_per_s;
+        const double share = given_.spray.share(leg, x_.flow_kg_per_s[junction]);
+        const double by_flow =
+            share > 0.0 && share < 1.0 ? full / given_.spray.reference_flow_kg_per_s[leg] : 0.0;
+        const double taken = full * share;
+        const double carried = x_.enthalpy_j_per_kg[cell];
+        out_.spray_kg_per_s += taken;
+        out_.spray_w += taken * carried;
+        add(mass_row(cell), -taken);
+        derive(mass_row(cell), eq_.flow_of(junction), -by_flow);
+        add(energy_row(cell), -taken * carried);
+        derive(energy_row(cell), eq_.flow_of(junction), -by_flow * carried);
+        derive(energy_row(cell), enthalpy(cell), -taken);
     }
 
     // TM (17.7).
@@ -777,7 +803,8 @@ NetworkEquations::evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) c
     at.water.reserve(cells());
     for (std::size_t cell = 0; cell < cells(); ++cell) {
         const std::expected<LoopWater, std::string> state =
-            loop_water(conditions_->system_pressure_pa, at.x.enthalpy_j_per_kg[cell]);
+            loop_water(conditions_->system_pressure_pa, at.x.enthalpy_j_per_kg[cell],
+                       mesh_->cells[cell].may_boil);
         if (!state) {
             return std::unexpected(std::format("{}: {}", name_of(cell), state.error()));
         }
@@ -794,7 +821,8 @@ NetworkEquations::evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) c
         return std::unexpected(std::move(mixed.error()));
     }
     std::expected<CoreAnswer, std::string> core =
-        answer({.flow_kg_per_s = at.x.flow_kg_per_s[mesh_->core_inlet],
+        answer({.system_pressure_pa = conditions_->system_pressure_pa,
+                .flow_kg_per_s = at.x.flow_kg_per_s[mesh_->core_inlet],
                 .enthalpy_j_per_kg = planes.into_core.enthalpy_j_per_kg,
                 .stream_enthalpy_j_per_kg = at.core_stream_inlet_j_per_kg});
     if (!core) {
@@ -829,14 +857,16 @@ NetworkEquations::core_derivatives(const LoopIterate& at) const {
     constexpr double enthalpy_step = 1.0e3; // J/kg, some 0.2 K
     std::vector<double> streams = at.core_stream_inlet_j_per_kg;
     const std::expected<CoreAnswer, std::string> more =
-        answer({.flow_kg_per_s = flow + flow_step,
+        answer({.system_pressure_pa = conditions_->system_pressure_pa,
+                .flow_kg_per_s = flow + flow_step,
                 .enthalpy_j_per_kg = enthalpy,
                 .stream_enthalpy_j_per_kg = streams});
     for (double& own : streams) {
         own += enthalpy_step;
     }
     const std::expected<CoreAnswer, std::string> hotter =
-        answer({.flow_kg_per_s = flow,
+        answer({.system_pressure_pa = conditions_->system_pressure_pa,
+                .flow_kg_per_s = flow,
                 .enthalpy_j_per_kg = enthalpy + enthalpy_step,
                 .stream_enthalpy_j_per_kg = streams});
     if (!more || !hotter) {

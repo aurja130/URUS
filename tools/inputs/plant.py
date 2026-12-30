@@ -21,7 +21,7 @@ type Point = tuple[float, float]  # argument, value
 DATASET: Final = "dataset"
 UNITS: Final = "units"  # None for an integer
 
-WALLS: Final = "walls"  # dataset names of the two groups
+WALLS: Final = "walls"  # dataset names of two groups
 SECTORS: Final = "sectors"
 
 
@@ -151,16 +151,81 @@ class PressureBoundary:
     insurge_enthalpy_j_kg: float = field(metadata=_stored("insurge_enthalpy", "J kg^-1"))
 
 
-type Component = Pipe | Plenum | SteamGenerator | Pump | Core | PressureBoundary
+@dataclass(frozen=True)
+class Heaters:
+    """Heaters of the pressurizer, on as its pressure falls (TM 17.3)."""
+
+    capacity_w: float = field(metadata=_stored("capacity", "W"))
+    none_at_pa: float = field(metadata=_stored("none_at", "Pa"))
+    full_at_pa: float = field(metadata=_stored("full_at", "Pa"))
+
+
+@dataclass(frozen=True)
+class Valves:
+    """Valves of the pressurizer, open as its pressure rises."""
+
+    capacity_kg_s: float = field(metadata=_stored("capacity", "kg s^-1"))
+    none_at_pa: float = field(metadata=_stored("none_at", "Pa"))
+    full_at_pa: float = field(metadata=_stored("full_at", "Pa"))
+
+
+@dataclass(frozen=True)
+class Spray(Valves):
+    """Water of the pipes `from_pipes`, in equal parts, into the pressurizer's steam."""
+
+    from_pipes: tuple[str, ...] = field(metadata=_stored("from", None))
+
+
+@dataclass(frozen=True)
+class ReliefTank:
+    """Water and nitrogen that take the steam of the valves."""
+
+    volume_m3: float = field(metadata=_stored("volume", "m^3"))
+    water_volume_m3: float = field(metadata=_stored("water_volume", "m^3"))
+    temperature_k: float = field(metadata=_stored("temperature", "K"))
+    pressure_pa: float = field(metadata=_stored("pressure", "Pa"))
+    rupture_pressure_pa: float = field(metadata=_stored("rupture_pressure", "Pa"))
+
+
+@dataclass(frozen=True)
+class Pressurizer:
+    """Water below steam, in the place of the pressure boundary."""
+
+    KIND: ClassVar[str] = "pressurizer"
+    volume_m3: float = field(metadata=_stored("volume", "m^3"))
+    water_volume_m3: float = field(metadata=_stored("water_volume", "m^3"))
+    proportional_heaters: Heaters | None = field(
+        default=None, metadata=_stored("proportional_heaters", None)
+    )
+    backup_heaters: Heaters | None = field(default=None, metadata=_stored("backup_heaters", None))
+    spray: Spray | None = field(default=None, metadata=_stored("spray", None))
+    relief_valves: Valves | None = field(default=None, metadata=_stored("relief_valves", None))
+    safety_valves: Valves | None = field(default=None, metadata=_stored("safety_valves", None))
+    relief_tank: ReliefTank | None = field(default=None, metadata=_stored("relief_tank", None))
+
+
+type Component = Pipe | Plenum | SteamGenerator | Pump | Core | PressureBoundary | Pressurizer
+# Members that are groups of one record each, by dataset name.
+RECORDS: Final[Mapping[str, type[Heaters | Valves | ReliefTank | Sectors]]] = {
+    SECTORS: Sectors,
+    "proportional_heaters": Heaters,
+    "backup_heaters": Heaters,
+    "spray": Spray,
+    "relief_valves": Valves,
+    "safety_valves": Valves,
+    "relief_tank": ReliefTank,
+}
 COMPONENT_KINDS: Final[Mapping[str, type[Component]]] = {
-    kind.KIND: kind for kind in (Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary)
+    kind.KIND: kind
+    for kind in (Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary, Pressurizer)
 }
 
 
 @dataclass(frozen=True)
 class Plant:
-    """Components by name, and connections as (from, to) pairs of ends: `name` for a plenum or a
-    pressure boundary, else `name.inlet`, `name.outlet` or, for a pipe, `name.side`."""
+    """Components by name, and connections as (from, to) pairs of ends: `name` for a plenum, a
+    pressure boundary or a pressurizer, else `name.inlet`, `name.outlet` or, for a pipe,
+    `name.side`."""
 
     components: Mapping[str, Component]
     connections: tuple[tuple[str, str], ...]

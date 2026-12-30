@@ -28,6 +28,9 @@ struct LoopKnobs {
     std::vector<PumpCondition> pumps; // per pump of the mesh
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<PlaneVector> core_streams = {}; // where they are; needed with sectors
+    // With a pressurizer: the enthalpy of its water, and the spray it takes.
+    std::optional<double> vessel_enthalpy_j_per_kg = std::nullopt;
+    SprayDraw spray = {};
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -54,6 +57,8 @@ struct LoopStep {
     std::vector<double> pump_flow_kg_per_s; // per pump of the mesh
     double surge_flow_kg_per_s = 0.0;       // out of the loop through the pressure boundary
     double surge_enthalpy_w = 0.0;          // carried by it
+    double spray_flow_kg_per_s = 0.0;       // out of the loop into the pressurizer's steam
+    double spray_enthalpy_w = 0.0;          // carried by it
     double metal_energy_change_j = 0.0;     // stored in the walls over the step
     // Over the step: change of the mass and the enthalpy of the loop outside the core, and of the
     // heat in its walls, less what came in, over the core flow and the heat scale times the step.

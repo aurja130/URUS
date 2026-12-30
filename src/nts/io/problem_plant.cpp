@@ -20,9 +20,11 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts::problem_detail {
@@ -82,6 +84,13 @@ constexpr std::array<std::string_view, 3> curve_members{"by_speed", "by_forward_
 constexpr std::array<std::string_view, 3> core_members{"walls", "inlet_loss_coefficient",
                                                        "inlet_flow_area"};
 constexpr std::array<std::string_view, 1> pressure_boundary_members{"insurge_enthalpy"};
+constexpr std::array<std::string_view, 8> pressurizer_members{
+    "volume", "water_volume",  "proportional_heaters", "backup_heaters",
+    "spray",  "relief_valves", "safety_valves",        "relief_tank"};
+constexpr std::array<std::string_view, 3> device_members{"capacity", "none_at", "full_at"};
+constexpr std::array<std::string_view, 4> spray_members{"capacity", "none_at", "full_at", "from"};
+constexpr std::array<std::string_view, 5> relief_tank_members{
+    "volume", "water_volume", "temperature", "pressure", "rupture_pressure"};
 constexpr std::array<std::string_view, 2> connection_members{"from", "to"};
 
 // The members of one component group, each read into a value of its type. An unusable member is
@@ -374,6 +383,86 @@ ComponentData read_pump(const ComponentReader& read) {
         .torque = read.curve("torque_curve")};
 }
 
+// The device `name` of the pressurizer `group` at `path` with its capacity in `units`; `unset`
+// without the group.
+plant::PressureRamp read_device(Reporter& reporter, const H5::Group& group, const std::string& path,
+                                const std::string& name, std::string_view units,
+                                std::span<const std::string_view> members,
+                                const plant::PressureRamp& unset) {
+    if (!group.nameExists(name)) {
+        return unset;
+    }
+    const std::string location = child_location(path, name);
+    const std::optional<H5::Group> own = open_group(reporter, group, path, name);
+    if (!own) {
+        return unset;
+    }
+    check_members(reporter, *own, location, members);
+    const ComponentReader read(reporter, *own, location);
+    return plant::PressureRamp{.capacity = read.number("capacity", units, positive_rule),
+                               .none_at_pa = read.number("none_at", unit_pascal, positive_rule),
+                               .full_at_pa = read.number("full_at", unit_pascal, positive_rule)};
+}
+
+// The spray's `from`: at least one name.
+std::vector<std::string> read_spray_legs(Reporter& reporter, const H5::Group& group,
+                                         const std::string& path) {
+    if (!group.nameExists("spray")) {
+        return {};
+    }
+    const std::string location = child_location(path, "spray");
+    Reporter silent(""); // read_device has diagnosed the group itself
+    const std::optional<H5::Group> spray = open_group(silent, group, path, "spray");
+    if (!spray) {
+        return {};
+    }
+    std::optional<std::vector<std::string>> names =
+        read_text_list(reporter, *spray, location, "from");
+    if (names && names->empty()) {
+        reporter.add(child_location(location, "from"), "names no pipe");
+    }
+    return std::move(names).value_or(std::vector<std::string>{});
+}
+
+std::optional<plant::ReliefTank> read_relief_tank(Reporter& reporter, const H5::Group& group,
+                                                  const std::string& path) {
+    if (!group.nameExists("relief_tank")) {
+        return std::nullopt;
+    }
+    const std::string location = child_location(path, "relief_tank");
+    const std::optional<H5::Group> own = open_group(reporter, group, path, "relief_tank");
+    if (!own) {
+        return std::nullopt;
+    }
+    check_members(reporter, *own, location, relief_tank_members);
+    const ComponentReader read(reporter, *own, location);
+    return plant::ReliefTank{
+        .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+        .water_volume_m3 = read.number("water_volume", unit_cubic_metre, positive_rule),
+        .temperature_k = read.number("temperature", unit_kelvin, positive_rule),
+        .pressure_pa = read.number("pressure", unit_pascal, positive_rule),
+        .rupture_pressure_pa = read.number("rupture_pressure", unit_pascal, positive_rule)};
+}
+
+ComponentData read_pressurizer(Reporter& reporter, const H5::Group& group, const std::string& path,
+                               const ComponentReader& read) {
+    plant::Pressurizer vessel;
+    vessel.volume_m3 = read.number("volume", unit_cubic_metre, positive_rule);
+    vessel.water_volume_m3 = read.number("water_volume", unit_cubic_metre, positive_rule);
+    const auto device = [&](const char* name, std::string_view units, plant::PressureRamp& ramp,
+                            std::span<const std::string_view> members) {
+        ramp = read_device(reporter, group, path, name, units, members, ramp);
+    };
+    device("proportional_heaters", unit_watt, vessel.proportional_heaters, device_members);
+    device("backup_heaters", unit_watt, vessel.backup_heaters, device_members);
+    device("spray", unit_kg_per_s, vessel.spray, spray_members);
+    vessel.spray_from = read_spray_legs(reporter, group, path);
+    device("relief_valves", unit_kg_per_s, vessel.relief_valves, device_members);
+    device("safety_valves", unit_kg_per_s, vessel.safety_valves, device_members);
+    vessel.relief_tank = read_relief_tank(reporter, group, path);
+    return vessel;
+}
+
 // The component `name` at `path`, or nullopt when its kind is unknown (diagnosed).
 std::optional<Component> read_component(Reporter& reporter, const H5::Group& group,
                                         const std::string& path, const std::string& name,
@@ -432,8 +521,14 @@ std::optional<Component> read_component(Reporter& reporter, const H5::Group& gro
                              .insurge_enthalpy_j_per_kg =
                                  read.number("insurge_enthalpy", unit_j_per_kg, positive_rule)}};
     }
+    if (*kind == "pressurizer") {
+        check_members(reporter, group, path, pressurizer_members);
+        return Component{
+            .name = name, .count = 1, .data = read_pressurizer(reporter, group, path, read)};
+    }
     reporter.add(path + "@kind", std::format("unknown component kind '{}'; expected pipe, plenum, "
-                                             "steam_generator, pump, core or pressure_boundary",
+                                             "steam_generator, pump, core, pressure_boundary or "
+                                             "pressurizer",
                                              *kind));
     return std::nullopt;
 }
@@ -553,6 +648,29 @@ void report_faults(Reporter& reporter, const std::string& root_path, const LoopN
     connection_entries.finish();
 }
 
+// The steady state has no spray and no open valve.
+void check_operating_pressure(Reporter& reporter, const std::string& root_path,
+                              const LoopNetwork& network, double system_pressure_pa) {
+    for (const Component& component : network.components) {
+        const auto* vessel = std::get_if<plant::Pressurizer>(&component.data);
+        if (vessel == nullptr) {
+            continue;
+        }
+        const std::string path =
+            child_location(child_location(root_path, "components"), component.name);
+        for (const auto& [name, ramp] : {std::pair{"spray", &vessel->spray},
+                                         std::pair{"relief_valves", &vessel->relief_valves},
+                                         std::pair{"safety_valves", &vessel->safety_valves}}) {
+            if (ramp->at(system_pressure_pa) > 0.0) {
+                reporter.add(child_location(path, name),
+                             std::format("none_at {} Pa is below the system_pressure of the "
+                                         "operating state, {} Pa: it would be open from the start",
+                                         ramp->none_at_pa, system_pressure_pa));
+            }
+        }
+    }
+}
+
 } // namespace
 
 std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
@@ -580,7 +698,8 @@ std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const
 
 std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
                                       bool power_held, std::optional<double> heated_length_m,
-                                      std::optional<bool> has_bypass) {
+                                      std::optional<bool> has_bypass,
+                                      std::optional<double> system_pressure_pa) {
     if (!plant.root) {
         return std::nullopt;
     }
@@ -605,6 +724,9 @@ std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
     LoopNetwork network{.components = std::move(*components),
                         .connections = std::move(connections)};
     report_faults(reporter, plant.root_path, network);
+    if (system_pressure_pa && reporter.count() == before_network) {
+        check_operating_pressure(reporter, plant.root_path, network, *system_pressure_pa);
+    }
     return reporter.count() == before ? std::optional(std::move(network)) : std::nullopt;
 }
 

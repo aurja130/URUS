@@ -842,6 +842,46 @@ TEST_F(SecondCoreEndToEnd, SectorsAndMetalAreInTheOutput) {
     EXPECT_GT(metal.back(), 0.0); // less heat leaves: the water warms, and the metal with it
 }
 
+// The pressure of a plant with a pressurizer is a result: it rises as the load falls, and the
+// output holds the vessel, its devices and its relief tank.
+TEST_F(SecondCoreEndToEnd, APressurizerHoldsThePressureOfItsPlant) {
+    const std::string options = "--kernel finite_difference --plant --plant-pressurizer "
+                                "--transient-feedback --transient 10 0.5 ";
+    const RunResult result = solve("verification_core", "vessel",
+                                   options + "--heat-load-schedule 0:1,5:0.9 "
+                                             "--relief-valves-schedule 0:0,8:0,8:0.5");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "vessel.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group steady = file.openGroup("primary_loop/components/pressure");
+    EXPECT_NEAR(scalar_double(steady, "heat_loss"), 0.5 * 100.0e3, 1.0);
+    EXPECT_EQ(scalar_double(steady, "pressure"), 15.5e6);
+    const H5::Group history = file.openGroup("transient/history");
+    const H5::Group vessel = history.openGroup("pressurizer");
+    const std::vector<double> pressure = doubles(history, "system_pressure");
+    ASSERT_EQ(pressure.size(), 21U);
+    EXPECT_GT(pressure[16], pressure[0] + 1.0e4);
+    EXPECT_LT(pressure[20], pressure[16]); // the valves are open
+    EXPECT_EQ(doubles(vessel, "water_mass")[0], scalar_double(steady, "water_mass"));
+    EXPECT_GT(doubles(vessel, "water_volume")[16], 7.0);
+    EXPECT_NEAR(doubles(vessel, "relief_valve_flow")[20], 6.5, 1e-9);
+    EXPECT_EQ(doubles(vessel, "safety_valve_flow")[20], 0.0);
+    const std::vector<double> tank = doubles(vessel.openGroup("relief_tank"), "temperature");
+    EXPECT_EQ(tank[16], tank[0]);
+    EXPECT_GT(tank[20], tank[16]);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : doubles(history, defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+    const RunResult both =
+        solve("verification_core", "both", options + "--pressure-schedule 0:0,5:1e4");
+    expect_no_output(both, "both.h5", "schedules/pressure: rejected with a pressurizer");
+    const RunResult none =
+        solve("verification_core", "none",
+              "--plant --transient-feedback --transient 5 1 --spray-schedule 0:0,5:1");
+    expect_no_output(none, "none.h5", "needs a plant with a pressurizer");
+}
+
 // One pump stands still at the start and is then started: its loop runs backwards, then forwards.
 TEST_F(SecondCoreEndToEnd, APumpAtRestIsStarted) {
     const std::string options = "--kernel finite_difference --plant --pump-at-rest pump_a "

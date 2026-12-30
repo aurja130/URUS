@@ -1,6 +1,6 @@
 # Definitions
 
-The glossary of the concept map. It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
+The glossary of the concept map and of [the plant model](PLANT_MODEL.md). It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
 [TESTS](TESTS.md) and [BENCHMARKS](BENCHMARKS.md). "TM §n" is a section of
 [the theory manual](../THEORY_MANUAL.md), where every equation behind a term is stated and
 cited; "Vision §n" is a section of [the vision](../VISION.md). D1–D5 are the departures and
@@ -176,7 +176,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
 | plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. Its layout was frozen 2026-12-29. | Milestone 4 plan §3 4.1; problem input contract §9a |
 | component end | Where a coolant connection takes hold of a loop component: the inlet or the outlet, for a pipe also a place at its side. A plenum has no ends and takes connections at any height it spans. | Problem input contract §9a, 2026-12-29 |
-| pressure boundary | The place on the loop where the system pressure is imposed and the water that no longer fits leaves; the pressurizer takes its place later. | TM §17.3; problem input contract §9a, 2026-12-29 |
+| pressure boundary | The place on the loop where the system pressure is imposed and the water that no longer fits leaves; a plant has either it or a pressurizer. Changed 2026-12-30; was "…; the pressurizer takes its place later." | TM §17.3; problem input contract §9a, 2026-12-29 |
 | core border | What the core's thermal hydraulics receive from outside: system pressure, core flow, inlet enthalpy and inlet boron. Either the operating state imposes them or a loop delivers them; the core does not know which. | Milestone 4 plan §3 4.1, 2026-12-29 |
 | generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. | O12; data approved by the Captain, 2026-12-29; milestone 4 plan §8 |
 | surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
@@ -185,7 +185,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | safety valve | A valve on the pressurizer that its own spring opens when the pressure passes the design pressure, and closes again somewhat below. Zion has three. | The Captain, 2026-12-30; milestone 4 plan §8.2 |
 | proportional heaters | The pressurizer's small group of electric heaters, whose power falls steadily as the pressure rises past its set value; it makes up the heat losses. | Milestone 4 plan §8.3, 2026-12-30 |
 | backup heaters | The pressurizer's large group of electric heaters, on when the pressure is clearly too low. | Milestone 4 plan §8.3, 2026-12-30 |
-| spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. | TM §17.3, 2026-12-30 |
+| spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. It is driven by the flow of its cold leg and stops with it. Changed 2026-12-30; was without the second sentence. | TM §17.3, 2026-12-30 |
+| surge line | The pipe that joins the pressurizer to one hot leg. The only place of the loop where water may boil: saturated water from the pressurizer does when the pressure falls while it is under way. | TM §17.3, 2026-12-30 |
 | set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
 | relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
 | rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |

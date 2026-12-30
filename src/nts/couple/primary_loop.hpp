@@ -14,6 +14,8 @@
 #include "nts/plant/loop_step.hpp"
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
+#include "nts/plant/pressurized_step.hpp"
+#include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 
 #include <cstddef>
@@ -63,6 +65,9 @@ public:
 private:
     void forget_step();
     void set_channel_inlets(); // of the level, from the boundary
+    // Of the level, from the committed state and the last step.
+    void set_pressurizer_level(double heater_w, const plant::PressurizerTrial& trial,
+                               double spray_kg_per_s);
     [[nodiscard]] std::vector<plant::PumpCondition>
     pump_conditions(const kinetics::PlantKnobs& knobs) const;
 
@@ -78,12 +83,18 @@ private:
     std::vector<double> steady_speed_; // relative, per pump of the mesh
     plant::LoopTimeState committed_;
     std::optional<plant::CoreDerivatives> committed_derivatives_; // of the last step taken
+    // With a pressurizer.
+    std::optional<plant::PressurizerState> committed_vessel_;
+    double committed_held_back_ = 0.0; // PressurizedStepMemory::held_back_kg_per_pa
+    std::vector<double> spray_reference_kg_per_s_;
     CoreBoundary boundary_;
     kinetics::LoopLevel level_;
     // Of the step under way.
     plant::LoopKnobs knobs_;
-    plant::LoopStepMemory memory_;
+    plant::PressurizerKnobs devices_;
+    plant::PressurizedStepMemory memory_;
     std::optional<plant::LoopStep> last_;
+    std::optional<plant::PressurizerTrial> last_vessel_;
     std::size_t iterations_ = 0;
     std::size_t core_solves_ = 0;
 };

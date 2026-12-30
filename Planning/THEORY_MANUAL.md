@@ -2851,7 +2851,15 @@ $$
 
 The sum of the two energy balances then contains $V\Delta p$ exactly, so energy closes to round-off, as in (17.10). Each device is a ramp of $p$: 0 at one set pressure, its capacity at the other, linear between.
 
-*With the loop.* $W_\text{surge}(p)$ comes from the loop solved at $p$ (§17.8), where the pressurizer's junction holds $p$, water that leaves the vessel has $h_w^{n-1}$, and the spray is taken out of the last cell of its cold legs. (17.4c) is solved for $p$ by the secant method. A higher pressure pushes water back into the loop, shrinks the steam and lessens the heating, so there is one solution.
+*With the loop.* $W_\text{surge}(p)$ comes from the loop solved at $p$ (§17.8), where the pressurizer's junction holds $p$ and water that leaves the vessel has $\min(h_w^{n-1},h_f(p))$: what the falling pressure boils stays there as steam. The spray is taken out of the last cell of its $n$ cold legs, from leg $l$ with the flow $W_l$ at the end of the step
+
+$$
+W_{\text{sp},l}=\frac{W_\text{sp}^\text{full}(p)}n\,\min\!\left(1,\max\!\left(0,\frac{W_l}{W_{l,\text{steady}}}\right)\right).
+$$
+
+A higher pressure pushes water back into the loop, shrinks the steam and lessens the heating, so there is one solution of (17.4c). Changed 2026-12-30, when built; was a secant iteration on $p$. After a solve of the loop at $p_k$ its answer is taken as linear, $W_\text{surge}(p)=W_\text{surge}(p_k)-c\,(p-p_k)/\Delta t$ less what more is sprayed, and (17.4c) is solved with it for the next pressure, at most 0.5 MPa away, with the vessel's balances, kinks and all, exact. $c$ comes from the last two solves and is kept from step to step. This ends when the volumes of a true solve fill the vessel within $\varepsilon\,(1+W_\text{core}\Delta t/M)$, $\varepsilon$ the tolerance of the loop and $M$ the vessel's mass, since the error of the loop's mass balance collects in the vessel.
+
+*Surge line* [OURS, found and added 2026-12-30, when built]. Saturated water on its way through the surge line boils as the pressure falls further: a few seconds at 0.05 MPa/s put it some 9 kJ/kg above saturation, 1 % of steam. The cells between the loop and a pressurizer therefore hold water and steam in equilibrium, moving together: $1/\rho=v_f+(v_g-v_f)(h-h_f)/(h_g-h_f)$, $T=T_\text{sat}$. Everywhere else in the loop steam stops the run.
 
 *Relief tank.* Mass $M_t$ of water with internal energy $u$ and nitrogen, $N$ in mol, share the volume $V_t$ and the temperature $T_t$:
 
@@ -3007,7 +3015,7 @@ cell they hang on [OURS]: the water that left the loop last. Such a branch must 
 *Solution.* Newton's method on all unknowns, with a sparse direct solver, donors by the sign of the current flow, and steps halved while the residual does not fall. The start: the
 flows of (17.5) with every loss linear in $W$ about the last iterate, all pumps giving one relative pressure rise, repeated until they settle; $h_\text{in}$ in every cell but the core's,
 and the secondary temperature that then removes the core's heat and the rated power of the pumps. The residuals are taken relative to the core flow, to the core's heat plus the rated power of the pumps, and to the largest rated pressure rise of a pump; the largest must fall below the network tolerance (milestone 4 plan §2.2).
-A loop that turns water to steam leaves the liquid region and stops the run with the cell's name.
+A loop that turns water to steam leaves the liquid region and stops the run with the cell's name; only the surge line of a pressurizer may (§17.3).
 
 **Over a time step (4.3).** Implicit Euler with donor states, as in the channels (§15.5), for the same cells and junctions. With $V_j$ the volume of cell j in all parallel components and $\rho_j=\rho(p_\text{sys}^n,h_j)$:
 

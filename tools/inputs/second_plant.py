@@ -7,8 +7,8 @@ Every number is [OURS], chosen so that two pumps at about their rating carry the
 5000 kg/s at 565 K. It differs from Zion's plant where a program could have grown used to one
 arrangement: two loops, of unequal length, one downcomer that both share below a mixing annulus,
 suction legs without a low point, a pressure boundary on the second loop without a surge line, no
-upper head, coarse pump curves. On request the loops have sectors in the plena, and
-parts of the plant walls of metal.
+upper head, coarse pump curves. On request the loops have sectors in the plena, parts
+of the plant walls of metal, and the pressure boundary is a pressurizer.
 """
 
 from __future__ import annotations
@@ -33,6 +33,24 @@ MIXING_WIDTH: Final = 0.5  # two opposite loops mix more than four (milestone 4 
 BOILER_TUBE_WALL_M: Final = 0.002
 STAINLESS: Final = "stainless_steel"
 INCONEL: Final = "inconel"
+
+# A pressurizer in proportion to Zion's, at the second core's 15.5 MPa.
+PRESSURIZER: Final = loop.Pressurizer(
+    volume_m3=12.0,
+    water_volume_m3=7.0,
+    proportional_heaters=loop.Heaters(100.0e3, none_at_pa=15.6e6, full_at_pa=15.4e6),
+    backup_heaters=loop.Heaters(330.0e3, none_at_pa=15.22e6, full_at_pa=15.17e6),
+    spray=loop.Spray(9.0, none_at_pa=15.68e6, full_at_pa=16.03e6, from_pipes=("cold_a", "cold_b")),
+    relief_valves=loop.Valves(13.0, none_at_pa=16.2e6, full_at_pa=16.3e6),
+    safety_valves=loop.Valves(38.0, none_at_pa=17.24e6, full_at_pa=17.75e6),
+    relief_tank=loop.ReliefTank(
+        12.0,
+        water_volume_m3=9.0,
+        temperature_k=322.0,
+        pressure_pa=1.22e5,
+        rupture_pressure_pa=7.9e5,
+    ),
+)
 
 HEAD_CURVE: Final = loop.HomologousCurve(
     by_speed=((-1.0, 3.2), (0.0, 1.6), (0.5, 1.35), (1.0, 1.0)),
@@ -153,11 +171,12 @@ def plant(
     sectors: bool = False,
     metal: bool = False,
     core_metal: bool = False,
+    pressurizer: bool = False,
 ) -> loop.Plant:
     """The two loops around a core of `heated_length_m`, at most 4.4 m. With `sectors` each loop has
     its own half of the downcomer and its own part of the plena, opposite to the other's; `metal`
     gives the hot legs, tubes and downcomer walls, `core_metal` the core's bypass, which it must
-    have."""
+    have; `pressurizer` puts one in the place of the pressure boundary."""
 
     def shares(part: str) -> loop.Sectors | None:
         if not sectors:
@@ -183,7 +202,9 @@ def plant(
             top_elevation_m=5.0,
             sectors=shares("hot"),
         ),
-        "pressure": loop.PressureBoundary(SATURATED_ENTHALPY_J_KG),
+        "pressure": (
+            PRESSURIZER if pressurizer else loop.PressureBoundary(SATURATED_ENTHALPY_J_KG)
+        ),
     }
     connections = loop.chain("=bottom", "core", "=top")
     if not sectors:

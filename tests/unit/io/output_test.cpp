@@ -2238,6 +2238,81 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
     EXPECT_EQ(int_dataset(settings, "decay_heat"), 1);
 }
 
+// Every value of the pressurizer and its relief tank under its name.
+TEST(TransientOutput, WritesThePressurizerOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient =
+        nts::TransientOptions{.step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    nts::kinetics::Transient transient;
+    transient.history.resize(2);
+    using Level = nts::kinetics::PressurizerLevel;
+    const auto set = [&transient](const std::optional<Level>& first,
+                                  const std::optional<Level>& last) {
+        transient.history[0].thermal.emplace().loop.emplace().pressurizer = first;
+        transient.history[1].thermal.emplace().loop.emplace().pressurizer = last;
+    };
+    set(Level{.relief_tank = Level::ReliefTank{}},
+        Level{.water_volume_m3 = 1.0,
+              .water_mass_kg = 2.0,
+              .steam_mass_kg = 3.0,
+              .water_enthalpy_j_per_kg = 4.0,
+              .steam_enthalpy_j_per_kg = 5.0,
+              .heater_power_w = 6.0,
+              .spray_flow_kg_per_s = 7.0,
+              .relief_flow_kg_per_s = 8.0,
+              .safety_flow_kg_per_s = 9.0,
+              .volume_defect = 10.0,
+              .relief_tank =
+                  Level::ReliefTank{.temperature_k = 11.0, .pressure_pa = 12.0, .broken = true}});
+    const std::vector<double> ratios{1.0, 1.0};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const auto write = [&] {
+        const nts::TransientOutput output{
+            .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
+        return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                 std::nullopt, std::nullopt, output)
+            .has_value();
+    };
+    ASSERT_TRUE(write());
+    {
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        const H5::Group group = h5.openGroup("transient/history/pressurizer");
+        const std::vector<std::pair<const char*, double>> expected{
+            {"water_volume", 1.0},
+            {"water_mass", 2.0},
+            {"steam_mass", 3.0},
+            {"water_enthalpy", 4.0},
+            {"steam_enthalpy", 5.0},
+            {"heater_power", 6.0},
+            {"spray_flow", 7.0},
+            {"relief_valve_flow", 8.0},
+            {"safety_valve_flow", 9.0},
+            {"volume_defect", 10.0},
+            {"relief_tank/temperature", 11.0},
+            {"relief_tank/pressure", 12.0}};
+        for (const auto& [name, value] : expected) {
+            EXPECT_EQ(double_array(group, name, 2), (std::vector<double>{0.0, value})) << name;
+        }
+        EXPECT_EQ(int_array(group.openGroup("relief_tank"), "broken", 2),
+                  (std::vector<std::int64_t>{0, 1}));
+    }
+    // Without a tank no group of it, without a pressurizer none at all.
+    set(Level{}, Level{});
+    ASSERT_TRUE(write());
+    EXPECT_FALSE(H5::H5File(file.string(), H5F_ACC_RDONLY)
+                     .openGroup("transient/history/pressurizer")
+                     .nameExists("relief_tank"));
+    set(std::nullopt, std::nullopt);
+    ASSERT_TRUE(write());
+    EXPECT_FALSE(H5::H5File(file.string(), H5F_ACC_RDONLY)
+                     .openGroup("transient/history")
+                     .nameExists("pressurizer"));
+}
+
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
     nts::kinetics::Transient transient;
     transient.failed_step = 4;

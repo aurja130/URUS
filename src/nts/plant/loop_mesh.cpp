@@ -88,7 +88,8 @@ private:
                                        .conductance_w_per_k = conductance,
                                        .volume_m3 = volume_m3 * count_of(component),
                                        .hangs_on = std::nullopt,
-                                       .mixing_plane = false});
+                                       .mixing_plane = false,
+                                       .may_boil = false});
     }
     // The border between the last two cells.
     void add_border(double elevation, const HalfCell& from, const HalfCell& to) {
@@ -389,6 +390,38 @@ std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopM
     return {};
 }
 
+// What the loop does for its pressurizer: spray, and a branch in which water may boil.
+void serve_pressurizer(const LoopNetwork& network, LoopMesh& mesh) {
+    const auto* vessel =
+        std::get_if<Pressurizer>(&network.components[mesh.cells[mesh.boundary].component].data);
+    if (vessel == nullptr) {
+        return;
+    }
+    for (LoopCell& cell : mesh.cells) {
+        cell.may_boil = cell.hangs_on.has_value();
+    }
+    for (const std::string& name : vessel->spray_from) {
+        const auto pipe =
+            static_cast<std::size_t>(std::ranges::find(network.components, name, &Component::name) -
+                                     network.components.begin());
+        const std::size_t cell = mesh.first_cell[pipe + 1] - 1;
+        // The border before the last cell; of a pipe of one cell the connection at its inlet.
+        const auto inlet =
+            std::ranges::find_if(network.connections, [pipe](const Connection& connection) {
+                return connection.to.component == pipe && connection.to.kind == EndKind::inlet;
+            });
+        std::size_t junction = static_cast<std::size_t>(inlet - network.connections.begin());
+        if (cell != mesh.first_cell[pipe]) {
+            const auto border =
+                std::ranges::find_if(mesh.junctions, [cell](const LoopJunction& own) {
+                    return own.from == cell - 1 && own.to == cell;
+                });
+            junction = static_cast<std::size_t>(border - mesh.junctions.begin());
+        }
+        mesh.spray_legs.push_back({.cell = cell, .junction = junction});
+    }
+}
+
 } // namespace
 
 std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) {
@@ -397,6 +430,7 @@ std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) 
     if (!marked) {
         return std::unexpected(std::move(marked.error()));
     }
+    serve_pressurizer(network, mesh);
     return mesh;
 }
 

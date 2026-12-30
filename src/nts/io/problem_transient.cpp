@@ -51,9 +51,12 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 7> schedules_members{
-    "pumps", "rod_banks", "boron", "power", "heat_load", "flow", "pressure"};
-constexpr std::array<std::string_view, 4> plant_schedules{"heat_load", "flow", "pressure", "pumps"};
+constexpr std::array<std::string_view, 8> schedules_members{
+    "pumps", "rod_banks", "boron", "power", "heat_load", "flow", "pressure", "pressurizer"};
+constexpr std::array<std::string_view, 5> plant_schedules{"heat_load", "flow", "pressure", "pumps",
+                                                          "pressurizer"};
+constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
+                                                                "relief_valves"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
@@ -588,10 +591,10 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
 }
 
 // The schedule `name` of `schedules` (§9) as time and a series `values_name`, whose values keep to
-// `rule` and start at `first`.
+// `rule` and start at `first`, or anywhere without it.
 void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
                         const std::string& name, const std::string& values_name,
-                        std::string_view units, const FloatRule& rule, double first,
+                        std::string_view units, const FloatRule& rule, std::optional<double> first,
                         std::optional<KnobTable>& knob) {
     if (!schedules.nameExists(name)) {
         return;
@@ -616,8 +619,9 @@ void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const st
     const std::string location = child_location(knob_path, values_name);
     bool ok = check_schedule_times(reporter, child_location(knob_path, "time"), *times);
     ok = check_elements(reporter, location, *values, rule) && ok;
-    if (ok && values->front() != first) {
-        reporter.add(location, std::format("the first value {} is not {}", values->front(), first));
+    if (ok && first && values->front() != *first) {
+        reporter.add(location,
+                     std::format("the first value {} is not {}", values->front(), *first));
         ok = false;
     }
     if (ok) {
@@ -1013,6 +1017,59 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
             pumps.push_back(std::move(*pump));
         }
     }
+}
+
+void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                                const std::optional<plant::LoopNetwork>& network,
+                                KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group) {
+        return;
+    }
+    const plant::Pressurizer* vessel = nullptr;
+    for (const plant::Component& component : network->components) {
+        vessel = std::holds_alternative<plant::Pressurizer>(component.data)
+                     ? &std::get<plant::Pressurizer>(component.data)
+                     : vessel;
+    }
+    if (vessel != nullptr && group->nameExists("pressure")) {
+        reporter.add(child_location(path, "pressure"),
+                     "rejected with a pressurizer, which decides the system pressure");
+    }
+    if (!group->nameExists("pressurizer")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "pressurizer");
+    if (vessel == nullptr) {
+        reporter.add(own_path, "needs a plant with a pressurizer");
+        return;
+    }
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "pressurizer");
+    if (!own) {
+        return;
+    }
+    check_members(reporter, *own, own_path, pressurizer_schedules);
+    // The heaters start where their steady state is; nothing is sprayed or let off there.
+    const auto read = [&](const std::string& name, double capacity, std::optional<double> first,
+                          std::optional<KnobTable>& knob) {
+        if (own->nameExists(name) && capacity == 0.0) {
+            reporter.add(child_location(own_path, name),
+                         std::format("the pressurizer has no {}", name));
+            return;
+        }
+        read_knob_schedule(reporter, *own, own_path, name, "fraction", "1", zero_to_one_closed_rule,
+                           first, knob);
+    };
+    read("heaters", vessel->proportional_heaters.capacity + vessel->backup_heaters.capacity,
+         std::nullopt, schedules.pressurizer_heaters);
+    read("spray", vessel->spray.capacity, 0.0, schedules.pressurizer_spray);
+    read("relief_valves", vessel->relief_valves.capacity, 0.0, schedules.pressurizer_relief_valves);
 }
 
 void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,

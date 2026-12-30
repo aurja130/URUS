@@ -32,7 +32,9 @@ using nts::plant::NetworkFault;
 using nts::plant::Pipe;
 using nts::plant::Plenum;
 using nts::plant::PressureBoundary;
+using nts::plant::Pressurizer;
 using nts::plant::Pump;
+using nts::plant::ReliefTank;
 using nts::plant::SteamGenerator;
 
 Pipe pipe(double length, double from, double to) {
@@ -121,6 +123,24 @@ LoopNetwork valid_network() {
     connect(network, "hot.side", "surge.inlet");
     connect(network, "surge.outlet", "pressure");
     return network;
+}
+
+// The same with a pressurizer in the place of the pressure boundary.
+Pressurizer vessel() {
+    return Pressurizer{
+        .volume_m3 = 10.0,
+        .water_volume_m3 = 6.0,
+        .proportional_heaters = {.capacity = 8.0e4, .none_at_pa = 15.6e6, .full_at_pa = 15.4e6},
+        .backup_heaters = {.capacity = 2.8e5, .none_at_pa = 15.2e6, .full_at_pa = 15.1e6},
+        .spray = {.capacity = 7.0, .none_at_pa = 15.7e6, .full_at_pa = 16.0e6},
+        .spray_from = {"cold"},
+        .relief_valves = {.capacity = 10.0, .none_at_pa = 16.2e6, .full_at_pa = 16.3e6},
+        .safety_valves = {.capacity = 30.0, .none_at_pa = 17.2e6, .full_at_pa = 17.7e6},
+        .relief_tank = ReliefTank{.volume_m3 = 10.0,
+                                  .water_volume_m3 = 7.5,
+                                  .temperature_k = 322.0,
+                                  .pressure_pa = 1.22e5,
+                                  .rupture_pressure_pa = 7.9e5}};
 }
 
 std::string text_of(const std::vector<NetworkFault>& faults) {
@@ -381,7 +401,8 @@ TEST(LoopNetwork, OneCoreOnePressureBoundaryAndAtLeastOneOfTheOthers) {
     };
     const std::string none = messages(LoopNetwork{});
     EXPECT_TRUE(none.contains("0 components of kind core; exactly one")) << none;
-    EXPECT_TRUE(none.contains("0 components of kind pressure_boundary; exactly one")) << none;
+    EXPECT_TRUE(none.contains("0 components of kind pressure_boundary or pressurizer; exactly one"))
+        << none;
     EXPECT_TRUE(none.contains("no component of kind steam_generator")) << none;
     EXPECT_TRUE(none.contains("no component of kind pump")) << none;
 
@@ -390,7 +411,57 @@ TEST(LoopNetwork, OneCoreOnePressureBoundaryAndAtLeastOneOfTheOthers) {
     twice.components.push_back({.name = "pressure2", .count = 1, .data = PressureBoundary{}});
     const std::string two = messages(twice);
     EXPECT_TRUE(two.contains("2 components of kind core; exactly one")) << two;
-    EXPECT_TRUE(two.contains("2 components of kind pressure_boundary; exactly one")) << two;
+    EXPECT_TRUE(two.contains("2 components of kind pressure_boundary or pressurizer; exactly one"))
+        << two;
+}
+
+TEST(LoopNetwork, APressurizerStandsInThePlaceOfThePressureBoundary) {
+    LoopNetwork network = valid_network();
+    network.components[index_of(network, "pressure")].data = vessel();
+    EXPECT_TRUE(check_network(network).empty()) << text_of(check_network(network));
+    network.components.push_back({.name = "other", .count = 1, .data = PressureBoundary{}});
+    EXPECT_TRUE(text_of(check_network(network))
+                    .contains("2 components of kind pressure_boundary or pressurizer"));
+}
+
+// Each rule of a pressurizer broken once gives one fault, at the vessel.
+TEST(LoopNetwork, APressurizersDataAreChecked) {
+    const std::vector<std::pair<std::function<void(Pressurizer&)>, std::string>> cases{
+        {[](Pressurizer& v) { v.water_volume_m3 = 10.0; }, "water_volume 10 m^3 is not below"},
+        {[](Pressurizer& v) { v.proportional_heaters.full_at_pa = 15.6e6; },
+         "proportional_heaters: full_at 15600000 Pa is not below none_at"},
+        {[](Pressurizer& v) { v.backup_heaters.full_at_pa = 15.3e6; }, "backup_heaters: full_at"},
+        {[](Pressurizer& v) { v.spray.full_at_pa = 15.7e6; }, "spray: full_at 15700000 Pa is not "
+                                                              "above none_at"},
+        {[](Pressurizer& v) { v.relief_valves.full_at_pa = 16.1e6; }, "relief_valves: full_at"},
+        {[](Pressurizer& v) { v.safety_valves.full_at_pa = 17.1e6; }, "safety_valves: full_at"},
+        {[](Pressurizer& v) { v.spray_from = {"warm"}; }, "spray: 'warm' is not a pipe"},
+        {[](Pressurizer& v) { v.spray_from = {"pump"}; }, "spray: 'pump' is not a pipe"},
+        {[](Pressurizer& v) { v.spray_from = {"cold", "cold"}; },
+         "spray: cold is named more than once"},
+        {[](Pressurizer& v) {
+             v.relief_valves.capacity = 0.0;
+             v.safety_valves.capacity = 0.0;
+         },
+         "no valve lets steam into it"},
+        {[](Pressurizer& v) { v.relief_tank->water_volume_m3 = 10.0; },
+         "relief_tank: water_volume 10 m^3 is not below"},
+        {[](Pressurizer& v) { v.relief_tank->temperature_k = 200.0; }, "relief_tank: "},
+        {[](Pressurizer& v) { v.relief_tank->pressure_pa = 1.0e4; },
+         "is not above that of the vapour"},
+        {[](Pressurizer& v) { v.relief_tank->rupture_pressure_pa = 1.0e5; },
+         "relief_tank: rupture_pressure"}};
+    for (const auto& [change, message] : cases) {
+        LoopNetwork network = valid_network();
+        const std::size_t place = index_of(network, "pressure");
+        Pressurizer data = vessel();
+        change(data);
+        network.components[place].data = data;
+        const std::vector<NetworkFault> faults = check_network(network);
+        ASSERT_EQ(faults.size(), 1U) << message << ": " << text_of(faults);
+        EXPECT_EQ(faults[0].component, place);
+        EXPECT_TRUE(faults[0].message.contains(message)) << faults[0].message;
+    }
 }
 
 TEST(LoopNetwork, EndsAreFoundByName) {

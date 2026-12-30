@@ -160,6 +160,7 @@ std::expected<PressurizerTrial, std::string> try_pressure(const Pressurizer& ves
                                     (water_volume * rise);
         if (water <= 0.0) {
             trial.excess = -1.0;
+            trial.without_water = true;
             return trial;
         }
         double water_enthalpy = water_energy / water;
@@ -173,6 +174,7 @@ std::expected<PressurizerTrial, std::string> try_pressure(const Pressurizer& ves
         steam -= by_spray + released;
         if (water <= 0.0 || steam <= 0.0) {
             trial.excess = -1.0;
+            trial.without_water = water <= 0.0;
             return trial;
         }
         const std::expected<double, std::string> water_density =

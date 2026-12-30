@@ -42,6 +42,7 @@ add_executable(nts_unit_tests
     plant/loop_network_test.cpp
     plant/loop_step_test.cpp
     plant/mixing_plane_test.cpp
+    plant/pressurized_step_test.cpp
     plant/pressurizer_test.cpp
     plant/small_plant.cpp
     plant/steady_loop_test.cpp

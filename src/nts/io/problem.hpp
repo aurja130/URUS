@@ -193,8 +193,13 @@ struct KnobSchedules {
     std::optional<KnobTable> power_fraction;   // of the steady state's; the first value is 1
     // With a plant only: of the steady state's, the first value 1; and a change, the first 0.
     std::optional<KnobTable> heat_load_fraction = std::nullopt;
-    std::optional<KnobTable> flow_fraction = std::nullopt; // imposes the core flow
-    std::optional<KnobTable> pressure_change_pa = std::nullopt;
+    std::optional<KnobTable> flow_fraction = std::nullopt;      // imposes the core flow
+    std::optional<KnobTable> pressure_change_pa = std::nullopt; // not with a pressurizer
+    // Devices of the pressurizer worked by hand, as fractions of their capacity. The first value of
+    // the last two is 0; the heaters' decides the heat loss of the steady state.
+    std::optional<KnobTable> pressurizer_heaters = std::nullopt;
+    std::optional<KnobTable> pressurizer_spray = std::nullopt;
+    std::optional<KnobTable> pressurizer_relief_valves = std::nullopt;
     std::vector<PumpSchedule> pumps; // the others hold their speed; not beside flow_fraction
 };
 

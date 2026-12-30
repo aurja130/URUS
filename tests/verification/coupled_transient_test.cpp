@@ -18,7 +18,11 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
+#include "nts/plant/pressurized_step.hpp"
+#include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/xs/poisons.hpp"
 
@@ -185,6 +189,12 @@ std::string_view case_options(std::string_view name) {
     if (name == "second_core_verification plant") {
         return "--bank-position AIC=100 --plant";
     }
+    if (name == "verification_core pressurizer") {
+        return "--plant --plant-pressurizer";
+    }
+    if (name == "second_core_verification pressurizer") {
+        return "--bank-position AIC=100 --plant --plant-sectors --plant-metal --plant-pressurizer";
+    }
     return name == "second_core_verification" ? "--bank-position AIC=100" : "";
 }
 
@@ -331,7 +341,8 @@ void expect_null(const Case& from) {
             std::max({relative(now.inlet_enthalpy_j_per_kg, then.inlet_enthalpy_j_per_kg),
                       relative(now.core_flow_kg_per_s, then.core_flow_kg_per_s),
                       std::abs(now.relative_pump_speed.at(0) - then.relative_pump_speed.at(0)),
-                      relative(now.secondary_temperature_k, then.secondary_temperature_k)});
+                      relative(now.secondary_temperature_k, then.secondary_temperature_k),
+                      relative(now.system_pressure_pa, then.system_pressure_pa)});
         std::cout << "loop " << loop << "; ";
         EXPECT_LE(loop, 1.0e-9);
     }
@@ -767,6 +778,120 @@ TEST_F(CoupledTransient, WithAPlantATrippedPumpIsTheSameOnEveryThreadCountAndAft
     options_of(cut).step_power_change_limit = 0.3;
     options_of(cut).nodal_update_threshold = 0.0;
     expect_no_trace_of_rejected_steps(cut, from);
+}
+
+const kinetics::PressurizerLevel& vessel_of(const kinetics::TransientLevel& level) {
+    const std::optional<kinetics::PressurizerLevel>& vessel = loop_of(level).pressurizer;
+    if (!vessel) {
+        fail("the level has no pressurizer");
+    }
+    return *vessel;
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core pressurizer"));
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification pressurizer"));
+}
+
+// The heat load moves, and with it the pressure.
+Problem load_change(const Case& from, double load, double end_s, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    problem.input.control_signals.schedules.heat_load_fraction = {.time_s = {0.0, 0.5 * end_s},
+                                                                  .value = {1.0, load}};
+    return problem;
+}
+
+// Core, loop and pressurizer together, in every step and for either sequence: the mass is that of
+// the start, the relief valves being shut, and the energy changes by what the fuel gives, the pumps
+// and the heaters, less heat load and heat loss.
+void expect_pressurized_balances(const std::string& name) {
+    const Case& from = CoupledTransient::case_of(name);
+    for (const CouplingSequence sequence : {CouplingSequence::converged, CouplingSequence::parcs}) {
+        Problem problem = load_change(from, 0.95, 4.0, 0.2);
+        problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+        options_of(problem).coupling_sequence = sequence;
+        options_of(problem).coupled_tolerance = 1.0e-4;
+        const kinetics::Transient transient = run(problem, from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        const plant::SteadyLoop loop = from.loop.value_or(plant::SteadyLoop{});
+        const double loss_w = loop.pressurizer.value_or(plant::PressurizerState{}).heat_loss_w;
+        const plant::LoopNetwork network =
+            problem.input.loop_network.value_or(plant::LoopNetwork{});
+        const double vessel_m3 = plant::pressurizer_of(network)->volume_m3;
+        const double loop_m3 = plant::loop_volume_m3(plant::make_loop_mesh(network).value());
+        const auto energy_of = [&](const kinetics::TransientLevel& level) {
+            const kinetics::PressurizerLevel& vessel = vessel_of(level);
+            const kinetics::LoopLevel& at = loop_of(level);
+            return at.loop_energy_j + (vessel.water_mass_kg * vessel.water_enthalpy_j_per_kg) +
+                   (vessel.steam_mass_kg * vessel.steam_enthalpy_j_per_kg) -
+                   ((loop_m3 + vessel_m3) * at.system_pressure_pa);
+        };
+        double together = 0.0; // the largest miss of loop and vessel
+        double parts = 0.0;    // of core and loop by themselves
+        double volume = 0.0;
+        for (std::size_t n = 1; n < transient.history.size(); ++n) {
+            const kinetics::TransientLevel& level = transient.history[n];
+            const kinetics::TransientLevel& before = transient.history[n - 1];
+            const kinetics::LoopLevel& at = loop_of(level);
+            const kinetics::PressurizerLevel& vessel = vessel_of(level);
+            // The core gives loop and bypass metal its outflow; its own storage is in its defect.
+            const double in_w = thermal_of(level).coolant_outflow_w + at.pump_power_w -
+                                at.heat_load_w + vessel.heater_power_w - loss_w;
+            const double change = energy_of(level) - energy_of(before);
+            const double miss =
+                std::abs(change - (in_w * level.step_s)) / (loop.state.heat_scale_w * level.step_s);
+            if (!at.metal_energy_j) { // the output does not divide it between loop and bypass
+                together = std::max(together, miss);
+            }
+            parts = std::max({parts, std::abs(at.energy_defect), std::abs(at.mass_defect),
+                              std::abs(thermal_of(level).energy_defect)});
+            volume = std::max(volume, std::abs(vessel.volume_defect));
+        }
+        const kinetics::TransientLevel& start = transient.history.front();
+        const kinetics::TransientLevel& end = transient.history.back();
+        std::cout << name << ": loop and vessel "
+                  << (loop_of(end).metal_energy_j ? "not told apart" : std::format("{}", together))
+                  << ", core and loop " << parts << ", volume " << volume << ", pressure "
+                  << loop_of(start).system_pressure_pa << " to " << loop_of(end).system_pressure_pa
+                  << " Pa\n";
+        EXPECT_LE(together, 1.0e-9);
+        EXPECT_LE(parts, 1.0e-9);
+        EXPECT_LE(volume, 1.0e-9);
+        // Less heat leaves: the water swells into the vessel.
+        EXPECT_GT(loop_of(end).system_pressure_pa, loop_of(start).system_pressure_pa + 1.0e4);
+        EXPECT_GT(vessel_of(end).water_volume_m3, vessel_of(start).water_volume_m3);
+        EXPECT_LT(vessel_of(end).heater_power_w, vessel_of(start).heater_power_w);
+    }
+}
+
+TEST_F(CoupledTransient, WithAPressurizerEveryStepBalancesVerificationCore) {
+    expect_pressurized_balances("verification_core pressurizer");
+}
+
+TEST_F(CoupledTransient, WithAPressurizerEveryStepBalancesSecondCore) {
+    expect_pressurized_balances("second_core_verification pressurizer");
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core pressurizer");
+    const Problem problem = load_change(from, 0.9, 2.0, 0.2);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithAPressurizerARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core pressurizer");
+    Problem problem = load_change(from, 0.8, 2.0, 0.5);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
 }
 
 // Steps far longer than a turn of the loop: the power goes to the heat load and the water stays

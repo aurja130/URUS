@@ -4,7 +4,7 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Nothing at present. What the plant model still lacks: [PLANT_MODEL](PLANT_MODEL.md).
+Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
 
 ## Open questions, no paper known
 
@@ -15,10 +15,17 @@ Nothing to fetch; a paper that answers one is welcome.
 | Do the cross sections of an unrodded assembly beside rodded ones need a term of their own in a nodal code? | Our neighbour correction may lack it with several banks in. To be asked only if the Monte Carlo slices point there; first read `jne-06-00014.pdf` in `Resources/` |
 | How do the coolant loops mix in a Westinghouse vessel, for instance measured by core outlet thermocouples while one loop is cooler or its pump stands? | The mixing widths of the milestone 4 plan (§3 4.5) come from a model of a German vessel (ROCOM) |
 
+## Looked for in vain
+
+| Document | Result |
+|---|---|
+| Zion UFSAR, volume 5, with chapter 9 (charging, letdown and seal water of Zion itself) | Not in the NRC's database, neither by number nor by name (the Captain, 2026-12-30). A like plant's values are used in 4.7 |
+
 ## Read
 
 | Paper | Read | What it settled |
 |---|---|---|
+| *Westinghouse Technology Systems Manual*, §4.1 (NRC ML11223A214, from the Captain) | 2026-12-30 | The data of 4.7: charging heated from 130 to 500 °F by the letdown, which goes from 550 to 290 °F; charging 55, seals 32 of which 20 reach the loop, letdown 75 gal/min; boric acid 4 % by weight, 7000 ppm |
 | WCAP-14574-A, *Aging Management Evaluation for Pressurizers* (NRC ML010660292, from the Captain) | 2026-12-30, in part | Construction of the 84 in pressurizers, heater plates that guide the surge past the heaters, cold surge water stays below as a layer. No thickness of the vessel's wall |
 | *Westinghouse Technology Systems Manual*, §10.2 and §10.3 (NRC ML11223A287, ML11223A290, from the Captain) | 2026-12-30 | Set points and dead band of heaters, spray and relief valves; the controller's integral and rate parts, without numbers; the water level over the coolant temperature, 25 % at 557 °F to 61.5 % at 584.7 °F |
 | WCAP-16428-NP Rev. 1, series 84 pressurizer of D. C. Cook (NRC ML061240078, from the Captain) | 2026-12-30, in part | Only the safety nozzle; no thickness of the vessel's wall |

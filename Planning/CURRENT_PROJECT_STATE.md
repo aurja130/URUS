@@ -5,7 +5,7 @@ Where the project stands: milestones and sub-milestones, every prerequisite of
 the commit that changes any of them. Terms: [DEFINITIONS](DBC/DEFINITIONS.md).
 Results beside other codes and the basis of our limits: [CODE_COMPARISONS](CODE_COMPARISONS.md).
 Known weaknesses to clean up later: [CLEANUP_LIST](CLEANUP_LIST.md).
-What is modelled of the plant outside the core, and what is not: [PLANT_MODEL](PLANT_MODEL.md).
+What is modelled of the plant outside the core, and what is not: [PLANT_MODEL](DBC/PLANT_MODEL.md).
 
 ## 1. Milestones
 

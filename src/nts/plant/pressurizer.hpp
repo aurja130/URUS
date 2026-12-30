@@ -59,6 +59,7 @@ struct PressurizerTrial {
     double safety_kg_per_s = 0.0;
     // The two volumes over that of the vessel, less 1: above 0 the pressure must rise.
     double excess = 0.0;
+    bool without_water = false; // none is left; the rest is then not set
 };
 
 // Both regions saturated at `pressure_pa`, the heat loss what the heaters give there.

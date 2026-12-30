@@ -249,6 +249,9 @@ class TransientCase:
     flow_schedule: pi.KnobTable | None = None
     pressure_schedule: pi.KnobTable | None = None
     pumps: Mapping[str, pi.PumpSchedule] = field(default_factory=dict[str, pi.PumpSchedule])
+    heaters_schedule: pi.KnobTable | None = None  # of the pressurizer, as the next two
+    spray_schedule: pi.KnobTable | None = None
+    relief_valves_schedule: pi.KnobTable | None = None
     feedback: bool = False
 
 
@@ -700,6 +703,9 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 flow_fraction=transient.flow_schedule,
                 pressure_change_pa=transient.pressure_schedule,
                 pumps=dict(transient.pumps),
+                pressurizer_heaters=transient.heaters_schedule,
+                pressurizer_spray=transient.spray_schedule,
+                pressurizer_relief_valves=transient.relief_valves_schedule,
             ),
         ),
     )
@@ -715,13 +721,14 @@ def write_case(
     plant: bool = False,
     plant_sectors: bool = False,
     plant_metal: bool = False,
+    plant_pressurizer: bool = False,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`, with sectors and walls on request, of which `pumps_at_rest` stand still at the
-    start.
+    `second_plant`, with sectors, walls and a pressurizer on request, of which `pumps_at_rest` stand
+    still at the start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -755,6 +762,7 @@ def write_case(
                     sectors=plant_sectors,
                     metal=plant_metal,
                     core_metal=plant_metal and not options.no_bypass,
+                    pressurizer=plant_pressurizer,
                 )
             )
             if plant
@@ -880,6 +888,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("heat-load", "FRACTION", "heat load of the steam generators, a fraction of the start's"),
         ("flow", "FRACTION", "core flow, a fraction of the start's"),
         ("pressure", "PA", "change of the system pressure, from 0"),
+        ("heaters", "FRACTION", "heaters of the pressurizer by hand, of their capacity"),
+        ("spray", "FRACTION", "spray of the pressurizer by hand, of its capacity, from 0"),
+        ("relief-valves", "FRACTION", "relief valves by hand, of their capacity, from 0"),
     ):
         parser.add_argument(
             f"--{name}-schedule",
@@ -922,6 +933,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--plant-metal", action="store_true", help="with --plant: walls of metal store heat"
     )
+    parser.add_argument(
+        "--plant-pressurizer",
+        action="store_true",
+        help="with --plant: a pressurizer in the place of the pressure boundary",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -932,13 +948,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.heat_load_schedule is not None
         or args.flow_schedule is not None
         or args.pressure_schedule is not None
+        or args.heaters_schedule is not None
+        or args.spray_schedule is not None
+        or args.relief_valves_schedule is not None
         or args.pump_speed
         or args.pump_trip
         or args.transient_feedback
     ):
         parser.error(
             "the schedules of the bank, the boron, the power, the heat load, the flow, the "
-            "pressure and the pumps, and --transient-feedback require --transient"
+            "pressure, the pumps and the pressurizer, and --transient-feedback require --transient"
         )
     if {name for name, _ in args.pump_speed} & {name for name, _ in args.pump_trip}:
         parser.error("a pump takes --pump-speed or --pump-trip, not both")
@@ -957,6 +976,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 **{name: pi.PumpSchedule(speed_fraction=table) for name, table in args.pump_speed},
                 **{name: pi.PumpSchedule(trip_time_s=time) for name, time in args.pump_trip},
             },
+            heaters_schedule=args.heaters_schedule,
+            spray_schedule=args.spray_schedule,
+            relief_valves_schedule=args.relief_valves_schedule,
             feedback=args.transient_feedback,
         )
     options = Overrides(
@@ -985,6 +1007,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 plant=args.plant,
                 plant_sectors=args.plant_sectors,
                 plant_metal=args.plant_metal,
+                plant_pressurizer=args.plant_pressurizer,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )
         )

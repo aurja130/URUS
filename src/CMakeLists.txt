@@ -36,6 +36,7 @@ add_library(nts_plant STATIC
     nts/plant/loop_network.cpp
     nts/plant/loop_step.cpp
     nts/plant/mixing_plane.cpp
+    nts/plant/pressurized_step.cpp
     nts/plant/pressurizer.cpp
     nts/plant/network_equations.cpp
     nts/plant/steady_loop.cpp

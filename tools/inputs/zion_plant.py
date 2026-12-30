@@ -10,7 +10,8 @@ with the way it was derived (plan §8.3).
 
 Sources: UFSAR, Zion Station Updated Final Safety Analysis Report, volume 3 (ML081370016); BEMUSE,
 NEA/CSNI/R(2008)6/VOL2, a RELAP5 model of Zion; FLECHT, NUREG/CR-2401 (a like plant); MSLB,
-NEA/NSC/DOC(99)8.
+NEA/NSC/DOC(99)8; Westinghouse manual, NRC Westinghouse Technology Systems Manual, §3.2 and §10.2
+(ML11223A213, ML11223A287).
 """
 
 from __future__ import annotations
@@ -118,9 +119,12 @@ DATA: Final[Mapping[str, Printed]] = {
     "upper_plenum_area": Printed(11.098, "m^2", "FLECHT Table 4-2"),
     "upper_plenum_length": Printed(2.13, "m", "FLECHT Table 4-3"),
     "upper_head_flow": Printed(22.2, "kg/s", "BEMUSE Table A.5"),
-    # Pressurizer; not in the plant document yet (plan §3 4.6).
-    "pressurizer_water_volume": Printed(624.0, "ft^3", "UFSAR Table 5.4-22"),
-    "pressurizer_steam_volume": Printed(1176.0, "ft^3", "UFSAR Table 5.4-22"),
+    # Pressurizer. UFSAR's division belongs to Zion's cooler water; the manual's to about BEAVRS's
+    # and is used (plan §8.5).
+    "pressurizer_water_volume": Printed(624.0, "ft^3", "UFSAR Table 5.4-22; not used"),
+    "pressurizer_steam_volume": Printed(1176.0, "ft^3", "UFSAR Table 5.4-22; not used"),
+    "full_power_water_volume": Printed(1080.0, "ft^3", "Westinghouse manual Table 3.2-2"),
+    "full_power_steam_volume": Printed(720.0, "ft^3", "Westinghouse manual Table 3.2-2"),
     "pressurizer_diameter": Printed(84.0, "in", "UFSAR Table 5.4-22"),
     "heater_power": Printed(1800.0, "kW", "UFSAR Table 5.4-22"),
     "largest_spray": Printed(800.0, "gal/min", "UFSAR Table 5.4-22"),
@@ -133,6 +137,13 @@ DATA: Final[Mapping[str, Printed]] = {
     "spray_full": Printed(2310.0, "psig", "UFSAR Table 5.1-2"),
     "relief_valve_opens": Printed(2335.0, "psig", "UFSAR Table 5.1-2"),
     "relief_valve_flow": Printed(210000.0, "lb/h", "UFSAR Table 5.4-23, per valve"),
+    "relief_valve_full": Printed(2350.0, "psig", "UFSAR Table 5.4-23, pressure of the flow"),
+    "safety_valve_opens": Printed(2485.0, "psig", "UFSAR Table 5.4-23"),
+    "safety_valve_flow": Printed(420000.0, "lb/h", "UFSAR Table 5.4-23, per valve"),
+    "relief_tank_volume": Printed(1800.0, "ft^3", "UFSAR Table 5.4-22"),
+    "relief_tank_temperature": Printed(120.0, "degF", "UFSAR Table 5.4-22, the highest"),
+    "relief_tank_nitrogen": Printed(3.0, "psig", "Westinghouse manual §3.2"),
+    "relief_tank_rupture": Printed(100.0, "psig", "UFSAR Table 5.4-22"),
     # Pressure drops at full flow, which the report calls estimated.
     "hot_leg_drop": Printed(3.0, "psi", "UFSAR Table 5.3-2"),
     "steam_generator_drop": Printed(30.1, "psi", "UFSAR Table 5.3-2"),
@@ -314,6 +325,19 @@ TUBE_CELLS: Final = 20
 SURGE_POSITION: Final = 0.5
 SURGE_LINE_LENGTH_M: Final = 20.2
 SURGE_LINE_LOSS: Final = 1.5
+# The division of the heaters, W: 18 proportional and 60 backup ones of 23.08 kW (manual §3.2; plan
+# §8.3). The backup heaters go off this much above the pressure that turns them on, the
+# dead band of the manual's §10.2.5.5.
+PROPORTIONAL_HEATERS_W: Final = 415.0e3
+BACKUP_HEATERS_W: Final = 1385.0e3
+BACKUP_DEAD_BAND_PSI: Final = 7.0
+RELIEF_VALVES: Final = 2
+SAFETY_VALVES: Final = 3
+SAFETY_VALVE_ACCUMULATION: Final = 0.03  # full this part above the set pressure (manual §3.2)
+RELIEF_TANK_WATER_SHARE: Final = 0.75
+# [OURS] The spray lines leave the cold legs of loops 1 and 2, as at the SNUPPS plant, whose surge
+# line is on loop 4 too (OSTI 6980402).
+SPRAY_LOOPS: Final = (1, 2)
 # [OURS] The upper head's two paths are openings with the loss of a sharp entrance and an exit; the
 # inlet's area follows from its flow. Their lengths are only an inertia.
 OPENING_LOSS: Final = 1.5
@@ -840,9 +864,10 @@ def _shared_components(
     metal: bool,
     lower_sectors: loop.Sectors | None,
     upper_sectors: loop.Sectors | None,
+    pressure: dict[str, loop.Component],
 ) -> dict[str, loop.Component]:
-    """The vessel's plena, the core, the upper head's outlet, the surge line and the pressure
-    boundary."""
+    """The vessel's plena, the core, the upper head's outlet, the surge line and `pressure`, what
+    holds the pressure at its end."""
     leg = _si("leg_elevation")
     vessel_area = circle_area(_si("vessel_diameter"))
     lower_volume = _si("lower_plenum_volume")
@@ -904,8 +929,52 @@ def _shared_components(
                 NATURAL_CONVECTION_W_M2_K,
             ),
         ),
-        "pressure_boundary": loop.PressureBoundary(SATURATED_ENTHALPY_J_KG),
+        **pressure,
     }
+
+
+def _pressurizer(spray_from: tuple[str, ...]) -> loop.Pressurizer:
+    """The pressurizer with its devices and its relief tank."""
+    water = _si("full_power_water_volume")
+    safety = DATA["safety_valve_opens"]
+    tank = _si("relief_tank_volume")
+    return loop.Pressurizer(
+        volume_m3=water + _si("full_power_steam_volume"),
+        water_volume_m3=water,
+        proportional_heaters=loop.Heaters(
+            PROPORTIONAL_HEATERS_W,
+            none_at_pa=_si("proportional_heaters_begin"),
+            full_at_pa=_si("proportional_heaters_full"),
+        ),
+        backup_heaters=loop.Heaters(
+            BACKUP_HEATERS_W,
+            none_at_pa=_si("backup_heaters_on") + BACKUP_DEAD_BAND_PSI * PSI_PA,
+            full_at_pa=_si("backup_heaters_on"),
+        ),
+        spray=loop.Spray(
+            _si("largest_spray") * COLD_DENSITY_KG_M3,
+            none_at_pa=_si("spray_begins"),
+            full_at_pa=_si("spray_full"),
+            from_pipes=spray_from,
+        ),
+        relief_valves=loop.Valves(
+            RELIEF_VALVES * _si("relief_valve_flow"),
+            none_at_pa=_si("relief_valve_opens"),
+            full_at_pa=_si("relief_valve_full"),
+        ),
+        safety_valves=loop.Valves(
+            SAFETY_VALVES * _si("safety_valve_flow"),
+            none_at_pa=safety.si,
+            full_at_pa=safety.si + SAFETY_VALVE_ACCUMULATION * safety.value * PSI_PA,
+        ),
+        relief_tank=loop.ReliefTank(
+            tank,
+            water_volume_m3=RELIEF_TANK_WATER_SHARE * tank,
+            temperature_k=_si("relief_tank_temperature"),
+            pressure_pa=_si("relief_tank_nitrogen"),
+            rupture_pressure_pa=_si("relief_tank_rupture"),
+        ),
+    )
 
 
 def _sectors(directions: tuple[float, ...], name: str, mixing_width: float) -> loop.Sectors:
@@ -924,17 +993,26 @@ def plant(
     mixing_width: float = MIXING_WIDTH,
     metal: bool = True,
     sectors: bool = True,
+    pressurizer: bool = True,
 ) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
     four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
     are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
-    plant is merged."""
+    plant is merged. Without the `pressurizer` the pressure is imposed at the end of the surge
+    line."""
     split = sectors and not merged
+    spray_from = ("cold_leg",) if merged else tuple(f"cold_leg_{number}" for number in SPRAY_LOOPS)
+    end = "pressurizer" if pressurizer else "pressure_boundary"
     components = _shared_components(
         heated_length_m,
         metal,
         _sectors(COLD_LEG_DIRECTIONS, "downcomer", mixing_width) if split else None,
         _sectors(HOT_LEG_DIRECTIONS, "hot_leg", mixing_width) if split else None,
+        {
+            end: _pressurizer(spray_from)
+            if pressurizer
+            else loop.PressureBoundary(SATURATED_ENTHALPY_J_KG)
+        },
     )
     connections = loop.chain("=lower_plenum", "core", "=upper_plenum")
     connections += loop.chain("=upper_head", "head_outlet", "=upper_plenum")
@@ -951,5 +1029,5 @@ def plant(
     assert isinstance(leg, loop.Pipe)
     components[surge_leg] = replace(leg, side_position=SURGE_POSITION)
     connections.append((f"{surge_leg}.side", "surge_line.inlet"))
-    connections += loop.chain("surge_line", "=pressure_boundary")
+    connections += loop.chain("surge_line", f"={end}")
     return loop.Plant(components=components, connections=tuple(connections))

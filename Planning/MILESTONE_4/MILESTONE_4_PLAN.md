@@ -378,7 +378,16 @@ Temperatures from enthalpy differences at 5.4 kJ/(kg K) at the inlet, 5.9 at the
 - *Data.* 1080 ft³ of water and 720 of steam at full power (the Captain, 2026-12-30; were 624 and 1176, which belong to Zion's cooler water). Tank: 1800 ft³, three quarters water, at most 120 °F, disks at 100 psig (UFSAR Table 5.4-22; Westinghouse manual §3.2), nitrogen at 3 psig, the normal back-pressure.
 - A run with a pressure boundary or without a plant keeps its results bit for bit.
 
+*Changed while building, 2026-12-30.* (1) Water that leaves the vessel boils in the surge line as the pressure falls on: the surge line may hold water and steam in equilibrium, moving together, the model the core channels have; elsewhere in the loop steam still stops the run (TM §17.3). Decided by the Captain the same day, with 4.6-x1 for the rest of the loop. (2) The pressure is found with the vessel's own balances, exact, and a linear answer of the loop, in place of a secant iteration. (3) The spray follows the flow of its legs at the end of the step; it leaves the cold legs of loops 1 and 2, as at the SNUPPS plant (OSTI 6980402), since no source gives Zion's [OURS].
+
+### 4.6-x1 Steam in the loop
+
+Decided by the Captain, 2026-12-30: the loop refused steam by choice ("boiling only inside the pressurizer", §7), not for want of a model. It gets that of the core channels, water and steam in equilibrium at one speed, in every cell; the output counts the cells with steam at every level and names the first, and the run says so. Not right in it, and said where it is reported: a bubble that collects in the upper head, the head a pump loses in steam, steam that rises faster than the water.
+**Acceptance.** Without steam every result keeps its bits. The balances of a step hold with steam, 1e-9; the density of the mixture against its closed form; steam in a hot leg, the upper head and a pump each end a run neither by an error nor in silence; steam alone, without water, still stops the run.
+
 ### 4.7 Boron through the loop
+
+*Decided by the Captain, 2026-12-30:* the knob is the charging flow and the boron of the charged water, both over time; the uniform boron change stays as a second choice, not both in one run. The heat of charging and seal water counts, also at the steady state. The pressurizer's water has its own boron: surge and spray bring it, steam carries none. Runs to show: 30 minutes of clean water at constant heat load, and the same with borated water. Data approved: charging 55 gal/min (3.47 kg/s) at 533 K (500 °F), seal water 5 gal/min (0.32 kg/s) into each pump at 328 K (130 °F), letdown at the temperature of its cold leg; borated water 7000 ppm (4 % boric acid by weight); Westinghouse manual §4.1 (ML11223A214). Input and output in SI.
 
 **Builds.** TM (15.14) in the core channels, with boron per channel at the inlet, and (17.3) in the loop; charging and letdown of TM §17.7, equal flows, so that the pressurizer level is not controlled; boron per node in the cross sections.
 Uniform boron stays available. The boron of a run that holds the power by boron stays uniform.
@@ -467,7 +476,7 @@ As milestone 3 plan §6. No row rests on a comparison with a plant; the record s
 | Core solves dominate the time | Slow transients | Derivatives reused; cost measured in 4.3 before 4.4 starts |
 | The core's answers make Newton's method stall near boiling or at low flow | Steps not converged | Damping; step halving (TM §18.5); reported, never accepted in silence |
 | Natural circulation at low flow leaves the friction correlation's range | Flow off by some per cent | Counted and reported, as everywhere; most of the loss is form loss |
-| The general solver grows beyond what the loop needs | Late milestone | §2: closed list of components; boiling only inside the pressurizer |
+| The general solver grows beyond what the loop needs | Late milestone | §2: closed list of components; boiling only inside the pressurizer (lifted by the Captain, 2026-12-30: 4.6-x1) |
 | Flow near zero while a loop turns round | Newton's method jumps between the two sides | The upstream side blended over a narrow band around zero flow, its width shown not to matter |
 | Mixing widths come from another plant type, and mixing is wider with fewer loops | Wrong tilt with unequal loops | Every such result at widths 0.2 and 0.5; none claimed as Zion's or BEAVRS's |
 | The milestone is larger than the first draft | Late | 4.1 to 4.4 are useful without 4.5 and 4.6; each closes by itself |
@@ -623,5 +632,6 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.4-x1 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.5: the Captain approves the loop directions and the mixing width 0.2, results with unequal loops also at 0.5; adds walls beside the core's bypass; asks for sources on heads, tube sheets and pump casings (§8.3); names the four runs of §3 4.5. |
 | 2026-12-30 | 4.5 done; gate in `CURRENT_PROJECT_STATE.md` §3. |
-| 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `PLANT_MODEL.md`. |
+| 2026-12-30 | The Captain adds the pressurizer's safety valves to 4.6. What the loop models and leaves out is listed in `DBC/PLANT_MODEL.md`. |
+| 2026-12-30 | The Captain decides 4.7 and adds 4.6-x1 (§3); both are to be built unattended after 4.6. |
 | 2026-12-30 | 4.6 started; its contract frozen (§3 4.6) with the theory manual's §16.1 and §17.3. The Captain adds the relief tank and decides the water content. |

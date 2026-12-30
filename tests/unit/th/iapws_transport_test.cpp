@@ -236,4 +236,63 @@ TEST(IapwsTransportTest, Region2Table8Rows) {
     }
 }
 
+// IAPWS R15-11 Table 9: region 3 states at T = 647.35 K beside the critical point, where the
+// enhancement is as large as the background and more. All printed digits.
+TEST(IapwsTransportTest, Region3Table9Rows) {
+    struct Row {
+        double density;
+        double conductivity_mw;
+        double lambda1;
+        double lambda2_mw;
+        double drho_dp_per_mpa;
+        double drho_dp_reference_per_mpa;
+        double correlation_length_nm;
+        double cp_kj;
+        double cv_kj;
+        double z;
+        double viscosity_micro;
+    };
+    for (const Row& row : {Row{.density = 222.0,
+                               .conductivity_mw = 0.366879411e3,
+                               .lambda1 = 0.348407362e1,
+                               .lambda2_mw = 0.187183159e3,
+                               .drho_dp_per_mpa = 0.177778595e3,
+                               .drho_dp_reference_per_mpa = 0.311832789e1,
+                               .correlation_length_nm = 0.158223683e1,
+                               .cp_kj = 0.101054488e3,
+                               .cv_kj = 0.437466458e1,
+                               .z = 0.217577777,
+                               .viscosity_micro = 0.312204749e2},
+                           Row{.density = 322.0,
+                               .conductivity_mw = 0.124182415e4,
+                               .lambda1 = 0.496819532e1,
+                               .lambda2_mw = 0.985582122e3,
+                               .drho_dp_per_mpa = 0.692651138e4,
+                               .drho_dp_reference_per_mpa = 0.275192511e1,
+                               .correlation_length_nm = 0.124722016e2,
+                               .cp_kj = 0.312090124e4,
+                               .cv_kj = 0.452163449e1,
+                               .z = 0.322306729e-1,
+                               .viscosity_micro = 0.393455495e2}}) {
+        SCOPED_TRACE(row.density);
+        const if97::ThermodynamicState state = if97::region3(row.density, 647.35);
+        const ThermalConductivityTerms t = thermal_conductivity_terms(state);
+        // Nine digits printed: half a unit of the last is at most 5e-9 of the value.
+        const auto expect_printed = [](double value, double printed) {
+            EXPECT_NEAR(value / printed, 1.0, 5e-9);
+        };
+        expect_printed(t.thermal_conductivity_w_per_m_k * 1.0e3, row.conductivity_mw);
+        expect_printed(t.lambda0, 0.515764797e2);
+        expect_printed(t.lambda1, row.lambda1);
+        expect_printed(t.lambda2_w_per_m_k * 1.0e3, row.lambda2_mw);
+        expect_printed(state.drho_dp_kg_per_m3_pa * 1.0e6, row.drho_dp_per_mpa);
+        expect_printed(t.drho_dp_reference_kg_per_m3_pa * 1.0e6, row.drho_dp_reference_per_mpa);
+        expect_printed(t.correlation_length_m * 1.0e9, row.correlation_length_nm);
+        expect_printed(state.cp_j_per_kg_k * 1.0e-3, row.cp_kj);
+        expect_printed(state.cv_j_per_kg_k * 1.0e-3, row.cv_kj);
+        expect_printed(t.z_function, row.z);
+        expect_printed(t.viscosity_pa_s * 1.0e6, row.viscosity_micro);
+    }
+}
+
 } // namespace nts::th
