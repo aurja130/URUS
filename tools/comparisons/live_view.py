@@ -10,6 +10,9 @@ while a program holds its progress file open, else `done` with an `output.h5` be
 measured ones: a list of `{"column", "name", "relative", "points": [[time_s, value], ...]}`,
 `relative` for values over the column's first.
 
+The page has two groups: *signals*, what the schedules of `problem.h5` beside the file ask for
+(problem input contract §9), and *responses*, what the engine answers, from the progress file.
+
 CLI: `python3 -m tools.comparisons.live_view <folder> [<folder> ...] [--port 8123]`; the page is
 served to this machine only.
 """
@@ -22,9 +25,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 from urllib.parse import parse_qs, urlsplit
 
+import h5py
+import numpy as np
+
+PROBLEM_FILE: Final = "problem.h5"
 PROGRESS_FILE: Final = "progress.tsv"
 MARKS_FILE: Final = "marks.json"
 OUTPUT_FILE: Final = "output.h5"
@@ -56,20 +63,106 @@ def read_progress(path: Path, most: int = MOST_POINTS) -> Table:
     return Table(len(rows) - 1, dict(zip(names, map(list, values), strict=True)))
 
 
-def is_open(path: Path) -> bool:
-    """Whether a program of this user holds `path` open (Linux)."""
-    wanted = str(path.resolve())
+type Points = list[tuple[float, float]]  # time in s, value
+
+# Per group of schedules: its title on the page, the dataset of its values, and their factor.
+KNOBS: Final = {
+    "heat_load": ("Heat load asked for (% of the start)", "fraction", 100.0),
+    "power": ("Power asked for (% of the start)", "fraction", 100.0),
+    "flow": ("Core flow asked for (% of the start)", "fraction", 100.0),
+    "pressure": ("Pressure change asked for (MPa)", "change", 1.0e-6),
+    "boron": ("Boron change asked for (ppm)", "change", 1.0),
+    "charging/flow": ("Charging flow (kg/s)", "flow", 1.0),
+    "charging/boron": ("Boron of the charged water (ppm)", "boron", 1.0),
+}
+DEVICES: Final = {"heaters": "heaters", "spray": "spray", "relief_valves": "relief valves"}
+
+
+@dataclass(frozen=True)
+class Signal:
+    """One plot of what is asked for; between its points a value is linear, after them constant."""
+
+    title: str
+    series: list[tuple[str, Points]]
+
+
+def _knob(group: h5py.Group, values: str, factor: float = 1.0) -> Points:
+    def column(name: str) -> list[float]:
+        return np.asarray(cast(h5py.Dataset, group[name])[()], dtype=np.float64).tolist()
+
+    return [(t, factor * v) for t, v in zip(column("time"), column(values), strict=True)]
+
+
+def _together(series: Sequence[tuple[str, Points]]) -> list[tuple[str, Points]]:
+    """Equal schedules as one series with all their names."""
+    merged: list[tuple[str, Points]] = []
+    for points in (points for n, (_, points) in enumerate(series)
+                   if points not in [p for _, p in series[:n]]):  # fmt: skip
+        merged.append((", ".join(name for name, p in series if p == points), points))
+    return merged
+
+
+def read_signals(problem: Path) -> list[Signal]:
+    """The schedules of a problem input; none when it has none or is not there."""
+    signals: list[Signal] = []
+    if not problem.is_file():
+        return signals
+    with h5py.File(str(problem), "r") as file:
+
+        def group(path: str) -> h5py.Group | None:
+            return cast(h5py.Group, file[path]) if path in file else None
+
+        root = "control_signals/schedules"
+        for name, (title, values, factor) in KNOBS.items():
+            knob = group(f"{root}/{name}")
+            if knob is not None:
+                signals.append(Signal(title, [("", _knob(knob, values, factor))]))
+        banks = group(f"{root}/rod_banks")
+        if banks is not None:
+            named: list[tuple[str, Points]] = []
+            for index in banks:
+                label = cast(h5py.Dataset, file[f"reactor/rod_banks/{index}/name"]).asstr()[()]
+                named.append((str(label), _knob(cast(h5py.Group, banks[index]), "position")))
+            signals.append(Signal("Rod banks (steps withdrawn)", _together(named)))
+        pumps = group(f"{root}/pumps")
+        if pumps is not None:
+            speeds: list[tuple[str, Points]] = []
+            motors: list[tuple[str, Points]] = []
+            for name in pumps:
+                pump = cast(h5py.Group, pumps[name])
+                if "trip_time" in pump:
+                    trip = float(np.asarray(cast(h5py.Dataset, pump["trip_time"])[()]))
+                    motors.append((name, [(0.0, 1.0), (trip, 1.0), (trip, 0.0)]))
+                else:
+                    speeds.append((name, _knob(pump, "speed", 100.0)))
+            if motors:
+                signals.append(Signal("Pump motors (1 on, 0 off)", _together(motors)))
+            if speeds:
+                signals.append(Signal("Pump speed asked for (% of the start)", _together(speeds)))
+        devices = [
+            (label, _knob(knob, "fraction", 100.0))
+            for name, label in DEVICES.items()
+            if (knob := group(f"{root}/pressurizer/{name}")) is not None
+        ]
+        if devices:
+            signals.append(Signal("Pressurizer by hand (% of capacity)", devices))
+    return signals
+
+
+def open_files() -> set[str]:
+    """The files that programs of this user hold open (Linux)."""
+    files: set[str] = set()
     for descriptor in Path("/proc").glob("[0-9]*/fd/*"):
         try:
-            if str(descriptor.readlink()) == wanted:
-                return True
+            files.add(str(descriptor.readlink()))
         except OSError:
             continue  # gone meanwhile, or another user's
-    return False
+    return files
 
 
-def state_of(run: Path) -> str:
-    if is_open(run / PROGRESS_FILE):
+def state_of(run: Path, held: set[str]) -> str:
+    """`held`: the open files."""
+    if str((run / PROGRESS_FILE).resolve()) in held:
         return "running"
     return "done" if (run / OUTPUT_FILE).is_file() else "failed"
 
@@ -82,7 +175,7 @@ def find_runs(folders: Sequence[Path]) -> dict[str, Path]:
         run.name if names.count(run.name) == 1 else f"{run.parent.name}/{run.name}": run
         for run in found
     }
-    started = {name: (run / "problem.h5") for name, run in named.items()}
+    started = {name: (run / PROBLEM_FILE) for name, run in named.items()}
 
     def when(name: str) -> float:
         file = started[name]
@@ -99,10 +192,11 @@ def describe(name: str, run: Path) -> dict[str, Any]:
     last = table.columns["time"][-1] if table.steps else 0.0
     return {
         "name": name,
-        "state": state_of(run),
+        "state": state_of(run, open_files()),
         "steps": table.steps,
         "end": float(end.read_text(encoding="utf-8")) if end.is_file() else last,
         "marks": json.loads(marks.read_text(encoding="utf-8")) if marks.is_file() else [],
+        "signals": [vars(signal) for signal in read_signals(run / PROBLEM_FILE)],
         "data": table.columns,
     }
 
@@ -123,7 +217,8 @@ def handler(folders: Sequence[Path]) -> type[BaseHTTPRequestHandler]:
             if address.path == "/":
                 self._send(PAGE.read_bytes(), "text/html")
             elif address.path == "/runs.json":
-                listed = [{"name": name, "state": state_of(run)} for name, run in runs.items()]
+                held = open_files()
+                listed = [{"name": n, "state": state_of(run, held)} for n, run in runs.items()]
                 self._send(json.dumps(listed).encode(), "application/json")
             elif address.path == "/run.json":
                 name = parse_qs(address.query).get("name", [""])[0]
