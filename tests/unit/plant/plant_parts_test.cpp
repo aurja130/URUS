@@ -353,6 +353,38 @@ TEST(PlantParts, TheCircuitOfTheCoreNeedsItsOwnPump) {
     EXPECT_TRUE(faults.front().message.contains("no component of kind pump"));
 }
 
+// Each rule of contract §9a on circuits and heat connections, broken once.
+TEST(PlantParts, EachWrongPlantIsRefusedWithOneMessageAtItsPlace) {
+    const auto faults_of = [](const auto& spoil) {
+        LoopNetwork network = cooled_plant();
+        spoil(network);
+        return plant::check_network(network);
+    };
+    const auto expect = [&](const std::string& message, const auto& spoil) {
+        const auto faults = faults_of(spoil);
+        ASSERT_EQ(faults.size(), 1U) << message;
+        EXPECT_TRUE(faults.front().message.contains(message)) << faults.front().message;
+        EXPECT_TRUE(faults.front().component || faults.front().heat_connection) << message;
+    };
+    expect("cells", [](LoopNetwork& n) {
+        std::get<Pipe>(n.components[index_of(n, "cooling")].data).cells = 3;
+    });
+    expect("", [](LoopNetwork& n) { n.heat_connections.front().to = index_of(n, "cold"); });
+    expect("pressure is rejected in the circuit of the core", [](LoopNetwork& n) {
+        std::get<PressureBoundary>(n.components[index_of(n, "pressure")].data).pressure_pa = 1.0e7;
+    });
+    expect("pressure is required outside the circuit of the core", [](LoopNetwork& n) {
+        std::get<PressureBoundary>(n.components[index_of(n, "cooling end")].data)
+            .pressure_pa.reset();
+    });
+    // The same loop without an open circuit to take its heat.
+    LoopNetwork hot = heated_loop(2.0e6);
+    hot.heat_connections.clear();
+    const auto faults = plant::check_network(hot, PlantKind::alone);
+    ASSERT_EQ(faults.size(), 1U);
+    EXPECT_TRUE(faults.front().message.contains("no way to give off heat"));
+}
+
 TEST(PlantParts, ACircuitBesideTheCoreTakesItsHeatFromTheSteamGenerators) {
     const LoopNetwork plain = small_network();
     const LoopNetwork network = cooled_plant();
