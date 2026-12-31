@@ -1,6 +1,6 @@
 # Milestone 4 Plan · Primary loop
 
-**Status.** Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 decided the same day (§1.2).
+**Status.** Closed 2026-12-31; gate in `CURRENT_PROJECT_STATE.md` §3. Approved by the Captain 2026-12-29, with the Zion data set (§8), Proposals 1 to 5 and IAPWS-IF97 region 3 up to 20 MPa (4.6). Proposals 6 to 8 decided the same day (§1.2).
 Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The closed loop sets the core inlet temperature, flow, pressure and boron, so that all four knobs act
@@ -751,3 +751,4 @@ With this set and the BEAVRS core: ring volume 272.7 m³ (18.8 of it Zion's core
 | 2026-12-30 | 4.7 built and closed (§3); records in `CURRENT_PROJECT_STATE.md` §3. |
 | 2026-12-30 | 4.8 started; its contract frozen (§3 4.8) with the estimates of §5.1 made precise. On the Captain's question whether published data exist for simple exercises: §5.2 added, coastdowns and natural circulation measured at like plants. |
 | 2026-12-31 | 4.8: the Captain asks for plots in real time; the progress file and the live view added (§3 4.8). |
+| 2026-12-31 | 4.8 and milestone 4 closed; records in `CURRENT_PROJECT_STATE.md` §3. |
