@@ -3079,6 +3079,38 @@ number of cells per pipe is an input and its effect is shown by refinement.
 - Natural circulation: with the pump stopped, the steady flow balances the gravity head of
   (17.5) against the losses.
 
+### 17.10 Several circuits, heat paths, valves [OURS, 5.1, frozen 2026-12-31]
+
+The equations of §17.8 hold in every *circuit* c, a set of components joined by coolant connections, with its own pressure: $\rho_j=\rho(p_c,h_j)$ for the cells of c, and $p_c$ at its pressure boundary. The residuals of a circuit are taken relative to its own flow, heat and pressure rise. All circuits are one system for Newton's method.
+
+**Heat path.** Between cell i of one pipe and cell j of another, with the conductance $K_{ij}$ of the pair,
+
+$$
+Q_i=K_{ij}\left(T_j-T_i\right)=-Q_j .
+\tag{17.12}
+$$
+
+In counterflow cell k of the first of N meets cell N+1−k of the second. $K_{ij}=UA/N$ is constant, or $UA$ follows the flow $W$ of the first pipe, $UA=UA_R\left[(W^2+\epsilon^2)/(W_R^2+\epsilon^2)\right]^{m/2}$ with $\epsilon=10^{-3}W_R$, so that it has a slope at rest.
+With metal between the waters, area A in layers of thickness d and the heat transfer coefficients $\alpha_1$, $\alpha_2$, the layers have the balances of (17.2b), the last one passing heat to the second water in place of none. Eliminated layer by layer from the far side they give over a step
+
+$$
+Q_i=G_i\left(r_i+s_iT_j-T_i\right),\qquad Q_j=G_j\left(r_j+s_jT_i-T_j\right),
+\tag{17.13}
+$$
+
+with $G$, $r$, $s$ from the layers' temperatures at its start; at steady state $1/K=\left[1/\alpha_1+\sum_n d/\lambda(T_n)+1/\alpha_2\right]/A$ with every layer at its own temperature. The two agree when nothing changes.
+
+**Heat of a pipe** is divided over its cells in equal parts.
+
+**Valve.** A cell like that of a pump; at its outlet the pressure $K_VW|W|/(2\rho A_V^2\varphi^2)$ is lost, $\varphi$ the opening. For $\varphi=0$ the equation of that junction is $W=0$. The cells that open junctions do not join to the pressure boundary of their circuit cannot expand; there is then no solution, and the run stops with their name. At steady state the water behind a closed valve is water at rest (§17.8).
+
+**Water source.** A given flow of given enthalpy into the first cell of a pipe. What it brings leaves by the pressure boundary.
+
+**Steady state with a core.** The pumps of other circuits turn at their rated speed or stand still. The start of the other circuits is found by marching them alone, as below, the pipes of the core's circuit across a heat path held at the temperature of the core's inlet.
+
+**Steady state without a core.** From rest, every circuit at the enthalpy of its pressure boundary, the equations of a time step are solved for steps of 1 s, then each twice as long as the last, up to $10^{8}$ s; a step without a solution is halved. Newton's method on the steady equations then starts from the last state. So a circuit driven by weight alone finds its direction from its own heat.
+Residuals: a circuit's flow is measured by the rated flow of its pumps or by its water sources; without either by $W=\left(\rho\,|\partial\rho/\partial h|\,gHQ/R\right)^{1/3}$, with H the difference of its heights, R the sum of the losses of its pipes, $\Delta p=RW^2/\rho$, and Q its heat: the largest of its heaters, the rated power of its pumps, 10 K over its heat paths and 1 kW.
+
 ## 18. Coupling and calculation control
 
 ### 18.1 Exchanged fields and mapping [PARCS, S5]

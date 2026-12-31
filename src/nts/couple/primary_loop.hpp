@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,13 +39,13 @@ initialize_loop(const Problem& problem, const CoreLayout& layout,
 [[nodiscard]] bool loop_shapes_inlet(const Problem& problem);
 
 // The loop of a transient, step by step (TM §17.8, §18.3). It starts from the steady loop `steady`
-// of `network`, whose core had `boundary` and the `streams` of its layout, the first `channels` of
-// them channels; the network outlives the object.
+// of `network`, with its pumps `at_rest` standing still, whose core had `boundary` and the
+// `streams` of its layout, the first `channels` of them channels; the network outlives the object.
 class LoopInTime {
 public:
     LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoop& steady,
                const CoreBoundary& boundary, std::vector<plant::PlaneVector> streams,
-               std::size_t channels);
+               std::span<const std::size_t> at_rest, std::size_t channels);
 
     // Begins a step from the committed state, with the knobs at its end.
     void start_step(const kinetics::PlantKnobs& knobs);
@@ -96,6 +97,7 @@ private:
     double steady_mass_kg_;
     std::vector<double> steady_speed_; // relative, per pump of the mesh
     plant::LoopTimeState committed_;
+    double committed_circuit_heat_w_; // of pumps, heaters and heat paths in the core's circuit
     std::optional<plant::CoreDerivatives> committed_derivatives_; // of the last step taken
     // With a pressurizer.
     std::optional<plant::PressurizerState> committed_vessel_;

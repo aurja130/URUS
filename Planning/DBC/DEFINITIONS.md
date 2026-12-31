@@ -170,7 +170,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | tertiary loop | The cooling water that takes the condenser's heat to a lake, river or cooling tower. Not modelled. | The Captain, 2026-12-30; project plan P14 |
 | loop component | One part of the primary loop with its own data, state, equations and tests: pipe, plenum, steam generator, pump, core. It may stand for several identical ones in parallel. Its model can be replaced without changing the others. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | coolant connection | The link from the outlet of one loop component to the inlet of the next; it carries flow, pressure, enthalpy and boron. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
-| heat connection | The link through which heat leaves a loop component without coolant; at the steam generator the heat load is at its other end, later a secondary side. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| heat connection | The link through which heat leaves a loop component without coolant: listed in the plant document by name between two pipes; at a steam generator the heat load is at its other end, later a secondary side. Changed 2026-12-31; was "… at the steam generator the heat load is at its other end, later a secondary side." | The Captain, 2026-12-29; milestone 4 plan §2.1; milestone 5 plan §3 5.1 |
 | loop network | The loop components of a run and the connections between them. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
 | network solver | The solution of the mass, energy and momentum balances of a whole loop network together, by Newton's method. | Milestone 4 plan §2.1, approved 2026-12-29 |
 | merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
@@ -222,11 +222,15 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | steam demand | The steam flow asked of the steam generators, planned as the knob that takes the place of the heat load; the heat follows from it. | The Captain, 2026-12-31 |
 | steam dump | The valves that let steam past the turbine; they hold or lower the steam pressure, and with it the coolant temperature, when no turbine takes the steam. Planned. | Milestone 5 plan §3 5.2, 2026-12-31 |
 | feedwater | The water that replaces the steam in the steam generators. Planned, with a given temperature. | Milestone 5 plan §3 5.2, 2026-12-31 |
-| part | One of the few pieces every loop component is to be built from: water volume, flow path, wall, heat path, controller. | Milestone 5 plan §2.1, proposed 2026-12-31 |
-| water volume | A part: the mass and energy of the water in one space at one pressure. | Milestone 5 plan §2.1, proposed 2026-12-31 |
-| flow path | A part: the momentum of the water between two water volumes, with loss, pump or valve. | Milestone 5 plan §2.1, proposed 2026-12-31 |
-| heat path | A part: heat that passes between two water volumes, or from a source into one. | Milestone 5 plan §2.1, proposed 2026-12-31 |
-| controller | A part that reads the plant and moves one valve, heater, pump or knob. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| part | One of the few pieces every loop component is to be built from: water volume, flow path, wall, heat path, controller. | Milestone 5 plan §2.1, 2026-12-31 |
+| water volume | A part: the mass and energy of the water in one space at one pressure. | Milestone 5 plan §2.1, 2026-12-31 |
+| flow path | A part: the momentum of the water between two water volumes, with loss, pump or valve. | Milestone 5 plan §2.1, 2026-12-31 |
+| circuit | Loop components joined to each other by coolant connections; water passes between circuits nowhere, heat may. Each has one place that sets its pressure. | Milestone 5 plan §3 5.1, 2026-12-31 |
+| open circuit, closed circuit | An open circuit gets water from a water source and loses it at its pressure boundary, as cooling water does; a closed one moves its water round. | Milestone 5 plan §3 5.1, 2026-12-31 |
+| water source | A given flow of water of given temperature into an open circuit. | Milestone 5 plan §3 5.1, 2026-12-31 |
+| valve | A loop component whose loss grows as its opening falls; closed it lets nothing through. | TM §17.10, 2026-12-31 |
+| heat path | A part: heat that passes between two water volumes, or from a source into one. | Milestone 5 plan §2.1, 2026-12-31 |
+| controller | A part that reads the plant and moves one valve, heater, pump or knob. | Milestone 5 plan §2.1, 2026-12-31 |
 | water-full pressurizer | A pressurizer without steam, as in a cold plant: the pressure then follows every kilogram that charging and letdown differ by. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
 | drawing the bubble | Heating the full pressurizer until its water boils and the first steam forms. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
 | auxiliary spray | Spray into the pressurizer fed by the charging, for when the pumps stand and give none. | Milestone 5 plan §3 5.3, 2026-12-31 |

@@ -10,6 +10,8 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | 2 Secondary loop | Scope proposal, P10 of the [project plan](../PROJECT_PLAN.md) §6 |
 | 3 Tertiary loop | Scope proposal, P14 |
 
+Any other plant can be put together from the same parts (5.1): circuits, valves, water sources, heated pipes and heat connections; none of the plants below uses these yet. Water outside the circuit of the core carries no boron.
+
 ## 1. Primary loop
 
 ### 1.1 Modelled components

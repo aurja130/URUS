@@ -479,7 +479,7 @@ TEST(LoopStep, TheLoopBoilsAsThePressureFalls) {
     EXPECT_FALSE(step.steam.component.has_value());
     const auto go_to = [&](double pressure_pa) {
         constexpr int steps = 80;
-        const double from = run.state().system_pressure_pa;
+        const double from = run.state().circuits.front().pressure_pa;
         for (int n = 1; n <= steps; ++n) {
             run.knobs().system_pressure_pa = from + ((pressure_pa - from) * n / steps);
             step = run.advance(0.5);

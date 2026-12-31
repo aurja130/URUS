@@ -521,6 +521,8 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `flow` | float64 `[n]` | `kg s^-1` | finite, ≥ 0: the charging flow; the first is the `flow` of the plant. The seal water stays |
 | `schedules/charging/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below |
 |  | `boron` | float64 `[n]` | `ppm` | finite, ≥ 0: of all water that comes in from outside. Up to the first time it has the boron of the steady state. With this schedule the boron moves with the water (TM §17.7); rejected together with `schedules/boron`, which changes it everywhere at once |
+| `schedules/valves/<name>`, `heaters/<name>`, `water_sources/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` a valve, a pipe with `heat` or a water source of the plant (§9a) |
+| the same | `opening` of a valve, else `fraction` | float64 `[n]` | `1` | 0 to 1, the first that of the plant; ≥ 0 of the steady heat or flow, the first 1 |
 
 `<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for `schedules/charging/boron`), and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
@@ -664,6 +666,43 @@ Rules of the network:
 - There is one `core`, one `pressure_boundary` or `pressurizer`, and at least one `steam_generator` and one `pump`.
 - A path leads along the connections from the core's outlet back to its inlet, and every component is joined to the core by some path, in either direction. A branch that ends in a
   plenum, at the pressure boundary or at the pressurizer is therefore allowed.
+
+**Circuits** (TM §17.10). Components joined by connections form a circuit; a plant may have any number. The circuit of the core
+follows all rules above and has the system pressure. Every other circuit has exactly one `pressure_boundary`, whose member
+`pressure` (float64, `Pa`, > 0) is required there and rejected in the circuit of the core; it has a closed path or a
+`water_source`, and neither a steam generator, a pressurizer nor charging. Its pumps turn at rated speed at the steady state
+unless they are in `pumps_at_rest`, and carry its water whatever `schedules/flow` says. Its water carries no boron.
+
+| Kind or member | Members | Type | Units | Rules |
+| --- | --- | --- | --- | --- |
+| `valve` | `elevation`, `volume`, `flow_area`, `loss_coefficient` | float64 | `m`, `m^3`, `m^2`, `1` | finite; the others > 0. The loss coefficient holds fully open, on the flow area |
+| `valve` | `opening` | float64 | `1` | 0 to 1, 1 when absent: at the steady state. The loss grows as 1 / opening²; at 0 no water passes |
+| `water_source` | `flow`, `temperature` | float64 | `kg s^-1`, `K` | > 0; liquid at the pressure of its circuit. Joined to the inlet of a pipe, outside the circuit of the core |
+| `pipe` | `heat` | float64 | `W` | ≥ 0, 0 when absent: into the water of one pipe, in equal parts to its cells |
+
+Closed valves must leave every cell a way to the place that sets the pressure of its circuit. `valve` takes `count` and `walls`,
+`water_source` takes `count`.
+From every circuit but that of the core and those with a `water_source` heat connections must lead, directly or through other
+circuits, to one of these: its pumps and heaters could otherwise not give off their heat. The circuit of the core has a `pump` of
+its own.
+
+`/heat_connections/` is optional and holds one group per heat connection, of any name: heat between the waters of two pipes with
+the same number of cells and the same `count`.
+
+| Member | Type | Units | Rules |
+| --- | --- | --- | --- |
+| `from`, `to` | string | | two different pipes |
+| `arrangement` | string | | `counterflow` or `parallel`: which cells face each other |
+| `conductance` | float64 | `W K^-1` | > 0, of one pair of pipes; exactly one of this and `wall` |
+| `reference_flow`, `flow_exponent` | float64 | `kg s^-1`, `1` | together, beside `conductance`: it holds at this flow of one pipe `from` and follows the flow to this power (TM (17.12)); > 0, the exponent at most 1 |
+| `wall` | group | | `area` (`m^2`, of one pair), `thickness` (`m`), `material`, `layers` as in `walls`; `heat_transfer_coefficient_from` and `heat_transfer_coefficient_to` (`W m^-2 K^-1`), all > 0 (TM (17.13)) |
+
+## 9b. Plant without a reactor
+
+A problem input with `plant` and without `reactor` is a plant by itself (TM §17.10). It has no `operating_state`. All rules of
+§9a hold but those on the core and its circuit: every circuit follows the rules of the others. `control_signals` may hold
+`pumps_at_rest` and, with a transient, `schedules` with `pumps`, `valves`, `heaters` and `water_sources`. `settings` may hold
+`transient` with `step_end_time` and `step_size` (§8.1) and nothing else.
 
 ## 10. Validation and diagnostics
 
@@ -822,3 +861,4 @@ changes and of the problem input.
 | 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.5 and built there (milestone 4 plan §3 4.5): `sectors` of a plenum, `walls` of a component, the core's `inlet_loss_coefficient` and `inlet_flow_area` (§9a). Changed after the freeze by the Captain: the core takes `walls` too, those that touch the water of the bypass. A plant without them keeps its meaning and its result bit for bit. |
 | 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `system_pressure` up to 20 MPa (was 16.5 MPa), as the water properties now reach it; the component `pressurizer` with its devices and relief tank (§9a); `schedules/pressurizer`, and `schedules/pressure` rejected beside a pressurizer (§9). A plant with a pressure boundary keeps its meaning and its result bit for bit. |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |
+| 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): kinds `valve` and `water_source`, pipe `heat`, `pressure` of a pressure boundary, `/heat_connections/`, circuits (§9a); `schedules/valves`, `heaters` and `water_sources` (§9); a plant without a reactor (§9b). |

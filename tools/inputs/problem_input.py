@@ -450,6 +450,11 @@ class Schedules:
     # Of a plant with charging. The water that comes in has the loop's boron up to the first time.
     charging_flow_kg_s: KnobTable | None = None
     charged_boron_ppm: KnobTable | None = None
+    # Of the parts of the plant, by name: the opening of a valve, whose first value is that of the
+    # plant; the fraction of the steady heat of a pipe and of the steady flow of a water source.
+    valves: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
+    heaters: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
+    water_sources: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
 
 
 @dataclass(frozen=True)
@@ -613,6 +618,33 @@ def link_problem_input(path: Path, documents: Mapping[DocumentKind, Path]) -> No
     _write_root(path, documents)
 
 
+def write_plant_problem(
+    path: Path,
+    plant: loop.Plant,
+    *,
+    step_end_time_s: tuple[float, ...] = (),
+    step_size_s: tuple[float, ...] = (),
+    pumps_at_rest: tuple[str, ...] = (),
+    schedules: Schedules | None = None,
+) -> None:
+    """Write the problem input of a plant without a reactor (contract §9b), with a transient when
+    step ends are given."""
+    documents: dict[DocumentKind, Document | Path] = {DocumentKind.PLANT: PlantDocument(plant)}
+    if pumps_at_rest or schedules is not None:
+        documents[DocumentKind.CONTROL_SIGNALS] = ControlSignalsDocument(
+            pumps_at_rest=pumps_at_rest, schedules=schedules
+        )
+    _write_root(path, documents)
+    if step_end_time_s:
+        with h5py.File(str(path), "a") as raw:
+            settings = cast(_Group, raw).create_group(DocumentKind.SETTINGS.value)
+            settings.attrs["document"] = DocumentKind.SETTINGS.value
+            settings.attrs["format_version"] = FORMAT_VERSION
+            transient = settings.create_group("transient")
+            _put_float(transient, "step_end_time", _floats(step_end_time_s))
+            _put_float(transient, "step_size", _floats(step_size_s))
+
+
 def read_problem_input(path: Path) -> ProblemInput:
     """Read back a problem input written in place, linked, or mixed.
 
@@ -727,6 +759,10 @@ def _write_plant(root: _Group, plant: loop.Plant) -> None:
         _put(connections, name, np.asarray(ends, dtype=object), dtype=h5py.string_dtype())
     if plant.charging is not None:
         _write_members(root.create_group("charging"), plant.charging)
+    if plant.heat_connections:
+        heat = root.create_group("heat_connections")
+        for name, connection in plant.heat_connections.items():
+            _write_members(heat.create_group(name), connection)
 
 
 def _write_members(group: _Group, owner: DataclassInstance) -> None:
@@ -1149,6 +1185,15 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
     ):
         if table is not None:
             _write_knob(root.create_group(name), table, value_name=value_name, units=units)
+    for kind, tables, value_name in (
+        ("valves", schedules.valves, "opening"),
+        ("heaters", schedules.heaters, "fraction"),
+        ("water_sources", schedules.water_sources, "fraction"),
+    ):
+        if tables:
+            parts = root.create_group(kind)
+            for name, table in tables.items():
+                _write_knob(parts.create_group(name), table, value_name=value_name, units="1")
     if schedules.pumps:
         pumps = root.create_group("pumps")
         for name, pump in schedules.pumps.items():
@@ -1456,6 +1501,14 @@ def _read_plant(root: _Group) -> loop.Plant:
         charging=(
             _read_record(_group(root, "charging"), loop.Charging) if "charging" in root else None
         ),
+        heat_connections=(
+            {
+                name: _read_record(_group(root, f"heat_connections/{name}"), loop.HeatConnection)
+                for name in sorted(_group(root, "heat_connections").keys())
+            }
+            if "heat_connections" in root
+            else {}
+        ),
     )
 
 
@@ -1523,6 +1576,10 @@ def _read_schedules(group: _Group) -> Schedules:
     def by_hand(name: str) -> KnobTable | None:
         return knob(f"pressurizer/{name}", "fraction")
 
+    def by_name(kind: str, value_name: str) -> dict[str, KnobTable]:
+        names = sorted(_group(group, kind).keys()) if kind in group else []
+        return {name: _read_knob(_group(group, f"{kind}/{name}"), value_name) for name in names}
+
     return Schedules(
         rod_banks=banks,
         boron_change=knob("boron", "change"),
@@ -1536,6 +1593,9 @@ def _read_schedules(group: _Group) -> Schedules:
         pressurizer_relief_valves=by_hand("relief_valves"),
         charging_flow_kg_s=knob("charging/flow", "flow"),
         charged_boron_ppm=knob("charging/boron", "boron"),
+        valves=by_name("valves", "opening"),
+        heaters=by_name("heaters", "fraction"),
+        water_sources=by_name("water_sources", "fraction"),
     )
 
 

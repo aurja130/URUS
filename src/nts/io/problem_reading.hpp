@@ -450,6 +450,12 @@ void read_charging_schedules(Reporter& reporter, const Document& control, bool t
                              const std::optional<plant::LoopNetwork>& network,
                              KnobSchedules& schedules);
 
+// Check 18 (§9), in problem_transient.cpp: the schedules of the valves, heated pipes and water
+// sources of `network`, added to `parts`. Without a usable network or a transient nothing is read.
+void read_part_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                         const std::optional<plant::LoopNetwork>& network,
+                         std::vector<PartSchedule>& parts);
+
 // In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
 // (diagnosed).
 std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
@@ -474,6 +480,12 @@ std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document&
                                              std::optional<double> heated_length_m,
                                              std::optional<bool> has_bypass,
                                              std::optional<double> system_pressure_pa);
+
+// The same of a plant without a reactor (§9b).
+std::optional<plant::LoopNetwork> read_plant_alone(Reporter& reporter, const Document& plant);
+// Its transient group (§9b), in problem_transient.cpp: the step ends and sizes alone; nullopt when
+// absent or unusable (diagnosed).
+std::optional<TransientOptions> read_plant_transient(Reporter& reporter, const Document& settings);
 
 // The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its
 // valid states with a positive beta sum of sum(beta_effective) / sum(beta), or 1 when there is none

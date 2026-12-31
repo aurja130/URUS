@@ -10,6 +10,7 @@
 #include "nts/common/build_info.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/plant_run.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_network.hpp"
@@ -145,6 +146,12 @@ struct LoopOutput {
     double boron_ppm = 0.0;
     std::size_t channels = 0; // of the core
 };
+// Output contract §5e: a plant without a reactor. Of `record` its classification and provenance
+// are written. Returns as write_output.
+[[nodiscard]] std::expected<void, std::string> write_plant_output(const std::filesystem::path& file,
+                                                                  const plant::LoopNetwork& network,
+                                                                  const couple::PlantRun& run,
+                                                                  const RunRecord& record);
 
 // Output contract §6, `methods/loop_steam`: what a run with steam in the loop has to say about it,
 // nothing without; `urus` prints the same text. `transient` may be null.

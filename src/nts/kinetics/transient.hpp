@@ -22,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nts::kinetics {
@@ -48,7 +49,12 @@ struct PlantKnobs {
     // Of a plant with charging; unset: the flow of the steady state, and water with its boron.
     std::optional<double> charging_flow_kg_per_s = std::nullopt;
     std::optional<double> charged_boron_ppm = std::nullopt;
+    // Per part of KnobSchedules::parts: its component and the value at that time.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<std::pair<std::size_t, double>> parts = {};
 };
+// Those that `schedules` give at `time_s` >= 0.
+[[nodiscard]] PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s);
 
 // What comes into the loop from outside at a level, and as much that leaves it (TM §17.7).
 struct ChargingLevel {
@@ -90,6 +96,15 @@ struct PressurizerLevel {
     std::optional<ReliefTank> relief_tank = std::nullopt;
 };
 
+// The parts of a plant at a level that a plain primary loop does not have (output contract §5c).
+struct PartsLevel {
+    std::vector<double> connection_flow_kg_per_s; // per connection, of all parallel ones
+    std::vector<double> temperature_k;            // per component, at the end of its flow
+    std::vector<double> heat_connection_heat_w;   // per heat connection, into the water of `to`
+    std::vector<double> valve_opening;            // per valve, in the order of the components
+    double heater_power_w = 0.0;                  // into the water of all pipes
+};
+
 // The primary loop at a level of a transient with a plant (output contract §5c).
 struct LoopLevel {
     double heat_load_w = 0.0;
@@ -123,6 +138,7 @@ struct LoopLevel {
     std::int64_t steam_cells = 0;
     double steam_quality = 0.0;
     std::optional<std::string> steam_component = std::nullopt;
+    std::optional<PartsLevel> parts = std::nullopt; // for a plant with such parts
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

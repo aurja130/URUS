@@ -51,11 +51,12 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 9> schedules_members{"pumps",    "rod_banks",   "boron",
-                                                            "power",    "heat_load",   "flow",
-                                                            "pressure", "pressurizer", "charging"};
-constexpr std::array<std::string_view, 6> plant_schedules{"heat_load", "flow",        "pressure",
-                                                          "pumps",     "pressurizer", "charging"};
+constexpr std::array<std::string_view, 12> schedules_members{
+    "pumps",    "rod_banks",   "boron",    "power",  "heat_load", "flow",
+    "pressure", "pressurizer", "charging", "valves", "heaters",   "water_sources"};
+constexpr std::array<std::string_view, 9> plant_schedules{
+    "heat_load", "flow",   "pressure", "pumps",        "pressurizer",
+    "charging",  "valves", "heaters",  "water_sources"};
 constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
 constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
                                                                 "relief_valves"};
@@ -860,11 +861,17 @@ std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& 
             reporter.add(location, std::format("{} is not a pump of the plant", *text));
         }
     }
-    const auto pumps =
-        std::ranges::count_if(network->components, [](const plant::Component& component) {
-            return std::holds_alternative<plant::Pump>(component.data);
-        });
-    if (std::cmp_equal(at_rest.size(), pumps)) {
+    // The first circuit is that of the core, which only a plant by itself does not have.
+    const std::vector<std::size_t> circuit = plant::circuits_of(*network);
+    bool core = false;
+    bool one_runs = false;
+    for (std::size_t c = 0; c < network->components.size(); ++c) {
+        const plant::ComponentData& data = network->components[c].data;
+        core = core || std::holds_alternative<plant::Core>(data);
+        one_runs = one_runs || (circuit[c] == 0 && std::holds_alternative<plant::Pump>(data) &&
+                                !std::ranges::contains(at_rest, c));
+    }
+    if (core && !one_runs) {
         reporter.add(location, "names every pump; one must run to give the core its flow");
     }
     return at_rest;
@@ -1008,7 +1015,12 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
     if (!group || !guarded_read(reporter, pumps_path, [&] { names = member_names(*group); })) {
         return;
     }
-    if (!names.empty() && schedules->nameExists("flow")) {
+    const std::vector<std::size_t> circuit = plant::circuits_of(*network);
+    const auto imposed = [&](const std::string& name) {
+        const std::optional<std::size_t> pump = find_pump(*network, name);
+        return pump && circuit[*pump] == 0;
+    };
+    if (std::ranges::any_of(names, imposed) && schedules->nameExists("flow")) {
         reporter.add(pumps_path, "rejected with schedules/flow, which imposes the core flow");
     }
     for (const std::string& name : names) {
@@ -1023,6 +1035,101 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
             pumps.push_back(std::move(*pump));
         }
     }
+}
+
+namespace {
+
+// The schedules of one kind of part: their group, the name of their values, and the part.
+struct PartKind {
+    std::string group;
+    std::string value;
+    std::string what;
+};
+
+// The first value of a schedule of `kind` for the component: that of the steady state, or nullopt
+// when it is no such part.
+std::optional<double> first_value(const PartKind& kind, const plant::Component& component) {
+    if (const auto* valve = std::get_if<plant::Valve>(&component.data)) {
+        return kind.group == "valves" ? std::optional(valve->opening) : std::nullopt;
+    }
+    const auto* pipe = std::get_if<plant::Pipe>(&component.data);
+    const bool heated = kind.group == "heaters" && pipe != nullptr && pipe->heat_w > 0.0;
+    const bool source =
+        kind.group == "water_sources" && std::holds_alternative<plant::WaterSource>(component.data);
+    return heated || source ? std::optional(1.0) : std::nullopt;
+}
+
+void read_schedules_of(Reporter& reporter, const H5::Group& schedules, const std::string& path,
+                       const PartKind& kind, const plant::LoopNetwork& network,
+                       std::vector<PartSchedule>& parts) {
+    const std::string own_path = child_location(path, kind.group);
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, kind.group);
+    std::vector<std::string> names;
+    if (!group || !guarded_read(reporter, own_path, [&] { names = member_names(*group); })) {
+        return;
+    }
+    for (const std::string& name : names) {
+        const auto found = std::ranges::find(network.components, name, &plant::Component::name);
+        const std::optional<double> first =
+            found == network.components.end() ? std::nullopt : first_value(kind, *found);
+        if (!first) {
+            reporter.add(child_location(own_path, name),
+                         std::format("is not {} of the plant", kind.what));
+            continue;
+        }
+        std::optional<KnobTable> table;
+        read_knob_schedule(reporter, *group, own_path, name, kind.value, "1",
+                           kind.group == "valves" ? zero_to_one_closed_rule : non_negative_rule,
+                           first, table);
+        if (table) {
+            parts.push_back(
+                {.component = static_cast<std::size_t>(found - network.components.begin()),
+                 .value = std::move(*table)});
+        }
+    }
+}
+
+} // namespace
+
+void read_part_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                         const std::optional<plant::LoopNetwork>& network,
+                         std::vector<PartSchedule>& parts) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> schedules =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!schedules) {
+        return;
+    }
+    for (const PartKind& kind :
+         {PartKind{.group = "valves", .value = "opening", .what = "a valve"},
+          PartKind{.group = "heaters", .value = "fraction", .what = "a pipe with heat"},
+          PartKind{.group = "water_sources", .value = "fraction", .what = "a water source"}}) {
+        if (schedules->nameExists(kind.group)) {
+            read_schedules_of(reporter, *schedules, path, kind, *network, parts);
+        }
+    }
+}
+
+std::optional<TransientOptions> read_plant_transient(Reporter& reporter, const Document& settings) {
+    if (!settings.root || !settings.root->nameExists("transient")) {
+        return std::nullopt;
+    }
+    const std::string path = child_location(settings.root_path, "transient");
+    const std::optional<H5::Group> group =
+        open_group(reporter, *settings.root, settings.root_path, "transient");
+    if (!group) {
+        return std::nullopt;
+    }
+    constexpr std::array<std::string_view, 2> members{"step_end_time", "step_size"};
+    check_members(reporter, *group, path, members);
+    TransientOptions options;
+    const bool times = read_end_times(reporter, *group, path, options);
+    const bool sizes = read_step_sizes(reporter, *group, path, options);
+    return times && sizes ? std::optional(options) : std::nullopt;
 }
 
 void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,

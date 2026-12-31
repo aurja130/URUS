@@ -13,15 +13,18 @@
 #include "nts/couple/coupled_step.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/plant_run.hpp"
 #include "nts/couple/power_held.hpp"
 #include "nts/couple/primary_loop.hpp"
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
+#include "nts/io/plant_problem.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/io/progress.hpp"
 #include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
@@ -395,6 +398,74 @@ void print_steam(const std::optional<nts::LoopOutput>& loop,
     }
 }
 
+// A plant without a reactor (problem input contract §9b, output contract §5e).
+int run_plant_problem(const Arguments& arguments, std::chrono::steady_clock::time_point start) {
+    const std::expected<nts::PlantProblem, nts::Diagnostics> problem =
+        nts::load_plant_problem(arguments.input);
+    if (!problem) {
+        print_diagnostics(problem.error());
+        return exit_rejected;
+    }
+    if (arguments.progress) {
+        std::println(stderr, "urus: a plant without a reactor writes no progress file");
+        return exit_usage;
+    }
+    nts::RunRecord record;
+    std::expected<nts::FileProvenance, std::string> input = file_provenance(problem->file);
+    if (!input) {
+        std::println(stderr, "urus: {}", input.error());
+        return exit_rejected;
+    }
+    record.problem_input = std::move(*input);
+    for (std::size_t document = 0; document < nts::input_document_count; ++document) {
+        std::expected<nts::FileProvenance, std::string> provenance =
+            file_provenance(problem->document_files[document]);
+        if (!provenance) {
+            std::println(stderr, "urus: {}", provenance.error());
+            return exit_rejected;
+        }
+        record.documents[document] = std::move(*provenance);
+    }
+
+    const std::chrono::steady_clock::time_point solve_start = std::chrono::steady_clock::now();
+    const std::expected<nts::couple::PlantRun, std::string> run = nts::couple::run_plant(*problem);
+    if (!run) {
+        std::println(stderr, "urus: thermal-hydraulic failure: {}", run.error());
+        return exit_thermal_hydraulic_failure;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    record.solve_wall_time_s = std::chrono::duration<double>(now - solve_start).count();
+    record.wall_time_s = std::chrono::duration<double>(now - start).count();
+    record.build = nts::build_info();
+    record.classification = {
+        .exit_status = nts::ExitStatus::valid, .valid = true, .reason = "converged"};
+    if (run->failure) {
+        record.classification = {.exit_status = nts::ExitStatus::not_converged,
+                                 .valid = false,
+                                 .reason = "transient not converged: " + *run->failure};
+    }
+    const std::expected<void, std::string> written =
+        nts::write_plant_output(arguments.output, problem->network, *run, record);
+    if (!written) {
+        std::println(stderr, "urus: {}", written.error());
+        return exit_usage;
+    }
+    std::println("plant without a reactor: {} components, {} connections and {} heat connections",
+                 problem->network.components.size(), problem->network.connections.size(),
+                 problem->network.heat_connections.size());
+    std::println("iterations = {}, residuals: mass = {:.3e}, energy = {:.3e}, momentum = {:.3e}, "
+                 "tolerance = {:.0e}",
+                 run->steady.iterations, run->steady.mass_residual, run->steady.energy_residual,
+                 run->steady.momentum_residual, nts::plant::loop_step_tolerance);
+    std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
+                 record.classification.reason);
+    if (!run->history.empty()) {
+        std::println("time steps = {}, end time = {:.6e} s", run->history.size() - 1,
+                     run->history.back().time_s);
+    }
+    return static_cast<int>(record.classification.exit_status);
+}
+
 int run_urus(int argc, char** argv) {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::optional<Arguments> arguments = parse_arguments(argc, argv);
@@ -406,6 +477,9 @@ int run_urus(int argc, char** argv) {
     const std::filesystem::path& output_file = arguments->output;
     const nts::Parallelism parallelism(arguments->threads);
 
+    if (nts::is_plant_problem(input_file)) {
+        return run_plant_problem(*arguments, start);
+    }
     std::expected<nts::Problem, nts::Diagnostics> loaded = nts::load_problem(input_file);
     if (!loaded) {
         print_diagnostics(loaded.error());

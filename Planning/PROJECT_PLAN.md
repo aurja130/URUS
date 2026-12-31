@@ -216,7 +216,7 @@ a hand estimate stated in the milestone plan.
 criticality and the rise to full power, and back to cold shutdown, an operator following a written procedure. Faster
 than real time throughout.
 
-**Scope.** Decided by the Captain 2026-12-31; details in the [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md), a draft until she approves it.
+**Scope.** Decided by the Captain 2026-12-31; details in the [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md), approved the same day.
 1. Components built from a few parts, each with a choice of physics; several circuits (new).
 2. The secondary side of the steam generators as one boiling volume each (part 2 of P10).
 3. A pressurizer full of water, letdown apart from charging (P15).
@@ -542,4 +542,4 @@ each one is due.
 | 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
 | 2026-12-30 | The Captain's decision: the BEAVRS and NEACRP comparisons are offered at the end of every milestone and repeated when she asks (§2 point 6); at the close of milestone 4 they are. |
 | 2026-12-31 | Milestone 4 closed. On the Captain's question it was also compared with measurements: coastdowns and natural circulation of like plants. |
-| 2026-12-31 | The Captain's decisions: milestone 5 becomes the plant and its roundtrip (P15, parts of P10, a plant built from parts, the cusping correction); fidelity moves to milestone 6 and polishing to 7. Version 0.1 at the end of milestone 7, all 0.x for her alone; by then the roundtrip, a four-loop Westinghouse plant from parts and the speed target (P8) must be met. The [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md) drafted. |
+| 2026-12-31 | The Captain's decisions: milestone 5 becomes the plant and its roundtrip (P15, parts of P10, a plant built from parts, the cusping correction); fidelity moves to milestone 6 and polishing to 7. Version 0.1 at the end of milestone 7, all 0.x for her alone; by then the roundtrip, a four-loop Westinghouse plant from parts and the speed target (P8) must be met. The [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md) drafted and approved. |

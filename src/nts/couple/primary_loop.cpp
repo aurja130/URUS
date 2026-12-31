@@ -6,6 +6,7 @@
 
 #include "nts/common/invariant.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/plant_parts.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_boron.hpp"
@@ -36,8 +37,8 @@
 namespace nts::couple {
 namespace {
 
-plant::LoopMesh mesh_of(const plant::LoopNetwork& network) {
-    std::expected<plant::LoopMesh, std::string> mesh = plant::make_loop_mesh(network);
+plant::LoopMesh mesh_of(const plant::LoopNetwork& network, std::span<const std::size_t> at_rest) {
+    std::expected<plant::LoopMesh, std::string> mesh = plant::make_loop_mesh(network, at_rest);
     NTS_ASSERT(mesh.has_value(), "a network whose steady loop was solved has cells");
     return std::move(*mesh);
 }
@@ -149,13 +150,14 @@ initialize_loop(const Problem& problem, const CoreLayout& layout,
 
 LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoop& steady,
                        const CoreBoundary& boundary, std::vector<plant::PlaneVector> streams,
-                       std::size_t channels)
-    : network_(&network), mesh_(mesh_of(network)), streams_(std::move(streams)),
+                       std::span<const std::size_t> at_rest, std::size_t channels)
+    : network_(&network), mesh_(mesh_of(network, at_rest)), streams_(std::move(streams)),
       channels_(channels), steady_heat_load_w_(steady.heat_load_w),
       steady_core_flow_kg_per_s_(boundary.core_flow_kg_per_s),
       steady_pressure_pa_(boundary.system_pressure_pa),
       steady_energy_j_(plant::loop_energy_j(mesh_, steady.state)),
       steady_mass_kg_(plant::loop_mass_kg(mesh_, steady.state)), committed_(steady.state),
+      committed_circuit_heat_w_(steady.circuit_heat_w.front()),
       committed_vessel_(steady.pressurizer), boundary_(boundary) {
     level_.heat_load_w = steady.heat_load_w;
     level_.pump_power_w = steady.pump_power_w;
@@ -183,6 +185,7 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
         level_.metal_energy_j = 0.0;
     }
     level_.charging = charging_level(steady.charged, steady.charging_w);
+    level_.parts = parts_level(network, mesh_, steady.state, steady.link_to_w, {});
 }
 
 void LoopInTime::carry_boron(double ppm) {
@@ -191,6 +194,11 @@ void LoopInTime::carry_boron(double ppm) {
         plant::LoopBoron{.cell_ppm = std::vector<double>(mesh_.cells.size(), ppm),
                          .stream_inlet_ppm = std::vector<double>(streams_.size(), ppm),
                          .core_inlet_ppm = ppm};
+    for (std::size_t cell = 0; cell < mesh_.cells.size(); ++cell) {
+        if (mesh_.cells[cell].circuit != 0) {
+            committed_boron_->cell_ppm[cell] = 0.0;
+        }
+    }
     set_boron_level();
 }
 
@@ -306,9 +314,15 @@ void LoopInTime::forget_step() {
 std::vector<plant::PumpCondition>
 LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
     std::vector<plant::PumpCondition> pumps = plant::pumps_for_core_flow(mesh_);
-    const double running = std::ranges::max(steady_speed_); // of every pump not at rest
+    double running = 0.0; // the speed of every pump of the core's circuit that is not at rest
+    const auto beside_core = [this](std::size_t pump) {
+        return mesh_.circuit_of(mesh_.junctions[mesh_.pumps[pump].junction]) != 0;
+    };
     for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
-        if (knobs.flow_fraction && steady_speed_[pump] > 0.0) {
+        running = beside_core(pump) ? running : std::max(running, steady_speed_[pump]);
+    }
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        if (knobs.flow_fraction && steady_speed_[pump] > 0.0 && !beside_core(pump)) {
             continue;
         }
         pumps[pump] = {.drive = plant::PumpDrive::imposed, .relative_speed = steady_speed_[pump]};
@@ -318,7 +332,7 @@ LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
             pumps[pump] = {.drive = plant::PumpDrive::coasting,
                            .relative_speed = committed_.x.relative_speed[pump]};
         } else if (knob != knobs.pumps.end()) {
-            pumps[pump].relative_speed = running * knob->speed_fraction;
+            pumps[pump].relative_speed = (beside_core(pump) ? 1.0 : running) * knob->speed_fraction;
         }
     }
     return pumps;
@@ -334,6 +348,7 @@ void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
         .core_streams = streams_,
         .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_},
         .charging_kg_per_s = knobs.charging_flow_kg_per_s};
+    knobs_.parts = part_knobs(*network_, mesh_, knobs.parts);
     charged_boron_ppm_ = knobs.charged_boron_ppm;
     devices_ = {
         .heaters = knobs.heaters, .spray = knobs.spray, .relief_valves = knobs.relief_valves};
@@ -374,7 +389,7 @@ std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& so
     iterations_ += step->iterations;
     core_solves_ += step->core_solves;
     last_ = std::move(*step);
-    return boundary_at(last_->end.system_pressure_pa, last_->core_inlet_flow_kg_per_s,
+    return boundary_at(last_->end.circuits.front().pressure_pa, last_->core_inlet_flow_kg_per_s,
                        last_->core_inlet_enthalpy_j_per_kg, last_->core_stream_inlet_j_per_kg);
 }
 
@@ -388,7 +403,7 @@ void LoopInTime::commit() {
         .core_flow_kg_per_s = step.core_inlet_flow_kg_per_s,
         .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
         .outlet_enthalpy_j_per_kg = step.core.outlet_enthalpy_j_per_kg,
-        .system_pressure_pa = step.end.system_pressure_pa,
+        .system_pressure_pa = step.end.circuits.front().pressure_pa,
         .secondary_temperature_k = step.end.x.secondary_temperature_k,
         .surge_flow_kg_per_s = step.surge_flow_kg_per_s,
         .loop_energy_j = plant::loop_energy_j(mesh_, step.end) - steady_energy_j_,
@@ -400,7 +415,7 @@ void LoopInTime::commit() {
         .residual = step.residuals.largest(),
         .iterations = static_cast<std::int64_t>(iterations_),
         .core_solves = static_cast<std::int64_t>(core_solves_)};
-    boundary_ = CoreBoundary{.system_pressure_pa = step.end.system_pressure_pa,
+    boundary_ = CoreBoundary{.system_pressure_pa = step.end.circuits.front().pressure_pa,
                              .core_flow_kg_per_s = step.core_inlet_flow_kg_per_s,
                              .inlet_enthalpy_j_per_kg = step.core_inlet_enthalpy_j_per_kg,
                              .stream_inlet_enthalpy_j_per_kg = step.core_stream_inlet_j_per_kg,
@@ -416,6 +431,8 @@ void LoopInTime::commit() {
         committed_held_back_ = memory_.held_back_kg_per_pa;
     }
     level_.charging = charging_level(step.charged, step.charging_w);
+    level_.parts = parts_level(*network_, mesh_, step.end, step.link_to_w, knobs_.parts);
+    committed_circuit_heat_w_ = step.circuit_heat_w.front();
     committed_ = std::move(step.end);
     if (committed_boron_) {
         NTS_ASSERT(last_boron_.has_value(), "the boron of a step is known before it is committed");
@@ -427,7 +444,7 @@ void LoopInTime::commit() {
 }
 
 double LoopInTime::heat_wanted_w() const {
-    double wanted_w = knobs_.heat_load_w - level_.pump_power_w;
+    double wanted_w = knobs_.heat_load_w - committed_circuit_heat_w_;
     const plant::ChargedWater water =
         plant::charged_water(*network_, mesh_, knobs_.charging_kg_per_s);
     for (const plant::ChargedWater::Entry& entry : water.enters) {

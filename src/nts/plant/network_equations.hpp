@@ -90,7 +90,6 @@ struct LoopStepStart {
     const std::vector<double>* enthalpy_j_per_kg = nullptr;
     const std::vector<double>* density_kg_per_m3 = nullptr;
     const std::vector<double>* flow_kg_per_s = nullptr;
-    double system_pressure_pa = 0.0;
     double step_s = 0.0;
 };
 
@@ -132,23 +131,46 @@ struct ChargedWater {
 [[nodiscard]] ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
                                          std::optional<double> flow_kg_per_s = std::nullopt);
 
-// What the equations hold fixed. The flow into the core is imposed when a pump is driven for it;
-// so is, at steady state, the enthalpy that enters the core, and over a
-// time step the heat load.
+// The given state of a circuit, and what its residuals are measured by.
+struct CircuitConditions {
+    double pressure_pa = 0.0;
+    double start_pressure_pa = 0.0;         // time step: that at its start
+    double insurge_enthalpy_j_per_kg = 0.0; // time step: of water that comes in at the boundary
+    double flow_scale_kg_per_s = 0.0;       // of mass; > 0, as the next two
+    double heat_scale_w = 0.0;
+    double pressure_scale_pa = 0.0;
+};
+
+// What the equations hold fixed. The flow into the core is imposed when a pump is driven for it,
+// and is then the flow scale of its circuit; so is, at steady state, the enthalpy that enters the
+// core, and over a time step the heat load.
 struct LoopConditions {
-    double system_pressure_pa = 0.0;
-    double core_flow_kg_per_s = 0.0;           // also what residuals of mass are measured by
+    std::vector<CircuitConditions> circuits;   // per circuit of the mesh
     std::vector<PumpCondition> pumps;          // per pump of the mesh
     double core_inlet_enthalpy_j_per_kg = 0.0; // steady state
     double heat_load_w = 0.0;                  // time step
-    double insurge_enthalpy_j_per_kg = 0.0;    // time step: of water that comes in
     std::optional<LoopStepStart> start;        // set over a time step
-    double heat_scale_w = 0.0;                 // what residuals of energy are measured by
     std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
     std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
     SprayDraw spray = {};                      // time step with a pressurizer
     ChargedWater charged = {};
+    // NOLINTBEGIN(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<double> valve_opening = {};        // per valve of the mesh
+    std::vector<double> source_flow_kg_per_s = {}; // per water source of the mesh
+    std::vector<double> cell_heat_w = {};          // per cell, of heaters; empty without
+    // Per heat link over the step, where it has a wall; empty without such links.
+    std::vector<th::DividingExchange> dividing = {};
+    // NOLINTEND(readability-redundant-member-init)
 };
+
+// The parts whose state may change with time (TM §17.10). Empty: that of the steady state.
+struct PartKnobs {
+    std::vector<double> valve_opening;   // per valve of the mesh, 0 to 1
+    std::vector<double> source_fraction; // per water source of the mesh, of its steady flow
+    std::vector<double> heat_fraction;   // per component, of the heat of its heaters
+};
+// Sets what the conditions say of valves, water sources and heaters.
+void set_parts(const LoopMesh& mesh, const PartKnobs& knobs, LoopConditions& conditions);
 
 struct LoopResiduals {
     double mass = 0.0;
@@ -157,9 +179,11 @@ struct LoopResiduals {
     [[nodiscard]] double largest() const { return std::max({mass, energy, momentum}); }
 };
 
-// The rated shaft power and the largest rated pressure rise of the pumps, W and Pa.
-[[nodiscard]] double rated_pump_power_w(const LoopNetwork& network);
-[[nodiscard]] double rated_pressure_rise_pa(const LoopNetwork& network);
+// The rated shaft power and the largest rated pressure rise of the pumps of a circuit, W and Pa.
+[[nodiscard]] double rated_pump_power_w(const LoopNetwork& network, const LoopMesh& mesh,
+                                        std::size_t circuit);
+[[nodiscard]] double rated_pressure_rise_pa(const LoopNetwork& network, const LoopMesh& mesh,
+                                            std::size_t circuit);
 
 // A state with its equations.
 struct LoopIterate {
@@ -175,6 +199,10 @@ struct LoopIterate {
     double spray_w = 0.0;                   // the enthalpy it carries
     std::vector<double> spray_leg_kg_per_s; // per spray leg, while something is sprayed
     double charging_w = 0.0; // the enthalpy that the charged water brings less what leaves
+    double heater_w = 0.0;   // of heaters
+    std::vector<double> circuit_heat_w; // per circuit: of its pumps, heaters and heat paths
+    std::vector<double> link_from_w; // per heat link: into the water of its cell `from`, and `to`
+    std::vector<double> link_to_w;
     double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean over what the core took in
     std::vector<double> core_stream_inlet_j_per_kg; // with sectors below the core
     // Per stream of the core and loop of the sectors below and above it: the part of the stream
@@ -203,7 +231,8 @@ class NetworkEquations {
 public:
     // All four outlive the object.
     NetworkEquations(const LoopNetwork& network, const LoopMesh& mesh,
-                     const LoopConditions& conditions, const CoreFunction& core);
+                     const LoopConditions& conditions, const CoreFunction& core)
+        : network_(&network), mesh_(&mesh), conditions_(&conditions), core_(&core) {}
 
     // The equations at `x`. Over a time step the water at the pressure
     // boundary is first set to what enters there, and the secondary temperature to the one that
@@ -271,7 +300,18 @@ private:
     }
     // Whether the enthalpy of the cell is that of the cell it hangs on.
     [[nodiscard]] std::optional<std::size_t> held_by(std::size_t cell) const {
-        return conditions_->start ? std::nullopt : mesh_->cells[cell].hangs_on;
+        const LoopCell& own = mesh_->cells[cell];
+        return conditions_->start || own.heated_at_rest ? std::nullopt : own.hangs_on;
+    }
+    [[nodiscard]] const CircuitConditions& circuit_at(std::size_t cell) const {
+        return conditions_->circuits[mesh_->cells[cell].circuit];
+    }
+    [[nodiscard]] const CircuitConditions& circuit_through(std::size_t junction) const {
+        return circuit_at(mesh_->junctions[junction].from);
+    }
+    // That of the core, the first.
+    [[nodiscard]] const CircuitConditions& core_circuit() const {
+        return conditions_->circuits.front();
     }
     // Of linear_flows, for a flow of this size: the loss per flow over the core flow, and the rise
     // of a pump that is driven, both over the pressure scale.
@@ -279,6 +319,10 @@ private:
                                                             double density_kg_per_m3,
                                                             double flow_kg_per_s,
                                                             bool some_run) const;
+    // The balances that linear_flows solves, about the flows of `x`.
+    void add_linear_balances(double density_kg_per_m3, double core_pressure_drop_pa,
+                             const LoopUnknowns& x, std::vector<Eigen::Triplet<double>>& entries,
+                             Eigen::VectorXd& right) const;
     [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const;
     [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
@@ -299,7 +343,6 @@ private:
     const LoopMesh* mesh_;
     const LoopConditions* conditions_;
     const CoreFunction* core_;
-    double pressure_scale_ = 0.0;
     mutable std::size_t core_solves_ = 0;
 };
 

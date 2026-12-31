@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -103,6 +104,53 @@ std::vector<WallExchange> inwards(const Layers& layers, std::span<const double> 
     return seen;
 }
 
+// Heat into what lies beyond a border = conductance (temperature this side - rest - slope T_other).
+struct Beyond {
+    double conductance = 0.0;
+    double rest = 0.0;
+    double slope = 0.0;
+};
+
+// A dividing wall over a step: conductances from water to first layer, layer to layer and last
+// layer to water, and what the layers hold, both W/K.
+struct Division {
+    std::vector<double> between; // one more than layers
+    std::vector<double> held;
+};
+
+Division division_of(const DividingWall& wall, std::span<const double> temperature_k,
+                     double step_s) {
+    Layers layers = layers_of(wall.metal, temperature_k, step_s);
+    const double depth = wall.metal.thickness_m / static_cast<double>(wall.metal.layers);
+    const double conductivity =
+        wall_properties(wall.metal.material, temperature_k.back()).conductivity_w_per_m_k;
+    layers.before.push_back(
+        wall.metal.area_m2 /
+        ((0.5 * depth / conductivity) + (1.0 / wall.far_heat_transfer_coefficient_w_per_m2_k)));
+    return {.between = std::move(layers.before), .held = std::move(layers.held)};
+}
+
+// From each border on what lies beyond it, eliminated from the far water.
+std::vector<Beyond> beyond(const Division& wall, std::span<const double> temperature_k) {
+    std::vector<Beyond> seen(temperature_k.size());
+    Beyond behind{.conductance = wall.between.back(), .rest = 0.0, .slope = 1.0};
+    for (std::size_t i = temperature_k.size(); i-- > 0;) {
+        const double whole = wall.held[i] + behind.conductance;
+        behind = {.conductance = wall.between[i] * whole / (wall.between[i] + whole),
+                  .rest = ((wall.held[i] * temperature_k[i]) + (behind.conductance * behind.rest)) /
+                          whole,
+                  .slope = behind.conductance * behind.slope / whole};
+        seen[i] = behind;
+    }
+    return seen;
+}
+
+SideExchange side_of(const Beyond& seen) {
+    return {.conductance_w_per_k = seen.conductance,
+            .rest_temperature_k = seen.rest,
+            .by_other = seen.slope};
+}
+
 } // namespace
 
 WallProperties wall_properties(WallMaterial material, double temperature_k) {
@@ -145,6 +193,64 @@ double advance_wall(const MetalWall& wall, double water_temperature_k, double st
         before = now;
     }
     return stored;
+}
+
+DividingExchange dividing_exchange(const DividingWall& wall,
+                                   std::span<const double> layer_temperature_k, double step_s) {
+    Division division = division_of(wall, layer_temperature_k, step_s);
+    const SideExchange near = side_of(beyond(division, layer_temperature_k).front());
+    const std::vector<double> turned(layer_temperature_k.rbegin(), layer_temperature_k.rend());
+    std::ranges::reverse(division.between);
+    std::ranges::reverse(division.held);
+    return {.near = near, .far = side_of(beyond(division, turned).front())};
+}
+
+double advance_dividing_wall(const DividingWall& wall, double near_temperature_k,
+                             double far_temperature_k, double step_s,
+                             std::span<double> layer_temperature_k) {
+    const Division division = division_of(wall, layer_temperature_k, step_s);
+    const std::vector<Beyond> seen = beyond(division, layer_temperature_k);
+    double before = near_temperature_k;
+    double stored = 0.0;
+    for (std::size_t i = 0; i < seen.size(); ++i) {
+        const double taken =
+            seen[i].conductance * (before - seen[i].rest - (seen[i].slope * far_temperature_k));
+        const double now = before - (taken / division.between[i]);
+        stored += division.held[i] * (now - layer_temperature_k[i]) * step_s;
+        layer_temperature_k[i] = now;
+        before = now;
+    }
+    return stored;
+}
+
+SteadyDividingWall steady_dividing_wall(const DividingWall& wall, double near_temperature_k,
+                                        double far_temperature_k) {
+    const double difference = far_temperature_k - near_temperature_k;
+    SteadyDividingWall steady;
+    std::vector<double>& layer = steady.layer_temperature_k;
+    layer.assign(wall.metal.layers, near_temperature_k + (0.5 * difference));
+    // The conductivity changes by some 1e-3 of itself per kelvin, so that this contracts.
+    constexpr int limit = 60;
+    for (int iteration = 0; iteration < limit; ++iteration) {
+        const Division division = division_of(wall, layer, 1.0);
+        double resistance = 0.0;
+        for (const double conductance : division.between) {
+            resistance += 1.0 / conductance;
+        }
+        double passed = 0.0;
+        double change = 0.0;
+        for (std::size_t i = 0; i < layer.size(); ++i) {
+            passed += 1.0 / division.between[i];
+            const double now = near_temperature_k + (difference * passed / resistance);
+            change = std::max(change, std::abs(now - layer[i]));
+            layer[i] = now;
+        }
+        steady.conductance_w_per_k = 1.0 / resistance;
+        if (change <= 1.0e-14 * near_temperature_k) {
+            break;
+        }
+    }
+    return steady;
 }
 
 } // namespace nts::th

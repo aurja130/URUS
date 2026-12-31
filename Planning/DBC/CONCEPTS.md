@@ -75,7 +75,8 @@ LibraryBinding["Library binding"] -->|compositions, group structure| InputValida
 InputDocuments["Input documents"] -->|reactor, operating state, control signals, settings, plant| InputValidation
 InputWriter["Input writer"] -.->|writes the problem input and document files| InputValidation
 class LibraryBinding,SolverOptions implemented
-class ReactorDescription,OperatingState,InputDocuments,InputValidation,InputWriter implemented
+class ReactorDescription,OperatingState,InputDocuments,InputValidation implemented
+class InputWriter implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -591,19 +592,15 @@ Plena["Plena"] -->|mixed core outlet| LoopLegs["Hot and cold legs"]
 LoopLegs -->|hot-leg coolant| SteamGenerator["Steam generator"]
 SteamGenerator -->|cooled coolant| Pump["Pump"]
 Pump -->|loop flow| Plena
-LoopNetwork["Loop network"] -->|components and connections| LoopClosure["Loop closure"]
+PlantParts["Parts"] -->|make up every component| LoopNetwork["Loop network"]
+LoopNetwork -->|components and connections| LoopClosure["Loop closure"]
 LoopClosure -.->|flows, pressures, enthalpies| Plena
 Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
 SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each loop| VesselMixing["Vessel mixing"]
-MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
-class LoopNetwork,Plena,LoopLegs,SteamGenerator implemented
-class Pump implemented
-class VesselMixing,MetalHeat implemented
-Charging["Charging and letdown"] -->|water, heat, boron| LoopLegs
-class LoopClosure implemented
-class Pressurizer,SystemPressure implemented
-class Charging implemented
+AuxiliarySystems["Systems beside the loop"] -->|water, heat, boron| LoopLegs
+class PlantParts,LoopNetwork,LoopClosure,SystemPressure implemented
+class Plena,LoopLegs,SteamGenerator,Pump,VesselMixing,Pressurizer,AuxiliarySystems implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -612,13 +609,61 @@ class Charging implemented
 | `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | implemented |
 | `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | implemented |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
-| `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. | loop closure, network solver, enthalpy, quality | implemented |
-| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
+| `PlantParts` | The few pieces every component is an arrangement of. A user sees components and chooses among their physics; the balances see only parts. Added 2026-12-31 on the Captain's decision. | part, loop component | implemented |
+| `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. Changed 2026-12-31: components may form several circuits, joined by heat connections that the plant document lists, and a plant may have no core; was one circuit through the core. | loop component, component end, coolant connection, heat connection, loop network, plant document, circuit | implemented |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. Since 2026-12-31 all circuits together, with a core or without. | loop closure, network solver, enthalpy, quality, circuit | implemented |
+| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." Since 2026-12-31 every other circuit has a pressure of its own. | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | implemented |
-| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
+| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown today, residual heat removal and the secondary side to come. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
+
+#### L3 · Parts (`PlantParts`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+FlowPath["Flow path"] -->|mass, enthalpy, boron| WaterVolume["Water volume"]
+WaterVolume -.->|pressure, weight| FlowPath
+HeatPath["Heat path"] -->|heat| WaterVolume
+MetalHeat["Heat in the metal"] -.->|slows temperature changes| WaterVolume
+Controller["Controller"] -.->|opens valves, sets heaters| FlowPath
+Controller -.->|sets heat| HeatPath
+class WaterVolume,FlowPath,HeatPath implemented
+class MetalHeat,Controller implemented
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `WaterVolume` | The water in one space: its mass, energy and boron at one pressure. It may be the water of another system, whose state is given. Added 2026-12-31. | water volume, loop cell, water source | implemented |
+| `FlowPath` | The way of the water from one volume to the next: what drives it, weight and pumps, and what holds it back, losses, valves and its own inertia. Added 2026-12-31. | flow path, loop junction, valve | implemented |
+| `HeatPath` | Heat that passes between two volumes without water passing, through a given conductance, one that follows the flow, or metal; or heat put into a volume from outside. Added 2026-12-31. | heat path, heat connection | implemented |
 | `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal, wall | implemented |
+| `Controller` | What reads the plant and moves a device by it. Today the heaters, spray and valves of the pressurizer, each a ramp between two set points of the pressure. Added 2026-12-31. | controller | implemented |
+
+#### L3 · Systems beside the loop (`AuxiliarySystems`)
+```mermaid
+flowchart LR
+classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
+classDef planned stroke-dasharray:6 4
+classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
+Charging["Charging and letdown"] -->|water, heat, boron| LoopLegs["Hot and cold legs"]
+ResidualHeatRemoval["Residual heat removal"] -->|cooled water| LoopLegs
+SecondarySide["Secondary side"] -->|takes heat, or gives it back| SteamGenerator["Steam generator"]
+class Charging implemented
+class ResidualHeatRemoval,SecondarySide planned
+class LoopLegs,SteamGenerator external
+```
+
+| Node | Meaning | Terms | Status |
+| --- | --- | --- | --- |
+| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
+| `ResidualHeatRemoval` | Pumps and heat exchangers that move and cool the coolant when the plant is too cold for its steam generators. Added 2026-12-31. | residual heat removal | planned |
+| `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | planned |
+| `LoopLegs` | Where the water of these systems enters and leaves. | hot leg, cold leg | external |
+| `SteamGenerator` | Whose tubes the secondary side surrounds. | steam generator | external |
 
 ### L2 · Coupled solution (`Coupling`)
 ```mermaid

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace nts::th {
 
@@ -51,5 +52,47 @@ wall_exchange(const MetalWall& wall, std::span<const double> layer_temperature_k
 // heat stored meanwhile, J, with the heat capacities of the start as in the balance.
 double advance_wall(const MetalWall& wall, double water_temperature_k, double step_s,
                     std::span<double> layer_temperature_k);
+
+// Metal between two waters (TM (17.13)): `metal` with the coefficient of the near side, the far
+// side with its own in place of the insulation.
+struct DividingWall {
+    MetalWall metal;
+    double far_heat_transfer_coefficient_w_per_m2_k = 0.0;
+};
+
+// The heat one side gives its water over a step, W: conductance (rest + by_other T_other - T_own).
+struct SideExchange {
+    double conductance_w_per_k = 0.0;
+    double rest_temperature_k = 0.0;
+    double by_other = 0.0;
+    [[nodiscard]] double heat_w(double own_temperature_k, double other_temperature_k) const {
+        return conductance_w_per_k *
+               (rest_temperature_k + (by_other * other_temperature_k) - own_temperature_k);
+    }
+};
+struct DividingExchange {
+    SideExchange near;
+    SideExchange far;
+};
+
+// Over a step of `step_s`, implicit Euler, with the properties at the layers' temperatures at its
+// start; the first layer is that at the near side.
+[[nodiscard]] DividingExchange dividing_exchange(const DividingWall& wall,
+                                                 std::span<const double> layer_temperature_k,
+                                                 double step_s);
+
+// As advance_wall, between waters of these temperatures at the end of the step.
+double advance_dividing_wall(const DividingWall& wall, double near_temperature_k,
+                             double far_temperature_k, double step_s,
+                             std::span<double> layer_temperature_k);
+
+// At steady state: the conductance from one water to the other, W/K, and the layers, every one with
+// the conductivity at its own temperature.
+struct SteadyDividingWall {
+    double conductance_w_per_k = 0.0;
+    std::vector<double> layer_temperature_k;
+};
+[[nodiscard]] SteadyDividingWall
+steady_dividing_wall(const DividingWall& wall, double near_temperature_k, double far_temperature_k);
 
 } // namespace nts::th
