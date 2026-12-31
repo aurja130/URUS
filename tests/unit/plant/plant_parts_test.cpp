@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -25,7 +26,6 @@
 namespace nts::test {
 namespace {
 
-using plant::Component;
 using plant::HeatConnection;
 using plant::loop_water;
 using plant::LoopKnobs;

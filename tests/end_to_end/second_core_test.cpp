@@ -720,7 +720,7 @@ TEST_F(SecondCoreEndToEnd, PlantsPutTogetherFromPartsRun) {
         }
     }
     {
-        H5::H5File input((root_ / "heated_loop.h5").string(), H5F_ACC_RDWR);
+        const H5::H5File input((root_ / "heated_loop.h5").string(), H5F_ACC_RDWR);
         input.openGroup("settings").createGroup("theta");
     }
     const RunResult refused = run_urus("heated_loop.h5 -o refused.out", "refused");
