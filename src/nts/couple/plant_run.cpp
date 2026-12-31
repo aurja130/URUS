@@ -5,15 +5,28 @@
 
 #include "nts/common/invariant.hpp"
 #include "nts/couple/plant_parts.hpp"
+#include "nts/io/plant_problem.hpp"
+#include "nts/io/problem.hpp"
 #include "nts/kinetics/knob_schedule.hpp"
+#include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
+#include "nts/plant/network_equations.hpp"
 #include "nts/plant/plant_alone.hpp"
+#include "nts/plant/steady_loop.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <format>
+#include <optional>
+#include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace nts::couple {
 namespace {
@@ -23,7 +36,9 @@ PlantLevel level_of(const plant::LoopNetwork& network, const plant::LoopMesh& me
                     const plant::PartKnobs& parts) {
     PlantLevel level;
     level.time_s = time_s;
-    level.parts = *parts_level(network, mesh, state, link_to_w, parts);
+    std::optional<kinetics::PartsLevel> own = parts_level(network, mesh, state, link_to_w, parts);
+    NTS_ASSERT(own.has_value(), "a plant without a core is more than a plain primary loop");
+    level.parts = std::move(*own);
     level.relative_pump_speed = state.x.relative_speed;
     for (const plant::LoopPump& pump : mesh.pumps) {
         level.pump_flow_kg_per_s.push_back(state.x.flow_kg_per_s[pump.junction]);

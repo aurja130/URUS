@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -279,7 +280,7 @@ private:
                 link.first_layer = mesh_.wall_layers;
                 mesh_.wall_layers += link.wall->metal.layers;
             }
-            mesh_.heat_links.push_back(std::move(link));
+            mesh_.heat_links.push_back(link);
         }
     }
 
@@ -545,13 +546,11 @@ std::expected<void, std::string> check_rest(const LoopNetwork& network,
                           !std::ranges::contains(at_rest, cell.component);
         const bool heated = cell.heat_w > 0.0;
         if (pump || heated || std::holds_alternative<SteamGenerator>(component.data)) {
+            const std::string_view other = heated ? "heated pipe" : "steam generator";
             return std::unexpected(std::format(
                 "{} {} lies on a branch that joins the rest at one place, so no water flows "
                 "through it at steady state and its temperature would not settle",
-                pump     ? "pump"
-                : heated ? "heated pipe"
-                         : "steam generator",
-                component.name));
+                pump ? "pump" : other, component.name));
         }
     }
     for (const HeatLink& link : mesh.heat_links) {

@@ -4,18 +4,24 @@
 #include "nts/plant/plant_alone.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
+#include "nts/plant/network_equations.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <expected>
 #include <format>
 #include <limits>
 #include <map>
-#include <optional>
+#include <span>
+#include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace nts::plant {
@@ -38,6 +44,7 @@ double circulation_kg_per_s(const LoopWater& water, double height_m, double loss
 
 std::vector<PumpCondition> pumps_alone(const LoopMesh& mesh, std::span<const std::size_t> at_rest) {
     std::vector<PumpCondition> pumps;
+    pumps.reserve(mesh.pumps.size());
     for (const LoopPump& pump : mesh.pumps) {
         pumps.push_back(
             {.drive = PumpDrive::imposed,
@@ -146,15 +153,15 @@ circuit_alone(const LoopNetwork& network, const LoopMesh& mesh, std::size_t circ
         heaters += cell.circuit == circuit ? cell.heat_w : 0.0;
     }
     for (const HeatLink& link : mesh.heat_links) {
+        constexpr double difference_k = 10.0;
+        double conductance = link.conductance_w_per_k;
+        if (link.wall) {
+            conductance =
+                th::steady_dividing_wall(*link.wall, water->temperature_k, water->temperature_k)
+                    .conductance_w_per_k;
+        }
         for (const std::size_t cell : {link.from, link.to}) {
-            if (mesh.cells[cell].circuit == circuit) {
-                constexpr double difference_k = 10.0;
-                paths += difference_k *
-                         (link.wall ? th::steady_dividing_wall(*link.wall, water->temperature_k,
-                                                               water->temperature_k)
-                                          .conductance_w_per_k
-                                    : link.conductance_w_per_k);
-            }
+            paths += mesh.cells[cell].circuit == circuit ? difference_k * conductance : 0.0;
         }
     }
     heat = std::max({heat, heaters, paths, rated_pump_power_w(network, mesh, circuit)});
@@ -214,99 +221,125 @@ std::expected<SteadyLoop, std::string> solve_steady_alone(const LoopNetwork& net
     return steady_result(network, *mesh, *now, conditions, *iterations);
 }
 
+namespace {
+
+// The circuits of a network beside that of the core, by themselves.
+struct CircuitsBeside {
+    LoopNetwork network;
+    std::vector<std::size_t> place; // of each component of the whole network; nowhere if left out
+    std::vector<std::size_t> at_rest;
+};
+
+// They, and of the core's circuit the pipes that they exchange heat with, through each of which
+// water of the core's inlet flows.
+class CircuitsBesideBuilder {
+public:
+    CircuitsBesideBuilder(const LoopNetwork& network, const LoopMesh& mesh, const SteadyCore& core,
+                          std::span<const std::size_t> at_rest)
+        : network_(network), mesh_(mesh), core_(core), at_rest_(at_rest) {
+        rest_.place.assign(network.components.size(), nowhere);
+    }
+
+    CircuitsBeside build() && {
+        for (std::size_t c = 0; c < network_.components.size(); ++c) {
+            if (beside(c)) {
+                keep(c);
+            }
+        }
+        for (const Connection& connection : network_.connections) {
+            if (beside(connection.from.component)) {
+                Connection own = connection;
+                own.from.component = rest_.place[connection.from.component];
+                own.to.component = rest_.place[connection.to.component];
+                rest_.network.connections.push_back(own);
+            }
+        }
+        for (const HeatConnection& connection : network_.heat_connections) {
+            if (beside(connection.from) || beside(connection.to)) {
+                HeatConnection own = connection;
+                own.from = placed(connection.from);
+                own.to = placed(connection.to);
+                rest_.network.heat_connections.push_back(std::move(own));
+            }
+        }
+        return std::move(rest_);
+    }
+
+private:
+    [[nodiscard]] bool beside(std::size_t component) const {
+        return mesh_.cells[mesh_.first_cell[component]].circuit != 0;
+    }
+    void keep(std::size_t component) {
+        rest_.place[component] = rest_.network.components.size();
+        rest_.network.components.push_back(network_.components[component]);
+        if (std::ranges::contains(at_rest_, component)) {
+            rest_.at_rest.push_back(rest_.place[component]);
+        }
+    }
+    // The place of a pipe; one of the core's circuit gets water of its own first.
+    std::size_t placed(std::size_t pipe) {
+        if (rest_.place[pipe] != nowhere) {
+            return rest_.place[pipe];
+        }
+        keep(pipe);
+        const std::size_t at = rest_.place[pipe];
+        const std::string& name = network_.components[pipe].name;
+        rest_.network.components.push_back(
+            {.name = name + " water",
+             .data = WaterSource{.flow_kg_per_s = core_.flow_kg_per_s,
+                                 .enthalpy_j_per_kg = core_.inlet_enthalpy_j_per_kg}});
+        rest_.network.components.push_back(
+            {.name = name + " pressure",
+             .data = PressureBoundary{.insurge_enthalpy_j_per_kg = core_.inlet_enthalpy_j_per_kg,
+                                      .pressure_pa = core_.system_pressure_pa}});
+        rest_.network.connections.push_back({.from = {.component = at + 1, .kind = EndKind::volume},
+                                             .to = {.component = at, .kind = EndKind::inlet}});
+        rest_.network.connections.push_back({.from = {.component = at, .kind = EndKind::outlet},
+                                             .to = {.component = at + 2, .kind = EndKind::volume}});
+        return at;
+    }
+
+    const LoopNetwork& network_;
+    const LoopMesh& mesh_;
+    const SteadyCore& core_;
+    std::span<const std::size_t> at_rest_;
+    CircuitsBeside rest_;
+};
+
+} // namespace
+
 std::expected<void, std::string> start_beside_core(const LoopNetwork& network, const LoopMesh& mesh,
                                                    const SteadyCore& core,
                                                    std::span<const std::size_t> at_rest,
                                                    LoopUnknowns& x) {
-    // The other circuits, and of the core's the pipes that they exchange heat with.
-    LoopNetwork rest;
-    std::vector<std::optional<std::size_t>> place(network.components.size());
-    std::vector<std::size_t> resting;
-    const auto keep = [&](std::size_t c) {
-        if (!place[c]) {
-            place[c] = rest.components.size();
-            rest.components.push_back(network.components[c]);
-            if (std::ranges::contains(at_rest, c)) {
-                resting.push_back(*place[c]);
-            }
-        }
-    };
-    const auto beside = [&](std::size_t c) { return mesh.cells[mesh.first_cell[c]].circuit != 0; };
-    for (std::size_t c = 0; c < network.components.size(); ++c) {
-        if (beside(c)) {
-            keep(c);
-        }
-    }
-    for (const Connection& connection : network.connections) {
-        if (beside(connection.from.component)) {
-            Connection own = connection;
-            own.from.component = *place[connection.from.component];
-            own.to.component = *place[connection.to.component];
-            rest.connections.push_back(own);
-        }
-    }
-    for (const HeatConnection& connection : network.heat_connections) {
-        if (!beside(connection.from) && !beside(connection.to)) {
-            continue;
-        }
-        HeatConnection own = connection;
-        for (std::size_t* pipe : {&own.from, &own.to}) {
-            if (!beside(*pipe) && !place[*pipe]) {
-                keep(*pipe);
-                const std::size_t at = *place[*pipe];
-                const std::string name = network.components[*pipe].name;
-                rest.components.push_back(
-                    {.name = name + " water",
-                     .data = WaterSource{.flow_kg_per_s = core.flow_kg_per_s,
-                                         .enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg}});
-                rest.components.push_back(
-                    {.name = name + " pressure",
-                     .data =
-                         PressureBoundary{.insurge_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
-                                          .pressure_pa = core.system_pressure_pa}});
-                rest.connections.push_back({.from = {.component = at + 1, .kind = EndKind::volume},
-                                            .to = {.component = at, .kind = EndKind::inlet}});
-                rest.connections.push_back({.from = {.component = at, .kind = EndKind::outlet},
-                                            .to = {.component = at + 2, .kind = EndKind::volume}});
-            }
-            *pipe = *place[*pipe];
-        }
-        rest.heat_connections.push_back(std::move(own));
-    }
-
+    const CircuitsBeside rest = CircuitsBesideBuilder(network, mesh, core, at_rest).build();
     constexpr double start_tolerance = 1.0e-6;
     const std::expected<SteadyLoop, std::string> found =
-        solve_steady_alone(rest, resting, start_tolerance);
+        solve_steady_alone(rest.network, rest.at_rest, start_tolerance);
     if (!found) {
         return std::unexpected(found.error());
     }
-    const std::expected<LoopMesh, std::string> small = make_loop_mesh(rest, resting);
+    const std::expected<LoopMesh, std::string> small = make_loop_mesh(rest.network, rest.at_rest);
     NTS_ASSERT(small.has_value(), "the mesh of the solution above");
     const LoopUnknowns& from = found->state.x;
-    std::map<std::size_t, std::size_t> cell_of; // of `mesh`, by that of `small`
-    for (std::size_t c = 0; c < network.components.size(); ++c) {
-        if (!beside(c)) {
-            continue;
-        }
-        for (std::size_t cell = mesh.first_cell[c]; cell < mesh.first_cell[c + 1]; ++cell) {
-            const std::size_t own = small->first_cell[*place[c]] + cell - mesh.first_cell[c];
-            cell_of[own] = cell;
-            x.enthalpy_j_per_kg[cell] = from.enthalpy_j_per_kg[own];
-            x.pressure_pa[cell] = from.pressure_pa[own];
+    // Of each cell of `mesh` beside the core that of `small`.
+    std::vector<std::size_t> own(mesh.cells.size(), nowhere);
+    for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+        if (mesh.cells[cell].circuit != 0) {
+            const std::size_t c = mesh.cells[cell].component;
+            own[cell] = small->first_cell[rest.place[c]] + cell - mesh.first_cell[c];
+            x.enthalpy_j_per_kg[cell] = from.enthalpy_j_per_kg[own[cell]];
+            x.pressure_pa[cell] = from.pressure_pa[own[cell]];
         }
     }
     // Parallel connections of the same two cells may trade their flows: it is a start.
     std::map<std::pair<std::size_t, std::size_t>, double> flow;
     for (std::size_t j = 0; j < small->junctions.size(); ++j) {
-        const auto a = cell_of.find(small->junctions[j].from);
-        const auto b = cell_of.find(small->junctions[j].to);
-        if (a != cell_of.end() && b != cell_of.end()) {
-            flow[{a->second, b->second}] = from.flow_kg_per_s[j];
-        }
+        flow[{small->junctions[j].from, small->junctions[j].to}] = from.flow_kg_per_s[j];
     }
     for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
         if (mesh.circuit_of(mesh.junctions[j]) != 0) {
-            x.flow_kg_per_s[j] = flow.at({mesh.junctions[j].from, mesh.junctions[j].to});
+            x.flow_kg_per_s[j] = flow.at({own[mesh.junctions[j].from], own[mesh.junctions[j].to]});
         }
     }
     return {};

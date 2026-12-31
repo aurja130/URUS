@@ -8,6 +8,7 @@
 #include "nts/common/invariant.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/plant_run.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/reactivity.hpp"
@@ -1248,6 +1249,7 @@ std::vector<const kinetics::PartsLevel*>
 parts_of(std::span<const kinetics::TransientLevel> history) {
     std::vector<const kinetics::PartsLevel*> parts;
     for (const kinetics::TransientLevel& level : history) {
+        NTS_ASSERT(level.thermal && level.thermal->loop, "a level with a plant has a loop");
         const std::optional<kinetics::PartsLevel>& own = level.thermal->loop->parts;
         parts.push_back(own ? &*own : nullptr);
     }

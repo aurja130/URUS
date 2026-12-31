@@ -700,6 +700,58 @@ std::vector<Connection> read_connections(Reporter& reporter, const H5::Group& ro
     return connections;
 }
 
+// The pipe of `components` that the dataset `end` of the heat connection at `path` names; 0 when it
+// names none (diagnosed) or the components are unusable.
+std::size_t read_pipe_of(Reporter& reporter, const H5::Group& group, const std::string& path,
+                         const std::string& end,
+                         const std::optional<std::vector<Component>>& components) {
+    const std::string text = read_text(reporter, group, path, end).value_or("");
+    if (text.empty() || !components) {
+        return 0;
+    }
+    const auto found = std::ranges::find(*components, text, &Component::name);
+    if (found == components->end() || !std::holds_alternative<plant::Pipe>(found->data)) {
+        reporter.add(child_location(path, end), std::format("{} is not a pipe of the plant", text));
+        return 0;
+    }
+    return static_cast<std::size_t>(found - components->begin());
+}
+
+plant::HeatConnection
+read_heat_connection(Reporter& reporter, const H5::Group& group, const std::string& path,
+                     const std::string& name,
+                     const std::optional<std::vector<Component>>& components) {
+    check_members(reporter, group, path, heat_connection_members);
+    const ComponentReader read(reporter, group, path);
+    plant::HeatConnection connection{.name = name,
+                                     .from =
+                                         read_pipe_of(reporter, group, path, "from", components),
+                                     .to = read_pipe_of(reporter, group, path, "to", components)};
+    if (!group.nameExists("arrangement")) {
+        reporter.add(child_location(path, "arrangement"), "dataset is missing");
+    }
+    read_named_choice(reporter, group, path, "arrangement", std::array{true, false},
+                      arrangement_name, "counterflow or parallel", connection.counterflow);
+    const bool wall = group.nameExists("wall");
+    if (wall == group.nameExists("conductance")) {
+        reporter.add(path, "has either a conductance or a wall");
+    } else if (wall) {
+        connection.wall = read_dividing_wall(reporter, group, path);
+    } else {
+        connection.conductance_w_per_k = read.number("conductance", unit_w_per_k, positive_rule);
+    }
+    const bool law = group.nameExists("reference_flow");
+    if (law != group.nameExists("flow_exponent") || (law && wall)) {
+        reporter.add(path, "reference_flow and flow_exponent are given together, and only beside a "
+                           "conductance");
+    } else if (law) {
+        connection.law = plant::ConductanceLaw{
+            .reference_flow_kg_per_s = read.number("reference_flow", unit_kg_per_s, positive_rule),
+            .exponent = read.number("flow_exponent", unit_dimensionless, positive_rule)};
+    }
+    return connection;
+}
+
 // The heat connections of the document (§9a), between pipes of `components`. Unusable ones are
 // diagnosed.
 std::vector<plant::HeatConnection>
@@ -722,50 +774,9 @@ read_heat_connections(Reporter& reporter, const H5::Group& root, const std::stri
             reporter.add(location, std::string(external_link_message));
             continue;
         }
-        const std::optional<H5::Group> own = open_group(reporter, *group, path, name);
-        if (!own) {
-            continue;
+        if (const std::optional<H5::Group> own = open_group(reporter, *group, path, name)) {
+            connections.push_back(read_heat_connection(reporter, *own, location, name, components));
         }
-        check_members(reporter, *own, location, heat_connection_members);
-        const ComponentReader read(reporter, *own, location);
-        const auto pipe = [&](const std::string& end) -> std::size_t {
-            const std::string text = read_text(reporter, *own, location, end).value_or("");
-            if (text.empty() || !components) {
-                return 0;
-            }
-            const auto found = std::ranges::find(*components, text, &Component::name);
-            if (found == components->end() || !std::holds_alternative<plant::Pipe>(found->data)) {
-                reporter.add(child_location(location, end),
-                             std::format("{} is not a pipe of the plant", text));
-                return 0;
-            }
-            return static_cast<std::size_t>(found - components->begin());
-        };
-        plant::HeatConnection connection{.name = name, .from = pipe("from"), .to = pipe("to")};
-        if (!own->nameExists("arrangement")) {
-            reporter.add(child_location(location, "arrangement"), "dataset is missing");
-        }
-        read_named_choice(reporter, *own, location, "arrangement", std::array{true, false},
-                          arrangement_name, "counterflow or parallel", connection.counterflow);
-        const bool law = own->nameExists("reference_flow");
-        if (own->nameExists("wall") == own->nameExists("conductance")) {
-            reporter.add(location, "has either a conductance or a wall");
-        } else if (own->nameExists("wall")) {
-            connection.wall = read_dividing_wall(reporter, *own, location);
-        } else {
-            connection.conductance_w_per_k =
-                read.number("conductance", unit_w_per_k, positive_rule);
-        }
-        if (law != own->nameExists("flow_exponent") || (law && own->nameExists("wall"))) {
-            reporter.add(location, "reference_flow and flow_exponent are given together, and only "
-                                   "beside a conductance");
-        } else if (law) {
-            connection.law = plant::ConductanceLaw{
-                .reference_flow_kg_per_s =
-                    read.number("reference_flow", unit_kg_per_s, positive_rule),
-                .exponent = read.number("flow_exponent", unit_dimensionless, positive_rule)};
-        }
-        connections.push_back(std::move(connection));
     }
     return connections;
 }

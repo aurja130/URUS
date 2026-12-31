@@ -8,6 +8,7 @@
 #include "nts/plant/homologous_curve.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/plant_alone.hpp"
 #include "nts/th/metal_wall.hpp"
@@ -239,6 +240,50 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     return solve_steady_loop(network, core, {}, {}, tolerance);
 }
 
+namespace {
+
+// What the steady equations hold fixed: the pumps of the core's circuit give the core its flow but
+// for those at rest, the others turn at rated speed.
+std::expected<LoopConditions, std::string> steady_conditions(const LoopNetwork& network,
+                                                             const LoopMesh& mesh,
+                                                             const SteadyCore& core,
+                                                             std::span<const std::size_t> at_rest) {
+    std::vector<PumpCondition> pumps = pumps_for_core_flow(mesh);
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        if (std::ranges::contains(at_rest, mesh.pumps[pump].component)) {
+            pumps[pump] = {.drive = PumpDrive::imposed, .relative_speed = 0.0};
+        }
+    }
+    LoopConditions conditions{
+        .circuits = {CircuitConditions{
+            .pressure_pa = core.system_pressure_pa,
+            .start_pressure_pa = core.system_pressure_pa,
+            .insurge_enthalpy_j_per_kg = 0.0,
+            .flow_scale_kg_per_s = core.flow_kg_per_s,
+            .heat_scale_w = core.heat_w + rated_pump_power_w(network, mesh, 0),
+            .pressure_scale_pa = rated_pressure_rise_pa(network, mesh, 0)}},
+        .pumps = std::move(pumps),
+        .core_inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+        .heat_load_w = 0.0,
+        .start = std::nullopt,
+        .core_streams = core.streams.place,
+        .metal = {},
+        .spray = {},
+        .charged = charged_water(network, mesh)};
+    for (std::size_t circuit = 1; circuit < mesh.circuits.size(); ++circuit) {
+        const std::expected<CircuitConditions, std::string> own =
+            circuit_alone(network, mesh, circuit);
+        if (!own) {
+            return std::unexpected(own.error());
+        }
+        conditions.circuits.push_back(*own);
+    }
+    set_parts(mesh, {}, conditions);
+    return conditions;
+}
+
+} // namespace
+
 std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& network,
                                                          const SteadyCore& core,
                                                          std::span<const std::size_t> at_rest,
@@ -248,43 +293,16 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     if (!mesh) {
         return std::unexpected(mesh.error());
     }
-    std::vector<PumpCondition> pumps;
-    bool circulates = !mesh->pumps.empty();
-    for (const LoopPump& pump : mesh->pumps) {
-        const bool rests = std::ranges::contains(at_rest, pump.component);
-        if (mesh->circuit_of(mesh->junctions[pump.junction]) != 0) {
-            pumps.push_back({.drive = PumpDrive::imposed, .relative_speed = rests ? 0.0 : 1.0});
-            continue;
-        }
-        circulates = circulates && rests;
-        pumps.push_back(PumpCondition{.drive = rests ? PumpDrive::imposed : PumpDrive::core_flow,
-                                      .relative_speed = 0.0});
+    const std::expected<LoopConditions, std::string> given =
+        steady_conditions(network, *mesh, core, at_rest);
+    if (!given) {
+        return std::unexpected(given.error());
     }
-    LoopConditions conditions{
-        .circuits = {CircuitConditions{
-            .pressure_pa = core.system_pressure_pa,
-            .start_pressure_pa = core.system_pressure_pa,
-            .insurge_enthalpy_j_per_kg = 0.0,
-            .flow_scale_kg_per_s = core.flow_kg_per_s,
-            .heat_scale_w = core.heat_w + rated_pump_power_w(network, *mesh, 0),
-            .pressure_scale_pa = rated_pressure_rise_pa(network, *mesh, 0)}},
-        .pumps = std::move(pumps),
-        .core_inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
-        .heat_load_w = 0.0,
-        .start = std::nullopt,
-        .core_streams = core.streams.place,
-        .metal = {},
-        .spray = {},
-        .charged = charged_water(network, *mesh)};
-    for (std::size_t circuit = 1; circuit < mesh->circuits.size(); ++circuit) {
-        const std::expected<CircuitConditions, std::string> own =
-            circuit_alone(network, *mesh, circuit);
-        if (!own) {
-            return std::unexpected(own.error());
-        }
-        conditions.circuits.push_back(*own);
-    }
-    set_parts(*mesh, {}, conditions);
+    const LoopConditions& conditions = *given;
+    const bool circulates = !mesh->pumps.empty() &&
+                            std::ranges::none_of(conditions.pumps, [](const PumpCondition& pump) {
+                                return pump.drive == PumpDrive::core_flow;
+                            });
     NTS_ASSERT(!mesh->has_planes() ||
                    (!core.streams.place.empty() &&
                     core.streams.flow_kg_per_s.size() == core.streams.place.size() &&

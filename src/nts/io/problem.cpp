@@ -11,6 +11,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/plant_problem.hpp"
 #include "nts/io/problem_reading.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/water_properties.hpp"
 #include "nts/xs/control_rods.hpp"

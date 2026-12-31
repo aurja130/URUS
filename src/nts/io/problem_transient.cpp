@@ -1037,6 +1037,60 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
     }
 }
 
+namespace {
+
+// The schedules of one kind of part: their group, the name of their values, and the part.
+struct PartKind {
+    std::string group;
+    std::string value;
+    std::string what;
+};
+
+// The first value of a schedule of `kind` for the component: that of the steady state, or nullopt
+// when it is no such part.
+std::optional<double> first_value(const PartKind& kind, const plant::Component& component) {
+    if (const auto* valve = std::get_if<plant::Valve>(&component.data)) {
+        return kind.group == "valves" ? std::optional(valve->opening) : std::nullopt;
+    }
+    const auto* pipe = std::get_if<plant::Pipe>(&component.data);
+    const bool heated = kind.group == "heaters" && pipe != nullptr && pipe->heat_w > 0.0;
+    const bool source =
+        kind.group == "water_sources" && std::holds_alternative<plant::WaterSource>(component.data);
+    return heated || source ? std::optional(1.0) : std::nullopt;
+}
+
+void read_schedules_of(Reporter& reporter, const H5::Group& schedules, const std::string& path,
+                       const PartKind& kind, const plant::LoopNetwork& network,
+                       std::vector<PartSchedule>& parts) {
+    const std::string own_path = child_location(path, kind.group);
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, kind.group);
+    std::vector<std::string> names;
+    if (!group || !guarded_read(reporter, own_path, [&] { names = member_names(*group); })) {
+        return;
+    }
+    for (const std::string& name : names) {
+        const auto found = std::ranges::find(network.components, name, &plant::Component::name);
+        const std::optional<double> first =
+            found == network.components.end() ? std::nullopt : first_value(kind, *found);
+        if (!first) {
+            reporter.add(child_location(own_path, name),
+                         std::format("is not {} of the plant", kind.what));
+            continue;
+        }
+        std::optional<KnobTable> table;
+        read_knob_schedule(reporter, *group, own_path, name, kind.value, "1",
+                           kind.group == "valves" ? zero_to_one_closed_rule : non_negative_rule,
+                           first, table);
+        if (table) {
+            parts.push_back(
+                {.component = static_cast<std::size_t>(found - network.components.begin()),
+                 .value = std::move(*table)});
+        }
+    }
+}
+
+} // namespace
+
 void read_part_schedules(Reporter& reporter, const Document& control, bool transient_present,
                          const std::optional<plant::LoopNetwork>& network,
                          std::vector<PartSchedule>& parts) {
@@ -1050,51 +1104,12 @@ void read_part_schedules(Reporter& reporter, const Document& control, bool trans
     if (!schedules) {
         return;
     }
-    struct Kind {
-        std::string group;
-        std::string value;
-        std::string what;
-    };
-    for (const Kind& kind :
-         {Kind{"valves", "opening", "a valve"}, Kind{"heaters", "fraction", "a pipe with heat"},
-          Kind{"water_sources", "fraction", "a water source"}}) {
-        if (!schedules->nameExists(kind.group)) {
-            continue;
-        }
-        const std::string own_path = child_location(path, kind.group);
-        const std::optional<H5::Group> group = open_group(reporter, *schedules, path, kind.group);
-        std::vector<std::string> names;
-        if (!group || !guarded_read(reporter, own_path, [&] { names = member_names(*group); })) {
-            continue;
-        }
-        for (const std::string& name : names) {
-            const auto found =
-                std::ranges::find(network->components, name, &plant::Component::name);
-            std::optional<double> first; // at the steady state
-            if (found != network->components.end()) {
-                if (const auto* valve = std::get_if<plant::Valve>(&found->data)) {
-                    first = kind.group == "valves" ? std::optional(valve->opening) : std::nullopt;
-                } else if (const auto* pipe = std::get_if<plant::Pipe>(&found->data)) {
-                    first = kind.group == "heaters" && pipe->heat_w > 0.0 ? std::optional(1.0)
-                                                                          : std::nullopt;
-                } else if (std::holds_alternative<plant::WaterSource>(found->data)) {
-                    first = kind.group == "water_sources" ? std::optional(1.0) : std::nullopt;
-                }
-            }
-            if (!first) {
-                reporter.add(child_location(own_path, name),
-                             std::format("is not {} of the plant", kind.what));
-                continue;
-            }
-            std::optional<KnobTable> table;
-            read_knob_schedule(reporter, *group, own_path, name, kind.value, "1",
-                               kind.group == "valves" ? zero_to_one_closed_rule : non_negative_rule,
-                               first, table);
-            if (table) {
-                parts.push_back(
-                    {.component = static_cast<std::size_t>(found - network->components.begin()),
-                     .value = std::move(*table)});
-            }
+    for (const PartKind& kind :
+         {PartKind{.group = "valves", .value = "opening", .what = "a valve"},
+          PartKind{.group = "heaters", .value = "fraction", .what = "a pipe with heat"},
+          PartKind{.group = "water_sources", .value = "fraction", .what = "a water source"}}) {
+        if (schedules->nameExists(kind.group)) {
+            read_schedules_of(reporter, *schedules, path, kind, *network, parts);
         }
     }
 }

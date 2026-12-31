@@ -4,9 +4,18 @@
 #include "nts/couple/plant_parts.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/network_equations.hpp"
+#include "nts/plant/steady_loop.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <numeric>
+#include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace nts::couple {

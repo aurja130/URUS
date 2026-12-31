@@ -10,6 +10,7 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
 #include <Eigen/SparseCore>
@@ -1217,6 +1218,60 @@ std::pair<double, double> NetworkEquations::linear_junction(const LoopJunction& 
     return {loss + (head * locked * turbulent / (flow_unit * flow_unit)), 0.0};
 }
 
+void NetworkEquations::add_linear_balances(double density, double core_pressure_drop_pa,
+                                           const LoopUnknowns& x,
+                                           std::vector<Eigen::Triplet<double>>& entries,
+                                           Eigen::VectorXd& right) const {
+    const double pressure_scale = core_circuit().pressure_scale_pa;
+    const std::size_t count = cells() + junctions() + 1;
+    const bool some_run = std::ranges::any_of(conditions_->pumps, [](const PumpCondition& pump) {
+        return pump.drive == PumpDrive::core_flow;
+    });
+    const auto put = [&entries](std::size_t row, std::size_t column, double value) {
+        entries.emplace_back(static_cast<int>(row), static_cast<int>(column), value);
+    };
+    for (std::size_t j = 0; j < junctions(); ++j) {
+        const LoopJunction& junction = mesh_->junctions[j];
+        const std::size_t row = cells() + j;
+        const bool closed = junction.valve && conditions_->valve_opening[*junction.valve] <= 0.0;
+        if (mesh_->circuit_of(junction) != 0 || closed) {
+            put(row, row, 1.0); // stays as it is, or carries nothing
+            continue;
+        }
+        put(row, junction.from, 1.0);
+        put(row, junction.to, -1.0);
+        const auto [loss, rise_unit] =
+            linear_junction(junction, density, std::abs(x.flow_kg_per_s[j]), some_run);
+        if (rise_unit != 0.0) {
+            put(row, count - 1, rise_unit);
+        }
+        // A little resistance everywhere: junctions without loss would leave the split open.
+        put(row, row, -(loss + 1.0e-6));
+        right[index(row)] =
+            density * loop_gravity_m_per_s2 *
+            (height_to(junction, junction.from) - height_to(junction, junction.to)) /
+            pressure_scale;
+        if (j == mesh_->core_outlet) {
+            right[index(row)] += core_pressure_drop_pa / pressure_scale;
+        }
+        if (junction.from != mesh_->boundary) {
+            put(junction.from, row, -1.0);
+        }
+        if (junction.to != mesh_->boundary) {
+            put(junction.to, row, 1.0);
+        }
+    }
+    for (std::size_t cell = 0; cell < cells(); ++cell) {
+        if (mesh_->cells[cell].circuit != 0) {
+            put(cell, cell, 1.0);
+        }
+    }
+    put(mesh_->boundary, mesh_->boundary, 1.0);
+    right[index(mesh_->boundary)] = core_circuit().pressure_pa / pressure_scale;
+    put(count - 1, cells() + mesh_->core_inlet, 1.0);
+    right[index(count - 1)] = 1.0;
+}
+
 std::expected<double, std::string> NetworkEquations::linear_flows(double density,
                                                                   double core_pressure_drop_pa,
                                                                   LoopUnknowns& x) const {
@@ -1224,57 +1279,11 @@ std::expected<double, std::string> NetworkEquations::linear_flows(double density
     const double pressure_scale = core_circuit().pressure_scale_pa;
     // Unknown: pressures over the pressure scale, flows over the core flow, and the pumps' rise.
     const std::size_t count = cells() + junctions() + 1;
-    const bool some_run = std::ranges::any_of(conditions_->pumps, [](const PumpCondition& pump) {
-        return pump.drive == PumpDrive::core_flow;
-    });
     double rise = 0.0;
     for (std::size_t iteration = 0; iteration < start_limit; ++iteration) {
         Triplets entries;
         Eigen::VectorXd right = Eigen::VectorXd::Zero(index(count));
-        const auto put = [&entries](std::size_t row, std::size_t column, double value) {
-            entries.emplace_back(static_cast<int>(row), static_cast<int>(column), value);
-        };
-        for (std::size_t j = 0; j < junctions(); ++j) {
-            const LoopJunction& junction = mesh_->junctions[j];
-            const std::size_t row = cells() + j;
-            const bool closed =
-                junction.valve && conditions_->valve_opening[*junction.valve] <= 0.0;
-            if (mesh_->circuit_of(junction) != 0 || closed) {
-                put(row, row, 1.0); // stays as it is, or carries nothing
-                continue;
-            }
-            put(row, junction.from, 1.0);
-            put(row, junction.to, -1.0);
-            const auto [loss, rise_unit] =
-                linear_junction(junction, density, std::abs(x.flow_kg_per_s[j]), some_run);
-            if (rise_unit != 0.0) {
-                put(row, count - 1, rise_unit);
-            }
-            // A little resistance everywhere: junctions without loss would leave the split open.
-            put(row, row, -(loss + 1.0e-6));
-            right[index(row)] =
-                density * loop_gravity_m_per_s2 *
-                (height_to(junction, junction.from) - height_to(junction, junction.to)) /
-                pressure_scale;
-            if (j == mesh_->core_outlet) {
-                right[index(row)] += core_pressure_drop_pa / pressure_scale;
-            }
-            if (junction.from != mesh_->boundary) {
-                put(junction.from, row, -1.0);
-            }
-            if (junction.to != mesh_->boundary) {
-                put(junction.to, row, 1.0);
-            }
-        }
-        for (std::size_t cell = 0; cell < cells(); ++cell) {
-            if (mesh_->cells[cell].circuit != 0) {
-                put(cell, cell, 1.0);
-            }
-        }
-        put(mesh_->boundary, mesh_->boundary, 1.0);
-        right[index(mesh_->boundary)] = core_circuit().pressure_pa / pressure_scale;
-        put(count - 1, cells() + mesh_->core_inlet, 1.0);
-        right[index(count - 1)] = 1.0;
+        add_linear_balances(density, core_pressure_drop_pa, x, entries, right);
         const std::expected<Eigen::VectorXd, std::string> next = solve(entries, right);
         if (!next) {
             return std::unexpected(next.error());

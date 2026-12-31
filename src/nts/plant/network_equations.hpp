@@ -319,6 +319,10 @@ private:
                                                             double density_kg_per_m3,
                                                             double flow_kg_per_s,
                                                             bool some_run) const;
+    // The balances that linear_flows solves, about the flows of `x`.
+    void add_linear_balances(double density_kg_per_m3, double core_pressure_drop_pa,
+                             const LoopUnknowns& x, std::vector<Eigen::Triplet<double>>& entries,
+                             Eigen::VectorXd& right) const;
     [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const;
     [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
