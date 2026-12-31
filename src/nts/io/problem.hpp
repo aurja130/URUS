@@ -215,6 +215,7 @@ struct KnobSchedules {
     std::optional<KnobTable> charged_boron_ppm = std::nullopt;
     // The others hold their speed; beside flow_fraction only pumps outside the core's circuit.
     std::vector<PumpSchedule> pumps;
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<PartSchedule> parts = {};
 };
 

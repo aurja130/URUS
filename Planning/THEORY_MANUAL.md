@@ -3109,7 +3109,7 @@ with $G$, $r$, $s$ from the layers' temperatures at its start; at steady state $
 **Steady state with a core.** The pumps of other circuits turn at their rated speed or stand still. The start of the other circuits is found by marching them alone, as below, the pipes of the core's circuit across a heat path held at the temperature of the core's inlet.
 
 **Steady state without a core.** From rest, every circuit at the enthalpy of its pressure boundary, the equations of a time step are solved for steps of 1 s, then each twice as long as the last, up to $10^{8}$ s; a step without a solution is halved. Newton's method on the steady equations then starts from the last state. So a circuit driven by weight alone finds its direction from its own heat.
-Residuals: a circuit's flow is measured by the rated flow of its pumps or by its water sources; without either by $W=\left(\rho\,|\partial\rho/\partial h|\,gHQ/R\right)^{1/3}$, with H the difference of its heights, Q the largest heat of the plant and R the sum of its losses, $\Delta p=RW^2/\rho$.
+Residuals: a circuit's flow is measured by the rated flow of its pumps or by its water sources; without either by $W=\left(\rho\,|\partial\rho/\partial h|\,gHQ/R\right)^{1/3}$, with H the difference of its heights, R the sum of the losses of its pipes, $\Delta p=RW^2/\rho$, and Q its heat: the largest of its heaters, the rated power of its pumps, 10 K over its heat paths and 1 kW.
 
 ## 18. Coupling and calculation control
 

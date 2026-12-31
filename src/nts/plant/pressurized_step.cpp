@@ -186,9 +186,12 @@ std::vector<double> spray_reference_flow(const LoopNetwork& network, const LoopM
     const auto count_of = [&network](std::size_t component) {
         return static_cast<double>(network.components[component].count);
     };
-    double running = 0.0; // the largest flow through one pump
+    double running = 0.0; // the largest flow through one pump of the core's circuit
     for (const LoopPump& pump : mesh.pumps) {
-        running = std::max(running, steady.flow_kg_per_s[pump.junction] / count_of(pump.component));
+        if (mesh.circuit_of(mesh.junctions[pump.junction]) == 0) {
+            running =
+                std::max(running, steady.flow_kg_per_s[pump.junction] / count_of(pump.component));
+        }
     }
     NTS_ASSERT(mesh.spray_legs.empty() || running > 0.0, "a pump runs at the steady state");
     std::vector<double> reference;

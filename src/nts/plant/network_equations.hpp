@@ -154,11 +154,13 @@ struct LoopConditions {
     std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
     SprayDraw spray = {};                      // time step with a pressurizer
     ChargedWater charged = {};
+    // NOLINTBEGIN(readability-redundant-member-init): g++ warns where it is left out
     std::vector<double> valve_opening = {};        // per valve of the mesh
     std::vector<double> source_flow_kg_per_s = {}; // per water source of the mesh
     std::vector<double> cell_heat_w = {};          // per cell, of heaters; empty without
     // Per heat link over the step, where it has a wall; empty without such links.
     std::vector<th::DividingExchange> dividing = {};
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 // The parts whose state may change with time (TM §17.10). Empty: that of the steady state.

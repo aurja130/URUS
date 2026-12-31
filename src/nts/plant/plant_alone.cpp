@@ -81,7 +81,7 @@ std::expected<LoopTimeState, std::string> settle(const LoopNetwork& network, con
         std::expected<LoopStep, std::string> step =
             advance_loop(network, mesh, state, knobs, step_s, {}, memory, step_tolerance);
         if (!step) {
-            step_s *= 0.25;
+            step_s *= 0.5;
             if (step_s < shortest_s) {
                 return std::unexpected(std::format("the plant does not settle: {}", step.error()));
             }

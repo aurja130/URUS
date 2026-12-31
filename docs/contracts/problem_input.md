@@ -682,6 +682,9 @@ unless they are in `pumps_at_rest`, and carry its water whatever `schedules/flow
 
 Closed valves must leave every cell a way to the place that sets the pressure of its circuit. `valve` takes `count` and `walls`,
 `water_source` takes `count`.
+From every circuit but that of the core and those with a `water_source` heat connections must lead, directly or through other
+circuits, to one of these: its pumps and heaters could otherwise not give off their heat. The circuit of the core has a `pump` of
+its own.
 
 `/heat_connections/` is optional and holds one group per heat connection, of any name: heat between the waters of two pipes with
 the same number of cells and the same `count`.

@@ -326,6 +326,33 @@ LoopNetwork cooled_plant() {
     return network;
 }
 
+// Pumps beside the core do not count for its circuit.
+TEST(PlantParts, TheCircuitOfTheCoreNeedsItsOwnPump) {
+    LoopNetwork network = cooled_plant();
+    const plant::Pump pump =
+        std::get<plant::Pump>(network.components[index_of(network, "pump")].data);
+    network.components[index_of(network, "pump")].data = small_pipe(1.0, 4.0, 4.0);
+    network.components.push_back({.name = "other", .data = pump});
+    network.components.push_back({.name = "ring", .data = tube(4.0, 4.0, 2)});
+    network.components.push_back(
+        {.name = "ring end",
+         .data = PressureBoundary{.insurge_enthalpy_j_per_kg = 2.0e5, .pressure_pa = 1.0e6}});
+    network.components.push_back({.name = "ring line", .data = tube(4.0, 5.0, 1)});
+    std::get<Pipe>(network.components[index_of(network, "ring")].data).side_position = 1.0;
+    connect(network, "other.outlet", "ring.inlet");
+    connect(network, "ring.outlet", "other.inlet");
+    connect(network, "ring.side", "ring line.inlet");
+    connect(network, "ring line.outlet", "ring end");
+    network.heat_connections.push_back({.name = "ring cooling",
+                                        .from = index_of(network, "ring"),
+                                        .to = index_of(network, "cooling"),
+                                        .conductance_w_per_k = 1.0e4});
+    const auto faults = plant::check_network(network);
+    ASSERT_EQ(faults.size(), 1U) << faults.front().message;
+    EXPECT_EQ(faults.front().component, index_of(network, "core"));
+    EXPECT_TRUE(faults.front().message.contains("no component of kind pump"));
+}
+
 TEST(PlantParts, ACircuitBesideTheCoreTakesItsHeatFromTheSteamGenerators) {
     const LoopNetwork plain = small_network();
     const LoopNetwork network = cooled_plant();

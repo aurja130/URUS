@@ -470,6 +470,10 @@ private:
         if (reached_from(network_, core, false)[core] == 0) {
             add(core, "no path leads from its outlet back to its inlet");
         }
+        // A plant without any pump is one fault, of check_numbers.
+        if (find(circuit_[core], holds<Pump>).empty() && number_of<Pump>(network_) > 0) {
+            add(core, "its circuit has no component of kind pump; at least one is required");
+        }
         for (const std::size_t c : pressures) {
             const auto* boundary = std::get_if<PressureBoundary>(&network_.components[c].data);
             if (boundary != nullptr && boundary->pressure_pa) {

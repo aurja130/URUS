@@ -50,6 +50,7 @@ struct PlantKnobs {
     std::optional<double> charging_flow_kg_per_s = std::nullopt;
     std::optional<double> charged_boron_ppm = std::nullopt;
     // Per part of KnobSchedules::parts: its component and the value at that time.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<std::pair<std::size_t, double>> parts = {};
 };
 // Those that `schedules` give at `time_s` >= 0.

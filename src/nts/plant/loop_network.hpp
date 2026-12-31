@@ -228,6 +228,7 @@ struct LoopNetwork {
     std::vector<Component> components;
     std::vector<Connection> connections;
     std::optional<Charging> charging = std::nullopt;
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<HeatConnection> heat_connections = {};
 };
 
