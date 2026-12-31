@@ -391,6 +391,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     const Surge surge = surge_of(mesh, 0, now->x);
     step.surge_flow_kg_per_s = surge.flow_kg_per_s;
     step.surge_enthalpy_w = surge.enthalpy_w;
+    step.circuit_heat_w = now->circuit_heat_w;
     finish(mesh, start, *now, step_s, step);
     return step;
 }

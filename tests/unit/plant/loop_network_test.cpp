@@ -318,7 +318,7 @@ std::vector<Mistake> mistakes() {
                 n.components.push_back({.name = "ring", .count = 1, .data = pipe(1.0, 2.0, 2.0)});
                 connect(n, "ring.outlet", "ring.inlet");
             },
-            "ring", "not joined to the core by any path"),
+            "ring", "its circuit has no place that sets the pressure"),
         at_connection(
             "AnInletAsStart",
             [](LoopNetwork& n) { std::swap(n.connections[6].from, n.connections[6].to); }, 6,
@@ -408,20 +408,20 @@ TEST(LoopNetwork, OneCoreOnePressureBoundaryAndAtLeastOneOfTheOthers) {
 
     LoopNetwork twice = valid_network();
     twice.components.push_back({.name = "core2", .count = 1, .data = Core{}});
-    twice.components.push_back({.name = "pressure2", .count = 1, .data = PressureBoundary{}});
     const std::string two = messages(twice);
     EXPECT_TRUE(two.contains("2 components of kind core; exactly one")) << two;
-    EXPECT_TRUE(two.contains("2 components of kind pressure_boundary or pressurizer; exactly one"))
-        << two;
 }
 
 TEST(LoopNetwork, APressurizerStandsInThePlaceOfThePressureBoundary) {
     LoopNetwork network = valid_network();
     network.components[index_of(network, "pressure")].data = vessel();
     EXPECT_TRUE(check_network(network).empty()) << text_of(check_network(network));
+    network.components.push_back({.name = "line", .count = 1, .data = pipe(1.0, 4.0, 4.0)});
     network.components.push_back({.name = "other", .count = 1, .data = PressureBoundary{}});
-    EXPECT_TRUE(text_of(check_network(network))
-                    .contains("2 components of kind pressure_boundary or pressurizer"));
+    connect(network, "line.outlet", "other");
+    connect(network, "top", "line.inlet");
+    const std::string second = text_of(check_network(network));
+    EXPECT_TRUE(second.contains("the pressure of its circuit is already set at")) << second;
 }
 
 // Each rule of a pressurizer broken once gives one fault, at the vessel.
