@@ -22,6 +22,7 @@ from tools.ci import local_ci as lc
 EXPECTED_STEPS = [
     "toolchain",
     "license-headers",
+    "module-borders",
     "clang-format",
     "ruff check",
     "ruff format",
@@ -35,6 +36,7 @@ EXPECTED_STEPS = [
     "preset release-gcc",
     "clang-tidy",
 ]
+SANITIZERS = {"preset asan-ubsan-clang", "preset tsan-clang"}
 PRESET_STEPS = [name for name in EXPECTED_STEPS if name.startswith("preset ")]
 
 
@@ -133,6 +135,7 @@ def test_jobs_below_one_or_not_a_number_is_a_usage_error(
     [
         ("toolchain", ("python3", "-m", "tools.toolchain.check_toolchain")),
         ("license-headers", ("python3", "-m", "tools.ci.license_headers")),
+        ("module-borders", ("python3", "-m", "tools.ci.module_borders")),
         ("ruff check", ("ruff", "check")),
         ("ruff format", ("ruff", "format", "--check")),
         ("basedpyright", ("basedpyright",)),
@@ -378,7 +381,7 @@ def test_main_passes_when_every_step_passes(
     assert last_line.startswith("local CI passed (1 steps,")
 
 
-ALWAYS = {"toolchain", "license-headers", "dbc"}
+ALWAYS = {"toolchain", "license-headers", "module-borders", "dbc"}
 PYTHON = {"ruff check", "ruff format", "basedpyright", "pytest"}
 CPP = {"clang-format", *PRESET_STEPS, "clang-tidy"}
 NONE: set[str] = set()
@@ -513,8 +516,14 @@ def test_steps_for_changes_always_includes_the_cheap_steps() -> None:
     assert lc.steps_for_changes([], []) == ALWAYS
     assert lc.steps_for_changes(["Planning/x.md"], [("external/s", "dm1_sizing/a.py")]) == ALWAYS
     assert lc.steps_for_changes(["tools/a.py"], [("external/s", "x.hdf5")]) == (
-        ALWAYS | PYTHON | CPP
+        ALWAYS | PYTHON | CPP - SANITIZERS
     )
+
+
+def test_a_change_never_selects_the_sanitizers() -> None:
+    for path in ("src/a.cpp", "CMakePresets.json", "tools/ci/local_ci.py", "unforeseen.txt"):
+        assert not lc.steps_for_changes([path], []) & SANITIZERS
+    assert set(_names(lc.select_steps(None))) >= SANITIZERS  # the full local CI has them
 
 
 def _git_run(cwd: Path, *args: str) -> str:
@@ -670,6 +679,6 @@ def test_changed_since_names_each_file_that_selects_every_step(
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == [
         "2 file(s) changed since abc123",
-        "    every step: manifests/toolchain.txt",
+        "    every step but the sanitizers: manifests/toolchain.txt",
     ]
-    assert lines[2:] == EXPECTED_STEPS
+    assert lines[2:] == [name for name in EXPECTED_STEPS if name not in SANITIZERS]

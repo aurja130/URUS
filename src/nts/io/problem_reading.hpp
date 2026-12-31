@@ -12,6 +12,7 @@
 #include "nts/common/units.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/plant/loop_network.hpp"
 
 #include <H5Cpp.h>
 
@@ -54,9 +55,12 @@ inline std::string root_object_path(const std::string& root_path) {
     return root_path.empty() ? "/" : root_path;
 }
 
+inline constexpr std::string_view external_link_message =
+    "an external link; only the documents of the problem input may be linked";
+
 // Reports every member of `group` that `allowed` does not name. An external link is reported
-// unless `documents_may_link` holds and it names one of `allowed` (§2: only the four documents of
-// the problem input may be linked).
+// unless `documents_may_link` holds and it names one of `allowed` (§2: only the documents of the
+// problem input may be linked).
 inline void check_members(Reporter& reporter, const H5::Group& group, const std::string& path,
                           std::span<const std::string_view> allowed,
                           bool documents_may_link = false) {
@@ -69,8 +73,7 @@ inline void check_members(Reporter& reporter, const H5::Group& group, const std:
         const bool allowed_name = std::ranges::find(allowed, name) != allowed.end();
         if (detail::is_external_link(group, name)) {
             if (!documents_may_link || !allowed_name) {
-                reporter.add(location, "an external link; only the four documents of the problem "
-                                       "input may be linked");
+                reporter.add(location, std::string(external_link_message));
             }
             continue;
         }
@@ -281,6 +284,25 @@ inline std::optional<double> read_ruled_scalar(Reporter& reporter, const H5::Gro
     return value;
 }
 
+// The string scalar `name` of `group`; nullopt when unusable (diagnosed).
+inline std::optional<std::string> read_text(Reporter& reporter, const H5::Group& group,
+                                            const std::string& path, const std::string& name) {
+    const std::string location = child_location(path, name);
+    const auto dataset = open_scalar(reporter, group, path, name);
+    if (!dataset) {
+        return std::nullopt;
+    }
+    if (dataset->getTypeClass() != H5T_STRING) {
+        reporter.add(location, "not a string dataset");
+        return std::nullopt;
+    }
+    std::vector<std::string> texts;
+    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
+        return std::nullopt;
+    }
+    return single_element(reporter, location, texts);
+}
+
 template <typename Choice, std::size_t Count>
 inline void read_named_choice(Reporter& reporter, const H5::Group& group, const std::string& path,
                               const std::string& name, const std::array<Choice, Count>& choices,
@@ -290,19 +312,7 @@ inline void read_named_choice(Reporter& reporter, const H5::Group& group, const 
         return;
     }
     const std::string location = child_location(path, name);
-    const auto dataset = open_scalar(reporter, group, path, name);
-    if (!dataset) {
-        return;
-    }
-    if (dataset->getTypeClass() != H5T_STRING) {
-        reporter.add(location, "not a string dataset");
-        return;
-    }
-    std::vector<std::string> texts;
-    if (!guarded_read(reporter, location, [&] { texts = read_strings(*dataset); })) {
-        return;
-    }
-    const std::optional<std::string> text = single_element(reporter, location, texts);
+    const std::optional<std::string> text = read_text(reporter, group, path, name);
     if (!text) {
         return;
     }
@@ -406,12 +416,45 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 
 // Check 18 (§9, §10 item 18), in problem_transient.cpp: the schedules of the control signals
 // document, empty when absent or unusable (diagnosed). `transient_present` tells whether the
-// settings carry the transient group, which the schedules need. `rod_positions` are the values of
+// settings carry the transient group, which the schedules need, `plant_present` whether there is a
+// plant, which some of them need. `rod_positions` are the values of
 // rod_bank_position (check 12), each nullopt when unusable; they give the first position of each
 // bank.
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             bool power_held, const ScheduleBanks& banks,
+                             bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions);
+
+// Check 18 (§9), in problem_transient.cpp: the pumps at rest at the steady state, components of
+// `network`; without a usable network only the need of a plant and the list's form are checked.
+std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& control,
+                                            bool plant_present,
+                                            const std::optional<plant::LoopNetwork>& network);
+
+// Check 18 (§9), in problem_transient.cpp: the schedules and trips of the pumps of `network`, added
+// to `pumps`; `at_rest` are those that stand still at the start, and `reporter` holds nothing but
+// what is wrong with their list. After a fault there, without a usable network or without a
+// transient nothing is read.
+void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                         const std::optional<plant::LoopNetwork>& network,
+                         std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps);
+
+// Check 18 (§9), in problem_transient.cpp: the schedules of the pressurizer of `network`, and that
+// none imposes its pressure. Without a usable network or without a transient nothing is read.
+void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                                const std::optional<plant::LoopNetwork>& network,
+                                KnobSchedules& schedules);
+
+// Check 18 (§9), in problem_transient.cpp: the schedules of the charging of `network`, not beside a
+// change of the boron everywhere. Without a usable network or a transient nothing is read.
+void read_charging_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                             const std::optional<plant::LoopNetwork>& network,
+                             KnobSchedules& schedules);
+
+// In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
+// (diagnosed).
+std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,
+                                                       const std::string& path,
+                                                       const std::string& name);
 
 // Check 18 (§10 item 18), in problem_transient.cpp: the boron schedule of `input`, checked when
 // the critical boron search is off and table clamps are not allowed. Each change adds to the stated
@@ -420,6 +463,17 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
 void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,
                           const std::optional<NodalLibrary>& library,
                           const std::optional<std::vector<BoundComposition>>& compositions);
+
+// Check 20 (§9a, §10 item 20), in problem_plant.cpp: the loop network of the plant document, or
+// nullopt when it is absent or unusable (diagnosed). `power_held` tells whether the run is a
+// transient with its power held by the boron; `heated_length_m` is the core's, nullopt when its
+// description is unusable; `has_bypass` whether it has a bypass, likewise; `system_pressure_pa`
+// that of the operating state, when usable.
+std::optional<plant::LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
+                                             bool feedback, bool power_held,
+                                             std::optional<double> heated_length_m,
+                                             std::optional<bool> has_bypass,
+                                             std::optional<double> system_pressure_pa);
 
 // The delayed-fraction ratio of each input composition (§8.1, delayed_fractions): the mean over its
 // valid states with a positive beta sum of sum(beta_effective) / sum(beta), or 1 when there is none

@@ -55,9 +55,9 @@ void expect_error(const std::expected<T, WaterStateError>& result, WaterStateErr
 }
 
 // The highest temperature whose saturation pressure is inside the envelope, to within 1e-9 K
-// below T_sat(16.5 MPa), IF97 Eq. (31). Eqs. (30) and (31) invert each other to 1e-12 relative
-// in p (the p → T_sat → p round trip), 1.7e-5 Pa here, and dp_sat/dT ≈ 2.0e5 Pa/K at
-// 623 K, so p_sat at this temperature lies at least 1e-9 K × 2.0e5 Pa/K = 2.0e-4 Pa, about
+// below T_sat(20 MPa), IF97 Eq. (31). Eqs. (30) and (31) invert each other to 1e-12 relative
+// in p (the p → T_sat → p round trip), 2.0e-5 Pa here, and dp_sat/dT ≈ 2.3e5 Pa/K at
+// 639 K, so p_sat at this temperature lies at least 1e-9 K × 2.3e5 Pa/K = 2.3e-4 Pa, about
 // 12 times the round-off, below the envelope limit.
 double saturation_temperature_at_envelope_max() {
     return if97::saturation_temperature_k(envelope_max_pressure_pa) - 1.0e-9;
@@ -67,14 +67,17 @@ double saturation_temperature_at_envelope_max() {
 
 TEST(WaterPropertiesTest, TemperatureEnthalpyTemperatureRoundTrip) {
     const double p_min = envelope_min_pressure_pa();
-    const std::array<double, 8> pressures = {p_min,
-                                             0.1 * megapascal,
-                                             1.0 * megapascal,
-                                             4.3 * megapascal,
-                                             5.0 * megapascal,
-                                             10.0 * megapascal,
-                                             15.5 * megapascal,
-                                             16.5 * megapascal};
+    const std::array<double, 11> pressures = {p_min,
+                                              0.1 * megapascal,
+                                              1.0 * megapascal,
+                                              4.3 * megapascal,
+                                              5.0 * megapascal,
+                                              10.0 * megapascal,
+                                              15.5 * megapascal,
+                                              16.5 * megapascal,
+                                              16.6 * megapascal,
+                                              18.0 * megapascal,
+                                              envelope_max_pressure_pa};
     const double gas_constant = if97::specific_gas_constant_j_per_kg_k;
     std::map<int, std::size_t> states_by_steps;
     int max_steps = 0;
@@ -130,8 +133,9 @@ TEST(WaterPropertiesTest, SaturationPressureRoundTrip) {
 }
 
 TEST(WaterPropertiesTest, SaturationStatesAndSaturatedEnthalpies) {
-    const std::array<double, 5> pressures = {0.1 * megapascal, 1.0 * megapascal, 15.5 * megapascal,
-                                             16.5 * megapascal, envelope_min_pressure_pa()};
+    const std::array<double, 8> pressures = {
+        17.0 * megapascal, 18.5 * megapascal, envelope_max_pressure_pa, 0.1 * megapascal,
+        1.0 * megapascal,  15.5 * megapascal, 16.5 * megapascal,        envelope_min_pressure_pa()};
     for (const double p : pressures) {
         const auto sat = saturation_at(p);
         ASSERT_TRUE(sat.has_value()) << sat.error().message;
@@ -173,7 +177,8 @@ TEST(WaterPropertiesTest, PhaseSelectionAtPT) {
 }
 
 TEST(WaterPropertiesTest, EnvelopeBoundariesAreAccepted) {
-    EXPECT_TRUE(water_state_pt(16.5 * megapascal, 600.0).has_value());
+    EXPECT_TRUE(water_state_pt(envelope_max_pressure_pa, 600.0).has_value());
+    EXPECT_TRUE(water_state_pt(envelope_max_pressure_pa, envelope_max_temperature_k).has_value());
     EXPECT_TRUE(water_state_pt(1.0 * megapascal, envelope_min_temperature_k).has_value());
     const auto at_max = water_state_pt(1.0 * megapascal, envelope_max_temperature_k);
     ASSERT_TRUE(at_max.has_value()) << at_max.error().message;
@@ -184,26 +189,28 @@ TEST(WaterPropertiesTest, EnvelopeBoundariesAreAccepted) {
 }
 
 TEST(WaterPropertiesTest, OutOfEnvelopeStatesAreErrors) {
-    expect_error(water_state_pt(16.6 * megapascal, 600.0),
-                 WaterStateErrorKind::pressure_out_of_range, nine_digits(16.6 * megapascal));
+    expect_error(water_state_pt(20.1 * megapascal, 600.0),
+                 WaterStateErrorKind::pressure_out_of_range, nine_digits(20.1 * megapascal));
     expect_error(water_state_pt(500.0, 600.0), WaterStateErrorKind::pressure_out_of_range,
                  nine_digits(500.0));
     expect_error(water_state_pt(1.0 * megapascal, 273.0),
                  WaterStateErrorKind::temperature_out_of_range, nine_digits(273.0));
-    expect_error(water_state_pt(1.0 * megapascal, 623.2),
-                 WaterStateErrorKind::temperature_out_of_range, nine_digits(623.2));
+    expect_error(water_state_pt(1.0 * megapascal, 673.2),
+                 WaterStateErrorKind::temperature_out_of_range, nine_digits(673.2));
 
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
     expect_error(water_state_pt(nan, 600.0), WaterStateErrorKind::not_finite, "nan");
     expect_error(water_state_pt(1.0 * megapascal, inf), WaterStateErrorKind::not_finite, "inf");
 
-    expect_error(saturation_at(17.0 * megapascal), WaterStateErrorKind::pressure_out_of_range,
-                 nine_digits(17.0 * megapascal));
+    expect_error(saturation_at(20.1 * megapascal), WaterStateErrorKind::pressure_out_of_range,
+                 nine_digits(20.1 * megapascal));
     expect_error(saturation_pressure_at(700.0), WaterStateErrorKind::temperature_out_of_range,
                  nine_digits(700.0));
-    expect_error(saturation_pressure_at(623.1), WaterStateErrorKind::pressure_out_of_range,
-                 nine_digits(623.1));
+    expect_error(saturation_pressure_at(660.0), WaterStateErrorKind::temperature_out_of_range,
+                 nine_digits(660.0));
+    expect_error(saturation_pressure_at(640.0), WaterStateErrorKind::pressure_out_of_range,
+                 nine_digits(640.0));
 }
 
 TEST(WaterPropertiesTest, EnthalpyOutsideEnvelopeAndTwoPhaseAreErrors) {
@@ -269,6 +276,49 @@ TEST(WaterPropertiesTest, SaturationLineIsSinglePhaseOnBothSides) {
         EXPECT_EQ(vapour->phase, WaterPhase::vapour) << "p = " << p_below << " T = " << t;
         EXPECT_LE(std::abs(vapour->properties.temperature_k - t), 1e-8)
             << "p = " << p_below << " T = " << t;
+    }
+}
+
+// The equations of the regions meet at their borders within Table 43 of the release (largest
+// values): regions 1 and 3 at 623.15 K, 0.004 % in volume and 31 J/kg; regions 2 and 3 at the B23
+// line, 0.018 % and 134 J/kg. Half of the last printed digit is added.
+TEST(WaterPropertiesTest, StatesAreContinuousAcrossTheBordersOfRegion3) {
+    const double t = region_border_temperature_k;
+    for (const double p : linspace(16.54 * megapascal, envelope_max_pressure_pa, 8)) {
+        const auto below = water_state_pt(p, t).value().properties;
+        const auto above = water_state_pt(p, std::nextafter(t, 700.0)).value().properties;
+        EXPECT_NE(below.density_kg_per_m3, above.density_kg_per_m3);
+        EXPECT_NEAR(below.density_kg_per_m3, above.density_kg_per_m3,
+                    4.5e-5 * below.density_kg_per_m3);
+        EXPECT_NEAR(below.enthalpy_j_per_kg, above.enthalpy_j_per_kg, 31.5);
+        const double t23 = if97::b23_temperature_k(p);
+        const auto region3 = water_state_pt(p, t23 - 1e-9).value().properties;
+        const auto region2 = water_state_pt(p, t23 + 1e-9).value().properties;
+        EXPECT_NE(region3.density_kg_per_m3, region2.density_kg_per_m3);
+        EXPECT_NEAR(region3.density_kg_per_m3, region2.density_kg_per_m3,
+                    1.85e-4 * region2.density_kg_per_m3);
+        EXPECT_NEAR(region3.enthalpy_j_per_kg, region2.enthalpy_j_per_kg, 134.5);
+    }
+}
+
+// Enthalpies that fall between the two equations at a border still have a state.
+TEST(WaterPropertiesTest, EveryEnthalpyBesideTheSaturationLineHasAState) {
+    for (const double p : {16.6 * megapascal, 18.0 * megapascal, envelope_max_pressure_pa}) {
+        const auto saturated = saturation_at(p).value();
+        const double h_min = water_state_pt(p, 600.0).value().properties.enthalpy_j_per_kg;
+        const double h_max =
+            water_state_pt(p, envelope_max_temperature_k).value().properties.enthalpy_j_per_kg;
+        for (const auto& [lo, hi] : {std::pair{h_min, saturated.liquid.enthalpy_j_per_kg},
+                                     std::pair{saturated.vapour.enthalpy_j_per_kg, h_max}}) {
+            double before = 0.0;
+            for (const double h : linspace(lo, hi, 4001)) {
+                const auto state = water_state_ph(p, h);
+                ASSERT_TRUE(state.has_value()) << state.error().message;
+                EXPECT_NEAR(state->properties.enthalpy_j_per_kg, h, 67.5); // half of 134
+                EXPECT_GE(state->properties.temperature_k, before);
+                before = state->properties.temperature_k;
+            }
+        }
     }
 }
 

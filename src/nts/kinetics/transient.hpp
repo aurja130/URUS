@@ -18,12 +18,112 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace nts::kinetics {
+
+// The knobs of the plant at a time level.
+struct PlantKnobs {
+    double heat_load_fraction = 1.0; // of the steady state's
+    // Of the core flow of the operating state, which the running pumps then follow; nullopt: the
+    // pumps hold their speeds and the core flow follows.
+    std::optional<double> flow_fraction;
+    double pressure_change_pa = 0.0; // against the operating state
+    // Per pump of KnobSchedules::pumps.
+    struct PumpKnob {
+        std::size_t component = 0;
+        double speed_fraction = 1.0; // of the running pumps' steady speed, while the motor runs
+        bool tripped = false;
+    };
+    std::vector<PumpKnob> pumps;
+    // Devices of the pressurizer worked by hand, as fractions of their capacity; the others follow
+    // the pressure.
+    std::optional<double> heaters = std::nullopt;
+    std::optional<double> spray = std::nullopt;
+    std::optional<double> relief_valves = std::nullopt;
+    // Of a plant with charging; unset: the flow of the steady state, and water with its boron.
+    std::optional<double> charging_flow_kg_per_s = std::nullopt;
+    std::optional<double> charged_boron_ppm = std::nullopt;
+};
+
+// What comes into the loop from outside at a level, and as much that leaves it (TM §17.7).
+struct ChargingLevel {
+    double flow_kg_per_s = 0.0;
+    double seal_flow_kg_per_s = 0.0; // into all pumps
+    double heat_loss_w = 0.0;        // carried away by the letdown beyond what comes in
+};
+
+// Boron moving with the water at a level (output contract §5c), ppm but for the last two.
+struct BoronLevel {
+    double charged_ppm = 0.0;
+    double core_inlet_ppm = 0.0;   // the mean over the flow
+    double lowest_inlet_ppm = 0.0; // of the channels
+    double highest_inlet_ppm = 0.0;
+    double core_ppm = 0.0; // the means over the water
+    double loop_ppm = 0.0;
+    std::optional<double> pressurizer_ppm = std::nullopt;
+    double mass_kg = 0.0; // of boron in core, loop and pressurizer
+    double defect = 0.0;  // of the step (output contract §5c)
+};
+
+// The pressurizer at a level (output contract §5c); flows and powers are those of the step.
+struct PressurizerLevel {
+    double water_volume_m3 = 0.0;
+    double water_mass_kg = 0.0;
+    double steam_mass_kg = 0.0;
+    double water_enthalpy_j_per_kg = 0.0;
+    double steam_enthalpy_j_per_kg = 0.0;
+    double heater_power_w = 0.0;
+    double spray_flow_kg_per_s = 0.0;
+    double relief_flow_kg_per_s = 0.0;
+    double safety_flow_kg_per_s = 0.0;
+    double volume_defect = 0.0; // the volumes of water and steam over that of the vessel, less 1
+    struct ReliefTank {
+        double temperature_k = 0.0;
+        double pressure_pa = 0.0;
+        bool broken = false; // its rupture disks
+    };
+    std::optional<ReliefTank> relief_tank = std::nullopt;
+};
+
+// The primary loop at a level of a transient with a plant (output contract §5c).
+struct LoopLevel {
+    double heat_load_w = 0.0;
+    double pump_power_w = 0.0;
+    double core_flow_kg_per_s = 0.0; // into the core
+    double inlet_enthalpy_j_per_kg = 0.0;
+    double outlet_enthalpy_j_per_kg = 0.0; // mean of what leaves the core
+    double system_pressure_pa = 0.0;
+    double secondary_temperature_k = 0.0;
+    double surge_flow_kg_per_s = 0.0; // out of the loop
+    // Contents of the loop outside the core, against the steady state.
+    double loop_energy_j = 0.0;
+    double loop_mass_kg = 0.0;
+    double mass_defect = 0.0; // of the step (output contract §5c)
+    double energy_defect = 0.0;
+    std::vector<double> relative_pump_speed; // per pump of the plant
+    std::vector<double> pump_flow_kg_per_s;  // the same
+    double residual = 0.0;                   // the largest of the last solve of the step
+    std::int64_t iterations = 0;             // Newton steps, of all solves of the step
+    std::int64_t core_solves = 0;            // of the core's channels, the same
+    // Of the channels, with sectors below the core.
+    std::optional<double> lowest_inlet_enthalpy_j_per_kg = std::nullopt;
+    std::optional<double> highest_inlet_enthalpy_j_per_kg = std::nullopt;
+    // Stored in all walls, those beside the bypass included, against the steady state.
+    std::optional<double> metal_energy_j = std::nullopt;
+    std::optional<PressurizerLevel> pressurizer = std::nullopt; // for a plant that has one
+    std::optional<ChargingLevel> charging = std::nullopt;       // the same
+    std::optional<BoronLevel> boron = std::nullopt; // where the charged water has its own boron
+    // Steam outside the core and the branch to a pressurizer: cells, and the largest part of the
+    // mass with its component, unset without steam.
+    std::int64_t steam_cells = 0;
+    double steam_quality = 0.0;
+    std::optional<std::string> steam_component = std::nullopt;
+};
 
 // The thermal side of a level of a transient with feedback (output contract §5c).
 struct ThermalLevel {
@@ -36,7 +136,17 @@ struct ThermalLevel {
     double decay_energy_j = 0.0;
     double energy_defect = 0.0;         // of the step, over its fission energy at the steady power
     double doppler_temperature_k = 0.0; // the largest
-    double fuel_centre_temperature_k = 0.0; // the largest
+    double fuel_centre_temperature_k = 0.0;       // the largest
+    std::optional<LoopLevel> loop = std::nullopt; // with a plant
+};
+
+// What the plant asks of the core over a step, for powers of the shape at its start: with the
+// fission power `end_power_w` at its end the core gives the loop what the steam generators take
+// beyond the pumps, and the water keeps its mean temperature; every watt more heats it by
+// `heating_k_per_w`.
+struct PlantHeatBalance {
+    double end_power_w = 0.0; // below 0 when other heat is already too much
+    double heating_k_per_w = 0.0;
 };
 
 // The node states a step reaches, as a function of the node powers at its end (TM §18.3 step 5.1).
@@ -51,6 +161,11 @@ public:
     StepFeedback& operator=(StepFeedback&&) = delete;
     virtual ~StepFeedback() = default;
 
+    // Begins a step, or begins it again: the knobs of the plant at its end.
+    virtual void start_step(const PlantKnobs& knobs) = 0;
+    // Of the step begun; nullopt without a plant, whose inlet is imposed.
+    [[nodiscard]] virtual std::optional<PlantHeatBalance>
+    plant_heat_balance(double step_s, double theta) const = 0;
     // One pass. The span holds until the next call.
     [[nodiscard]] virtual std::expected<std::span<const NodeState>, std::string>
     propose(std::span<const double> power_w, double step_s, double theta) = 0;
@@ -131,6 +246,10 @@ struct Transient {
     double largest_nodal_power_change = 0.0;
 };
 
+// Receives every accepted level as it is recorded, entry 0 included, on the calling thread; it
+// changes nothing of the transient.
+using LevelObserver = std::function<void(const TransientLevel&)>;
+
 // Of the steady state's power; a transient's core power does not fall below it (TM §18.3).
 inline constexpr double source_level = 1.0e-12;
 
@@ -176,6 +295,7 @@ inline constexpr double source_level = 1.0e-12;
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,
                                         const Parallelism& parallelism,
-                                        StepFeedback* feedback = nullptr);
+                                        StepFeedback* feedback = nullptr,
+                                        const LevelObserver& observer = {});
 
 } // namespace nts::kinetics

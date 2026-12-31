@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <expected>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,6 +62,37 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
         knobs.boron_change_ppm = knob_value(*schedules.boron_change_ppm, time_s);
     }
     return knobs;
+}
+
+PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
+    const auto value = [time_s](const std::optional<KnobTable>& table, double constant) {
+        return table ? knob_value(*table, time_s) : constant;
+    };
+    std::vector<PlantKnobs::PumpKnob> pumps;
+    pumps.reserve(schedules.pumps.size());
+    for (const PumpSchedule& pump : schedules.pumps) {
+        pumps.push_back(PlantKnobs::PumpKnob{
+            .component = pump.component,
+            .speed_fraction = value(pump.speed_fraction, 1.0),
+            // The trip is a time level: a step that ends after it starts at or after it.
+            .tripped = pump.trip_time_s && *pump.trip_time_s < time_s});
+    }
+    const auto by_hand = [time_s](const std::optional<KnobTable>& table) {
+        return table.transform([time_s](const KnobTable& own) { return knob_value(own, time_s); });
+    };
+    // Up to its first time the charged water has the boron of the loop.
+    const std::optional<KnobTable>& boron = schedules.charged_boron_ppm;
+    const std::optional<double> charged =
+        boron && time_s > boron->time_s.front() ? by_hand(boron) : std::nullopt;
+    return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
+                      .flow_fraction = by_hand(schedules.flow_fraction),
+                      .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
+                      .pumps = std::move(pumps),
+                      .heaters = by_hand(schedules.pressurizer_heaters),
+                      .spray = by_hand(schedules.pressurizer_spray),
+                      .relief_valves = by_hand(schedules.pressurizer_relief_valves),
+                      .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
+                      .charged_boron_ppm = charged};
 }
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change
@@ -580,9 +612,12 @@ public:
         Knobs boron = start_;
         boron.boron_change_ppm = knobs.boron_change_ppm;
         renew(boron, boron_at_, boron_);
+        if (problem_->input.control_signals.schedules.charged_boron_ppm) {
+            boron_ = state_cause(core.node_states(), Cause::boron); // carried by the water
+        }
         if (problem_->input.coupling_options.feedback) {
-            doppler_ = thermal_cause(core.node_states(), true);
-            moderator_ = thermal_cause(core.node_states(), false);
+            doppler_ = state_cause(core.node_states(), Cause::doppler);
+            moderator_ = state_cause(core.node_states(), Cause::moderator);
         }
         if (moving_poisons_) {
             const CrossSectionField field =
@@ -627,15 +662,22 @@ private:
         return assemble_cmfd_system(mesh_->solve(), coupling, nodes, *parallelism_);
     }
 
-    // The operator with T_D alone, or T_m and ρ_m alone, from `now`.
-    [[nodiscard]] CmfdSystem thermal_cause(std::span<const NodeState> now, bool doppler) const {
+    enum class Cause : std::uint8_t { doppler, moderator, boron };
+    // The operator with T_D alone, T_m and ρ_m alone or the boron alone from `now`.
+    [[nodiscard]] CmfdSystem state_cause(std::span<const NodeState> now, Cause cause) const {
         std::vector<NodeState> states(node_states_.begin(), node_states_.end());
         for (std::size_t node = 0; node < states.size(); ++node) {
-            if (doppler) {
+            switch (cause) {
+            case Cause::doppler:
                 states[node].doppler_temperature_k = now[node].doppler_temperature_k;
-            } else {
+                break;
+            case Cause::moderator:
                 states[node].moderator_temperature_k = now[node].moderator_temperature_k;
                 states[node].moderator_density_kg_m3 = now[node].moderator_density_kg_m3;
+                break;
+            case Cause::boron:
+                states[node].boron_ppm = now[node].boron_ppm;
+                break;
             }
         }
         const CrossSectionField field =
@@ -871,6 +913,11 @@ struct PowerBalance {
     double drive = 0.0;   // ε = the known sources over the fission source at A, > 0
     double deficit = 0.0; // b = what the losses exceed the fission source by, over it
 
+    // The coefficient c of the deficit per relative power, typical of a reactor; it only sets how
+    // fast the passes of a long step converge.
+    double coefficient = fuel_coefficient;
+    static constexpr double fuel_coefficient = 1.0e-2;
+
     // Of a long step the sources known at its start hardly matter; the first pass tells, for all
     // passes of the step.
     std::optional<bool> long_step;
@@ -889,12 +936,11 @@ struct PowerBalance {
     [[nodiscard]] double multiplier() const { return 1.0 + deficit - drive; }
 
     // x for the core power A x where the drive makes up for the deficit, c x^2 + (b - c) x = ε: in
-    // a long step with a coefficient c of the deficit per relative power typical of a reactor,
-    // which only sets how fast the passes converge; in a short one c = 0, x = B / A.
+    // a long step with the coefficient c; in a short one c = 0, x = B / A.
     [[nodiscard]] double next_factor() const {
-        const double coefficient = long_step.value_or(false) ? 1.0e-2 : 0.0;
-        const double linear = deficit - coefficient;
-        const double root = std::sqrt((linear * linear) + (4.0 * coefficient * drive));
+        const double used = long_step.value_or(false) ? coefficient : 0.0;
+        const double linear = deficit - used;
+        const double root = std::sqrt((linear * linear) + (4.0 * used * drive));
         constexpr double largest = 1.0e2; // a supercritical short step holds no power
         return linear + root > 0.0 ? std::min(2.0 * drive / (linear + root), largest) : largest;
     }
@@ -984,9 +1030,47 @@ struct StepKind {
 };
 
 // The passes of one step.
+// The core powers a plant allows the passes of a step to try (TM §18.3, long steps with a plant):
+// its water would boil at most others. Without a plant all.
+class PlantGuide {
+public:
+    PlantGuide() = default;
+    explicit PlantGuide(const PlantHeatBalance& balance)
+        : balanced_w_(balance.end_power_w), k_per_w_(balance.heating_k_per_w),
+          reach_w_(largest_heating_k / k_per_w_) {}
+
+    // The first power to try, > 0: the predicted one unless the water would heat or cool too much.
+    [[nodiscard]] double first(double predicted_w) const {
+        if (std::abs(predicted_w - balanced_w_) <= reach_w_) {
+            return predicted_w;
+        }
+        // Where other heat is already too much, as little as heats the water no further than that.
+        return balanced_w_ > 0.0
+                   ? balanced_w_
+                   : std::min(predicted_w, std::max(balanced_w_ + reach_w_, 1.0e-3 * predicted_w));
+    }
+    // The power to try after `given_w`, for the one the search wants.
+    [[nodiscard]] double next(double wanted_w, double given_w) const {
+        return std::clamp(wanted_w, given_w - reach_w_, given_w + reach_w_);
+    }
+    // c of PowerBalance at this power.
+    [[nodiscard]] double coefficient(double power_w) const {
+        constexpr double per_k = 1.0e-4; // typical of a reactor's moderator
+        return PowerBalance::fuel_coefficient + (per_k * k_per_w_ * power_w);
+    }
+
+private:
+    static constexpr double largest_heating_k = 10.0;
+
+    double balanced_w_ = 0.0;
+    double k_per_w_ = 0.0; // heating of the loop's water per power at the end of the step
+    double reach_w_ = std::numeric_limits<double>::infinity();
+};
+
 struct Passes {
     PassSearch search;
     PowerBalance balance;
+    PlantGuide guide;
     double multiplier = 1.0; // μ
     Eigen::VectorXd guess;   // of the flux; empty before the first pass
     std::vector<NodeState> last_states;
@@ -1010,10 +1094,10 @@ public:
     Run(const Problem& problem, const TransientOptions& options, const KnobSchedules& schedules,
         const SteadyState& steady, std::span<const NodeState> node_states,
         const std::optional<PoisonDensities>& poisons, const Parallelism& parallelism,
-        StepFeedback* feedback)
+        StepFeedback* feedback, const LevelObserver& observer)
         : problem_(&problem), schedules_(&schedules), options_(&options),
-          parallelism_(&parallelism), feedback_(feedback), inverse_k_(1.0 / steady.k_eff),
-          mesh_(problem.input.reactor),
+          parallelism_(&parallelism), feedback_(feedback), observer_(&observer),
+          inverse_k_(1.0 / steady.k_eff), mesh_(problem.input.reactor),
           core_(problem, mesh_, node_states, poisons, steady, parallelism) {
         const Knobs start = knobs_at(problem, schedules, 0.0);
         core_.set_knobs(start);
@@ -1048,6 +1132,9 @@ public:
                 core_.save();
             }
             const StepKind committed_kind = kind_;
+            if (feedback_ != nullptr) {
+                feedback_->start_step(plant_knobs_at(*schedules_, end_s));
+            }
             Attempt attempt = take(rule, knobs);
             const double power_change = relative_power_change(attempt);
             if (!accept(rule, power_change, cutting.exhausted(), attempt)) {
@@ -1155,8 +1242,13 @@ private:
             }
             const double ratio = found_w / given_w;
             passes.balance.set(known / fission_sum(solution.flux), ratio, passes.multiplier);
+            // With a plant the power decides the temperature of its water, the closer the longer
+            // the step.
             const double allowed =
-                passes.balance.long_step.value_or(false) ? options_->coupled_tolerance : 1.0;
+                passes.balance.long_step.value_or(false)
+                    ? options_->coupled_tolerance *
+                          (PowerBalance::fuel_coefficient / passes.balance.coefficient)
+                    : 1.0;
             if (std::abs(ratio - 1.0) <= allowed || attempt == tries) {
                 return solution;
             }
@@ -1202,10 +1294,20 @@ private:
     Attempt iterate(const StepRule& rule, const Knobs& knobs) {
         Attempt attempt;
         attempt.power_w = powers_.predicted(rule);
+        PlantGuide guide;
+        if (const auto balance = feedback_ == nullptr
+                                     ? std::nullopt
+                                     : feedback_->plant_heat_balance(rule.step_s, rule.theta)) {
+            guide = PlantGuide(*balance);
+            const double predicted_w = total_power(attempt.power_w);
+            rescale(attempt.power_w, predicted_w, guide.first(predicted_w));
+        }
         NodalUpdateSummary nodal; // of all passes, and their linear iterations
         std::int64_t iterations = 0;
         Passes passes;
         passes.multiplier = 1.0 - kind_.first_offset;
+        passes.guide = guide;
+        passes.balance.coefficient = guide.coefficient(total_power(attempt.power_w));
         if (poisons_) {
             poisons_->start_step();
         }
@@ -1271,8 +1373,12 @@ private:
                                  scaled(now, given_w * passes.balance.next_factor() / found_w))
                 : largest_change(attempt.power_w, now);
         // There the fission source is right to a reactivity of 1e-8, far below what moves the power
-        // by the tolerance; else exactly.
-        constexpr double reactivity_tolerance = 1.0e-8;
+        // by the tolerance; else exactly. With a plant a little power moves the water a lot: to
+        // what moves the power by 0.03 of the tolerance, some 0.03 K at 1e-4 in a step of an hour.
+        const double plant_coefficient =
+            passes.balance.coefficient - PowerBalance::fuel_coefficient;
+        const double reactivity_tolerance =
+            1.0e-8 + (0.03 * options_->coupled_tolerance * plant_coefficient);
         passes.held =
             std::abs(passes.multiplier - 1.0) <= (long_step ? reactivity_tolerance : 0.0) &&
             entry.pass_power_change <= options_->coupled_tolerance &&
@@ -1287,6 +1393,8 @@ private:
             constexpr double low_power = 1.0e-2; // of the steady one
             passes.search.next(attempt.power_w, given_w, now, found_w, passes.balance,
                                given_w < low_power * steady_power_w_);
+            const double wanted_w = total_power(now);
+            rescale(now, wanted_w, passes.guide.next(wanted_w, given_w));
             passes.guess = attempt.solution.flux * (total_power(now) / found_w);
             passes.multiplier = wanted;
             if (poisons_) {
@@ -1294,6 +1402,15 @@ private:
             }
         }
         attempt.power_w = std::move(now);
+    }
+
+    // Leaves the powers alone, to the last bit, when they already sum to `wanted_w`.
+    static void rescale(std::vector<double>& power_w, double sum_w, double wanted_w) {
+        if (wanted_w != sum_w) {
+            for (double& power : power_w) {
+                power *= wanted_w / sum_w;
+            }
+        }
     }
 
     [[nodiscard]] static std::vector<double> scaled(std::vector<double> values, double factor) {
@@ -1414,6 +1531,9 @@ private:
             entry.edits = edits_->evaluate(core_, knobs, state_.flux, entry.nodal_updates > 0);
         }
         result_.history.push_back(std::move(entry));
+        if (*observer_) {
+            (*observer_)(result_.history.back());
+        }
         if (level.field < 0) {
             return;
         }
@@ -1439,7 +1559,8 @@ private:
     const TransientOptions* options_;
     const Parallelism* parallelism_;
     StepFeedback* feedback_;
-    double inverse_k_; // λ_0
+    const LevelObserver* observer_; // never null, may be empty
+    double inverse_k_;              // λ_0
     NodalMesh mesh_;
     CoreData core_;
     KineticState state_;
@@ -1515,7 +1636,8 @@ PoisonMeans poison_means(const ReactorDescription& reactor,
 Transient solve_transient(const Problem& problem, const SteadyState& steady,
                           std::span<const NodeState> node_states,
                           const std::optional<PoisonDensities>& poisons,
-                          const Parallelism& parallelism, StepFeedback* feedback) {
+                          const Parallelism& parallelism, StepFeedback* feedback,
+                          const LevelObserver& observer) {
     NTS_ASSERT(problem.input.transient.has_value(), "the problem has a transient");
     NTS_ASSERT(problem.input.coupling_options.feedback == (feedback != nullptr),
                "the feedback comes with the setting");
@@ -1532,7 +1654,8 @@ Transient solve_transient(const Problem& problem, const SteadyState& steady,
                "one delayed-fraction ratio per input composition is needed");
     const TransientOptions& options = *problem.input.transient;
     const TimeGrid grid = time_grid(options, problem.input.control_signals.schedules);
-    Run run(problem, options, grid.schedules, steady, node_states, poisons, parallelism, feedback);
+    Run run(problem, options, grid.schedules, steady, node_states, poisons, parallelism, feedback,
+            observer);
     StepCutting cutting(options);
     for (std::size_t n = 1; n < grid.levels.size(); ++n) {
         if (!run.advance(grid.levels[n - 1], grid.levels[n], cutting)) {

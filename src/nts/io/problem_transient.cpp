@@ -6,6 +6,7 @@
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/io/problem_reading.hpp"
+#include "nts/plant/loop_network.hpp"
 
 #include <H5Cpp.h>
 
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nts::problem_detail {
@@ -49,10 +51,16 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 3> schedules_members{"rod_banks", "boron", "power"};
+constexpr std::array<std::string_view, 9> schedules_members{"pumps",    "rod_banks",   "boron",
+                                                            "power",    "heat_load",   "flow",
+                                                            "pressure", "pressurizer", "charging"};
+constexpr std::array<std::string_view, 6> plant_schedules{"heat_load", "flow",        "pressure",
+                                                          "pumps",     "pressurizer", "charging"};
+constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
+constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
+                                                                "relief_valves"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
 constexpr std::array<std::string_view, 2> boron_schedule_members{"time", "change"};
-constexpr std::array<std::string_view, 2> power_schedule_members{"time", "fraction"};
 constexpr std::array<DelayedFractions, 2> delayed_fraction_choices{DelayedFractions::effective,
                                                                    DelayedFractions::physical};
 constexpr std::array<CouplingSequence, 2> coupling_sequence_choices{CouplingSequence::converged,
@@ -176,12 +184,14 @@ bool check_triples(Reporter& reporter, const std::string& location, std::span<co
 // The schedule times (§9): each finite, the first 0, non-decreasing, and no value three times in a
 // row. The ordered checks run only once every value is finite.
 bool check_schedule_times(Reporter& reporter, const std::string& location,
-                          std::span<const double> times) {
+                          std::span<const double> times, bool may_start_later = false) {
     if (!check_elements(reporter, location, times, finite_rule)) {
         return false;
     }
-    if (times.front() != 0.0) {
-        reporter.add(location, "index 0", std::format("first time {} is not 0", times.front()));
+    if (may_start_later ? times.front() < 0.0 : times.front() != 0.0) {
+        reporter.add(location, "index 0",
+                     std::format("first time {} is {}", times.front(),
+                                 may_start_later ? "negative" : "not 0"));
         return false;
     }
     if (!check_order(reporter, location, times, false)) {
@@ -584,37 +594,44 @@ void read_boron_schedule(Reporter& reporter, const H5::Group& schedules, const s
     }
 }
 
-// The power schedule of `schedules` (§9): time and fraction, the first fraction 1.
-void read_power_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
-                         std::optional<KnobTable>& power) {
-    if (!schedules.nameExists("power")) {
+// The schedule `name` of `schedules` (§9) as time and a series `values_name`, whose values keep to
+// `rule` and start at `first`, or anywhere without it; the times start at 0 or, with
+// `may_start_later`, after it.
+void read_knob_schedule(Reporter& reporter, const H5::Group& schedules, const std::string& path,
+                        const std::string& name, const std::string& values_name,
+                        std::string_view units, const FloatRule& rule, std::optional<double> first,
+                        std::optional<KnobTable>& knob, bool may_start_later = false) {
+    if (!schedules.nameExists(name)) {
         return;
     }
-    const std::string power_path = child_location(path, "power");
-    const std::optional<H5::Group> group = open_group(reporter, schedules, path, "power");
+    const std::string knob_path = child_location(path, name);
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, name);
     if (!group) {
         return;
     }
-    check_members(reporter, *group, power_path, power_schedule_members);
+    const std::array<std::string_view, 2> members{"time", values_name};
+    check_members(reporter, *group, knob_path, members);
     const std::optional<std::vector<double>> times =
-        read_series(reporter, *group, power_path, "time", unit_second, std::nullopt);
+        read_series(reporter, *group, knob_path, "time", unit_second, std::nullopt);
     if (!times) {
         return;
     }
-    const std::optional<std::vector<double>> fraction = read_series(
-        reporter, *group, power_path, "fraction", "1", std::optional<std::size_t>(times->size()));
-    if (!fraction) {
+    const std::optional<std::vector<double>> values = read_series(
+        reporter, *group, knob_path, values_name, units, std::optional<std::size_t>(times->size()));
+    if (!values) {
         return;
     }
-    const std::string location = child_location(power_path, "fraction");
-    bool ok = check_schedule_times(reporter, child_location(power_path, "time"), *times);
-    ok = check_elements(reporter, location, *fraction, non_negative_rule) && ok;
-    if (ok && fraction->front() != 1.0) {
-        reporter.add(location, std::format("the first value {} is not 1", fraction->front()));
+    const std::string location = child_location(knob_path, values_name);
+    bool ok =
+        check_schedule_times(reporter, child_location(knob_path, "time"), *times, may_start_later);
+    ok = check_elements(reporter, location, *values, rule) && ok;
+    if (ok && first && values->front() != *first) {
+        reporter.add(location,
+                     std::format("the first value {} is not {}", values->front(), *first));
         ok = false;
     }
     if (ok) {
-        power = KnobTable{.time_s = *times, .value = *fraction};
+        knob = KnobTable{.time_s = *times, .value = *values};
     }
 }
 
@@ -669,8 +686,7 @@ void store_bank_schedule(Reporter& reporter, const H5::Group& rod_group,
                          std::vector<std::optional<KnobTable>>& tables) {
     const std::string location = child_location(rod_path, name);
     if (detail::is_external_link(rod_group, name)) {
-        reporter.add(location, "an external link; only the four documents of the problem input may "
-                               "be linked");
+        reporter.add(location, std::string(external_link_message));
         return;
     }
     const std::optional<std::size_t> index = bank_index_of(name);
@@ -767,7 +783,92 @@ bool check_poison_motion(Reporter& reporter, const std::string& path, const Prob
     return ok;
 }
 
+// The component of `network` that is the pump `name`.
+std::optional<std::size_t> find_pump(const plant::LoopNetwork& network, const std::string& name) {
+    const auto found = std::ranges::find(network.components, name, &plant::Component::name);
+    if (found == network.components.end() || !std::holds_alternative<plant::Pump>(found->data)) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - network.components.begin());
+}
+
+// One pump's group (§9): `time` and `speed`, or `trip_time`. nullopt when unusable.
+std::optional<PumpSchedule> read_pump_schedule(Reporter& reporter, const H5::Group& pumps,
+                                               const std::string& path, const std::string& name,
+                                               bool at_rest) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::Group> group = open_group(reporter, pumps, path, name);
+    if (!group) {
+        return std::nullopt;
+    }
+    PumpSchedule schedule;
+    if (!group->nameExists("trip_time")) {
+        read_knob_schedule(reporter, pumps, path, name, "speed", "1", non_negative_rule,
+                           at_rest ? 0.0 : 1.0, schedule.speed_fraction);
+        return schedule.speed_fraction ? std::optional(schedule) : std::nullopt;
+    }
+    if (group->nameExists("time") || group->nameExists("speed")) {
+        reporter.add(location, "has a trip_time and a speed; a pump has one of the two");
+        return std::nullopt;
+    }
+    if (at_rest) {
+        reporter.add(child_location(location, "trip_time"), "a pump at rest has nothing to trip");
+        return std::nullopt;
+    }
+    constexpr std::array<std::string_view, 1> trip_members{"trip_time"};
+    check_members(reporter, *group, location, trip_members);
+    const std::optional<double> trip =
+        read_float_scalar(reporter, *group, location, "trip_time", unit_second);
+    if (!trip) {
+        return std::nullopt;
+    }
+    if (!std::isfinite(*trip) || *trip < 0.0) {
+        reporter.add(child_location(location, "trip_time"),
+                     std::format("value {} is not finite and non-negative", *trip));
+        return std::nullopt;
+    }
+    schedule.trip_time_s = trip;
+    return schedule;
+}
+
 } // namespace
+
+std::vector<std::size_t> read_pumps_at_rest(Reporter& reporter, const Document& control,
+                                            bool plant_present,
+                                            const std::optional<plant::LoopNetwork>& network) {
+    const std::string name = "pumps_at_rest";
+    if (!control.root || !control.root->nameExists(name)) {
+        return {};
+    }
+    const std::string location = child_location(control.root_path, name);
+    if (!plant_present) {
+        reporter.add(location, "needs a plant");
+        return {};
+    }
+    const std::optional<std::vector<std::string>> texts =
+        read_text_list(reporter, *control.root, control.root_path, name);
+    if (!texts || !network) {
+        return {};
+    }
+    std::vector<std::size_t> at_rest;
+    for (auto text = texts->begin(); text != texts->end(); ++text) {
+        if (std::find(texts->begin(), text, *text) != text) {
+            reporter.add(location, std::format("{} is named twice", *text));
+        } else if (const std::optional<std::size_t> pump = find_pump(*network, *text)) {
+            at_rest.push_back(*pump);
+        } else {
+            reporter.add(location, std::format("{} is not a pump of the plant", *text));
+        }
+    }
+    const auto pumps =
+        std::ranges::count_if(network->components, [](const plant::Component& component) {
+            return std::holds_alternative<plant::Pump>(component.data);
+        });
+    if (std::cmp_equal(at_rest.size(), pumps)) {
+        reporter.add(location, "names every pump; one must run to give the core its flow");
+    }
+    return at_rest;
+}
 
 void read_moving_poisons(Reporter& reporter, const H5::Group& group, const std::string& path,
                          bool& moving) {
@@ -842,7 +943,7 @@ read_transient(Reporter& reporter, const Document& settings, const ProblemInput&
 }
 
 KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool transient_present,
-                             bool power_held, const ScheduleBanks& banks,
+                             bool power_held, bool plant_present, const ScheduleBanks& banks,
                              std::span<const std::optional<double>> rod_positions) {
     KnobSchedules schedules;
     if (!control.root || !control.root->nameExists("schedules")) {
@@ -862,7 +963,19 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
     check_members(reporter, *group, path, schedules_members);
     read_rod_schedules(reporter, *group, path, banks, rod_positions, schedules.rod_banks);
     read_boron_schedule(reporter, *group, path, schedules.boron_change_ppm);
-    read_power_schedule(reporter, *group, path, schedules.power_fraction);
+    read_knob_schedule(reporter, *group, path, "power", "fraction", "1", non_negative_rule, 1.0,
+                       schedules.power_fraction);
+    read_knob_schedule(reporter, *group, path, "heat_load", "fraction", "1", non_negative_rule, 1.0,
+                       schedules.heat_load_fraction);
+    read_knob_schedule(reporter, *group, path, "flow", "fraction", "1", positive_rule, 1.0,
+                       schedules.flow_fraction);
+    read_knob_schedule(reporter, *group, path, "pressure", "change", unit_pascal, finite_rule, 0.0,
+                       schedules.pressure_change_pa);
+    for (const std::string_view name : plant_schedules) {
+        if (!plant_present && group->nameExists(std::string(name))) {
+            reporter.add(child_location(path, name), "needs a plant");
+        }
+    }
     if (power_held && group->nameExists("boron")) {
         reporter.add(child_location(path, "boron"),
                      "rejected with the transient's power_control boron, which finds the boron");
@@ -871,6 +984,132 @@ KnobSchedules read_schedules(Reporter& reporter, const Document& control, bool t
         reporter.add(child_location(path, "power"), "needs the transient's power_control boron");
     }
     return schedules;
+}
+
+void read_pump_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                         const std::optional<plant::LoopNetwork>& network,
+                         std::span<const std::size_t> at_rest, std::vector<PumpSchedule>& pumps) {
+    // The first speed of a pump depends on whether it stands still.
+    const bool at_rest_unusable = reporter.count() > 0;
+    if (!transient_present || !network || at_rest_unusable || !control.root ||
+        !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> schedules =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!schedules || !schedules->nameExists("pumps")) {
+        return;
+    }
+    const std::string pumps_path = child_location(path, "pumps");
+    const std::optional<H5::Group> group = open_group(reporter, *schedules, path, "pumps");
+    std::vector<std::string> names;
+    if (!group || !guarded_read(reporter, pumps_path, [&] { names = member_names(*group); })) {
+        return;
+    }
+    if (!names.empty() && schedules->nameExists("flow")) {
+        reporter.add(pumps_path, "rejected with schedules/flow, which imposes the core flow");
+    }
+    for (const std::string& name : names) {
+        const std::optional<std::size_t> component = find_pump(*network, name);
+        if (!component) {
+            reporter.add(child_location(pumps_path, name), "is not a pump of the plant");
+            continue;
+        }
+        if (std::optional<PumpSchedule> pump = read_pump_schedule(
+                reporter, *group, pumps_path, name, std::ranges::contains(at_rest, *component))) {
+            pump->component = *component;
+            pumps.push_back(std::move(*pump));
+        }
+    }
+}
+
+void read_pressurizer_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                                const std::optional<plant::LoopNetwork>& network,
+                                KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group) {
+        return;
+    }
+    const plant::Pressurizer* vessel = nullptr;
+    for (const plant::Component& component : network->components) {
+        vessel = std::holds_alternative<plant::Pressurizer>(component.data)
+                     ? &std::get<plant::Pressurizer>(component.data)
+                     : vessel;
+    }
+    if (vessel != nullptr && group->nameExists("pressure")) {
+        reporter.add(child_location(path, "pressure"),
+                     "rejected with a pressurizer, which decides the system pressure");
+    }
+    if (!group->nameExists("pressurizer")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "pressurizer");
+    if (vessel == nullptr) {
+        reporter.add(own_path, "needs a plant with a pressurizer");
+        return;
+    }
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "pressurizer");
+    if (!own) {
+        return;
+    }
+    check_members(reporter, *own, own_path, pressurizer_schedules);
+    // The heaters start where their steady state is; nothing is sprayed or let off there.
+    const auto read = [&](const std::string& name, double capacity, std::optional<double> first,
+                          std::optional<KnobTable>& knob) {
+        if (own->nameExists(name) && capacity == 0.0) {
+            reporter.add(child_location(own_path, name),
+                         std::format("the pressurizer has no {}", name));
+            return;
+        }
+        read_knob_schedule(reporter, *own, own_path, name, "fraction", "1", zero_to_one_closed_rule,
+                           first, knob);
+    };
+    read("heaters", vessel->proportional_heaters.capacity + vessel->backup_heaters.capacity,
+         std::nullopt, schedules.pressurizer_heaters);
+    read("spray", vessel->spray.capacity, 0.0, schedules.pressurizer_spray);
+    read("relief_valves", vessel->relief_valves.capacity, 0.0, schedules.pressurizer_relief_valves);
+}
+
+void read_charging_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                             const std::optional<plant::LoopNetwork>& network,
+                             KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group || !group->nameExists("charging")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "charging");
+    if (!network->charging) {
+        reporter.add(own_path, "needs a plant with charging");
+        return;
+    }
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "charging");
+    if (!own) {
+        return;
+    }
+    check_members(reporter, *own, own_path, charging_schedules);
+    read_knob_schedule(reporter, *own, own_path, "flow", "flow", unit_kg_per_s, non_negative_rule,
+                       network->charging->flow_kg_per_s, schedules.charging_flow_kg_per_s);
+    read_knob_schedule(reporter, *own, own_path, "boron", "boron", unit_ppm, non_negative_rule,
+                       std::nullopt, schedules.charged_boron_ppm, /*may_start_later=*/true);
+    if (own->nameExists("boron") && group->nameExists("boron")) {
+        reporter.add(child_location(own_path, "boron"),
+                     "rejected with schedules/boron: the boron moves with the water or changes "
+                     "everywhere at once, not both");
+    }
 }
 
 void check_boron_schedule(Reporter& reporter, const Document& control, const ProblemInput& input,

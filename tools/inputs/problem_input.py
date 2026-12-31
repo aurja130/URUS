@@ -3,10 +3,10 @@
 # Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
 """Problem input files, format version 3 (docs/contracts/problem_input.md).
 
-A problem input holds four documents (`DocumentKind`): the reactor, the operating state, the
-control signals and the settings. Each document is written in place in the problem input, or
-in a document file of its own that the problem input links to, so that one reactor can serve
-many operating states and settings.
+A problem input holds up to five documents (`DocumentKind`): the reactor, the operating state,
+the control signals, the settings and the plant. Each document is written in place in the problem
+input, or in a document file of its own that the problem input links to, so that one reactor can
+serve many operating states and settings.
 
 - `write_problem_input` writes a whole problem input; `document_files` names the documents to
   write to their own files.
@@ -28,14 +28,19 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast, runtime_checkable
 
 import h5py
 import numpy as np
 from numpy.typing import NDArray
+
+from tools.inputs import plant as loop
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 FORMAT_VERSION = 3  # contract §2
 OPERATING_STATE_SOURCE = "stated"  # contract §7
@@ -50,6 +55,7 @@ class DocumentKind(StrEnum):
     OPERATING_STATE = "operating_state"
     CONTROL_SIGNALS = "control_signals"
     SETTINGS = "settings"
+    PLANT = "plant"
 
 
 class BoundaryKind(StrEnum):
@@ -418,12 +424,32 @@ class KnobTable:
 
 
 @dataclass(frozen=True)
+class PumpSchedule:
+    """The knob of one pump (contract §9): the course of its speed or the time of its trip."""
+
+    speed_fraction: KnobTable | None = None  # of the steady speed of the running pumps
+    trip_time_s: float | None = None  # exactly one of the two
+
+
+@dataclass(frozen=True)
 class Schedules:
     """The schedules group of the control signals (contract §9). A None member is not written."""
 
     rod_banks: dict[int, KnobTable] = field(default_factory=dict)  # by bank index
     boron_change: KnobTable | None = None  # ppm, against the steady state
     power_fraction: KnobTable | None = None  # of the steady state's, with the power held
+    # With a plant only.
+    heat_load_fraction: KnobTable | None = None  # of the steady state's
+    flow_fraction: KnobTable | None = None  # of the operating state's core flow; imposes it
+    pressure_change_pa: KnobTable | None = None  # against the operating state
+    pumps: dict[str, PumpSchedule] = field(default_factory=dict[str, PumpSchedule])  # by name
+    # Devices of the pressurizer by hand, as fractions of their capacity.
+    pressurizer_heaters: KnobTable | None = None
+    pressurizer_spray: KnobTable | None = None
+    pressurizer_relief_valves: KnobTable | None = None
+    # Of a plant with charging. The water that comes in has the loop's boron up to the first time.
+    charging_flow_kg_s: KnobTable | None = None
+    charged_boron_ppm: KnobTable | None = None
 
 
 @dataclass(frozen=True)
@@ -432,6 +458,7 @@ class ControlSignalsDocument:
 
     kind: ClassVar[DocumentKind] = DocumentKind.CONTROL_SIGNALS
     rod_bank_position: tuple[float, ...] | None = None  # 1, one per rod bank (contract §9)
+    pumps_at_rest: tuple[str, ...] = ()  # with a plant: pumps that stand still at the start
     schedules: Schedules | None = None  # with a transient only (contract §9)
 
 
@@ -448,7 +475,21 @@ class SettingsDocument:
     transient: TransientOptions | None = None  # the transient group (contract §8.1)
 
 
-type Document = ReactorDocument | OperatingStateDocument | ControlSignalsDocument | SettingsDocument
+@dataclass(frozen=True)
+class PlantDocument:
+    """The plant document: the primary loop (contract §9a)."""
+
+    kind: ClassVar[DocumentKind] = DocumentKind.PLANT
+    plant: loop.Plant
+
+
+type Document = (
+    ReactorDocument
+    | OperatingStateDocument
+    | ControlSignalsDocument
+    | SettingsDocument
+    | PlantDocument
+)
 
 
 @dataclass(frozen=True)
@@ -459,6 +500,7 @@ class ProblemInput:
     operating_state: OperatingStateDocument
     control_signals: ControlSignalsDocument | None = None
     settings: SettingsDocument | None = None
+    plant: PlantDocument | None = None
 
 
 class _Attrs(Protocol):
@@ -508,6 +550,15 @@ class _ExternalLink(Protocol):
 
 # B009: attribute access would fail basedpyright, since the stubs lack `ExternalLink`.
 _EXTERNAL_LINK = cast(Callable[[str, str], object], getattr(h5py, "ExternalLink"))  # noqa: B009
+
+
+def heated_length_m(reactor: ReactorDocument) -> float:
+    """The heated length of the core, where a plant puts the core's outlet (contract §9a)."""
+    thermal = reactor.thermal_hydraulics
+    if thermal is None:
+        raise ValueError("the reactor has no thermal-hydraulic description")
+    heated = slice(thermal.first_heated_layer, thermal.last_heated_layer + 1)
+    return sum(reactor.reactor.width_z_cm[heated]) / 100.0
 
 
 def write_problem_input(
@@ -575,6 +626,7 @@ def read_problem_input(path: Path) -> ProblemInput:
         operating_state = _open_required(root, path, DocumentKind.OPERATING_STATE, files)
         control_signals = _open_document(root, path, DocumentKind.CONTROL_SIGNALS, files)
         settings = _open_document(root, path, DocumentKind.SETTINGS, files)
+        plant = _open_document(root, path, DocumentKind.PLANT, files)
         return ProblemInput(
             reactor=_read_reactor_document(reactor),
             operating_state=OperatingStateDocument(
@@ -584,12 +636,19 @@ def read_problem_input(path: Path) -> ProblemInput:
                 None if control_signals is None else _read_control_signals(control_signals)
             ),
             settings=None if settings is None else _read_settings(settings),
+            plant=None if plant is None else PlantDocument(_read_plant(plant)),
         )
 
 
 def _present_documents(problem: ProblemInput) -> dict[DocumentKind, Document]:
     """The documents `problem` has, in the order of the problem input's root."""
-    parts = (problem.reactor, problem.operating_state, problem.control_signals, problem.settings)
+    parts = (
+        problem.reactor,
+        problem.operating_state,
+        problem.control_signals,
+        problem.settings,
+        problem.plant,
+    )
     documents: dict[DocumentKind, Document] = {
         document.kind: document for document in parts if document is not None
     }
@@ -647,8 +706,61 @@ def _fill_document(root: _Group, document: Document) -> None:
                     np.asarray(document.rod_bank_position, dtype=np.float64),
                     units="1",
                 )
+            if document.pumps_at_rest:
+                names = np.asarray(document.pumps_at_rest, dtype=object)
+                _put(root, "pumps_at_rest", names, dtype=h5py.string_dtype())
             if document.schedules is not None:
                 _write_schedules(root.create_group("schedules"), document.schedules)
+        case PlantDocument():
+            _write_plant(root, document.plant)
+
+
+def _write_plant(root: _Group, plant: loop.Plant) -> None:
+    components = root.create_group("components")
+    for name, component in plant.components.items():
+        group = components.create_group(name)
+        group.attrs["kind"] = component.KIND
+        _write_members(group, component)
+    connections = root.create_group("connections")
+    for position, name in enumerate(("from", "to")):
+        ends = [connection[position] for connection in plant.connections]
+        _put(connections, name, np.asarray(ends, dtype=object), dtype=h5py.string_dtype())
+    if plant.charging is not None:
+        _write_members(root.create_group("charging"), plant.charging)
+
+
+def _write_members(group: _Group, owner: DataclassInstance) -> None:
+    """Write each member of `owner` that is set, under its dataset name. Walls and the
+    records of `plant.RECORDS` are groups of their own; an empty walls group is not written."""
+    for stored in fields(owner):
+        dataset = cast(str, stored.metadata[loop.DATASET])
+        units = cast("str | None", stored.metadata[loop.UNITS])
+        value = cast(object, getattr(owner, stored.name))
+        if value is None:
+            continue
+        if isinstance(value, loop.HomologousCurve):
+            curve = group.create_group(dataset)
+            for branch in fields(value):
+                points = np.asarray(getattr(value, branch.name), dtype=np.float64)
+                _put(curve, branch.name, points, units=units)
+        elif isinstance(value, Mapping):
+            if value:
+                walls = group.create_group(dataset)
+                for wall_name, wall in cast(Mapping[str, loop.Wall], value).items():
+                    _write_members(walls.create_group(wall_name), wall)
+        elif dataset in loop.RECORDS:
+            _write_members(group.create_group(dataset), cast("DataclassInstance", value))
+        elif isinstance(value, str):
+            _put(group, dataset, value, dtype=h5py.string_dtype())
+        elif isinstance(value, tuple) and units is None:
+            _put(group, dataset, np.asarray(value, dtype=object), dtype=h5py.string_dtype())
+        elif isinstance(value, tuple):
+            _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
+        elif units is None:
+            if stored.name != "count" or value != 1:
+                _put(group, dataset, np.asarray(value, dtype=np.int64))
+        else:
+            _put(group, dataset, np.asarray(value, dtype=np.float64), units=units)
 
 
 def _put(
@@ -1029,13 +1141,41 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
             value_name="change",
             units="ppm",
         )
-    if schedules.power_fraction is not None:
-        _write_knob(
-            root.create_group("power"),
-            schedules.power_fraction,
-            value_name="fraction",
-            units="1",
-        )
+    for name, table, value_name, units in (
+        ("power", schedules.power_fraction, "fraction", "1"),
+        ("heat_load", schedules.heat_load_fraction, "fraction", "1"),
+        ("flow", schedules.flow_fraction, "fraction", "1"),
+        ("pressure", schedules.pressure_change_pa, "change", "Pa"),
+    ):
+        if table is not None:
+            _write_knob(root.create_group(name), table, value_name=value_name, units=units)
+    if schedules.pumps:
+        pumps = root.create_group("pumps")
+        for name, pump in schedules.pumps.items():
+            own = pumps.create_group(name)
+            if pump.speed_fraction is not None:
+                _write_knob(own, pump.speed_fraction, value_name="speed", units="1")
+            if pump.trip_time_s is not None:
+                _put_float(own, "trip_time", pump.trip_time_s, units="s")
+    by_hand = {
+        "heaters": schedules.pressurizer_heaters,
+        "spray": schedules.pressurizer_spray,
+        "relief_valves": schedules.pressurizer_relief_valves,
+    }
+    if any(table is not None for table in by_hand.values()):
+        devices = root.create_group("pressurizer")
+        for name, table in by_hand.items():
+            if table is not None:
+                _write_knob(devices.create_group(name), table, value_name="fraction", units="1")
+    charged = {
+        "flow": (schedules.charging_flow_kg_s, "kg s^-1"),
+        "boron": (schedules.charged_boron_ppm, "ppm"),
+    }
+    if any(table is not None for table, _ in charged.values()):
+        charging = root.create_group("charging")
+        for name, (table, units) in charged.items():
+            if table is not None:
+                _write_knob(charging.create_group(name), table, value_name=name, units=units)
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1302,8 +1442,72 @@ def _read_control_signals(group: _Group) -> ControlSignalsDocument:
         rod_bank_position=(
             _float_tuple(group, "rod_bank_position") if "rod_bank_position" in group else None
         ),
+        pumps_at_rest=_texts(group, "pumps_at_rest") if "pumps_at_rest" in group else (),
         schedules=(_read_schedules(_group(group, "schedules")) if "schedules" in group else None),
     )
+
+
+def _read_plant(root: _Group) -> loop.Plant:
+    group = _group(root, "components")
+    connections = _group(root, "connections")
+    return loop.Plant(
+        components={name: _read_component(_group(group, name)) for name in sorted(group.keys())},
+        connections=tuple(zip(_texts(connections, "from"), _texts(connections, "to"), strict=True)),
+        charging=(
+            _read_record(_group(root, "charging"), loop.Charging) if "charging" in root else None
+        ),
+    )
+
+
+def _read_component(group: _Group) -> loop.Component:
+    kind = loop.COMPONENT_KINDS[_text(group.attrs["kind"])]
+    return _read_record(group, kind)
+
+
+def _read_record[T: DataclassInstance](group: _Group, cls: type[T]) -> T:
+    """The dataclass `cls` of the members that `group` stores; the others take their defaults."""
+    return cast(Callable[..., T], cls)(**_read_members(group, cls))
+
+
+def _read_members(group: _Group, cls: type[DataclassInstance]) -> dict[str, object]:
+    values: dict[str, object] = {}
+    for stored in fields(cls):
+        dataset = cast(str, stored.metadata[loop.DATASET])
+        if dataset not in group:
+            continue
+        units = cast("str | None", stored.metadata[loop.UNITS])
+        if dataset == loop.WALLS:
+            walls = _group(group, dataset)
+            values[stored.name] = {
+                name: _read_record(_group(walls, name), loop.Wall) for name in sorted(walls.keys())
+            }
+        elif dataset in loop.RECORDS:
+            values[stored.name] = _read_record(_group(group, dataset), loop.RECORDS[dataset])
+        elif dataset.endswith("_curve"):
+            curve = _group(group, dataset)
+            values[stored.name] = loop.HomologousCurve(
+                by_speed=_points(curve, "by_speed"),
+                by_forward_flow=_points(curve, "by_forward_flow"),
+                by_reversed_flow=_points(curve, "by_reversed_flow"),
+            )
+        else:
+            values[stored.name] = _stored_value(group, dataset, units)
+    return values
+
+
+def _stored_value(group: _Group, name: str, units: str | None) -> object:
+    """A stored string, integer or float; a scalar or an array."""
+    value = np.asarray(_dataset(group, name)[()])
+    if value.dtype.kind in "OSU":
+        return _texts(group, name) if value.ndim else _text(_dataset(group, name)[()])
+    if units is None:
+        return _int_scalar(group, name)
+    return _float_tuple(group, name) if value.ndim else _float_scalar(group, name)
+
+
+def _points(group: _Group, name: str) -> tuple[loop.Point, ...]:
+    values = np.asarray(_dataset(group, name)[()], dtype=np.float64)
+    return tuple((float(argument), float(value)) for argument, value in values)
 
 
 def _read_schedules(group: _Group) -> Schedules:
@@ -1312,9 +1516,38 @@ def _read_schedules(group: _Group) -> Schedules:
         bank_group = _group(group, "rod_banks")
         for name in sorted(bank_group.keys(), key=int):
             banks[int(name)] = _read_knob(_group(bank_group, name), "position")
-    boron = _read_knob(_group(group, "boron"), "change") if "boron" in group else None
-    power = _read_knob(_group(group, "power"), "fraction") if "power" in group else None
-    return Schedules(rod_banks=banks, boron_change=boron, power_fraction=power)
+
+    def knob(name: str, value_name: str) -> KnobTable | None:
+        return _read_knob(_group(group, name), value_name) if name in group else None
+
+    def by_hand(name: str) -> KnobTable | None:
+        return knob(f"pressurizer/{name}", "fraction")
+
+    return Schedules(
+        rod_banks=banks,
+        boron_change=knob("boron", "change"),
+        power_fraction=knob("power", "fraction"),
+        heat_load_fraction=knob("heat_load", "fraction"),
+        flow_fraction=knob("flow", "fraction"),
+        pressure_change_pa=knob("pressure", "change"),
+        pumps=_read_pumps(_group(group, "pumps")) if "pumps" in group else {},
+        pressurizer_heaters=by_hand("heaters"),
+        pressurizer_spray=by_hand("spray"),
+        pressurizer_relief_valves=by_hand("relief_valves"),
+        charging_flow_kg_s=knob("charging/flow", "flow"),
+        charged_boron_ppm=knob("charging/boron", "boron"),
+    )
+
+
+def _read_pumps(group: _Group) -> dict[str, PumpSchedule]:
+    pumps: dict[str, PumpSchedule] = {}
+    for name in sorted(group.keys()):
+        own = _group(group, name)
+        pumps[name] = PumpSchedule(
+            speed_fraction=_read_knob(own, "speed") if "speed" in own else None,
+            trip_time_s=_optional_float(own, "trip_time"),
+        )
+    return pumps
 
 
 def _read_knob(group: _Group, value_name: str) -> KnobTable:

@@ -12,6 +12,8 @@
 
 #include "nts/common/parallel.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/mixing_plane.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/fuel_rod.hpp"
@@ -19,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -60,6 +63,14 @@ struct CoreLayout {
     // heated layers with the bypass flow area and wetted perimeter, heated perimeter 0, no grids,
     // no inlet or outlet loss.
     std::optional<th::ChannelDescription> bypass;
+    // The streams of the core, every channel, then the bypass if there is one: where a channel
+    // stands from the centre of all channels, over the radius of a circle of their area (TM
+    // §17.2a); the bypass at the centre.
+    std::vector<plant::PlaneVector> streams;
+    // With a plant whose core has walls: their parts at the cells of the bypass (TM §17.2), the
+    // area of each going with the height.
+    std::vector<plant::CellWall> bypass_walls;
+    std::size_t bypass_wall_layers = 0;
     // Per assembly type: the average fuel rod with the settings' ring counts.
     std::vector<th::FuelRodDescription> fuel_rods;
     // Per node (the reactor's node order).
@@ -75,6 +86,22 @@ struct CoreLayout {
 struct ThermalHydraulicFailure {
     std::string message;
 };
+
+// What the core receives from outside: the border between the core's thermal hydraulics and
+// whatever feeds the core, an imposed inlet or a loop. The outlet pressure is the system pressure.
+struct CoreBoundary {
+    double system_pressure_pa = 0.0;
+    double core_flow_kg_per_s = 0.0;      // including the bypass
+    double inlet_enthalpy_j_per_kg = 0.0; // the mean
+    // Per stream of CoreLayout::streams; empty when all get the mean.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<double> stream_inlet_enthalpy_j_per_kg = {};
+    double inlet_boron_ppm = 0.0;
+};
+
+// The boundary the operating state imposes: h_in = h(p, T_in), IAPWS-IF97 region 1 (TM §16.1).
+// Precondition: the problem's operating state has core conditions.
+[[nodiscard]] CoreBoundary imposed_core_boundary(const Problem& problem);
 
 // The steady thermal-hydraulic state at one set of node powers.
 struct ThermalHydraulicState {
@@ -92,9 +119,11 @@ struct ThermalHydraulicState {
     std::vector<std::vector<double>> ring_temperatures_k;
     // The flow distribution of the channels and the bypass.
     th::FlowDistributionSolution flow;
-    double inlet_enthalpy_j_per_kg = 0.0; // h(p, T_in), IAPWS-IF97 region 1
+    // Those of the core boundary.
+    double inlet_enthalpy_j_per_kg = 0.0;
+    std::vector<double> stream_inlet_enthalpy_j_per_kg;
     // Core energy balance (output contract §5): Σ P_T over the heated nodes, and
-    // Σ_c W_c (h_out,c − h_in) + W_b (h_out,b − h_in).
+    // Σ_c W_c (h_out,c − h_in,c) + W_b (h_out,b − h_in,b).
     double node_power_w = 0.0;
     double coolant_heat_w = 0.0;
     // Rod iteration aggregates over the heated nodes: the largest iteration count and last ring
@@ -115,42 +144,67 @@ struct ThermalHydraulicState {
 // ring temperatures when given (else the bulk temperature). The rods run in blocks on
 // `parallelism`'s threads; the result is bit-for-bit the same for every thread count.
 // Preconditions: layout made for `problem`; node_power_w has one finite entry ≥ 0 per node, 0 at
-// reflector nodes; the problem's operating state has core conditions.
+// reflector nodes.
 [[nodiscard]] std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
 solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                         std::span<const double> node_power_w,
+                         const CoreBoundary& boundary, std::span<const double> node_power_w,
                          const ThermalHydraulicState* previous, const Parallelism& parallelism);
 
 // What the thermal hydraulics of a time step start from (TM §14.5, §15.5).
 struct ThermalTimeState {
     th::CoreFlowState flow;
     std::vector<std::vector<double>> ring_temperatures_k; // per node, empty at reflector nodes
+    std::vector<double> bypass_wall_temperature_k;        // of all layers, by CellWall::first_layer
 };
+// `boundary` is the one `steady` was solved with.
 [[nodiscard]] ThermalTimeState thermal_time_state(const Problem& problem, const CoreLayout& layout,
+                                                  const CoreBoundary& boundary,
                                                   const ThermalHydraulicState& steady);
+
+// Chooses what enters the core at the end of a step: given a solve of the core's channels at a
+// boundary, returns the boundary of the last one called. The solve's result holds until the next.
+using CoreSolve = std::function<std::expected<const th::CoreFlowStep*, std::string>(
+    const CoreBoundary& boundary)>;
+using CoreClosure = std::function<std::expected<CoreBoundary, std::string>(const CoreSolve& solve)>;
 
 struct ThermalStep {
     ThermalHydraulicState state; // at the end of the step; its powers are the step means
     ThermalTimeState end;
-    double heat_to_coolant_w = 0.0;    // mean over the step: wall heat released and direct heat
-    double fuel_energy_change_j = 0.0; // of all rods
+    double heat_to_coolant_w = 0.0;     // mean over the step: wall heat released and direct heat
+    double fuel_energy_change_j = 0.0;  // of all rods
+    double metal_energy_change_j = 0.0; // of the walls beside the bypass, whose heat comes on top
     double outflow_w = 0.0; // of enthalpy from the channels and the bypass, less the inflow
 };
 
+// Of the coolant in the channels and the bypass, m^3.
+[[nodiscard]] double coolant_volume_m3(const CoreLayout& layout);
 // Σ ρ̄ h̄ V of the coolant in the channels and the bypass, J.
 [[nodiscard]] double coolant_energy_j(const CoreLayout& layout, const ThermalTimeState& state);
 
 // One pass of TM §18.3 step 5.1 from `start`: every rod over the step, fully implicit, with its
 // share of `mean_power_w` (TM Eq. (18.1), W per node) and the coolant of `previous`, the end of the
 // step in the last pass; then, with `advance_coolant`, every channel with the wall heat its rods
-// release and the direct heat; without it the coolant stays that of `previous` and `start`. Core
-// flow, inlet temperature and pressure are those of the problem. Preconditions and thread count as
+// release and the direct heat; without it the coolant stays that of `previous` and `start`.
+// `imposed` holds at the end of the step; with `closure`, which needs `advance_coolant`, that
+// chooses the boundary in its place. Preconditions and thread count as
 // solve_thermal_hydraulics.
-[[nodiscard]] std::expected<ThermalStep, ThermalHydraulicFailure>
-advance_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
-                           const ThermalTimeState& start, const ThermalHydraulicState& previous,
-                           std::span<const double> mean_power_w, double step_s,
-                           bool advance_coolant, const Parallelism& parallelism);
+[[nodiscard]] std::expected<ThermalStep, ThermalHydraulicFailure> advance_thermal_hydraulics(
+    const Problem& problem, const CoreLayout& layout, const CoreBoundary& imposed,
+    const ThermalTimeState& start, const ThermalHydraulicState& previous,
+    std::span<const double> mean_power_w, double step_s, bool advance_coolant,
+    const Parallelism& parallelism, const CoreClosure& closure = {});
+
+// Boron moving with the water of the core, ppm: per stream of the layout what enters it, and its
+// cells.
+struct CoreBoronState {
+    double mean_inlet_ppm = 0.0; // over the flow
+    std::vector<double> inlet_ppm;
+    std::vector<std::vector<double>> cell_ppm;
+};
+
+// The boron every node's cross sections see (TM §18.1): that of its cell, at a reflector node that
+// of the coolant next to it, without a bypass the mean of what enters the core.
+void set_boron(const CoreLayout& layout, const CoreBoronState& boron, std::span<NodeState> states);
 
 // The initial node powers of TM §18.2 step 1, W per node, summing to the thermal power, 0 at
 // reflector nodes. flat: P ∝ V^m over the heated nodes. cosine: P ∝ V^m (1/h_k) ∫ cos(π (z −

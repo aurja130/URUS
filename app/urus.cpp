@@ -14,10 +14,15 @@
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/power_held.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/output.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/io/progress.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -65,10 +70,12 @@ struct Arguments {
     std::filesystem::path input;
     std::filesystem::path output;
     std::size_t threads = nts::hardware_thread_count();
+    std::optional<std::filesystem::path> progress = std::nullopt;
 };
 
 void print_usage() {
-    std::println(stderr, "usage: urus <problem input> -o <output> [--threads <n>]");
+    std::println(stderr,
+                 "usage: urus <problem input> -o <output> [--threads <n>] [--progress <file>]");
 }
 
 // Output contract §2: `<n>` is a decimal integer written with digits only, from 1 to 4096.
@@ -87,21 +94,29 @@ std::optional<std::size_t> parse_thread_count(std::string_view text) {
     return count;
 }
 
-// `<input> -o <output>`, or `<input> -o <output> --threads <n>` (output contract §2).
+// `<input> -o <output>`, then `--threads <n>` and `--progress <file>`, each at most once and in
+// either order (output contract §2).
 std::optional<Arguments> parse_arguments(int argc, char** argv) {
-    if ((argc != 4 && argc != 6) || std::string_view(argv[2]) != "-o") {
+    if (argc < 4 || argc % 2 != 0 || std::string_view(argv[2]) != "-o") {
         return std::nullopt;
     }
     Arguments arguments{.input = argv[1], .output = argv[3]};
-    if (argc == 6) {
-        if (std::string_view(argv[4]) != "--threads") {
+    bool threads_given = false;
+    for (int option = 4; option < argc; option += 2) {
+        const std::string_view name = argv[option];
+        const std::string_view value = argv[option + 1];
+        if (name == "--threads" && !threads_given) {
+            const std::optional<std::size_t> threads = parse_thread_count(value);
+            if (!threads) {
+                return std::nullopt;
+            }
+            arguments.threads = *threads;
+            threads_given = true;
+        } else if (name == "--progress" && !arguments.progress && !value.empty()) {
+            arguments.progress = value;
+        } else {
             return std::nullopt;
         }
-        const std::optional<std::size_t> threads = parse_thread_count(argv[5]);
-        if (!threads) {
-            return std::nullopt;
-        }
-        arguments.threads = *threads;
     }
     return arguments;
 }
@@ -164,6 +179,8 @@ struct Forward {
     std::optional<std::vector<nts::NodeState>> boron_node_states = std::nullopt;
     // The poison densities (TM §10.2), present exactly when the poison option is not none.
     std::optional<nts::PoisonDensities> poisons = std::nullopt;
+    // The primary loop, with a plant and a converged steady state (output contract §5d).
+    std::optional<nts::plant::SteadyLoop> loop = std::nullopt;
 };
 
 // The forward solve (output contract §5, §6): the steady state with the stated node states, or
@@ -230,12 +247,23 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
         std::println(stderr, "urus: thermal-hydraulic failure: {}", coupled.error().message);
         return std::unexpected(exit_thermal_hydraulic_failure);
     }
+    std::optional<nts::plant::SteadyLoop> loop;
+    if (problem.input.loop_network && coupled->steady.convergence.converged) {
+        std::expected<nts::plant::SteadyLoop, nts::couple::ThermalHydraulicFailure> solved =
+            nts::couple::initialize_loop(problem, layout, coupled->thermal_hydraulics);
+        if (!solved) {
+            std::println(stderr, "urus: thermal-hydraulic failure: {}", solved.error().message);
+            return std::unexpected(exit_thermal_hydraulic_failure);
+        }
+        loop = std::move(*solved);
+    }
     return Forward{.state = std::move(coupled->steady),
                    .clamp_counts = coupled->cross_sections.clamp_counts,
                    .layout = std::move(layout),
                    .thermal_hydraulics = std::move(coupled->thermal_hydraulics),
                    .boron_search = std::move(coupled->boron_search),
-                   .poisons = std::move(coupled->poisons)};
+                   .poisons = std::move(coupled->poisons),
+                   .loop = std::move(loop)};
 }
 
 // The node states the output records and a transient starts from (output contract §5): those of
@@ -251,13 +279,57 @@ std::span<const nts::NodeState> recorded_node_states(const nts::Problem& problem
     return problem.input.operating_state.node_states;
 }
 
+std::vector<std::string> pump_names_of(const nts::Problem& problem) {
+    return problem.input.loop_network ? nts::plant::pump_names(*problem.input.loop_network)
+                                      : std::vector<std::string>{};
+}
+
+std::vector<std::string> bank_names_of(const nts::Problem& problem) {
+    std::vector<std::string> names;
+    names.reserve(problem.input.rod_banks.size());
+    for (const nts::RodBank& bank : problem.input.rod_banks) {
+        names.push_back(bank.name);
+    }
+    return names;
+}
+
+// The progress file of a run that asks for one (output contract §2a); without a transient it stays
+// empty.
+std::expected<std::optional<nts::ProgressFile>, int> open_progress(const Arguments& arguments,
+                                                                   const nts::Problem& problem) {
+    std::optional<nts::ProgressFile> progress;
+    if (!arguments.progress) {
+        return progress;
+    }
+    progress.emplace(*arguments.progress, pump_names_of(problem), bank_names_of(problem));
+    if (!progress->good()) {
+        std::println(stderr, "urus: cannot write the progress file {}",
+                     arguments.progress->string());
+        return std::unexpected(exit_usage);
+    }
+    return progress;
+}
+
+// A progress file that could not be written to its end leaves the results as they are.
+void print_if_incomplete(const std::optional<nts::ProgressFile>& progress) {
+    if (progress && !progress->good()) {
+        std::println(stderr, "urus: the progress file is incomplete: writing it failed");
+    }
+}
+
 // The transient of the input from the converged steady state, with feedback when that has it.
 std::optional<nts::kinetics::Transient>
 solve_transient_of(const nts::Problem& problem, const Forward& forward,
-                   std::span<const nts::NodeState> node_states,
-                   const nts::Parallelism& parallelism) {
+                   std::span<const nts::NodeState> node_states, const nts::Parallelism& parallelism,
+                   std::optional<nts::ProgressFile>& progress) {
     if (!problem.input.transient || !forward.state.convergence.converged) {
         return std::nullopt;
+    }
+    nts::kinetics::LevelObserver observer;
+    if (progress) {
+        observer = [&progress](const nts::kinetics::TransientLevel& level) {
+            progress->write(level);
+        };
     }
     if (problem.input.transient->power_held) {
         const nts::couple::HeldStart start{
@@ -265,15 +337,16 @@ solve_transient_of(const nts::Problem& problem, const Forward& forward,
             .poisons = forward.poisons ? &*forward.poisons : nullptr,
             .node_states = node_states,
             .thermal = forward.thermal_hydraulics ? &*forward.thermal_hydraulics : nullptr};
-        return nts::couple::solve_power_held(problem, start, parallelism);
+        return nts::couple::solve_power_held(problem, start, parallelism, observer);
     }
     std::optional<nts::couple::ThermalFeedback> feedback;
     if (forward.thermal_hydraulics) {
         feedback.emplace(problem, forward.layout, *forward.thermal_hydraulics,
-                         forward.state.power_w, parallelism);
+                         forward.state.power_w, parallelism,
+                         forward.loop ? &*forward.loop : nullptr);
     }
     return nts::kinetics::solve_transient(problem, forward.state, node_states, forward.poisons,
-                                          parallelism, feedback ? &*feedback : nullptr);
+                                          parallelism, feedback ? &*feedback : nullptr, observer);
 }
 
 void print_transient(const nts::kinetics::Transient& transient, bool decay_heat) {
@@ -286,6 +359,39 @@ void print_transient(const nts::kinetics::Transient& transient, bool decay_heat)
                  largest_residual);
     if (last.thermal && !decay_heat) {
         std::println("decay heat off: the thermal power is the fission power");
+    }
+}
+
+void print_loop(const nts::plant::LoopNetwork& network,
+                const std::optional<nts::plant::SteadyLoop>& loop) {
+    std::println("plant: {} components and {} connections{}", network.components.size(),
+                 network.connections.size(),
+                 loop ? "" : "; the loop is not solved, since the steady state did not converge");
+    if (!loop) {
+        return;
+    }
+    std::println("primary loop: heat load = {:.6e} W, of it pump power = {:.6e} W, pump speed = "
+                 "{:.6f} of the rated one, secondary temperature = {:.3f} K",
+                 loop->heat_load_w, loop->pump_power_w, loop->relative_speed,
+                 loop->secondary_temperature_k);
+    const std::vector<std::string> pumps = nts::plant::pump_names(network);
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        if (loop->state.x.relative_speed[pump] == 0.0) {
+            std::println("pump at rest: {}", pumps[pump]);
+        }
+    }
+    std::println("loop iterations = {}, residuals: mass = {:.3e}, energy = {:.3e}, momentum = "
+                 "{:.3e}, tolerance = {:.0e}",
+                 loop->iterations, loop->mass_residual, loop->energy_residual,
+                 loop->momentum_residual, nts::plant::network_tolerance);
+}
+
+void print_steam(const std::optional<nts::LoopOutput>& loop,
+                 const std::optional<nts::kinetics::Transient>& transient) {
+    const std::optional<std::string> note =
+        loop ? nts::loop_steam_note(*loop, transient ? &*transient : nullptr) : std::nullopt;
+    if (note) {
+        std::println("{}", *note);
     }
 }
 
@@ -315,6 +421,12 @@ int run_urus(int argc, char** argv) {
         return exit_rejected;
     }
 
+    std::expected<std::optional<nts::ProgressFile>, int> progress =
+        open_progress(*arguments, problem);
+    if (!progress) {
+        return progress.error();
+    }
+
     const std::chrono::steady_clock::time_point solve_start = std::chrono::steady_clock::now();
     const std::expected<Forward, int> forward = solve_forward(problem, parallelism);
     if (!forward) {
@@ -324,7 +436,8 @@ int run_urus(int argc, char** argv) {
     // output records; it is solved only when the steady state converged.
     const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
     const std::optional<nts::kinetics::Transient> transient =
-        solve_transient_of(problem, *forward, node_states, parallelism);
+        solve_transient_of(problem, *forward, node_states, parallelism, *progress);
+    print_if_incomplete(*progress);
     const double solve_wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
@@ -370,17 +483,27 @@ int run_urus(int argc, char** argv) {
     }
     std::optional<nts::TransientOutput> transient_output;
     if (transient) {
-        transient_output.emplace(nts::TransientOutput{
-            .transient = *transient, .delayed_fraction_ratio = problem.delayed_fraction_ratio});
+        transient_output.emplace(
+            nts::TransientOutput{.transient = *transient,
+                                 .delayed_fraction_ratio = problem.delayed_fraction_ratio,
+                                 .pump_names = pump_names_of(problem)});
+    }
+    std::optional<nts::LoopOutput> loop_output;
+    if (forward->loop && problem.input.loop_network) {
+        loop_output.emplace(nts::LoopOutput{.network = *problem.input.loop_network,
+                                            .loop = *forward->loop,
+                                            .boron_ppm = node_states.front().boron_ppm,
+                                            .channels = forward->layout.channels.size()});
     }
     const std::expected<void, std::string> written = nts::write_output(
         output_file, problem.input.reactor, state, node_states, record, thermal_output, rods,
-        forward->boron_search, forward->poisons, transient_output);
+        forward->boron_search, forward->poisons, transient_output, loop_output);
     if (!written) {
         std::println(stderr, "urus: {}", written.error());
         return exit_usage;
     }
 
+    print_steam(loop_output, transient);
     std::println("k_eff = {:.10f}", state.k_eff);
     if (forward->boron_search) {
         const nts::couple::CriticalBoronResult& search = *forward->boron_search;
@@ -402,6 +525,9 @@ int run_urus(int argc, char** argv) {
                  state.convergence.converged, state.convergence.outer_iterations,
                  state.convergence.eigenvalue_change);
     print_bracket("", state.convergence);
+    if (problem.input.loop_network) {
+        print_loop(*problem.input.loop_network, forward->loop);
+    }
     std::println("status = {} ({})", static_cast<int>(record.classification.exit_status),
                  record.classification.reason);
     if (transient) {

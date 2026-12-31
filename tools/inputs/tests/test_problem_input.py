@@ -18,6 +18,7 @@ from numpy.testing import assert_array_equal
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
+from tools.inputs import second_plant, zion_plant
 
 # B009: attribute access would fail basedpyright, since the stubs lack `ExternalLink`.
 _EXTERNAL_LINK = cast(Callable[[str, str], object], getattr(h5py, "ExternalLink"))  # noqa: B009
@@ -124,7 +125,8 @@ CRITICAL_BORON_KEYS = {
     "boron_step_limit",
     "boron_tolerance",
 }
-# Every subset of the four documents may be linked; the rest are written in place.
+PLANT = pi.PlantDocument(zion_plant.plant(3.6576, merged=True))
+# Every subset of the documents may be linked; the rest are written in place.
 LINKED_CASES: list[tuple[pi.DocumentKind, ...]] = [
     subset
     for size in range(len(pi.DocumentKind) + 1)
@@ -333,6 +335,7 @@ def _full_problem() -> pi.ProblemInput:
             ),
             allow_table_clamps=True,
         ),
+        plant=PLANT,
     )
 
 
@@ -346,6 +349,7 @@ def _coupled_problem() -> pi.ProblemInput:
         operating_state=pi.OperatingStateDocument(_feedback_state()),
         control_signals=pi.ControlSignalsDocument(),
         settings=pi.SettingsDocument(coupling_options=_coupling_options()),
+        plant=PLANT,
     )
 
 
@@ -436,6 +440,7 @@ def _assert_same(actual: pi.ProblemInput, expected: pi.ProblemInput) -> None:
     assert state.core_flow_kg_s == want_state.core_flow_kg_s
     assert actual.control_signals == expected.control_signals
     assert actual.settings == expected.settings
+    assert actual.plant == expected.plant
 
 
 def _group(parent: h5py.Group, name: str) -> h5py.Group:
@@ -897,7 +902,7 @@ def test_raw_layout_matches_format_version_3(tmp_path: Path) -> None:
     pi.write_problem_input(_full_problem(), path)
     with h5py.File(str(path), "r") as file:
         assert _attr(file, "format_version") == 3
-        assert set(file.keys()) == {"reactor", "operating_state", "control_signals", "settings"}
+        assert set(file.keys()) == {kind.value for kind in pi.DocumentKind}
 
         reactor = _group(file, "reactor")
         assert _attr(reactor, "document") == "reactor"
@@ -1292,6 +1297,29 @@ def test_one_reactor_document_serves_two_problem_inputs(tmp_path: Path) -> None:
         )
 
 
+def test_the_plant_document_holds_every_component_and_connection(tmp_path: Path) -> None:
+    plant = zion_plant.plant(3.6576)
+    path = tmp_path / "plant.h5"
+    pi.write_document(pi.PlantDocument(plant), path)
+    with h5py.File(str(path), "r") as file:
+        assert _attr(file, "document") == "plant"
+        leg = _group(file, "components/hot_leg_4")
+        assert _attr(leg, "kind") == "pipe"
+        assert "side_position" in leg
+        assert "side_position" not in _group(file, "components/hot_leg_2")
+        assert "count" not in leg
+        assert len(_group(file, "components")) == len(plant.components)
+        core = _group(file, "components/core")
+        assert set(core.keys()) == {"inlet_loss_coefficient", "inlet_flow_area", "walls"}
+        assert len(_group(file, "components/downcomer_1/walls")) == 7
+        assert "walls" not in _group(file, "components/head_outlet")
+        assert set(_group(file, "components/lower_plenum/sectors").keys()) == {
+            "component",
+            "direction",
+            "mixing_width",
+        }
+
+
 def test_write_document_writes_the_document_at_the_file_root(tmp_path: Path) -> None:
     path = tmp_path / "operating_state.h5"
     pi.write_document(_full_problem().operating_state, path)
@@ -1511,7 +1539,8 @@ def _transient_problem(
     base = _with_settings(_minimal_problem(), pi.SettingsDocument(transient=options))
     return dataclasses.replace(
         base,
-        control_signals=pi.ControlSignalsDocument(schedules=schedules),
+        control_signals=pi.ControlSignalsDocument(schedules=schedules, pumps_at_rest=("pump_3",)),
+        plant=pi.PlantDocument(zion_plant.plant(3.6576)),
     )
 
 
@@ -1546,6 +1575,28 @@ SCHEDULE_CASES: list[pi.Schedules] = [
     pi.Schedules(rod_banks={0: pi.KnobTable(time=(0.0, 3.0), value=(200.0, 150.0))}),
     pi.Schedules(boron_change=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -50.0))),
     pi.Schedules(power_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.5))),
+    pi.Schedules(
+        heat_load_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.0)),
+        flow_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.9)),
+        pressure_change_pa=pi.KnobTable(time=(0.0, 4.0), value=(0.0, -1.0e5)),
+    ),
+    pi.Schedules(
+        pumps={
+            "pump_1": pi.PumpSchedule(trip_time_s=1.5),
+            "pump_2": pi.PumpSchedule(
+                speed_fraction=pi.KnobTable(time=(0.0, 4.0), value=(1.0, 0.0))
+            ),
+        }
+    ),
+    pi.Schedules(
+        pressurizer_heaters=pi.KnobTable(time=(0.0, 4.0), value=(0.25, 1.0)),
+        pressurizer_spray=pi.KnobTable(time=(0.0, 4.0), value=(0.0, 0.5)),
+        pressurizer_relief_valves=pi.KnobTable(time=(0.0,), value=(0.0,)),
+    ),
+    pi.Schedules(
+        charging_flow_kg_s=pi.KnobTable(time=(0.0, 4.0), value=(3.47, 6.0)),
+        charged_boron_ppm=pi.KnobTable(time=(1.0,), value=(7000.0,)),
+    ),
     _schedules(),
 ]
 
@@ -1608,6 +1659,28 @@ def test_schedules_raw_layout_matches_contract_section_9(tmp_path: Path) -> None
         boron = _group(schedules, "boron")
         _check_node_dataset(boron, "time", (2,), "s")
         _check_node_dataset(boron, "change", (2,), "ppm")
+
+
+def test_the_devices_of_the_pressurizer_have_a_schedule_each(tmp_path: Path) -> None:
+    path = tmp_path / "problem.h5"
+    spray = pi.Schedules(pressurizer_spray=pi.KnobTable(time=(0.0, 4.0), value=(0.0, 0.5)))
+    pi.write_problem_input(_transient_problem(None, spray), path)
+    with h5py.File(str(path), "r") as file:
+        devices = _group(file, "control_signals/schedules/pressurizer")
+        assert set(devices.keys()) == {"spray"}
+        _check_node_dataset(_group(devices, "spray"), "time", (2,), "s")
+        _check_node_dataset(_group(devices, "spray"), "fraction", (2,), "1")
+        vessel = _group(file, "plant/components/pressurizer")
+        assert _attr(vessel, "kind") == "pressurizer"
+        assert set(_group(vessel, "spray").keys()) == {"capacity", "none_at", "full_at", "from"}
+
+
+def test_a_plant_with_charging_round_trips(tmp_path: Path) -> None:
+    plant = second_plant.plant(3.6576, charging=True)
+    expected = dataclasses.replace(_minimal_problem(), plant=pi.PlantDocument(plant))
+    read = _round_trip(tmp_path, expected)
+    assert read.plant is not None
+    assert read.plant.plant.charging == second_plant.CHARGING
 
 
 def test_transient_and_schedules_are_written_only_when_given(tmp_path: Path) -> None:

@@ -5,6 +5,7 @@
 #include "nts/th/coolant_channel.hpp"
 
 #include "nts/th/closures.hpp"
+#include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
 #include <algorithm>
@@ -225,6 +226,11 @@ std::optional<ChannelError> check_heat(const ChannelDescription& description,
     }
     if (auto error = check(heat.direct_heat_w, "direct heat", false)) {
         return error;
+    }
+    if (!heat.metal.empty() && (cooling == WallCooling::rejected || heat.metal.size() != cells)) {
+        return invalid_input(std::format("metal at {} of {} cells; it needs a time step and an "
+                                         "entry per cell",
+                                         heat.metal.size(), cells));
     }
     const bool any_wall_heat =
         std::ranges::any_of(heat.wall_heat_w, [](double watts) { return watts != 0.0; });
@@ -454,6 +460,53 @@ std::expected<void, ChannelError> evaluate_sweep(const ChannelModel& model,
     return {};
 }
 
+// The enthalpy of a cell that is `without_metal` as long as its metal gives no heat, and rises by
+// `per_watt` for every watt it gives (TM (15.11b), (17.2b)). The heat falls as the enthalpy rises,
+// so that there is one solution; it is found by the secant method.
+std::expected<double, ChannelError> enthalpy_beside_metal(const WallExchange& metal,
+                                                          double without_metal, double per_watt,
+                                                          double pressure_pa, const Site& site) {
+    constexpr int iteration_cap = 50;
+    constexpr double tolerance = 1.0e-13;
+    const auto given = [&](double enthalpy) -> std::expected<double, ChannelError> {
+        return evaluate_state(pressure_pa, enthalpy, site).transform([&](const FluidState& state) {
+            return without_metal + (per_watt * metal.heat_w(state.temperature_k));
+        });
+    };
+    double before = without_metal;
+    auto next = given(before);
+    if (!next) {
+        return next;
+    }
+    double miss_before = *next - before;
+    if (miss_before == 0.0) {
+        return before;
+    }
+    // The heat of the metal without its feedback overshoots; the solution lies on the way.
+    double enthalpy = before + (0.5 * miss_before);
+    for (int iteration = 0; iteration < iteration_cap; ++iteration) {
+        next = given(enthalpy);
+        if (!next) {
+            return next;
+        }
+        const double miss = *next - enthalpy;
+        if (std::abs(miss) <= tolerance * std::abs(enthalpy) || miss == miss_before) {
+            return enthalpy;
+        }
+        const double step = -miss * (enthalpy - before) / (miss - miss_before);
+        before = enthalpy;
+        miss_before = miss;
+        enthalpy += step;
+        if (std::abs(step) <= tolerance * std::abs(enthalpy)) {
+            return enthalpy;
+        }
+    }
+    return std::unexpected(ChannelError{
+        .kind = ChannelErrorKind::not_converged,
+        .message = std::format("the heat between the metal and the water of cell {} did not settle",
+                               site.index)});
+}
+
 } // namespace
 
 double ChannelGeometry::hydraulic_diameter_m() const {
@@ -667,16 +720,27 @@ advance_channel(const ChannelDescription& description, const ChannelTimeState& s
         const double volume_m3 = area_m2 * model.height_m[k];
         const double held_kg_per_s = (volume_m3 * start.cell_density_kg_per_m3[k]) / step_s;
         const double inflow_kg_per_s = end.edge_mass_flow_kg_per_s[k];
-        const double heat_w = heat_at(heat.wall_heat_w, k) + heat_at(heat.direct_heat_w, k);
-        const double enthalpy_j_per_kg =
-            ((held_kg_per_s * start.cell_enthalpy_j_per_kg[k]) +
-             (inflow_kg_per_s * model.edge_enthalpy_j_per_kg[k]) + (0.5 * heat_w) +
-             ((volume_m3 * pressure_change_pa) / step_s)) /
-            (held_kg_per_s + inflow_kg_per_s);
+        double heat_w = heat_at(heat.wall_heat_w, k) + heat_at(heat.direct_heat_w, k);
+        double enthalpy_j_per_kg = ((held_kg_per_s * start.cell_enthalpy_j_per_kg[k]) +
+                                    (inflow_kg_per_s * model.edge_enthalpy_j_per_kg[k]) +
+                                    (0.5 * heat_w) + ((volume_m3 * pressure_change_pa) / step_s)) /
+                                   (held_kg_per_s + inflow_kg_per_s);
         const double pressure_pa = 0.5 * (end.edge_pressure_pa[k] + end.edge_pressure_pa[k + 1]);
+        if (!heat.metal.empty()) {
+            const auto with_metal = enthalpy_beside_metal(heat.metal[k], enthalpy_j_per_kg,
+                                                          0.5 / (held_kg_per_s + inflow_kg_per_s),
+                                                          pressure_pa, cell_site(model, k));
+            if (!with_metal) {
+                return std::unexpected(with_metal.error());
+            }
+            enthalpy_j_per_kg = *with_metal;
+        }
         const auto mean_state = evaluate_state(pressure_pa, enthalpy_j_per_kg, cell_site(model, k));
         if (!mean_state) {
             return std::unexpected(mean_state.error());
+        }
+        if (!heat.metal.empty()) {
+            heat_w += heat.metal[k].heat_w(mean_state->temperature_k);
         }
         // (15.10) and (15.11a).
         const double outflow_kg_per_s =

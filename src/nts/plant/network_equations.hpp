@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#pragma once
+
+// The balances of a loop network and Newton's method on them (TM §17.8), at steady state and over
+// a time step: the common part of steady_loop.hpp and loop_step.hpp. SI units.
+
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/mixing_plane.hpp"
+#include "nts/th/metal_wall.hpp"
+
+#include <Eigen/SparseCore>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nts::plant {
+
+inline constexpr double loop_gravity_m_per_s2 = 9.80665;
+
+// Water at the system pressure, as the loop takes it: liquid, or beyond saturation water and steam
+// in equilibrium that move together (TM §17.3), whose temperature does not change with the
+// enthalpy.
+struct LoopWater {
+    double temperature_k = 0.0;
+    double density_kg_per_m3 = 0.0;
+    double temperature_by_enthalpy = 0.0; // 1 / c_p; 0 with steam
+    double density_by_enthalpy = 0.0;
+    double quality = 0.0; // the steam's part of the mass
+};
+// The error is that of a state outside the water properties, or of steam without water.
+[[nodiscard]] std::expected<LoopWater, std::string> loop_water(double pressure_pa,
+                                                               double enthalpy_j_per_kg);
+
+// The state of a network: a value per cell or junction of its mesh.
+struct LoopUnknowns {
+    std::vector<double> enthalpy_j_per_kg;
+    std::vector<double> pressure_pa;
+    std::vector<double> flow_kg_per_s;
+    std::vector<double> relative_speed; // per pump of the mesh
+    double secondary_temperature_k = 0.0;
+    // With a mixing plane: what entered each stream of the core in its last solve. No unknown; the
+    // shares below the core are those of these flows.
+    std::vector<double> core_stream_flow_kg_per_s;
+};
+
+// What enters the core. Its streams are the channels, then the bypass if there is one.
+struct CoreInlet {
+    double system_pressure_pa = 0.0;
+    double flow_kg_per_s = 0.0;
+    double enthalpy_j_per_kg = 0.0;                   // the mean
+    std::span<const double> stream_enthalpy_j_per_kg; // empty when all are alike
+};
+
+// What the core answers to it (TM (17.11)).
+struct CoreAnswer {
+    double outlet_flow_kg_per_s = 0.0;
+    double outlet_enthalpy_j_per_kg = 0.0; // the mean
+    double pressure_drop_pa = 0.0;         // from the lower to the upper plenum, weight included
+    // Per stream; needed with a mixing plane.
+    struct Streams {
+        std::vector<double> inlet_flow_kg_per_s;
+        std::vector<double> outlet_flow_kg_per_s;
+        std::vector<double> outlet_enthalpy_j_per_kg;
+    };
+    Streams streams = {};
+};
+using CoreFunction = std::function<std::expected<CoreAnswer, std::string>(const CoreInlet& inlet)>;
+
+// The derivatives of the core's answers by the flow and by the enthalpy that enter it, the latter
+// changed alike in all streams. Of the streams only the outlet enthalpies are set.
+struct CoreDerivatives {
+    CoreAnswer by_flow;
+    CoreAnswer by_enthalpy;
+};
+
+// Where a time step starts from.
+struct LoopStepStart {
+    const std::vector<double>* enthalpy_j_per_kg = nullptr;
+    const std::vector<double>* density_kg_per_m3 = nullptr;
+    const std::vector<double>* flow_kg_per_s = nullptr;
+    double system_pressure_pa = 0.0;
+    double step_s = 0.0;
+};
+
+// What decides the speed of a pump.
+enum class PumpDrive : std::uint8_t {
+    core_flow, // all these pumps turn at the one relative speed at which the core gets its flow
+    imposed,
+    coasting, // no motor: the balance of the rotor over a time step, TM (17.6a)
+};
+struct PumpCondition {
+    PumpDrive drive = PumpDrive::core_flow;
+    double relative_speed = 0.0; // the imposed one, or the one at the start of the step; >= 0
+};
+
+// Water taken out of the last cells of the spray legs over a time step: from each this much, times
+// its flow over the reference, 0 to 1.
+struct SprayDraw {
+    double leg_kg_per_s = 0.0;
+    std::vector<double> reference_flow_kg_per_s; // > 0, per spray leg of the mesh
+    // The part of its flow over the reference that counts.
+    [[nodiscard]] double share(std::size_t leg, double flow_kg_per_s) const {
+        return std::clamp(flow_kg_per_s / reference_flow_kg_per_s[leg], 0.0, 1.0);
+    }
+};
+
+// Water that enters cells from outside, and as much that leaves the letdown's cell with what it
+// has.
+struct ChargedWater {
+    struct Entry {
+        std::size_t cell = 0;
+        double flow_kg_per_s = 0.0;
+        double enthalpy_j_per_kg = 0.0;
+    };
+    std::vector<Entry> enters;
+    double letdown_kg_per_s = 0.0; // Σ of the flows that enter
+};
+// That of the network with the charging flow `flow_kg_per_s` >= 0, or its own without one; empty
+// for a network without charging.
+[[nodiscard]] ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
+                                         std::optional<double> flow_kg_per_s = std::nullopt);
+
+// What the equations hold fixed. The flow into the core is imposed when a pump is driven for it;
+// so is, at steady state, the enthalpy that enters the core, and over a
+// time step the heat load.
+struct LoopConditions {
+    double system_pressure_pa = 0.0;
+    double core_flow_kg_per_s = 0.0;           // also what residuals of mass are measured by
+    std::vector<PumpCondition> pumps;          // per pump of the mesh
+    double core_inlet_enthalpy_j_per_kg = 0.0; // steady state
+    double heat_load_w = 0.0;                  // time step
+    double insurge_enthalpy_j_per_kg = 0.0;    // time step: of water that comes in
+    std::optional<LoopStepStart> start;        // set over a time step
+    double heat_scale_w = 0.0;                 // what residuals of energy are measured by
+    std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
+    std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
+    SprayDraw spray = {};                      // time step with a pressurizer
+    ChargedWater charged = {};
+};
+
+struct LoopResiduals {
+    double mass = 0.0;
+    double energy = 0.0;
+    double momentum = 0.0;
+    [[nodiscard]] double largest() const { return std::max({mass, energy, momentum}); }
+};
+
+// The rated shaft power and the largest rated pressure rise of the pumps, W and Pa.
+[[nodiscard]] double rated_pump_power_w(const LoopNetwork& network);
+[[nodiscard]] double rated_pressure_rise_pa(const LoopNetwork& network);
+
+// A state with its equations.
+struct LoopIterate {
+    LoopUnknowns x;
+    CoreAnswer core; // at x
+    std::vector<LoopWater> water;
+    Eigen::VectorXd residual; // scaled
+    std::vector<Eigen::Triplet<double>> derivatives;
+    LoopResiduals largest;
+    double heat_load_w = 0.0;
+    double pump_power_w = 0.0;
+    double spray_kg_per_s = 0.0;            // drawn from the spray legs
+    double spray_w = 0.0;                   // the enthalpy it carries
+    std::vector<double> spray_leg_kg_per_s; // per spray leg, while something is sprayed
+    double charging_w = 0.0; // the enthalpy that the charged water brings less what leaves
+    double core_inlet_enthalpy_j_per_kg = 0.0;      // the mean over what the core took in
+    std::vector<double> core_stream_inlet_j_per_kg; // with sectors below the core
+    // Per stream of the core and loop of the sectors below and above it: the part of the stream
+    // that comes from the loop, or goes to it.
+    std::vector<double> lower_share;
+    std::vector<double> upper_share;
+};
+
+// The enthalpy of water that leaves a mixing plane, and its derivatives by the unknowns.
+struct MixedWater {
+    double enthalpy_j_per_kg = 0.0;
+    std::vector<std::pair<std::size_t, double>> by; // column, derivative
+};
+
+// What passes the mixing planes at one state (TM §17.2a).
+struct PlaneWater {
+    MixedWater into_core;                          // the mean
+    std::vector<std::optional<MixedWater>> leaves; // per junction, where a plane is the donor
+    // Below the core: the enthalpies that enter the plane, by their columns, and the part of each
+    // stream of the core that comes from them.
+    std::vector<std::size_t> entering;
+    std::vector<double> part;
+};
+
+class NetworkEquations {
+public:
+    // All four outlive the object.
+    NetworkEquations(const LoopNetwork& network, const LoopMesh& mesh,
+                     const LoopConditions& conditions, const CoreFunction& core);
+
+    // The equations at `x`. Over a time step the water at the pressure
+    // boundary is first set to what enters there, and the secondary temperature to the one that
+    // removes the heat load at these enthalpies. The error names the cell or is the core's.
+    [[nodiscard]] std::expected<LoopIterate, std::string>
+    evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) const;
+
+    // By differences of the core's answers about those of `at`: two solves of the core.
+    [[nodiscard]] std::expected<CoreDerivatives, std::string>
+    core_derivatives(const LoopIterate& at) const;
+
+    // Moves `now` by the longest Newton step, halved, that clearly lowers the largest residual or
+    // the step the same matrix asks for next (Deuflhard's natural test), or that meets `tolerance`.
+    // Each measure has its blind spot: over a long step a small residual may hide a large error of
+    // the loop's temperature; where a flow turns round, the matrix is that of the other side. The
+    // error says why there is no such step.
+    [[nodiscard]] std::expected<void, std::string>
+    newton_move(LoopIterate& now, const CoreDerivatives& derivatives, double tolerance) const;
+
+    // The flows and pressures with every loss linear about the last iterate, from those in `x`, at
+    // one density and one pressure drop of the core; returns the pressure rise of every running
+    // pump over its rated one. Pumps with an imposed speed only resist, as at rest, unless none
+    // is driven for the core flow; then all drive it.
+    [[nodiscard]] std::expected<double, std::string>
+    linear_flows(double density_kg_per_m3, double core_pressure_drop_pa, LoopUnknowns& x) const;
+
+    // Whether the imposed flow asks for less than pumps at rest let through: a rotor does not turn
+    // backwards, so that there is no solution.
+    [[nodiscard]] bool flow_below_pumps_at_rest(const LoopIterate& at) const;
+
+    // What passes the mixing planes of a scalar the water carries at the flows of `x` and of the
+    // core's streams in `core`, where stream c of the core leaves with held[c] + passes[c] times
+    // what enters it: the constant part in place of the enthalpy, the rest by cells.
+    [[nodiscard]] std::expected<PlaneWater, std::string>
+    carried(const LoopUnknowns& x, const CoreAnswer& core, std::span<const double> held,
+            std::span<const double> passes) const;
+
+    // Solves of the core so far.
+    [[nodiscard]] std::size_t core_solves() const { return core_solves_; }
+
+private:
+    friend class LoopAssembly;
+
+    // Rows: mass per cell, energy per cell, momentum per junction, then what closes the system:
+    // the enthalpy into the core or the heat load, and the drive of every pump. Columns: enthalpy
+    // and pressure per cell, flow per junction, secondary temperature, speed per pump.
+    [[nodiscard]] std::size_t cells() const { return mesh_->cells.size(); }
+    [[nodiscard]] std::size_t junctions() const { return mesh_->junctions.size(); }
+    [[nodiscard]] std::size_t size() const { return speed(mesh_->pumps.size()); }
+    [[nodiscard]] std::size_t flow_of(std::size_t junction) const {
+        return (2 * cells()) + junction;
+    }
+    [[nodiscard]] std::size_t secondary() const { return (2 * cells()) + junctions(); }
+    [[nodiscard]] std::size_t speed(std::size_t pump) const { return secondary() + 1 + pump; }
+    // The unit of each unknown, so that all entries of the matrix are of like size.
+    [[nodiscard]] double unit(std::size_t column) const;
+    [[nodiscard]] double count_of(std::size_t component) const {
+        return static_cast<double>(network_->components[component].count);
+    }
+    [[nodiscard]] std::string name_of(std::size_t cell) const;
+    // From the middle of a cell up to a junction. In the core the weight is part of its pressure
+    // drop.
+    [[nodiscard]] double height_to(const LoopJunction& junction, std::size_t cell) const {
+        return cell == mesh_->core ? 0.0 : junction.elevation_m - mesh_->cells[cell].elevation_m;
+    }
+    // Whether the enthalpy of the cell is that of the cell it hangs on.
+    [[nodiscard]] std::optional<std::size_t> held_by(std::size_t cell) const {
+        return conditions_->start ? std::nullopt : mesh_->cells[cell].hangs_on;
+    }
+    // Of linear_flows, for a flow of this size: the loss per flow over the core flow, and the rise
+    // of a pump that is driven, both over the pressure scale.
+    [[nodiscard]] std::pair<double, double> linear_junction(const LoopJunction& junction,
+                                                            double density_kg_per_m3,
+                                                            double flow_kg_per_s,
+                                                            bool some_run) const;
+    [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
+                                     double part) const;
+    [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
+    [[nodiscard]] std::expected<CoreAnswer, std::string> answer(const CoreInlet& inlet) const;
+    // The flow of a stream into the plane.
+    [[nodiscard]] double inflow(const MixingPlane& plane, const MixingPlane::Stream& stream,
+                                const LoopUnknowns& x) const;
+    // What enters the core's streams from the plane below, and the loops that run backwards.
+    [[nodiscard]] std::expected<void, std::string> mix_below(LoopIterate& at,
+                                                             PlaneWater& water) const;
+    // What leaves the plane above, with the core's answers in `at`.
+    [[nodiscard]] std::expected<void, std::string>
+    mix_above(LoopIterate& at, const CoreDerivatives& derivatives, PlaneWater& water) const;
+    // By how much the energy that leaves the planes misses what enters, W.
+    [[nodiscard]] double plane_energy_miss_w(const LoopIterate& at, const PlaneWater& water) const;
+
+    const LoopNetwork* network_;
+    const LoopMesh* mesh_;
+    const LoopConditions* conditions_;
+    const CoreFunction* core_;
+    double pressure_scale_ = 0.0;
+    mutable std::size_t core_solves_ = 0;
+};
+
+// Newton's method from `now` until the largest residual is at most `tolerance`; returns the steps
+// taken. With `renew`, the core's derivatives are taken anew when a step has lowered the residual
+// by less than a factor of 10.
+[[nodiscard]] std::expected<std::size_t, std::string>
+solve_network(const NetworkEquations& equations, double tolerance, bool renew,
+              CoreDerivatives& derivatives, LoopIterate& now);
+
+} // namespace nts::plant

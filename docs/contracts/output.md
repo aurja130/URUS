@@ -28,11 +28,11 @@ The engine writes it (`src/nts/io/output.hpp`); nothing in the engine reads it y
 ## 2. Command and exit status
 
 ```text
-urus <problem input> -o <output> [--threads <n>]
+urus <problem input> -o <output> [--threads <n>] [--progress <file>]
 ```
 
 The problem input and `-o <output>` are required, in this form; `--threads <n>` may follow
-them. `<n>` is the number of threads the solve uses, a decimal integer from 1 to 4096 written
+them, as may `--progress <file>` (§2a), in either order and each once. `<n>` is the number of threads the solve uses, a decimal integer from 1 to 4096 written
 with digits only; without the option the solve uses every hardware thread of the machine
 (`std::thread::hardware_concurrency()`, or 1 where it reports none). The results do not depend
 on the thread count: k_eff, the fields and the convergence state are bit-for-bit the same for
@@ -43,16 +43,28 @@ eigenvalue and the convergence state to standard output. Diagnostics go to stand
 | Exit status | Meaning | Output written |
 |---|---|---|
 | 0 | Valid result: converged, no table clamp | yes |
-| 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output could not be written | no |
+| 1 | Usage error (also a missing, repeated or malformed `--threads` value, or one outside 1–4096), or the output or the progress file could not be written | no |
 | 2 | Problem input or library rejected, or an input file could not be read (for its SHA-256), or the problem asks for a method this engine version does not provide (§6) | no |
 | 3 | Not converged: the outer iteration limit was reached, the fission source stayed non-positive (TM §4.7), or the eigenvalue estimate was not positive (TM §4.4), in the forward or the adjoint solve; or the fundamental-mode check failed (§6); or the critical boron search stopped at an end of its range (§5b) | yes |
 | 4 | Converged with table clamps | yes |
-| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel or node. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
+| 5 | Thermal-hydraulic failure: with the setting `feedback` 1, a sub-solve of the coupled solve (flow split, coolant channel or fuel rod, TM §14–§16) failed: a water state outside the IAPWS-IF97 envelope (TM §16.1), a closure outside its domain, a flow that does not stay positive, or a sub-solve iteration cap reached (problem input contract §8); or the primary loop of a plant has no steady state or none was found (TM §17.8). Standard error carries `thermal-hydraulic failure: <message>`, naming the channel, the node or the loop component. Only in the steady state: in a time step the same failure gives status 3 and the output holds the steps before it (§6) | no |
 
 When both 3 and 4 apply, the status is 3. Status 5 stops the run at once. The output is written
 to a temporary file in the output's directory and renamed onto `<output>` when complete, so
 `<output>` is either the whole previous file, the whole new one, or absent. With status 1, 2
 or 5 an existing `<output>` is left untouched.
+
+## 2a. Progress file
+
+With `--progress <file>` a run also writes its transient to a text file while it goes on, for plots in real time: one line per
+accepted time level, handed to the operating system as soon as the level is accepted, after a first line with the names of the columns.
+Columns are separated by tabs, numbers have nine significant digits. The first entry is the steady state, so the file starts when that has
+converged; a run without a transient, or whose steady state fails, leaves the file empty. The names are those of the datasets below
+`/transient/history/` (§5c), with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
+`doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
+`system_pressure`, `secondary_temperature`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
+has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>`, the column of each rod bank in that dataset, by its name. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
+output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
 ## 3. Root
 
@@ -64,6 +76,7 @@ or 5 an existing `<output>` is left untouched.
 | `thermal_hydraulics` | group, present exactly when the setting `feedback` is 1 | §5 |
 | `rods` | group, present exactly when the reactor has rod banks | §5a |
 | `critical_boron` | group, present exactly when the setting `critical_boron_search` is 1 | §5b |
+| `primary_loop` | group, present exactly when the input has a plant and the steady state converged | §5d |
 | `run_record` | group | §6 |
 
 ## 4. Eigenvalue
@@ -134,6 +147,7 @@ NaN.
 | `channel_position` | integer `[C][2]` | — | (i, j) of each channel |
 | `channel_inlet_flow` | float64 `[C]` | `kg s^-1` | W_c, the channel mass flow (TM §15.8) |
 | `channel_outlet_enthalpy` | float64 `[C]` | `J kg^-1` | the enthalpy at the channel's top edge |
+| `channel_inlet_enthalpy` | float64 `[C]` | `J kg^-1` | what enters each channel; present when the plenum below the core has sectors (problem input contract §9a) |
 | `channel_pressure_drop` | float64 `[C]` | `Pa` | inlet pressure − outlet pressure, losses and gravity included |
 | `core_pressure_drop` | float64 scalar | `Pa` | Δp_core of TM (15.15) under `equal_pressure_drop`; the flow-weighted mean of the channel drops under `uniform_mass_flux` |
 | `bypass_flow` | float64 scalar | `kg s^-1` | f_b W_core; 0 without a bypass |
@@ -221,7 +235,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/rod_bank_position` | float64 `[S+1][B]` | `1` | the bank positions in steps; present with rod banks |
 | `history/reactivity/total` | float64 `[S+1]` | `1` | ρ of TM Eq. (9.2), weighted with the steady state's adjoint flux |
 | `history/reactivity/rods` | float64 `[S+1]` | `1` | ρ_X of TM Eq. (9.3), the rod banks alone at their positions of t_n; 0 without banks |
-| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron knob |
+| `history/reactivity/boron` | float64 `[S+1]` | `1` | the same for the boron: the knob, or what the water carries to each node |
 | `history/reactivity/coupling_corrections` | float64 `[S+1]` | `1` | the same for D̂; 0 with `finite_difference` |
 | `history/reactivity/doppler`, `history/reactivity/moderator` | float64 `[S+1]` | `1` | the same for T_D alone, and for T_m and ρ_m together; with `feedback` 1 |
 | `history/reactivity/xenon_samarium` | float64 `[S+1]` | `1` | the same for the xenon and samarium densities; with moving xenon (problem input contract §8.1) |
@@ -239,15 +253,62 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/fuel_energy` | float64 `[S+1]` | `J` | heat stored in the rods, against the steady state |
 | `history/coolant_energy` | float64 `[S+1]` | `J` | the same of the coolant in the channels and the bypass |
 | `history/decay_energy` | float64 `[S+1]` | `J` | Σ D_i of the core, against the steady state; 0 with decay heat off |
-| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
+| `history/energy_defect` | float64 `[S+1]` | `1` | fission energy of the step and what a change of the pressure does on the core's coolant, less the coolant's outflow and the changes of the three stored energies, over the fission energy of the step at the steady power |
 | `history/doppler_temperature` | float64 `[S+1]` | `K` | the largest T_D |
 | `history/fuel_centre_temperature` | float64 `[S+1]` | `K` | the largest pellet centre temperature of an average rod |
+| `history/heat_load`, `history/pump_power` | float64 `[S+1]` | `W` | heat to the secondary sides, and the shaft power of the pumps that goes into the water, of all loops; this and the rows down to `loop_core_solves` are present with a plant (TM §17.8) |
+| `history/core_flow` | float64 `[S+1]` | `kg s^-1` | into the core, bypass included |
+| `history/core_inlet_enthalpy`, `history/core_outlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the water that enters the core, with sectors its mean over the flow, and the mean of what leaves channels and bypass |
+| `history/lowest_inlet_enthalpy`, `history/highest_inlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the channels; present when the plenum below the core has sectors |
+| `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary, or of the pressurizer |
+| `history/pumps/<name>/relative_speed`, `history/pumps/<name>/flow` | float64 `[S+1]` | `1`, `kg s^-1` | per pump of the plant: its speed over the rated one, and the flow through it, of all it stands for, negative when it runs backwards |
+| `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |
+| `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary, or into the pressurizer |
+| `history/pressurizer/water_volume`, `water_mass`, `steam_mass` | float64 `[S+1]` | `m^3`, `kg`, `kg` | content of the pressurizer; this group is present for a plant that has one (TM §17.3) |
+| `history/pressurizer/water_enthalpy`, `steam_enthalpy` | float64 `[S+1]` | `J kg^-1` | of its two regions |
+| `history/pressurizer/heater_power` | float64 `[S+1]` | `W` | of all heaters; at entry 0 it makes up the heat loss |
+| `history/pressurizer/spray_flow`, `relief_valve_flow`, `safety_valve_flow` | float64 `[S+1]` | `kg s^-1` | out of the cold legs into the steam, and out of the vessel |
+| `history/pressurizer/volume_defect` | float64 `[S+1]` | `1` | the volumes of water and steam over that of the vessel, less 1 (TM (17.4c)); at most 1e-10 times 1 + the core flow times the step over the vessel's mass |
+| `history/pressurizer/relief_tank/temperature`, `pressure`, `broken` | float64, float64, integer `[S+1]` | `K`, `Pa`, — | of the relief tank, present with one; `broken` 1 once its rupture disks are, after which it keeps its state |
+| `history/charging/flow`, `seal_flow`, `heat_loss` | float64 `[S+1]` | `kg s^-1`, `kg s^-1`, `W` | the charging flow, the seal water of all pumps, and the enthalpy the letdown carries away beyond what comes in; present for a plant with charging (TM §17.7). The letdown is the sum of the two flows |
+| `history/boron/charged` | float64 `[S+1]` | `ppm` | of the water that comes in; this group is present with `schedules/charging/boron`, when the boron moves with the water |
+| `history/boron/core_inlet`, `lowest_inlet`, `highest_inlet` | float64 `[S+1]` | `ppm` | the mean of what enters the core over the flow, and the extremes of the channels |
+| `history/boron/core`, `loop`, `pressurizer` | float64 `[S+1]` | `ppm` | means over the water of core and loop, and the pressurizer's water, the last with one |
+| `history/boron/mass`, `defect` | float64 `[S+1]` | `kg`, `1` | the boron in core, loop and pressurizer; its change over the step less what came in and plus what left, over the larger of the two contents |
+| `history/loop_steam_cells` | integer `[S+1]` | — | cells of the loop with steam in the water, without the core and the branch to the pressurizer or the pressure boundary (TM §17.3) |
+| `history/loop_steam_quality`, `history/loop_steam_component` | float64, string `[S+1]` | `1`, — | the largest part of the mass that is steam in those cells, and the component it is in (the first of equals); 0 and empty without |
+| `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
+| `history/metal_energy` | float64 `[S+1]` | `J` | the heat in all walls against the steady state, those at the core's bypass among them; present with walls |
+| `history/loop_energy_defect`, `history/loop_mass_defect` | float64 `[S+1]` | `1` | the change of the two over the step less what the flows, the pumps, the heat load and the change of the pressure account for; over the step times the steady heat of the core plus the rated power of the pumps, and over the step times the core flow |
+| `history/loop_residual` | float64 `[S+1]` | `1` | the largest scaled residual of the loop's equations at the end of the step (tolerance 1e-10) |
+| `history/loop_iterations`, `history/loop_core_solves` | integer `[S+1]` | — | Newton steps of the loop, and solves of the core's channels they took, over all passes of the step |
 | `history/iodine_density`, `history/xenon_density`, `history/promethium_density`, `history/samarium_density` | float64 `[S+1]` | `cm^-3` | volume mean of the density over the nodes with fission; with moving xenon |
 | `fields/doppler_temperature`, `fields/moderator_temperature`, `fields/moderator_density` | float64 `[M][nz][ny][nx]` | `K`, `K`, `kg m^-3` | the node states, with `feedback` 1 |
+| `fields/boron` | float64 `[M][nz][ny][nx]` | `ppm` | the boron at each node, when it moves with the water |
 | `fields/iodine_density`, `fields/xenon_density`, `fields/promethium_density`, `fields/samarium_density` | float64 `[M][nz][ny][nx]` | `cm^-3` | the densities, with moving xenon |
 | `fields/time` | float64 `[M]` | `s` | the `field_time` values reached; the group `fields` is present when the input gives any |
 | `fields/power` | float64 `[M][nz][ny][nx]` | `W` | node fission power |
 | `fields/flux` | float64 `[M][2][nz][ny][nx]` | `cm^-2 s^-1` | node-average flux |
+
+## 5d. Primary loop
+
+`/primary_loop/`, the steady loop around the converged core (TM §17.8). The operating state imposes what enters the core, so every other result is that of the run without a plant. All in SI units.
+
+| Dataset | Type and shape | Units | Value |
+|---|---|---|---|
+| `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)), less the `charging/heat_loss` of a plant with charging |
+| `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
+| `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
+| `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
+| `charging/flow`, `seal_flow`, `heat_loss` | float64 scalar | `kg s^-1`, `kg s^-1`, `W` | as in `transient/history/charging/`; present for a plant with charging |
+| `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `quality`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `1`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; `quality` is the part of the mass that is steam; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
+| `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated (TM §17.3); the heat loss is what its heaters give |
+| `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
+| `connections/from`, `connections/to` | string `[M]` | — | the ends each connection of the plant document joins, in its order |
+| `connections/flow` | float64 `[M]` | `kg s^-1` | the flow, positive from `from` to `to`, of all parallel ones together |
+| `sectors/<plenum>/share` | float64 `[C, n]` | `1` | per channel the part of its water that comes from, or goes to, each loop of the plenum's `component` list; other streams, among them loops on the side of the channels, make up the rest to 1 (TM (17.3a)) |
+
+The pressure is the static pressure and ½ρv² together, at the middle of the cell; the density is that at the system pressure (TM §17.4).
 
 ## 6. Run record
 
@@ -327,6 +388,9 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |
 | `nucleate_boiling_cells` | integer | — | cells whose wall is in nucleate boiling (TM §16.3) |
 
+**`loop_convergence/`**, present as `/primary_loop/` (§5d): `iterations` (integer), the Newton steps of the network solver; `mass_residual`, `energy_residual` and `momentum_residual` (float64, `1`), the largest
+residuals of TM (17.9) and (17.5) over the core flow, the core's heat plus the rated power of the pumps, and the largest rated pressure rise of a pump; `tolerance` (float64, `1`), which all three meet.
+
 **`transient_convergence/`**, present as `/transient/` (§5c):
 
 | Dataset | Type | Units | Value |
@@ -379,6 +443,7 @@ members of problem input contract §8.1, defaults included.
 | `coupling` | `stated node states` with `feedback` 0; `Picard iteration of node powers and node states (TM §18.2)` with `feedback` 1 |
 | `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
 | `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
+| `loop_steam` | `steam in the primary loop at <n> of <m> time levels, first at <t> s in <component>, at most <x> of the mass, in <component>: water and steam in equilibrium at one speed (TM §17.3); no bubble collects, no pump loses head and no steam rises through the water`, present exactly when the loop holds steam outside the core and the branch to the pressurizer or the pressure boundary; `urus` prints it too |
 | `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
 | `poisons` | `none`; `equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption by TM Eq. (10.9)`; or `input xenon and samarium densities, absorption by TM Eq. (10.9)`, after the setting `xenon_samarium` |
 | `nodes_per_assembly` | integer, not a string: m of problem input contract §3, the nodal mesh the neutronics were solved on; 1 when the input has none |
@@ -391,6 +456,7 @@ members of problem input contract §8.1, defaults included.
 | `problem_input_sha256` | string | SHA-256 of the problem input file, 64 lower-case hexadecimal digits |
 | `document_files` | string `[4]` | the file holding each input document (`reactor`, `operating_state`, `control_signals`, `settings`), absolute; empty for an absent optional document |
 | `document_sha256` | string `[4]` | SHA-256 of each of those files; empty for an absent document |
+| `plant_file`, `plant_sha256` | string | the file holding the plant document (problem input contract §9a), absolute, and its SHA-256; present exactly when the input has a plant |
 | `library` | string | the nodal library's path, absolute |
 | `library_sha256` | string | SHA-256 of the nodal library file |
 | `engine_version` | string | the engine's version (CMake project version) |
@@ -447,3 +513,12 @@ removed member) needs a new format version.
 | 2026-12-28 | Changed rule, format version 3 kept (milestone 3 plan, Proposal 3, the Captain): an adjoint that is not positive only in nodes without fission no longer gives exit status 3; `adjoint_convergence/non_positive_fission_entries` and `smallest_flux_ratio` added (§6). |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): with moving xenon the densities in `history/` and `fields/`, `history/reactivity/xenon_samarium`, and the pass datasets also with `feedback` 0; `source_level_steps`; `options/transient/theta` is an array when the input gives one, `options/transient/xenon_samarium`. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `history/axial_offset`, `options/transient/power_control`. With the power held (problem input contract §8.1) `residual` is the residual of the eigenvalue solve, `linear_iterations` its inner iterations, `nodal_updates` and `coupled_passes` those of the level; no `reactivity`, no `point_kinetics`; the energies and `energy_defect` are 0. |
+| 2026-12-29 | Additive, format version 3 kept, milestone 4 sub-milestone 4.1: `provenance/plant_file` and `plant_sha256`, present exactly with a plant document. The loop is not solved yet and has no results. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.2 (milestone 4 plan §3 4.2): the root group `primary_loop/` (§5d) and `run_record/loop_convergence/`; exit status 5 also when the loop has no steady state. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): the loop in `transient/history/` (§5c), present with a plant. |
+| 2026-12-30 | Format version 3 kept, milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `transient/history/pumps/` replaces `history/relative_pump_speed` of 4.3, which no release had. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.5 (milestone 4 plan §3 4.5): `thermal_hydraulics/channel_inlet_enthalpy` (§5), `primary_loop/sectors/` (§5d), `history/lowest_inlet_enthalpy`, `highest_inlet_enthalpy` and `metal_energy` (§5c); a plenum with sectors has one cell per loop, in the order of its `component` list. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `history/pressurizer/` (§5c) and the pressurizer's group in `primary_loop/components/` (§5d); `history/system_pressure` and `surge_flow` are then those of the pressurizer. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6-x1 (milestone 4 plan §3): `history/loop_steam_cells`, `loop_steam_quality`, `loop_steam_component` (§5c), `quality` of the loop's cells (§5d), `methods/loop_steam` (§6). |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `history/charging/`, `history/boron/` and `fields/boron` (§5c), `primary_loop/charging/` (§5d). |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |

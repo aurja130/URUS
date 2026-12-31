@@ -38,23 +38,25 @@ Coupling -.->|iterates to convergence| PrimaryLoop
 Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
-class PrimaryLoop planned
 class Parallelism,Tooling implemented
 class CoreThermalHydraulics implemented
-class NodalLibrary,Neutronics,Results implemented
+class NodalLibrary,Neutronics implemented
+class Results implemented
 class ProblemInput implemented
-class Coupling,Knobs partial
+class Knobs implemented
+class PrimaryLoop implemented
+class Coupling implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from four input documents (reactor, operating state, control signals, settings), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | implemented |
-| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | partial |
+| `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from the input documents (reactor, operating state, control signals, settings and, for a primary loop, the plant), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-29; was without the plant. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | implemented |
+| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | implemented |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. | primary loop, heat load | planned |
-| `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
+| `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
 | `Parallelism` | How the engine spreads independent work over the threads of one machine: the thread count of a run, the work blocks a loop is cut into, the thread pool that runs them and the deterministic reductions that combine them, so that every result is bit-for-bit identical for every thread count. | thread, execution layer, thread-count invariance | implemented |
@@ -70,21 +72,21 @@ ReactorDescription["Reactor description"] -->|geometry, maps, banks| InputValida
 OperatingState["Operating state"] -->|initial conditions| InputValidation
 SolverOptions["Solver options"] -->|tolerances, method choices| InputValidation
 LibraryBinding["Library binding"] -->|compositions, group structure| InputValidation
-InputDocuments["Input documents"] -->|reactor, operating state, control signals, settings| InputValidation
+InputDocuments["Input documents"] -->|reactor, operating state, control signals, settings, plant| InputValidation
 InputWriter["Input writer"] -.->|writes the problem input and document files| InputValidation
-class LibraryBinding,ReactorDescription,InputDocuments implemented
-class OperatingState,SolverOptions,InputValidation,InputWriter implemented
+class LibraryBinding,SolverOptions implemented
+class ReactorDescription,OperatingState,InputDocuments,InputValidation,InputWriter implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `ReactorDescription` | The reactor as built: core layout, node mesh, composition map with its excluded positions, the boundary conditions of the bounding and exterior faces, rod banks and their absorber zones, the thermal-hydraulic description (channel positions, heated layers, bypass and assembly types) and loop geometry. Changed 2026-12-06; was "…, rod banks and their absorber zones, channel geometry and loop geometry." | reactor description, node, composition, rod bank, excluded position, boundary condition, bounding face, exterior face, thermal-hydraulic description, channel position, heated layer, assembly type | implemented |
-| `OperatingState` | The state a run starts from: power level, boron and rod positions; with feedback the system pressure and the core inlet temperature and flow, without it the node state of every node; with the critical boron search the boron is the search's start point. Given by the operating state document, stated value by value. Changed 2026-12-17; was without the start point. Changed 2026-12-06; was "The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node. Given by the initial state document, stated value by value." | operating state, system pressure, node state, operating state document, feedback | implemented |
+| `ReactorDescription` | The reactor as built: core layout, node mesh, composition map with its excluded positions, the boundary conditions of the bounding and exterior faces, rod banks and their absorber zones, and the thermal-hydraulic description (channel positions, heated layers, bypass and assembly types). Changed 2026-12-29: the loop has a document of its own (`LoopNetwork`); was "…, the thermal-hydraulic description (…) and loop geometry." Changed 2026-12-06; was "…, rod banks and their absorber zones, channel geometry and loop geometry." | reactor description, node, composition, rod bank, excluded position, boundary condition, bounding face, exterior face, thermal-hydraulic description, channel position, heated layer, assembly type | implemented |
+| `OperatingState` | The state a run starts from: power level, boron and rod positions; with feedback the system pressure and the core inlet temperature and flow, without it the node state of every node; with the critical boron search the boron is the search's start point. Given by the operating state document, stated value by value. With a primary loop these are the start of the loop, which sets them afterwards. Changed 2026-12-29; was without the loop. Changed 2026-12-17; was without the start point. Changed 2026-12-06; was "The state a run starts from: power level, system pressure, core inlet temperature and flow, boron and rod positions; without thermal-hydraulics, the node state of every node. Given by the initial state document, stated value by value." | operating state, system pressure, node state, operating state document, feedback | implemented |
 | `SolverOptions` | Tolerances, iteration limits and method choices, such as the nodal kernel, the kernel switch threshold, the fine-mesh resolution of the cusping correction, the coupling options and the critical boron options, given in the settings document together with whether table clamps are allowed. Changed 2026-12-17; was without the critical boron options. Changed 2026-12-06; was "… the cusping correction and the coupling sequence, given in …". | solver options, tolerance, settings document, table clamp, coupling options, feedback, critical boron options | implemented |
 | `LibraryBinding` | Which nodal library the run uses and which composition of which composition set each input composition refers to. Changed 2026-11-19; was "Which nodal library the run uses and which library composition each node of the composition map refers to." | nodal library, composition, input composition, composition set | implemented |
-| `InputValidation` | Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state, a missing, misnamed or unreadable input document, a stated node state outside its library coverage unless the settings allow table clamps, a thermal-hydraulic description or operating state that does not fit the feedback setting, and a critical boron search without a boron search range or with its start outside it. The library's own rules, its group structure among them, are checked when it is read (`LibraryReader`). Changed 2026-12-17; was without the critical boron search. Changed 2026-12-06; was "…, and an initial node state outside its library coverage unless the settings allow table clamps. …". | input validation, library entry, validity flag, problem input contract, library coverage, boron search range | implemented |
-| `InputWriter` | The tool that writes a problem input from a description in code, one description per input document, either as one file or as document files linked from the problem input, without validating it; the engine is the authority on what is valid. Changed 2026-11-20; was "The tool that writes a problem input from a description in code, without validating it; the engine is the authority on what is valid." | input writer, problem input contract, document file | implemented |
-| `InputDocuments` | The four parts a problem input is made of, one responsibility each: reactor, operating state, control signals and settings. Each is a group of the problem input or its own file linked from it, with its own kind and format version, so a reactor is written once and combined with any operating state, control signals and settings. Changed 2026-12-06; was "… reactor, initial state, control signals and settings. … combined with any initial state, …". | input document, reactor document, operating state document, control signals document, settings document, document file, external link | implemented |
+| `InputValidation` | Rejects an inconsistent input before solving, including a problem that uses a library composition with an invalid entry at some branch state, a missing, misnamed or unreadable input document, a stated node state outside its library coverage unless the settings allow table clamps, a thermal-hydraulic description or operating state that does not fit the feedback setting, a critical boron search without a boron search range or with its start outside it, and a plant whose loop network is not closed: an open end, heights that do not meet, no path through the core. The library's own rules, its group structure among them, are checked when it is read (`LibraryReader`). Changed 2026-12-29; was without the plant. Changed 2026-12-17; was without the critical boron search. Changed 2026-12-06; was "…, and an initial node state outside its library coverage unless the settings allow table clamps. …". | input validation, library entry, validity flag, problem input contract, library coverage, boron search range | implemented |
+| `InputWriter` | The tool that writes a problem input from a description in code, one description per input document, either as one file or as document files linked from the problem input, without validating it; the engine is the authority on what is valid. Changed 2026-11-20; was "The tool that writes a problem input from a description in code, without validating it; the engine is the authority on what is valid." It also holds the data of the generic four-loop plant, each value with what its source prints. Changed 2026-12-29; was without the plant data. | input writer, generic four-loop plant, problem input contract, document file | implemented |
+| `InputDocuments` | The parts a problem input is made of, one responsibility each: reactor, operating state, control signals, settings and plant. Each is a group of the problem input or its own file linked from it, with its own kind and format version, so a reactor is written once and combined with any operating state, control signals, settings and plant. Changed 2026-12-29; was without the plant. Changed 2026-12-06; was "… reactor, initial state, control signals and settings. … combined with any initial state, …". | input document, reactor document, operating state document, control signals document, settings document, plant document, document file, external link | implemented |
 
 ### L2 · Operator knobs (`Knobs`)
 ```mermaid
@@ -97,18 +99,20 @@ KnobSchedule["Knob schedule"] -->|bank positions| RodKnob["Rod knob"]
 KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
-class FlowKnob,HeatLoadKnob planned
+class FlowKnob implemented
+class HeatLoadKnob implemented
 class RodKnob implemented
-class BoronKnob,KnobSchedule partial
+class BoronKnob implemented
+class KnobSchedule implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
+| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | implemented |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
-| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. Injection is the target; uniform concentration comes first. | knob, boron, boron transport | partial |
-| `FlowKnob` | Primary coolant flow as an operator control, given as pump speed. Imposed flow comes first. | knob, pump speed | planned |
-| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | planned |
+| `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. The second is worked by the charging flow and the boron of the charged water. Changed 2026-12-30; was "… Injection is the target; uniform concentration comes first." | knob, boron, boron transport, charging flow | implemented |
+| `FlowKnob` | Primary coolant flow as an operator control, given as the speed or the trip of each pump, or as an imposed flow. Without either the pumps hold their speed and the flow follows; a pump may stand still from the start. Changed 2026-12-30; was an imposed constant flow without a knob. | knob, pump speed, pump at rest | implemented |
+| `HeatLoadKnob` | Total heat removed by the steam generator. | knob, heat load | implemented |
 
 ### L2 · Nodal data (`NodalLibrary`)
 ```mermaid
@@ -454,7 +458,8 @@ WaterProperties["Water properties"] -->|properties| CoolantChannel
 Closures["Closure correlations"] -->|heat transfer, friction, slip| CoolantChannel
 Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
-class CrossFlow,BoronTransport planned
+class CrossFlow planned
+class BoronTransport implemented
 class WaterProperties,Closures implemented
 class FlowDistribution implemented
 class CoolantChannel implemented
@@ -469,7 +474,7 @@ class FuelRod implemented
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
 | `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
-| `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. | boron transport, boron | planned |
+| `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. The loop and the pressurizer carry it in the same way. | boron transport, boron | implemented |
 
 #### L3 · Fuel rod (`FuelRod`)
 ```mermaid
@@ -574,6 +579,8 @@ class WallHeatTransfer,WallFriction implemented
 | `DnbMonitor` | The ratio of critical to actual heat flux, reported as a margin; it does not change the solution. | DNB ratio | planned |
 
 ### L2 · Primary loop (`PrimaryLoop`)
+What is modelled of each part, from which data, and what is left out: [the plant model](PLANT_MODEL.md).
+
 ```mermaid
 flowchart LR
 classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
@@ -584,19 +591,34 @@ Plena["Plena"] -->|mixed core outlet| LoopLegs["Hot and cold legs"]
 LoopLegs -->|hot-leg coolant| SteamGenerator["Steam generator"]
 SteamGenerator -->|cooled coolant| Pump["Pump"]
 Pump -->|loop flow| Plena
-LoopClosure["Loop closure"] -.->|iterates core inlet enthalpy| Plena
-SystemPressure["System pressure"] -.->|fixes pressure| SteamGenerator
-class Plena,LoopLegs,SteamGenerator,Pump,LoopClosure,SystemPressure planned
+LoopNetwork["Loop network"] -->|components and connections| LoopClosure["Loop closure"]
+LoopClosure -.->|flows, pressures, enthalpies| Plena
+Pressurizer["Pressurizer"] -->|pressure| SystemPressure["System pressure"]
+SystemPressure -.->|fixes pressure| LoopClosure
+Plena -->|water of each loop| VesselMixing["Vessel mixing"]
+MetalHeat["Heat in the metal"] -.->|slows temperature changes| LoopLegs
+class LoopNetwork,Plena,LoopLegs,SteamGenerator implemented
+class Pump implemented
+class VesselMixing,MetalHeat implemented
+Charging["Charging and letdown"] -->|water, heat, boron| LoopLegs
+class LoopClosure implemented
+class Pressurizer,SystemPressure implemented
+class Charging implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `Plena` | Lower and upper plenum: mixing volumes between the loop and the core channels. | plenum | planned |
-| `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | planned |
-| `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | planned |
-| `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | planned |
-| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the core inlet enthalpy is iterated until the loop returns the same value. | loop closure, enthalpy | planned |
-| `SystemPressure` | The primary pressure, imposed rather than modelled with a pressurizer. | system pressure | planned |
+| `Plena` | Lower and upper plenum and the upper head: mixing volumes between the loops and the core channels. Changed 2026-12-29; was without the upper head. | plenum, upper head | implemented |
+| `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | implemented |
+| `SteamGenerator` | Primary side of the steam generator: tube cells that remove the imposed heat load, shared by conductance against a solved secondary temperature. | steam generator, heat load, secondary temperature | implemented |
+| `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
+| `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. | loop component, component end, coolant connection, heat connection, loop network, plant document | implemented |
+| `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. | loop closure, network solver, enthalpy, quality | implemented |
+| `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." | system pressure | implemented |
+| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | implemented |
+| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
+| `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
+| `MetalHeat` | The heat stored in the metal that touches the coolant, which slows every temperature change of the loop. Added 2026-12-29. | heat in the metal, wall | implemented |
 
 ### L2 · Coupled solution (`Coupling`)
 ```mermaid
@@ -612,7 +634,7 @@ TimeStepControl["Time-step control"] -->|step size| TransientStep
 SteadyCoupledSolve -->|one solve per time level| PowerHeld["Power held by boron"]
 ConvergenceTest["Convergence test"] -.->|ends the passes| SteadyCoupledSolve
 ConvergenceTest -.->|ends the passes| TransientStep
-class TransientStep partial
+class TransientStep implemented
 class TimeStepControl,PowerHeld implemented
 class FieldExchange implemented
 class SteadyCoupledSolve,ConvergenceTest implemented
@@ -622,7 +644,7 @@ class SteadyCoupledSolve,ConvergenceTest implemented
 | --- | --- | --- | --- |
 | `FieldExchange` | What the solvers hand each other: node power and the step-mean heat to the fuel and channels; Doppler temperature, moderator density and boron to the cross sections, at reflector nodes from the coolant next to them. Changed 2026-12-06; was "… boron to the cross sections." | field exchange, node power, step-mean heat, heated node, reflector node | implemented |
 | `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | implemented |
-| `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | partial |
+| `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | implemented |
 | `PowerHeld` | A long transient at a given power: every time level is a steady state with its critical boron, and only xenon, samarium and their parents remember the time before. Added 2026-12-29. | power held by boron, critical boron, moving xenon | implemented |
 | `TimeStepControl` | The size of each step: the schedule's discontinuities, and optional halving when a step does not converge or changes the core power too much, with doubling after easy steps. Changed 2026-12-28; was "… optional halving when a step's error estimate is too large". | time-step control, time step | implemented |
 | `ConvergenceTest` | The criteria that end a coupled iteration: changes of node power, Doppler temperature and moderator density, and the neutronic residual, each below its tolerance; at steady state the field test after a coupled pass, then the eigenvalue tests, and with the critical boron search the boron test. Changed 2026-12-17; was without the boron test. Changed 2026-12-06; was "… each below its tolerance." | convergence state, tolerance, field test, boron test | implemented |
@@ -652,7 +674,7 @@ ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
 class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish,ScThermal,ScBoron,ScCrossSections,ScXenon implemented
 class ScFieldTest implemented
-class ScLoopInit planned
+class ScLoopInit implemented
 class EsNodalUpdate external
 ```
 
@@ -670,7 +692,7 @@ class EsNodalUpdate external
 | `ScBoron` | One step of the critical boron search, when selected: the boron of every node becomes the search's new boron; the range-end stop ends the solve. | critical boron, boron step, range-end stop | implemented |
 | `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | implemented |
 | `ScFinish` | The converged or stopped flux scaled to the core power with the convergence state of the passes and the core energy balance; the adjoint, when asked for, on the final coarse-mesh system. | convergence state, core energy balance, adjoint flux | implemented |
-| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | planned |
+| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | implemented |
 
 #### L3 rule · Transient step (`TransientStep`)
 ```mermaid
@@ -691,15 +713,16 @@ TsNextPowers --> TsAdvanceThermal
 TsConverged -->|yes| TsCommit["Commit the step"]
 class TsPredict,TsTimeData,TsCrossSections,TsSolveNeutronics,TsConverged implemented
 class TsUpdate,TsCommit,TsNextPowers implemented
-class TsSetKnobs,TsAdvanceThermal partial
+class TsSetKnobs implemented
+class TsAdvanceThermal implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `TsSetKnobs` | Rod positions, boron, pump speed or flow, heat load and pressure are set to their values at the end of the step. | knob, time step | partial |
+| `TsSetKnobs` | Rod positions, boron, pump speed or flow, heat load and pressure are set to their values at the end of the step. | knob, time step | implemented |
 | `TsPredict` | Node powers at the step end are first estimated by extrapolating the last two steps. | node power | implemented |
 | `TsTimeData` | Inverse periods, precursor weights and transient source terms are prepared for the step. | exponential transform, delayed-neutron precursor | implemented |
-| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | partial |
+| `TsAdvanceThermal` | Every pass restarts fuel rods, loop and channels from the state at the step start and advances them with the current step-mean heat. | step-mean heat, Picard iteration | implemented |
 | `TsCrossSections` | Node cross sections are rebuilt from the new thermal state and poison densities; the nodal update test runs. | cross section, nodal update | implemented |
 | `TsSolveNeutronics` | The transient fixed-source problem is solved, with kernel updates when requested. | transient fixed-source problem | implemented |
 | `TsUpdate` | Decay heat, node powers, the step-mean heat and the xenon and samarium densities are recomputed from the new flux, without being committed. | decay heat, step-mean heat, xenon | implemented |
@@ -719,7 +742,8 @@ RunRecord -.->|qualifies| FieldOutput["Field output"]
 RunRecord -.->|qualifies| HistoryOutput["History output"]
 class RunRecord implemented
 class HistoryOutput implemented
-class BalanceChecks,FieldOutput implemented
+class FieldOutput implemented
+class BalanceChecks implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -750,7 +774,7 @@ class UsageGuard,RuntimeChecks,BuildPresets,ToolchainPin,LocalCi,PhysicsSuite im
 | `ToolchainPin` | The recorded versions of every compiler and tool the project relies on, and the check that the machine still has them. | toolchain pin | implemented |
 | `UsageGuard` | The check agents run at batch boundaries that reads the cached usage of the model provider and says whether to continue, wait or stop. | usage guard | implemented |
 | `BuildPresets` | Named build configurations: compilers, OpenMP runtimes, warnings as errors, sanitizers (the thread sanitizer with Archer), release and debug. Changed 2026-11-29; was "Named build configurations: compilers, warnings as errors, sanitizers, release and debug." | build preset, sanitizer, OpenMP, Archer | implemented |
-| `LocalCi` | One local script that builds the presets, runs the code tests of every preset in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters and the concept-map check, and reports pass or fail. It runs no physics test. It runs every step, or only the change selection: the steps the files changed since a given commit concern. Changed 2026-12-15 (third change; the Captain's decision): the change selection added; was the same without its last sentence. Changed 2026-12-07 (second change); was "… runs the tests in parallel test jobs (…), the formatters, linters and the concept-map check, and reports pass or fail. The debug and sanitizer presets test the code; the full-core cases (the three-dimensional IAEA benchmark, the second core, BEAVRS) run only in the release preset." (changed 2026-12-07 from the same without its last sentence; changed 2026-11-30 from "One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail."). | local CI, change selection, code test, test job, declared threads | implemented |
+| `LocalCi` | One local script that builds the presets, runs the code tests of every preset in parallel test jobs (threaded tests with their declared threads, each test writing its own scratch files), the formatters, linters, the module borders and the concept-map check, and reports pass or fail. It runs no physics test. It runs every step, or only the change selection: the steps the files changed since a given commit concern. The change selection leaves out the sanitizer builds, which only the full run has. Changed 2026-12-30, the Captain's decision; was without the last sentence. Changed 2026-12-29; was without the module borders. Changed 2026-12-15 (third change; the Captain's decision): the change selection added; was the same without its last sentence. Changed 2026-12-07 (second change); was "… runs the tests in parallel test jobs (…), the formatters, linters and the concept-map check, and reports pass or fail. The debug and sanitizer presets test the code; the full-core cases (the three-dimensional IAEA benchmark, the second core, BEAVRS) run only in the release preset." (changed 2026-12-07 from the same without its last sentence; changed 2026-11-30 from "One local script that builds the presets, runs the tests, formatters, linters and the concept-map check, and reports pass or fail."). | local CI, change selection, code test, test job, declared threads | implemented |
 | `PhysicsSuite` | The physics tests, kept out of the local CI and run on the release build before it: at each stage's close the ones the stage's changes can plausibly affect, at the close of the last stage of a project phase all of them. | physics test, physics suite | implemented |
 | `RuntimeChecks` | The checks inside the engine that stop a run where it goes wrong: invariant checks in every build, and floating-point traps in debug and sanitizer builds so that a NaN or an infinity stops the program where it is made. | invariant check, floating-point trap | implemented |
 
@@ -775,4 +799,4 @@ class ThreadCount,ThreadPool,WorkBlocks,DeterministicReduction,ThreadInvariance 
 | `ThreadPool` | The threads that compute the work blocks of a loop, started once and reused, through OpenMP in the execution layer alone; each inherits the floating-point traps of the thread that started it. | thread pool, OpenMP, execution layer, floating-point trap | implemented |
 | `WorkBlocks` | How a loop is cut: ranges of a fixed number of nodes, matrix rows or vector entries, or one axial plane each, the size set by the problem and never by the thread count; blocks of one loop write disjoint data. | work block | implemented |
 | `DeterministicReduction` | Every sum, maximum or count over a loop formed from one partial per work block, each computed in item order, combined in block order; never an atomic or an unordered combination. | deterministic reduction | implemented |
-| `ThreadInvariance` | The property that every result is bit-for-bit identical for every thread count, checked by exact equality at 1, 2, 3 and 8 threads, and the absence of data races, checked by the thread sanitizer with Archer. | thread-count invariance, bit-for-bit identical, data race, sanitizer, Archer | implemented |
+| `ThreadInvariance` | The property that every result is bit-for-bit identical for every thread count, checked by exact equality at 1, 2, 3 and 8 threads, and the absence of data races, checked by the thread sanitizer with Archer on every code test that uses several threads. Changed 2026-12-30; was on every code test. | thread-count invariance, bit-for-bit identical, data race, sanitizer, Archer | implemented |

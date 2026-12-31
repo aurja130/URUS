@@ -29,11 +29,19 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
             visit(*bank);
         }
     }
-    if (schedules.boron_change_ppm) {
-        visit(*schedules.boron_change_ppm);
+    for (auto* table :
+         {&schedules.boron_change_ppm, &schedules.power_fraction, &schedules.heat_load_fraction,
+          &schedules.flow_fraction, &schedules.pressure_change_pa, &schedules.pressurizer_heaters,
+          &schedules.pressurizer_spray, &schedules.pressurizer_relief_valves,
+          &schedules.charging_flow_kg_per_s, &schedules.charged_boron_ppm}) {
+        if (*table) {
+            visit(**table);
+        }
     }
-    if (schedules.power_fraction) {
-        visit(*schedules.power_fraction);
+    for (auto& pump : schedules.pumps) {
+        if (pump.speed_fraction) {
+            visit(*pump.speed_fraction);
+        }
     }
 }
 
@@ -56,6 +64,11 @@ std::vector<double> required_times(const TransientOptions& options, const KnobSc
         std::ranges::copy_if(table.time_s, std::back_inserter(times),
                              [end](double time) { return time <= end; });
     });
+    for (const PumpSchedule& pump : schedules.pumps) {
+        if (pump.trip_time_s && *pump.trip_time_s <= end) {
+            times.push_back(*pump.trip_time_s);
+        }
+    }
     std::ranges::sort(times);
     std::vector<double> distinct;
     double before = 0.0;
@@ -106,6 +119,11 @@ TimeGrid time_grid(const TransientOptions& options, const KnobSchedules& schedul
             time = on_level(time, required, tolerance);
         }
     });
+    for (PumpSchedule& pump : grid.schedules.pumps) {
+        if (pump.trip_time_s) {
+            pump.trip_time_s = on_level(*pump.trip_time_s, required, tolerance);
+        }
+    }
     const auto level_at = [&](double time) {
         TimeLevel level{.time_s = time};
         for_each_table(grid.schedules, [&](const KnobTable& table) {

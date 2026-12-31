@@ -13,6 +13,7 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g -Og",
                 "CMAKE_CXX_COMPILER": "g++",
                 "NTS_SANITIZERS": ""
             }
@@ -22,6 +23,7 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g -Og -ffp-exception-behavior=maytrap",
                 "CMAKE_CXX_COMPILER": "clang++",
                 "NTS_SANITIZERS": ""
             }
@@ -95,6 +97,11 @@
             "name": "tsan-clang",
             "inherits": "ci-test",
             "configurePreset": "tsan-clang",
+            "$comment": "Only tests that use several threads (CTest label threads) can race (the Captain's decision, 2026-12-30).",
+            "filter": {
+                "include": { "label": "^threads$" },
+                "exclude": { "label": "^physics$" }
+            },
             "environment": {
                 "TSAN_OPTIONS": "halt_on_error=1:ignore_noninstrumented_modules=1"
             }

@@ -13,6 +13,7 @@
 
 #include <H5Cpp.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -24,10 +25,12 @@
 #include <iterator>
 #include <numeric>
 #include <print>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace nts::test {
@@ -691,6 +694,489 @@ pi.write_problem_input(updated, target)
     }
 }
 
+// Milestone 4 plan §3 4.2: the loop is solved around the converged core (output contract §5d), and
+// every result of the core is that of the run without it, bit for bit.
+TEST_F(SecondCoreEndToEnd, APlantIsSolvedAndLeavesTheCoreAsItIs) {
+    const std::string options = "--kernel finite_difference";
+    const RunResult without = solve("verification_core", "without", options);
+    const RunResult with = solve("verification_core", "with", options + " --plant");
+    ASSERT_EQ(without.status, status_ok) << without.err;
+    ASSERT_EQ(with.status, status_ok) << with.err;
+    EXPECT_FALSE(without.out.contains("plant"));
+    EXPECT_TRUE(with.out.contains("plant: 16 components and 17 connections\n")) << with.out;
+    EXPECT_TRUE(with.out.contains("primary loop: heat load = ")) << with.out;
+
+    const H5::H5File a((root_ / "without.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File b((root_ / "with.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_EQ(doubles(a.openGroup("eigenvalue"), "k_eff"),
+              doubles(b.openGroup("eigenvalue"), "k_eff"));
+    for (const char* field : {"flux", "power", "moderator_density", "doppler_temperature"}) {
+        const std::vector<double> x = doubles(a.openGroup("fields"), field);
+        const std::vector<double> y = doubles(b.openGroup("fields"), field);
+        ASSERT_EQ(x.size(), y.size()) << field;
+        for (std::size_t n = 0; n < x.size(); ++n) {
+            EXPECT_TRUE(x[n] == y[n] || (std::isnan(x[n]) && std::isnan(y[n]))) << field << n;
+        }
+    }
+    EXPECT_FALSE(a.openGroup("run_record/provenance").nameExists("plant_file"));
+    EXPECT_TRUE(b.openGroup("run_record/provenance").nameExists("plant_file"));
+
+    EXPECT_FALSE(a.nameExists("primary_loop"));
+    const H5::Group loop = b.openGroup("primary_loop");
+    const H5::Group components = loop.openGroup("components");
+    const double heat =
+        scalar_double(b.openGroup("thermal_hydraulics/energy_balance"), "coolant_heat");
+    EXPECT_NEAR(scalar_double(loop, "heat_load"), heat + scalar_double(loop, "pump_power"),
+                1e-7 * heat);
+    // The water that the loop gives back is what the operating state lets into the core.
+    const double inlet = scalar_double(b.openGroup("thermal_hydraulics"), "inlet_enthalpy");
+    EXPECT_NEAR(doubles(components.openGroup("bottom"), "enthalpy").front(), inlet, 1e-7 * inlet);
+    EXPECT_EQ(doubles(components.openGroup("boiler_a"), "temperature").size(), 10U);
+    EXPECT_EQ(doubles(components.openGroup("hot_b"), "boron").front(),
+              doubles(b.openGroup("fields"), "boron")[0]);
+    EXPECT_NEAR(scalar_double(components.openGroup("pump_a"), "speed"),
+                155.0 * scalar_double(loop, "relative_pump_speed"), 1e-9);
+    EXPECT_FALSE(components.nameExists("pressure"));
+    const std::vector<double> flow = doubles(loop.openGroup("connections"), "flow");
+    ASSERT_EQ(flow.size(), 17U);
+    const H5::Group convergence = b.openGroup("run_record/loop_convergence");
+    for (const char* residual : {"mass_residual", "energy_residual", "momentum_residual"}) {
+        EXPECT_LE(scalar_double(convergence, residual), scalar_double(convergence, "tolerance"));
+    }
+
+    const RunResult held =
+        solve("verification_core", "held",
+              options + " --plant --transient 7200 3600 --transient-feedback --xenon-samarium "
+                        "equilibrium --power-schedule 0:1,3600:0.5");
+    EXPECT_EQ(held.status, status_rejected);
+    expect_no_output(held, "held.h5", "/plant: a transient whose boron holds the power");
+}
+
+// The steam generators take less: the water comes back hotter and the power follows down.
+TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheHeatLoadOfItsPlant) {
+    const std::string options = "--kernel finite_difference --plant --transient-feedback "
+                                "--transient 30 1 --heat-load-schedule 0:1,5:0.9 "
+                                "--pressure-schedule 0:0,30:-1e4";
+    const RunResult result = solve("verification_core", "follow", options);
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "follow.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group history = file.openGroup("transient/history");
+    const auto of = [&history](const char* name) { return doubles(history, name); };
+    const std::vector<double> load = of("heat_load");
+    ASSERT_EQ(load.size(), 31U);
+    EXPECT_EQ(load.front(), scalar_double(file.openGroup("primary_loop"), "heat_load"));
+    EXPECT_NEAR(load.back() / load.front(), 0.9, 1e-9);
+    EXPECT_NEAR(of("system_pressure").back() - of("system_pressure").front(), -1.0e4, 1e-6);
+    // The pump holds its speed, so the flow follows the density of the water.
+    const std::vector<double> speed = doubles(history.openGroup("pumps/pump_a"), "relative_speed");
+    EXPECT_NEAR(speed.back(), speed.front(), 1e-12);
+    EXPECT_LT(of("core_flow").back(), of("core_flow").front());
+    EXPECT_GT(of("secondary_temperature").back(), of("secondary_temperature").front());
+    EXPECT_GT(of("core_inlet_enthalpy").back(), of("core_inlet_enthalpy").front());
+    EXPECT_LT(of("power").back(), of("power").front());
+    EXPECT_GT(of("surge_flow").at(5), 0.0);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : of(defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+    for (const double residual : of("loop_residual")) {
+        EXPECT_LE(residual, 1e-10);
+    }
+}
+
+// A pump trips: the output names both pumps and shows the coastdown.
+TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
+    const RunResult result =
+        solve("verification_core", "trip",
+              "--kernel finite_difference --plant --transient-feedback --transient 5 0.5 "
+              "--pump-trip pump_a=1 --pump-speed pump_b=0:1,5:0.9");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "trip.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group pumps = file.openGroup("transient/history/pumps");
+    const std::vector<double> tripped = doubles(pumps.openGroup("pump_a"), "relative_speed");
+    const std::vector<double> slowed = doubles(pumps.openGroup("pump_b"), "relative_speed");
+    ASSERT_EQ(tripped.size(), 11U);
+    EXPECT_NEAR(tripped[2], tripped[0], 1e-12); // up to the trip at 1 s
+    EXPECT_LT(tripped[3], tripped[2]);
+    EXPECT_NEAR(slowed.back(), 0.9 * slowed.front(), 1e-12);
+    EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
+}
+
+// The progress file (output contract §2a): one line per level with the values of the output, which
+// is the same with and without it.
+TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {
+    const std::string input = write_case(
+        "verification_core_rod_bank", "watched",
+        "--kernel finite_difference --plant --plant-pressurizer --plant-charging "
+        "--charged-boron-schedule 0:0 --transient-feedback --transient 3 0.5 --pump-trip pump_a=1");
+    const RunResult plain = run_urus(
+        std::format("{} -o plain.h5 --threads {}", shell_quote(input), NTS_TEST_THREADS), "plain");
+    ASSERT_EQ(plain.status, status_ok) << plain.err;
+    const RunResult watched =
+        run_urus(std::format("{} -o watched.h5 --progress watched.tsv --threads {}",
+                             shell_quote(input), NTS_TEST_THREADS),
+                 "watched");
+    ASSERT_EQ(watched.status, status_ok) << watched.err;
+    EXPECT_EQ(watched.out, plain.out);
+    const H5::H5File file((root_ / "watched.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File reference((root_ / "plain.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group history = file.openGroup("transient/history");
+    EXPECT_EQ(doubles(history, "power"),
+              doubles(reference.openGroup("transient/history"), "power"));
+
+    std::ifstream progress(root_ / "watched.tsv");
+    std::string line;
+    ASSERT_TRUE(std::getline(progress, line));
+    std::vector<std::string> names;
+    std::istringstream head(line);
+    for (std::string name; std::getline(head, name, '\t');) {
+        names.push_back(name);
+    }
+    std::vector<std::vector<double>> columns(names.size());
+    while (std::getline(progress, line)) {
+        std::istringstream row(line);
+        for (std::vector<double>& column : columns) {
+            double value = 0.0;
+            ASSERT_TRUE(row >> value) << line;
+            column.push_back(value);
+        }
+    }
+    for (const std::string name :
+         {"time", "power", "thermal_power", "heat_load", "core_flow", "core_inlet_enthalpy",
+          "system_pressure", "pressurizer/water_volume", "boron/core_inlet", "pumps/pump_a/flow",
+          "pumps/pump_b/flow"}) {
+        const auto found = std::ranges::find(names, name);
+        ASSERT_NE(found, names.end()) << name;
+        const std::vector<double>& column =
+            columns[static_cast<std::size_t>(std::distance(names.begin(), found))];
+        const std::vector<double> expected = doubles(history, name);
+        ASSERT_EQ(column.size(), expected.size()) << name;
+        for (std::size_t n = 0; n < column.size(); ++n) {
+            EXPECT_NEAR(column[n], expected[n], 1e-8 * std::abs(expected[n])) << name;
+        }
+    }
+    EXPECT_NE(std::ranges::find(names, "rod_bank_position/CTR"), names.end());
+
+    const RunResult nowhere =
+        run_urus(std::format("{} -o nowhere.h5 --progress none/p.tsv", shell_quote(input)), "no");
+    expect_no_output(nowhere, "nowhere.h5", "cannot write the progress file");
+
+    // A steady run replaces an earlier file by an empty one; a device without room fails later, and
+    // the run goes on.
+    const std::string steady = write_case("verification_core", "steady", "");
+    const RunResult empty = run_urus(
+        std::format("{} -o steady.h5 --progress watched.tsv", shell_quote(steady)), "steady");
+    ASSERT_EQ(empty.status, status_ok) << empty.err;
+    EXPECT_EQ(fs::file_size(root_ / "watched.tsv"), 0U);
+    const RunResult full = run_urus(std::format("{} -o full.h5 --progress /dev/full --threads {}",
+                                                shell_quote(input), NTS_TEST_THREADS),
+                                    "full");
+    EXPECT_EQ(full.status, status_ok);
+    EXPECT_TRUE(full.err.contains("the progress file is incomplete"));
+    EXPECT_EQ(full.out, plain.out);
+}
+
+// Loops with sectors and walls of metal: what each channel gets, whose water it is, and the heat
+// in the metal, all in the output.
+TEST_F(SecondCoreEndToEnd, SectorsAndMetalAreInTheOutput) {
+    const RunResult result =
+        solve("verification_core", "sectors",
+              "--kernel finite_difference --plant --plant-sectors --plant-metal "
+              "--pump-at-rest pump_a --transient-feedback --transient 5 0.5 "
+              "--heat-load-schedule 0:1,5:0.9");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "sectors.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group thermal = file.openGroup("thermal_hydraulics");
+    const std::vector<double> inlet = doubles(thermal, "channel_inlet_enthalpy");
+    const std::vector<double> flow = doubles(thermal, "channel_inlet_flow");
+    ASSERT_EQ(inlet.size(), flow.size());
+    const H5::Group sectors = file.openGroup("primary_loop/sectors");
+    ASSERT_EQ(sectors.getNumObjs(), 2U);
+    for (hsize_t p = 0; p < 2; ++p) {
+        const std::vector<double> share =
+            doubles(sectors.openGroup(sectors.getObjnameByIdx(p)), "share");
+        ASSERT_EQ(share.size(), 2 * inlet.size());
+        for (std::size_t c = 0; c < inlet.size(); ++c) {
+            EXPECT_GE(share[2 * c], 0.0);
+            EXPECT_LE(share[2 * c] + share[(2 * c) + 1], 1.0 + 1e-12);
+        }
+    }
+    const H5::Group history = file.openGroup("transient/history");
+    const std::vector<double> mean = doubles(history, "core_inlet_enthalpy");
+    const std::vector<double> lowest = doubles(history, "lowest_inlet_enthalpy");
+    const std::vector<double> highest = doubles(history, "highest_inlet_enthalpy");
+    const std::vector<double> metal = doubles(history, "metal_energy");
+    ASSERT_EQ(metal.size(), 11U);
+    for (std::size_t n = 0; n < metal.size(); ++n) {
+        EXPECT_LE(lowest[n], mean[n] * (1.0 + 1e-12));
+        EXPECT_GE(highest[n], mean[n] * (1.0 - 1e-12));
+    }
+    EXPECT_NEAR(*std::ranges::min_element(inlet), lowest.front(), 1e-9 * lowest.front());
+    EXPECT_EQ(metal.front(), 0.0);
+    EXPECT_GT(metal.back(), 0.0); // less heat leaves: the water warms, and the metal with it
+}
+
+// The pressure of a plant with a pressurizer is a result: it rises as the load falls, and the
+// output holds the vessel, its devices and its relief tank.
+TEST_F(SecondCoreEndToEnd, APressurizerHoldsThePressureOfItsPlant) {
+    const std::string options = "--kernel finite_difference --plant --plant-pressurizer "
+                                "--transient-feedback --transient 10 0.5 ";
+    const RunResult result = solve("verification_core", "vessel",
+                                   options + "--heat-load-schedule 0:1,5:0.9 "
+                                             "--relief-valves-schedule 0:0,8:0,8:0.5");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "vessel.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group steady = file.openGroup("primary_loop/components/pressure");
+    EXPECT_NEAR(scalar_double(steady, "heat_loss"), 0.5 * 100.0e3, 1.0);
+    EXPECT_EQ(scalar_double(steady, "pressure"), 15.5e6);
+    const H5::Group history = file.openGroup("transient/history");
+    const H5::Group vessel = history.openGroup("pressurizer");
+    const std::vector<double> pressure = doubles(history, "system_pressure");
+    ASSERT_EQ(pressure.size(), 21U);
+    EXPECT_GT(pressure[16], pressure[0] + 1.0e4);
+    EXPECT_LT(pressure[20], pressure[16]); // the valves are open
+    EXPECT_EQ(doubles(vessel, "water_mass")[0], scalar_double(steady, "water_mass"));
+    EXPECT_GT(doubles(vessel, "water_volume")[16], 7.0);
+    EXPECT_NEAR(doubles(vessel, "relief_valve_flow")[20], 6.5, 1e-9);
+    EXPECT_EQ(doubles(vessel, "safety_valve_flow")[20], 0.0);
+    const std::vector<double> tank = doubles(vessel.openGroup("relief_tank"), "temperature");
+    EXPECT_EQ(tank[16], tank[0]);
+    EXPECT_GT(tank[20], tank[16]);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : doubles(history, defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+    const RunResult both =
+        solve("verification_core", "both", options + "--pressure-schedule 0:0,5:1e4");
+    expect_no_output(both, "both.h5", "schedules/pressure: rejected with a pressurizer");
+    const RunResult none =
+        solve("verification_core", "none",
+              "--plant --transient-feedback --transient 5 1 --spray-schedule 0:0,5:1");
+    expect_no_output(none, "none.h5", "needs a plant with a pressurizer");
+}
+
+// One pump stands still at the start and is then started: its loop runs backwards, then forwards.
+// Clean water charged into one loop: the core sees it after the way through cold leg, downcomer and
+// lower plenum, on that loop's side first, and its reactivity is counted as the boron's.
+TEST_F(SecondCoreEndToEnd, CleanWaterReachesTheCore) {
+    const std::string options = "--kernel finite_difference --adjoint --plant --plant-sectors "
+                                "--plant-pressurizer --transient-feedback --transient 40 0.5 ";
+    const RunResult result = solve("verification_core", "clean",
+                                   options + "--plant-charging --charged-boron-schedule 0:0 "
+                                             "--charging-schedule 0:1.2,10:12");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "clean.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group steady = file.openGroup("primary_loop/charging");
+    EXPECT_EQ(scalar_double(steady, "flow"), 1.2);
+    EXPECT_NEAR(scalar_double(steady, "seal_flow"), 0.4, 1e-12);
+    EXPECT_GT(scalar_double(steady, "heat_loss"), 0.0);
+    const H5::Group history = file.openGroup("transient/history");
+    EXPECT_EQ(doubles(history, "charging/flow").back(), 12.0);
+    const H5::Group boron = history.openGroup("boron");
+    const std::vector<double> inlet = doubles(boron, "core_inlet");
+    ASSERT_EQ(inlet.size(), 81U);
+    EXPECT_LT(inlet[0] - inlet[2], 0.01); // after 1 s nothing yet
+    EXPECT_GT(inlet[0] - inlet[80], 1.0);
+    EXPECT_LT(doubles(boron, "lowest_inlet").back(), inlet.back());
+    EXPECT_GT(doubles(boron, "highest_inlet").back(), inlet.back());
+    for (const double value : doubles(boron, "defect")) {
+        EXPECT_LE(std::abs(value), 1e-10);
+    }
+    EXPECT_GT(doubles(history, "reactivity/boron").back(), 1.0e-5);
+    EXPECT_LE(std::abs(doubles(history, "reactivity/remainder").back()), 1.0e-5);
+    EXPECT_TRUE(file.openGroup("transient/fields").nameExists("boron"));
+
+    const RunResult none =
+        solve("verification_core", "none", options + "--charged-boron-schedule 0:0");
+    expect_no_output(none, "none.h5", "needs a plant with charging");
+    const RunResult both = solve("verification_core", "both",
+                                 options + "--plant-charging --charged-boron-schedule 0:0 "
+                                           "--boron-schedule 0:0,1:5");
+    expect_no_output(both, "both.h5", "rejected with schedules/boron");
+}
+
+// The pressure is let down until the loop boils: counted, named and said, with every balance held.
+TEST_F(SecondCoreEndToEnd, ALoopThatBoilsSaysSo) {
+    const std::string options = "--kernel finite_difference --plant --plant-sectors --plant-metal "
+                                "--transient-feedback --transient 30 0.5 --pressure-schedule ";
+    const RunResult dry = solve("verification_core", "dry", options + "0:0,30:-1e6");
+    ASSERT_EQ(dry.status, status_ok) << dry.err;
+    EXPECT_FALSE(dry.out.contains("steam in the primary loop"));
+    const H5::H5File quiet((root_ / "dry.h5").string(), H5F_ACC_RDONLY);
+    EXPECT_FALSE(quiet.openGroup("run_record/methods").nameExists("loop_steam"));
+    EXPECT_EQ(doubles(quiet.openGroup("transient/history"), "loop_steam_quality").back(), 0.0);
+
+    const RunResult result = solve("verification_core", "wet", options + "0:0,30:-9e6");
+    ASSERT_EQ(result.status, status_ok) << result.err << result.out;
+    const H5::H5File file((root_ / "wet.h5").string(), H5F_ACC_RDONLY);
+    const H5::DataSet said = file.openDataSet("run_record/methods/loop_steam");
+    std::string note;
+    said.read(note, said.getStrType());
+    EXPECT_TRUE(note.contains("steam in the primary loop at")) << note;
+    EXPECT_TRUE(result.out.contains(note));
+    const H5::Group history = file.openGroup("transient/history");
+    const std::vector<double> quality = doubles(history, "loop_steam_quality");
+    EXPECT_EQ(quality[0], 0.0);
+    EXPECT_GT(quality.back(), 0.0);
+    EXPECT_EQ(integers(history, "loop_steam_cells")[0], 0);
+    EXPECT_GT(integers(history, "loop_steam_cells").back(), 1);
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "energy_defect"}) {
+        for (const double value : doubles(history, defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+}
+
+TEST_F(SecondCoreEndToEnd, APumpAtRestIsStarted) {
+    const std::string options = "--kernel finite_difference --plant --pump-at-rest pump_a "
+                                "--transient-feedback --transient 20 1 --pump-speed pump_a=";
+    const RunResult result = solve("verification_core", "start", options + "0:0,1:0,11:1");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    EXPECT_TRUE(result.out.contains("pump at rest: pump_a\n")) << result.out;
+    const H5::H5File file((root_ / "start.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group loop = file.openGroup("primary_loop");
+    EXPECT_EQ(scalar_double(loop.openGroup("components/pump_a"), "speed"), 0.0);
+    EXPECT_NEAR(scalar_double(loop.openGroup("components/pump_b"), "speed"),
+                155.0 * scalar_double(loop, "relative_pump_speed"), 1e-9);
+    const H5::Group pumps = file.openGroup("transient/history/pumps");
+    const std::vector<double> flow = doubles(pumps.openGroup("pump_a"), "flow");
+    EXPECT_LT(flow.front(), 0.0);
+    EXPECT_GT(flow.back(), 0.0);
+    EXPECT_NEAR(doubles(pumps.openGroup("pump_a"), "relative_speed").back(),
+                doubles(pumps.openGroup("pump_b"), "relative_speed").back(), 1e-12);
+
+    const RunResult moving = solve("verification_core", "moving", options + "0:1,1:1");
+    expect_no_output(moving, "moving.h5",
+                     "/schedules/pumps/pump_a/speed: the first value 1 is not 0");
+    const RunResult tripped =
+        solve("verification_core", "tripped",
+              "--plant --pump-at-rest pump_a --transient-feedback --transient 5 1 "
+              "--pump-trip pump_a=1");
+    expect_no_output(tripped, "tripped.h5", "a pump at rest has nothing to trip");
+    const RunResult twice =
+        solve("verification_core", "twice", "--plant --pump-at-rest pump_a --pump-at-rest pump_a");
+    expect_no_output(twice, "twice.h5", "pump_a is named twice");
+}
+
+// The generic four-loop plant, with four loops and with one merged loop, around a core of BEAVRS's
+// heated length: the second core with its layers stretched from 3 m to 3.6576 m. One outer
+// iteration is enough, since the input is what is judged.
+TEST_F(SecondCoreEndToEnd, TheGenericFourLoopPlantIsAccepted) {
+    const std::string source = write_case("second_core", "source", "--kernel finite_difference");
+    const fs::path script = root_ / "zion.py";
+    {
+        std::ofstream out(script);
+        out << R"PY(import dataclasses
+import sys
+from pathlib import Path
+
+from tools.inputs import problem_input as pi
+from tools.inputs import zion_plant
+
+source, target, merged = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "merged"
+problem = pi.read_problem_input(source)
+assert problem.settings is not None
+geometry = problem.reactor.reactor
+stretched = dataclasses.replace(
+    geometry, width_z_cm=tuple(1.2192 * width for width in geometry.width_z_cm)
+)
+reactor = dataclasses.replace(problem.reactor, reactor=stretched)
+options = dataclasses.replace(problem.settings.solver_options, outer_iteration_limit=1)
+target.parent.mkdir(parents=True, exist_ok=True)
+pi.write_problem_input(
+    dataclasses.replace(
+        problem,
+        reactor=reactor,
+        settings=dataclasses.replace(problem.settings, solver_options=options),
+        plant=pi.PlantDocument(
+            zion_plant.plant(pi.heated_length_m(reactor), merged=merged)
+        ),
+    ),
+    target,
+)
+)PY";
+    }
+    const std::vector<std::pair<std::string, std::string>> plants{
+        {"four", "plant: 39 components and 46 connections; the loop is not solved"},
+        {"merged", "plant: 15 components and 16 connections; the loop is not solved"}};
+    for (const auto& [name, message] : plants) {
+        const std::string python =
+            std::format("PYTHONPATH={} {} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
+                        shell_quote(NTS_PYTHON_EXECUTABLE), shell_quote(script.string()),
+                        shell_quote((root_ / source).string()),
+                        shell_quote((root_ / name / problem_file).string()), name);
+        const RunResult written = run_shell(python, "write_" + name);
+        ASSERT_EQ(written.status, status_ok) << written.err;
+        const RunResult run =
+            run_urus(std::format("{} -o {}.h5 --threads {}",
+                                 shell_quote(name + "/" + std::string(problem_file)), name,
+                                 NTS_TEST_THREADS),
+                     name);
+        EXPECT_EQ(run.status, 3) << run.err; // one outer iteration: not converged
+        EXPECT_TRUE(run.err.empty()) << run.err;
+        EXPECT_TRUE(run.out.contains(message)) << run.out;
+    }
+}
+
+// A loop without a steady state ends the run as every failed sub-solve does, with its name and
+// without an output (output contract §2): here a ring of pipes that hangs on the loop at one place.
+TEST_F(SecondCoreEndToEnd, ALoopWithoutASteadyStateStopsTheRun) {
+    const std::string source =
+        write_case("verification_core", "source", "--kernel finite_difference --plant");
+    const fs::path script = root_ / "ring.py";
+    {
+        std::ofstream out(script);
+        out << R"PY(import dataclasses
+import sys
+from pathlib import Path
+
+from tools.inputs import plant as loop
+from tools.inputs import problem_input as pi
+
+problem = pi.read_problem_input(Path(sys.argv[1]))
+assert problem.plant is not None
+plant = problem.plant.plant
+pipe = loop.Pipe(
+    length_m=2.0,
+    flow_area_m2=0.1,
+    loss_coefficient=1.0,
+    inlet_elevation_m=4.5,
+    outlet_elevation_m=4.5,
+    cells=1,
+)
+tank = loop.Plenum(volume_m3=1.0, bottom_elevation_m=4.0, top_elevation_m=5.0)
+ring = {"neck": pipe, "near": tank, "far": tank, "over": pipe, "under": pipe}
+ways = loop.chain("=top", "neck", "=near")
+ways += loop.chain("=near", "over", "=far") + loop.chain("=far", "under", "=near")
+changed = loop.Plant(
+    components={**plant.components, **ring}, connections=(*plant.connections, *ways)
+)
+target = Path(sys.argv[2])
+target.parent.mkdir(parents=True, exist_ok=True)
+pi.write_problem_input(
+    dataclasses.replace(problem, plant=pi.PlantDocument(changed)), target
+)
+)PY";
+    }
+    const std::string python =
+        std::format("PYTHONPATH={} {} {} {} {}", shell_quote(NTS_SOURCE_DIR),
+                    shell_quote(NTS_PYTHON_EXECUTABLE), shell_quote(script.string()),
+                    shell_quote((root_ / source).string()),
+                    shell_quote((root_ / "ring" / problem_file).string()));
+    const RunResult written = run_shell(python, "write_ring");
+    ASSERT_EQ(written.status, status_ok) << written.err;
+    const RunResult run =
+        run_urus(std::format("{} -o ring.h5 --threads {}",
+                             shell_quote("ring/" + std::string(problem_file)), NTS_TEST_THREADS),
+                 "ring");
+    EXPECT_EQ(run.status, 5) << run.err;
+    expect_no_output(run, "ring.h5",
+                     "thermal-hydraulic failure: primary loop: the part of the "
+                     "loop behind component neck");
+}
+
 // Milestone 3 plan §3 3.1: a transient from input file to output file, on a core that is not
 // BEAVRS. It starts from the critical boron search; the bank AIC goes in for 1 s, and the boron
 // falls by 20 ppm at 1.5 s.
@@ -830,6 +1316,14 @@ TEST_F(SecondCoreEndToEnd, PowerHeldByBoronFollowsItsSchedule) {
         record.openGroup("options").openGroup("transient").openDataSet("power_control");
     dataset.read(control, dataset.getStrType());
     EXPECT_EQ(control, "boron");
+
+    const RunResult watched =
+        run_urus(std::format("power_held/{} -o again.h5 --threads {} --progress held.tsv",
+                             problem_file, NTS_TEST_THREADS),
+                 "watched");
+    ASSERT_EQ(watched.status, status_ok) << watched.err;
+    std::ifstream progress(root_ / "held.tsv");
+    EXPECT_EQ(std::count(std::istreambuf_iterator<char>(progress), {}, '\n'), 12); // with the names
 }
 
 TEST_F(SecondCoreEndToEnd, TransientWithFiniteDifferencesMakesNoNodalUpdates) {

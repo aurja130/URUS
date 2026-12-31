@@ -28,6 +28,7 @@ add_executable(nts_unit_tests
     io/problem_binding_test.cpp
     io/problem_document_test.cpp
     io/problem_geometry_test.cpp
+    io/problem_plant_test.cpp
     io/problem_position_test.cpp
     io/problem_rods_test.cpp
     io/problem_state_test.cpp
@@ -37,6 +38,15 @@ add_executable(nts_unit_tests
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp
+    plant/homologous_curve_test.cpp
+    plant/loop_network_test.cpp
+    plant/loop_step_test.cpp
+    plant/mixing_plane_test.cpp
+    plant/loop_boron_test.cpp
+    plant/pressurized_step_test.cpp
+    plant/pressurizer_test.cpp
+    plant/small_plant.cpp
+    plant/steady_loop_test.cpp
     solve/adjoint_test.cpp
     solve/bilu3d_test.cpp
     solve/core_fixture.cpp
@@ -45,6 +55,7 @@ add_executable(nts_unit_tests
     solve/nodal_mesh_test.cpp
     solve/steady_state_test.cpp
     solve/thread_invariance_test.cpp
+    th/boron_transport_test.cpp
     th/closures_test.cpp
     th/coolant_channel_test.cpp
     th/flow_distribution_test.cpp
@@ -52,6 +63,7 @@ add_executable(nts_unit_tests
     th/fuel_rod_test.cpp
     th/iapws_transport_test.cpp
     th/if97_test.cpp
+    th/metal_wall_test.cpp
     th/water_properties_test.cpp
     xs/control_rods_test.cpp
     xs/cross_section_model_test.cpp
@@ -65,4 +77,5 @@ target_include_directories(nts_unit_tests PRIVATE
 
 # The thread-count sweeps; every other unit test runs serially.
 nts_discover_tests(nts_unit_tests
-    THREADS ${NTS_THREAD_SWEEP_THREADS} "ParallelTest.*:*ThreadCount*")
+    THREADS ${NTS_THREAD_SWEEP_THREADS} "ParallelTest.*:*ThreadCount*"
+            ${NTS_TEST_THREADS} "CoupledSteadyStateTest.*:FieldExchangeTest.ZeroPower*")

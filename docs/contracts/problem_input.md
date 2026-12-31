@@ -1,14 +1,14 @@
 # Problem input contract · format version 3
 
 The layout, units and validation rules of the problem input: the HDF5 file a run is started
-from (Vision §1). It holds four **input documents**, each with one responsibility: the
-**reactor**, the **operating state**, the **control signals** and the **settings**. A document
+from (Vision §1). It holds up to five **input documents**, each with one responsibility: the
+**reactor**, the **operating state**, the **control signals**, the **settings** and the **plant**. A document
 is written inside the problem input or in a **document file** of its own that the problem
 input links to, so one reactor serves many operating states and settings. Version 1 (one file,
 written in sub-milestone 1.3) and version 2 (frozen at the start of sub-milestone 1.3a,
 milestone 1 plan §3) are no longer read; version 3 was frozen at the start of sub-milestone
 2.4 (milestone 2 plan §3 2.4). Sub-milestone 2.5 adds the rod banks (§6a) and their constant
-positions (§9); later milestones add the loop and the knob schedules as additive changes (§11).
+positions (§9), sub-milestone 4.1 the plant (§9a), as additive changes (§11).
 Terms: `Planning/DBC/DEFINITIONS.md`.
 
 The Python problem input writer in `tools/inputs/` writes it and does not validate; the
@@ -20,7 +20,7 @@ engine reads and validates it (`src/nts/io/problem.hpp`) and is the authority.
   with exactly the value tabled below; the engine rejects any other string. The units are the
   internal units of the engine part that uses the quantity, so the engine converts nothing on
   reading: the neutronic quantities in cm, K, kg m⁻³, ppm and W; the thermal-hydraulic ones
-  (§6 and the thermal-hydraulic members of §7) in SI (m, m², Pa, kg s⁻¹, K, W m⁻¹ K⁻¹,
+  (§6, §9a and the thermal-hydraulic members of §7) in SI (m, m², Pa, kg s⁻¹, K, W m⁻¹ K⁻¹,
   W m⁻² K⁻¹, kg m⁻³). The one conversion between them, cm to m, happens at the field exchange
   (TM §18.1). A dimensionless physical quantity has `units` = `1`. Settings (§8) are pure
   numbers and carry no `units`.
@@ -38,7 +38,7 @@ engine reads and validates it (`src/nts/io/problem.hpp`) and is the authority.
   (group or dataset) that the contract does not name, at a root or inside a group it names,
   is rejected, so that a misspelled member never falls back to a default unnoticed. Attributes
   the contract does not name are ignored.
-- **External links.** The four document members of the problem input's root (§2) are the only
+- **External links.** The document members of the problem input's root (§2) are the only
   HDF5 external links the engine follows. An external link anywhere else, in the problem input
   or in a document file, is rejected without being followed.
 - **Paths.** A path below is relative to the root of the document that holds it: `/geometry`
@@ -56,6 +56,7 @@ The root of the problem input:
 | `operating_state` | document, required | §7 |
 | `control_signals` | document, optional | §9 |
 | `settings` | document, optional; absent means every setting at its default | §8 |
+| `plant` | document, optional; absent means an imposed core inlet | §9a |
 
 When `format_version` is missing, not an integer or not 3, nothing else is checked: every
 other rule depends on the layout it names.
@@ -73,7 +74,7 @@ document file, carries:
 
 | Attribute | Value |
 |---|---|
-| `document` | string, the member name it is read as: `reactor`, `operating_state`, `control_signals` or `settings` |
+| `document` | string, the member name it is read as: `reactor`, `operating_state`, `control_signals`, `settings` or `plant` |
 | `format_version` | integer, `3` |
 
 A document whose `document` or `format_version` is missing or wrong is not read further.
@@ -283,7 +284,7 @@ depends on the setting `feedback` (§8):
 | `doppler_temperature` | T_D | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
 | `moderator_density` | ρ_m | scalar or `[nz][ny][nx]` | `kg m^-3` | finite, > 0 | required | rejected |
 | `moderator_temperature` | T_m | scalar or `[nz][ny][nx]` | `K` | finite, > 0 | required | rejected |
-| `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 16.5e6 (TM §16.1) | rejected | required |
+| `system_pressure` | p, the upper-plenum pressure (TM §15.8) | scalar | `Pa` | finite, p_sat(273.15 K) ≤ p ≤ 20e6 (TM §16.1) | rejected | required |
 | `inlet_temperature` | T_in, core inlet | scalar | `K` | finite, ≥ 273.15 and below T_sat(p) | rejected | required |
 | `core_flow` | W_core, core mass flow including the bypass | scalar | `kg s^-1` | finite, > 0 | rejected | required |
 | `xenon_density` | N_Xe, Xe-135 node-average density (TM §10) | scalar or `[nz][ny][nx]` | `cm^-3` | finite, ≥ 0 | required when `xenon_samarium` is `input`, else rejected | as with `feedback` 0 |
@@ -486,6 +487,7 @@ The control signals document holds the knobs: the positions of the rod banks, an
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
 | `rod_bank_position` | float64 `[B]` | `1` | s_b, the position of bank b in steps (§6a); each finite, 0 ≤ s_b ≤ `maximum_step` of its bank; required when the reactor has rod banks, rejected otherwise |
+| `pumps_at_rest` | string `[n]` | — | optional, with a plant (§9a): pumps of the plant that stand still at the start, each named once, not all of them. The others then give the core its `core_flow` |
 
 A reactor with rod banks therefore needs the control signals document. Without rod banks the
 document may be absent or empty.
@@ -500,15 +502,172 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
 | `schedules/power` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with `power_control` `boron`, which in turn rejects `schedules/boron` |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the thermal power over that of the steady state; the first is 1 |
+| `schedules/heat_load` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a plant (§9a), as the next two |
+|  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the heat load of all steam generators over that of the steady state; the first is 1 |
+| `schedules/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1. With this schedule, also a constant one, the core flow is imposed; without it the pumps hold their speeds and the flow follows |
+| `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; rejected together with `schedules/flow` |
+|  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over the steady state's of the running pumps, which is one; the first is 1, for a pump at rest 0 |
+|  | `trip_time` | float64 scalar | `s` | in the place of the other two: ≥ 0; from then on the pump has no motor; rejected for a pump at rest |
+| `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `change` | float64 `[n]` | `Pa` | finite; the change of the system pressure against `system_pressure`; the first is 0. Rejected with a pressurizer, which decides the pressure |
+| `schedules/pressurizer/heaters` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a pressurizer (§9a) that has the device, as the next two; from the start on the device is worked by hand and no longer follows the pressure |
+|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of the capacity of proportional and backup heaters together. The first gives the heat loss of the steady state |
+| `schedules/pressurizer/spray` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of its capacity; the first is 0 |
+| `schedules/pressurizer/relief_valves` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
+|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of their capacity, at any pressure; the first is 0 |
+| `schedules/charging/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only for a plant with charging (§9a), as the next one |
+|  | `flow` | float64 `[n]` | `kg s^-1` | finite, ≥ 0: the charging flow; the first is the `flow` of the plant. The seal water stays |
+| `schedules/charging/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below |
+|  | `boron` | float64 `[n]` | `ppm` | finite, ≥ 0: of all water that comes in from outside. Up to the first time it has the boron of the steady state. With this schedule the boron moves with the water (TM §17.7); rejected together with `schedules/boron`, which changes it everywhere at once |
 
-`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0, and none is smaller than the one before.
+`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for `schedules/charging/boron`), and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
 first value up to and at that time and the second one after it. Three points at one time are rejected. A knob without a
 schedule is constant. The boron is given as a change, so that it also applies to the boron a critical boron search finds.
 
+## 9a. Plant
+
+The plant document describes the primary loop: its **loop components** and the **coolant connections** between them. It is
+optional; without it the core inlet is the one of §7, in a transient too. It needs `feedback` 1. All quantities are in SI
+units. **Elevations** are heights in m above the bottom of the core's heated length (§6), positive upwards.
+
+A steady run solves the loop around the converged core (TM §17.8): §7 still gives the core inlet, so the core's results are those without the
+plant, and the loop adds the pump speed, the heat load and the state of every component (output contract §5d). In a transient (§8.1) the
+loop feeds the core: heat load, flow and system pressure are knobs (§9), and the enthalpy that enters the core is that of the water the loop brings. The pumps hold the speeds of the steady state, but for those with a schedule, and the core flow follows from them; it may run backwards in a loop, not in the core. Only `schedules/flow` imposes the core flow: the running pumps then turn as fast as it asks for, one at rest stays at rest, and a flow below what passes them at rest has no solution, so that the run stops with that reason. Without a schedule
+the heat load of the steady state stays. A transient that holds its power by boron (§8.1) with a plant is rejected.
+
+`/components/` holds one group per component. The group's name is the component's name, any text without a `.`; its string
+attribute `kind` is one of those below, and its members are those of its kind and no other. A quantity called *finite* may be
+negative.
+
+`count`, an integer ≥ 1, 1 when absent, lets a component of any kind but `core`, `pressure_boundary` and `pressurizer` stand for that many
+identical ones in parallel; its data are those of one.
+
+| `kind` | Member | Type | Units | Rule |
+|---|---|---|---|---|
+| `pipe` | `length` | float64 | `m` | > 0, and not less than the difference of its two elevations |
+| | `flow_area` | float64 | `m^2` | > 0 |
+| | `loss_coefficient` | float64 | `1` | ≥ 0, on the pipe's flow area; all losses, friction included |
+| | `inlet_elevation`, `outlet_elevation` | float64 | `m` | finite |
+| | `cells` | integer | — | ≥ 1: equal cells in series |
+| | `side_position` | float64 | `1` | in [0, 1]: where the end `side` sits, as a fraction of the length from the inlet; required when a connection uses that end, rejected otherwise |
+| `plenum` | `volume` | float64 | `m^3` | > 0; one mixed volume |
+| | `bottom_elevation`, `top_elevation` | float64 | `m` | finite, bottom < top |
+| | `sectors` | group | — | optional (4.5), only for a plenum that is connected to the core: one part of the plenum per loop, below |
+| `steam_generator` | `tube_count` | integer | — | ≥ 1 |
+| | `tube_inner_diameter` | float64 | `m` | > 0 |
+| | `tube_length` | float64 | `m` | > 0: the mean tube, up and down; not less than twice the height from the tube sheet to the top |
+| | `tube_cells` | integer | — | ≥ 2, even |
+| | `inlet_plenum_volume`, `outlet_plenum_volume` | float64 | `m^3` | > 0 |
+| | `loss_coefficient` | float64 | `1` | ≥ 0: the whole steam generator, on the flow area of its tubes |
+| | `conductance` | float64 | `W K^-1` | > 0: UA of all tubes (TM §17.5) |
+| | `nozzle_elevation`, `tube_sheet_elevation`, `tube_top_elevation` | float64 | `m` | finite, nozzle ≤ tube sheet < top; inlet and outlet are both at the nozzle elevation |
+| `pump` | `elevation` | float64 | `m` | finite; of inlet and outlet |
+| | `volume` | float64 | `m^3` | > 0 |
+| | `rated_head` | float64 | `m` | > 0 |
+| | `rated_flow` | float64 | `m^3 s^-1` | > 0 |
+| | `rated_speed` | float64 | `rad s^-1` | > 0 |
+| | `rated_torque` | float64 | `N m` | > 0: hydraulic, at the rated point and the rated density |
+| | `rated_density` | float64 | `kg m^-3` | > 0: the torque goes with the density of the water over this one; the head in m does not depend on it |
+| | `inertia` | float64 | `kg m^2` | > 0: the rotor with its motor |
+| | `head_curve`, `torque_curve` | groups | — | the homologous curves, below |
+| `core` | `inlet_loss_coefficient` | float64 | `1` | optional, ≥ 0, on `inlet_flow_area`: a loss of the whole core flow at its inlet; default 0 |
+| | `inlet_flow_area` | float64 | `m^2` | > 0; given exactly with a loss coefficient. The core is the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
+| `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there, taken at most as that of saturated water. The pressure is `system_pressure` (§7) |
+| `pressurizer` | `volume` | float64 | `m^3` | > 0: of water and steam together |
+| | `water_volume` | float64 | `m^3` | > 0, below `volume`: at the steady state |
+| | `proportional_heaters`, `backup_heaters`, `spray`, `relief_valves`, `safety_valves` | groups | — | optional, below |
+| | `relief_tank` | group | — | optional, only with valves, below |
+
+**Pressurizer** (TM §17.3). It stands in the place of the pressure boundary: water below steam in one vessel, whose pressure is that of the loop and at the steady state `system_pressure` (§7). Each device is a group:
+
+| Dataset | Type | Units | Rule |
+|---|---|---|---|
+| `capacity` | float64 | `W` for heaters, else `kg s^-1` | > 0: of all of its kind together |
+| `none_at` | float64 | `Pa` | > 0: at this pressure the device gives nothing |
+| `full_at` | float64 | `Pa` | > 0: from this pressure on its capacity, linear between; below `none_at` for heaters, above it for spray and valves |
+| `from` | string `[n]`, n ≥ 1 | — | `spray` only: the pipes from whose outlet ends the water comes, each named once, in equal parts. Each gives its part times its flow towards the outlet over that at the steady state, 0 to 1; a pipe without such a flow at the steady state, or with less than a thousandth of it, is compared with the largest flow through a running pump |
+
+At `system_pressure` spray and valves are shut. What the heaters give there is the vessel's heat loss, constant from then on.
+
+The `relief_tank` takes the steam of both kinds of valves:
+
+| Dataset | Type | Units | Rule |
+|---|---|---|---|
+| `volume` | float64 | `m^3` | > 0 |
+| `water_volume` | float64 | `m^3` | > 0, below `volume`: at the start; nitrogen and vapour have the rest |
+| `temperature` | float64 | `K` | > 0, at the start, within the water properties (TM §16.1) |
+| `pressure` | float64 | `Pa` | > 0, at the start, above the pressure of the vapour |
+| `rupture_pressure` | float64 | `Pa` | above `pressure`: here the rupture disks break, and the tank keeps its state from then on |
+
+**Sectors of a plenum** (TM §17.2a). The optional group `sectors` holds:
+
+| Dataset | Type and shape | Units | Rule |
+|---|---|---|---|
+| `component` | string `[n]`, n ≥ 1 | — | the loops: names of components connected to this plenum, each once, not the core; one may stand for several (`count`) only when it is the only one |
+| `direction` | float64 `[n]` | `degree` | finite: where the loop enters, seen from the core's centre in the core map, from the direction of rising i towards that of rising j |
+| `mixing_width` | float64 scalar | `1` | finite, > 0: over the core radius |
+
+The volume of the plenum is divided equally among the loops. Its other connections, the core's apart, have no direction. A plenum without the group is one mixed volume.
+
+**Metal** (TM §17.2). Every kind but `pressure_boundary` and `pressurizer` takes an optional group `walls` with one group per wall, of any name. Those of the `core` touch the water of the bypass (§6), which must then have a flow; their area is divided over its cells by height:
+
+| Dataset | Type | Units | Rule |
+|---|---|---|---|
+| `area` | float64 | `m^2` | > 0: touched by the water, of one component of `count`; a steam generator's walls touch the water of its tubes |
+| `thickness` | float64 | `m` | > 0: up to the insulated side; a wall wetted on both sides is given as two of half its thickness |
+| `material` | string | — | `stainless_steel` or `inconel` (NEA/CSNI/R(2008)6/VOL2 Tables A.7 to A.10, linear between the points) |
+| `layers` | integer | — | ≥ 1: equal layers |
+| `heat_transfer_coefficient` | float64 | `W m^-2 K^-1` | > 0, constant |
+
+**Homologous curves** (TM §17.4), with ν = flow over rated flow divided by speed over rated speed. Each curve holds three branches, float64 `[n][2]`,
+n ≥ 2, `units` = `1`, every value finite; a row is an argument and a value, linear between rows. The arguments rise strictly from the first to the
+last of the table.
+
+| Branch | Argument | From, to | Value: head over the rated head, or torque over the rated torque times density / rated density; divided by |
+|---|---|---|---|
+| `by_speed` | ν | −1, 1 | (speed / rated speed)² |
+| `by_forward_flow` | 1/ν, flow forward | 0, 1 | (flow / rated flow)² |
+| `by_reversed_flow` | 1/ν, flow reversed | −1, 0 | (flow / rated flow)² |
+
+At the rated point, argument 1 of `by_speed`, the value is 1. The branches meet: `by_forward_flow` has the same value as `by_speed` at 1, and `by_reversed_flow` at −1.
+
+**Heights between the ends.** Along a pipe the height goes linearly from inlet to outlet, so a `side` lies at inlet + `side_position` × (outlet − inlet). In the tubes of a steam
+generator it rises linearly from the tube sheet to the top over the first half of `tube_length` and falls back over the second.
+
+`/connections/` holds `from` and `to`, each string `[M]`; connection n joins `from[n]` to `to[n]`, and positive flow goes that way. An **end** is written
+`<component>.inlet` or `<component>.outlet`, for a pipe also `<component>.side`; a plenum, a pressure boundary and a pressurizer have no ends and are written with their name alone.
+
+**Charging** (TM §17.7, 4.7). The optional group `/charging/` of the plant document lets water in, and as much out:
+
+| Dataset | Type | Units | Rule |
+|---|---|---|---|
+| `into` | string | — | a pipe with flow at the steady state: the charging flow enters its last cell |
+| `letdown_from` | string | — | such a pipe, which may be the same: the letdown leaves its first cell with the state of the water there |
+| `flow` | float64 | `kg s^-1` | ≥ 0: the charging flow at the steady state |
+| `temperature` | float64 | `K` | liquid water at `system_pressure` (§7) |
+| `seal_flow` | float64 | `kg s^-1` | optional, ≥ 0: into every single pump, one at rest too, constant and on top of `flow` |
+| `seal_temperature` | float64 | `K` | given exactly with `seal_flow`; as `temperature` |
+
+The letdown is the sum of all that comes in. The heat this takes out of the loop counts at the steady state too. Without a schedule for its boron the charged water has that of the loop.
+
+Rules of the network:
+
+- `from` names an outlet, `to` an inlet; a side, a plenum, a pressure boundary or a pressurizer may stand in either.
+- Every inlet and outlet is connected once, a pressure boundary or a pressurizer once, a plenum and a side any number of times.
+- One of the two components is a pipe, a steam generator or the core: the connection takes its inertia and its losses from them.
+- Components of different `count` meet only at a plenum or a side, where the parallel ones share the flow equally.
+- The two ends lie at the same height within 1e-6 m. A plenum takes a connection at any height between its bottom and its top; the end across gives the height. Elevations
+  being absolute, the height differences around every closed path then add up to zero.
+- There is one `core`, one `pressure_boundary` or `pressurizer`, and at least one `steam_generator` and one `pump`.
+- A path leads along the connections from the core's outlet back to its inlet, and every component is joined to the core by some path, in either direction. A branch that ends in a
+  plenum, at the pressure boundary or at the pressurizer is therefore allowed.
+
 ## 10. Validation and diagnostics
 
-The engine checks every rule of §1–§9 before it solves anything, collects every failure and
+The engine checks every rule of §1–§9a before it solves anything, collects every failure and
 reports them together. A diagnostic reads `<file>: <dataset or attribute>: <entry>: <message>`
 (library contract §5); the entry part is left out with its separator where none applies. The
 file is the file that holds the object: the problem input, a document file, or the library
@@ -585,12 +744,20 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
     this cannot foresee, the boron after a search and a rodded composition with a shorter axis, is clamped and counted in the time
     step (output contract §5c).
+
+20. Plant (§9a): at the document's root, `feedback` 0 or `power_control` `boron`; the group names, kinds, members and values of the
+    components; the lists of the connections, each end that names no component or no end of it as `index <n>`, unless the
+    kind of a component is unknown. When all of that holds, the rules of the network: a component's own geometry and its ends
+    at `/plant/components/<name>`, for a pressurizer the first broken rule of its volumes, set points and relief tank and the first pipe of its spray that is none or comes twice, a connection at `/plant/connections` as `index <n>` with the first rule it breaks (its heights only when the
+    geometry of both components is in order), the
+    number of components of a kind at `/plant/components`; and when every connection and end is in order, the paths; last, when nothing else is wrong and `system_pressure` is usable, spray or valves open at that pressure, at the device. `/charging/`, once the components and connections are read without fault: its members and values, a name that is no pipe of the plant, a temperature that is not that of liquid water at `system_pressure`, skipped when that is unusable, and one of `seal_flow` and `seal_temperature` without the other. That one of its pipes lies on a branch without flow is found when the loop is first solved, as for a pump or a steam generator there. The height
+    of the core's outlet is not compared, nor the bypass asked for that walls of the core need, when §6 is unusable.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
 `assembly_positions` as `index <n>`, of `rodded_composition` as `zone <a> input composition
@@ -647,3 +814,11 @@ changes and of the problem input.
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7 (milestone 3 plan §3 3.7): `transient/xenon_samarium`, `iodine_density` and `promethium_density`; `theta` per interval. **Changed rules** for earlier inputs: with `feedback` 1 the heat follows θ in every step with θ ≠ 1/2, those after a jump included (was: the mean of both ends); a step with θ = 1 takes the fission source linear (was: parabolic in equal steps); with `feedback` 1 the passes are searched differently, which moves results within `coupled_tolerance`. |
 | 2026-12-29 | Format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.7b (milestone 3 plan §3 3.7b): `transient/power_control` and `schedules/power`. A transient with moving xenon now holds its power by default. |
 | 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 3 sub-milestone 3.8 (milestone 3 plan §3 3.8): the fuel conductivity model `neacrp`. |
+| 2026-12-29 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.1 (milestone 4 plan §3 4.1): the optional document `plant` (§9a) and validation item 20. An input without it keeps its meaning and its result bit for bit; the diagnostic for a misplaced external link says "only the documents" where it said "only the four documents". The pressurizer, the metal and the mixing in the vessel follow in 4.5 and 4.6 as new kinds and optional members. |
+| 2026-12-29 | Text only, milestone 4 sub-milestone 4.2: a steady run solves the plant (§9a). |
+| 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.3 (milestone 4 plan §3 4.3): `schedules/heat_load`, `schedules/flow`, `schedules/pressure`; a transient with a plant is accepted, except with the power held by boron. |
+| 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.4 (milestone 4 plan §3 4.4): `schedules/pumps`. |
+| 2026-12-30 | Format version 3 kept, the Captain's decisions (milestone 4 plan §3 4.4-x1): `pumps_at_rest`; without `schedules/flow` the pumps hold their speeds and the core flow follows (was: the core flow stayed imposed unless a pump had a schedule); a pump's `speed` is a fraction of the running pumps' steady speed. |
+| 2026-12-30 | Additive, format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.5 and built there (milestone 4 plan §3 4.5): `sectors` of a plenum, `walls` of a component, the core's `inlet_loss_coefficient` and `inlet_flow_area` (§9a). Changed after the freeze by the Captain: the core takes `walls` too, those that touch the water of the bypass. A plant without them keeps its meaning and its result bit for bit. |
+| 2026-12-30 | Format version 3 kept, frozen at the start of milestone 4 sub-milestone 4.6 (milestone 4 plan §3 4.6): `system_pressure` up to 20 MPa (was 16.5 MPa), as the water properties now reach it; the component `pressurizer` with its devices and relief tank (§9a); `schedules/pressurizer`, and `schedules/pressure` rejected beside a pressurizer (§9). A plant with a pressure boundary keeps its meaning and its result bit for bit. |
+| 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |

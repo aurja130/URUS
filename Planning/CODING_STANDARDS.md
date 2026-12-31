@@ -15,7 +15,7 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
   their headers are system headers and warnings-as-errors applies to our code only:
   HDF5 C++ API 1.14.6 (BSD-style), Eigen 5.0.1 (MPL-2.0), GoogleTest 1.17 (BSD-3-Clause),
   OpenMP (GCC's libgomp, GPL with the runtime exception; LLVM's libomp and its Archer tool,
-  Apache-2.0 with the LLVM exception), linked privately to `nts_core`.
+  Apache-2.0 with the LLVM exception), linked privately to `nts_common`.
   A dependency is added in the sub-milestone that first uses it.
 - Warnings: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror` on every target of ours
   (interface target `nts_warnings`). Never `-ffast-math` or any flag that relaxes IEEE 754.
@@ -25,11 +25,13 @@ approved; a change to a rule here is a plan change (milestone plan §9). Terms a
 
 | Preset | Compiler | Build | OpenMP runtime | Floating-point traps | Sanitizers |
 |---|---|---|---|---|---|
-| `dev-gcc` | GCC | Debug | libgomp | on | none |
-| `dev-clang` | Clang | Debug | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
+| `dev-gcc` | GCC | Debug, `-Og` | libgomp | on | none |
+| `dev-clang` | Clang | Debug, `-Og -ffp-exception-behavior=maytrap` | libomp | on | none; writes `build/dev-clang/compile_commands.json` for clangd and clang-tidy |
 | `asan-ubsan-clang` | Clang | Debug | libomp, tests with `KMP_AFFINITY=disabled` (libomp's affinity detection leaves a 176-byte allocation the leak checker reports) | on | address and undefined behaviour, no recovery |
-| `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1` |
+| `tsan-clang` | Clang | Debug | libomp with Archer | on | thread (never combined with address), `TSAN_OPTIONS=halt_on_error=1:ignore_noninstrumented_modules=1`; its tests are the code tests that use several threads, CTest label `threads` (the Captain's decision, 2026-12-30) |
 | `release-gcc` | GCC | Release (`-O3`) | libgomp | off | none; invariant checks stay on |
+
+The two development builds are lightly optimized since 2026-12-30 (the Captain's decision): the same checks and traps, tests several times as fast. Clang needs the second flag because its optimizer otherwise computes branches it then discards, which can set off a floating-point trap; GCC allows for traps by default. To step through code line by line, configure one with `-DCMAKE_CXX_FLAGS_DEBUG=-g` in a folder of its own.
 
 `cmake --preset P`, `cmake --build --preset P`, `ctest --preset P`. Every test preset runs its
 tests in parallel, as many jobs at once as the machine has hardware threads (at least 2);
@@ -47,17 +49,21 @@ individual physics tests.
 
 ## 2. Names and layout
 
-- Library target `nts_core`, namespace `nts`; executable `urus`.
+- Library targets `nts_common`, `nts_th`, `nts_plant` and `nts_core`, each linking the ones before it;
+  namespace `nts`; executable `urus`.
 - Types `PascalCase`; functions, variables, parameters and namespaces `snake_case`; private
   and protected members end in `_`; macros `UPPER_CASE` with the prefix `NTS_`.
 - Physics symbols follow TM §2. Every variable with a unit names it where its type does not
   (`width_cm`, `power_w`).
-- Directories: `src/nts/<area>/` (`common`, `io`, `xs`, `cmfd`, `nodal`, `solve`), included
+- Directories: `src/nts/<area>/` (`common`, `th`, `plant`, `io`, `xs`, `cmfd`, `nodal`, `solve`, `kinetics`, `couple`), included
   as `"nts/<area>/<file>.hpp"`; `app/` (the `urus` main); `tests/unit/`,
   `tests/verification/`, `tests/end_to_end/`; `tools/inputs/` (Python problem-input writer);
   `tools/references/` (reference scripts); `tools/ci/` (local CI); `docs/contracts/`
   (problem input, nodal library, output). C++ headers `.hpp`, sources `.cpp`, tests
   `*_test.cpp`.
+
+- Module borders (`tools/ci/module_borders.py`, a local CI step): `th` includes `common` alone,
+  `plant` includes `th` and `common`, and only `couple`, `io` and the program include `plant`.
 
 ## 3. Units and ordering
 
@@ -132,12 +138,14 @@ individual physics tests.
   `ParallelTest` suite), otherwise `NTS_TEST_THREADS` (4), also as `urus --threads` for a
   problem of more than two work blocks. `tests/CMakeLists.txt` declares the count to CTest
   (`PROCESSORS`) through the THREADS filters of `nts_discover_tests`; a new threaded test
-  outside those filters is added to them.
+  outside those filters is added to them. The filters also give the label `threads`, which selects
+  what the thread sanitizer runs; a test outside them that starts threads in its own process fails.
+  A test that runs `urus`, whose threads that check does not see, always belongs in the filters.
 
 ## 8. Local CI
 
 `python3 -m tools.ci.local_ci` runs every gate, cheapest first, and stops at the first
-failure: toolchain check, license headers, `clang-format --dry-run -Werror`, `ruff check`,
+failure: toolchain check, license headers, module borders, `clang-format --dry-run -Werror`, `ruff check`,
 `ruff format --check`, basedpyright, pytest, the concept-map check, each preset (configure,
 build, test), and last clang-tidy on the `dev-clang` database (which the `dev-clang` step
 writes). clang-tidy fails when the database lacks any engine source of ours; a check given no

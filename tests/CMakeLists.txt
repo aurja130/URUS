@@ -19,8 +19,10 @@ set(NTS_TEST_THREADS 4)
 # PROPERTIES. A filter is positive GoogleTest wildcard patterns separated by ':', no '-'. A test
 # matching a PHYSICS <filter> is a physics test: it carries the CTest label `physics`, which the
 # CI test presets exclude and the `physics` test preset selects, and runs with PROCESSORS <count>.
-# A test matching a THREADS <filter> runs with PROCESSORS <count>. A test matching several
-# filters belongs to the first, PHYSICS before THREADS. The other tests use one thread.
+# A test matching a THREADS <filter> runs with PROCESSORS <count> and carries the label `threads`,
+# the only tests that the thread sanitizer's preset runs. A test matching several filters belongs to
+# the first, PHYSICS before THREADS. The other tests use one thread: NTS_ONE_THREAD_TEST in their
+# environment lets tests/unit/main.cpp fail one that starts more.
 function(nts_discover_tests target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "PHYSICS;THREADS;PROPERTIES")
     if(arg_UNPARSED_ARGUMENTS)
@@ -39,6 +41,8 @@ function(nts_discover_tests target)
         set(labels "")
         if(kind STREQUAL "PHYSICS")
             set(labels LABELS physics)
+        else()
+            set(labels LABELS threads)
         endif()
         while(pairs)
             list(POP_FRONT pairs count filter)
@@ -56,11 +60,12 @@ function(nts_discover_tests target)
                                  PROPERTIES ${arg_PROPERTIES} PROCESSORS ${count} ${labels})
         endwhile()
     endforeach()
+    set(one_thread ${arg_PROPERTIES} ENVIRONMENT NTS_ONE_THREAD_TEST=1)
     if(claimed)
         gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${claimed}"
-                             PROPERTIES ${arg_PROPERTIES})
+                             PROPERTIES ${one_thread})
     else()
-        gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST PROPERTIES ${arg_PROPERTIES})
+        gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST PROPERTIES ${one_thread})
     endif()
 endfunction()
 

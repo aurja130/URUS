@@ -20,7 +20,8 @@ test that starts worker threads counts them against the jobs (its CTest PROCESSO
 ``--changed-since REV`` lists the files that differ between commit REV and the working tree
 (committed, uncommitted and untracked; inside each submodule, the files that differ from the
 submodule commit REV pins) and runs the steps they concern (``steps_for_path`` and
-``steps_for_submodule_path``): the toolchain, license-header and DBC steps always, the Python
+``steps_for_submodule_path``): the toolchain, license-header, module-border
+and DBC steps always, the Python
 steps for Python files and everything under ``tests/``, the clang-format, preset and clang-tidy
 steps for C++ and CMake files and the input tools the engine tests run, and every step for the
 local CI runner itself and for a file no rule names. It prints how many files changed and each
@@ -59,6 +60,8 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 FAILURE_TAIL_LINES = 60
 PRESETS = ("dev-gcc", "dev-clang", "asan-ubsan-clang", "tsan-clang", "release-gcc")
+# Left out of the change selection: they run in the full local CI that closes a milestone.
+MILESTONE_PRESETS = ("asan-ubsan-clang", "tsan-clang")
 PRESETS_SHORTHAND = "presets"
 TIDY_BUILD_DIR = "build/dev-clang"
 TIDY_HINT = "rerun cmake --preset dev-clang"
@@ -193,6 +196,7 @@ def build_steps(jobs: int | None = None) -> list[Step]:
     return [
         Step("toolchain", in_order(("python3", "-m", "tools.toolchain.check_toolchain"))),
         Step("license-headers", in_order(("python3", "-m", "tools.ci.license_headers"))),
+        Step("module-borders", in_order(("python3", "-m", "tools.ci.module_borders"))),
         Step("clang-format", clang_format_check),
         Step("ruff check", in_order(("ruff", "check"))),
         Step("ruff format", in_order(("ruff", "format", "--check"))),
@@ -209,7 +213,7 @@ def build_steps(jobs: int | None = None) -> list[Step]:
 
 STEPS: list[Step] = build_steps()
 
-ALWAYS_STEPS = frozenset({"toolchain", "license-headers", "dbc"})
+ALWAYS_STEPS = frozenset({"toolchain", "license-headers", "module-borders", "dbc"})
 PYTHON_STEPS = frozenset({"ruff check", "ruff format", "basedpyright", "pytest"})
 CPP_STEPS = frozenset(
     {"clang-format", *(preset_step_name(preset) for preset in PRESETS), "clang-tidy"}
@@ -344,13 +348,14 @@ def changed_files(rev: str, root: Path) -> tuple[list[str], list[tuple[str, str]
 def steps_for_changes(
     paths: Sequence[str], submodule_paths: Sequence[tuple[str, str]]
 ) -> frozenset[str]:
-    """ALWAYS_STEPS and the steps each changed repository and submodule file concerns."""
+    """ALWAYS_STEPS and the steps each changed repository and submodule file concerns, but for the
+    sanitizer presets, whatever changed: they run at the close of a milestone."""
     steps = set(ALWAYS_STEPS)
     for path in paths:
         steps |= steps_for_path(path)
     for _submodule, path in submodule_paths:
         steps |= steps_for_submodule_path(path)
-    return frozenset(steps)
+    return frozenset(steps) - {preset_step_name(preset) for preset in MILESTONE_PRESETS}
 
 
 def run_step(step: Step) -> StepResult:
@@ -425,7 +430,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     selection.add_argument(
         "--changed-since",
         metavar="REV",
-        help="run only the steps the files changed since commit REV concern",
+        help="run only the steps the files changed since commit REV concern, never the sanitizer "
+        "presets, which the full local CI at the close of a milestone runs",
     )
     parser.add_argument(
         "--jobs",
@@ -448,7 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{len(paths) + len(submodule_paths)} file(s) changed since {rev}", flush=True)
         for path in paths:
             if steps_for_path(path) == EVERY_STEP:
-                print(f"    every step: {path}", flush=True)
+                print(f"    every step but the sanitizers: {path}", flush=True)
     jobs: int | None = args.jobs
     steps = STEPS if jobs is None else build_steps(jobs)
     selected = select_steps(names, steps)

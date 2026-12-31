@@ -10,9 +10,11 @@
 #include "nts/common/parallel.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/node_response.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/neighbour_correction.hpp"
 #include "nts/solve/nodal_mesh.hpp"
@@ -55,6 +57,63 @@ CoupledPassRecord pass_record(std::span<const NodeState> before, std::span<const
         .fields_converged =
             moderator_change <= field_tolerance && doppler_change <= field_tolerance,
     };
+}
+
+// The largest relative change of what enters a stream of the core; `before` is empty when all got
+// `mean`.
+double inlet_change(std::span<const double> before, double mean, std::span<const double> after) {
+    double largest = 0.0;
+    for (std::size_t c = 0; c < after.size(); ++c) {
+        largest =
+            std::max(largest, std::abs(after[c] - (before.empty() ? mean : before[c])) / after[c]);
+    }
+    return largest;
+}
+
+// TM §17.2a: the loops around the core at `thermal` give each channel its inlet for the next pass.
+// Whether the inlets have settled within `tolerance`.
+std::expected<bool, ThermalHydraulicFailure>
+update_inlets(const Problem& problem, const CoreLayout& layout,
+              const ThermalHydraulicState& thermal, double tolerance, CoreBoundary& boundary) {
+    std::expected<plant::SteadyLoop, ThermalHydraulicFailure> loop =
+        initialize_loop(problem, layout, thermal);
+    if (!loop) {
+        return std::unexpected(std::move(loop.error()));
+    }
+    const double change =
+        inlet_change(boundary.stream_inlet_enthalpy_j_per_kg, boundary.inlet_enthalpy_j_per_kg,
+                     loop->core_stream_inlet_j_per_kg);
+    boundary.stream_inlet_enthalpy_j_per_kg = std::move(loop->core_stream_inlet_j_per_kg);
+    return change <= tolerance;
+}
+
+// The thermal hydraulics of one coupled pass (TM §18.2 steps 2 and 4), with what each channel gets
+// next where the loops decide it.
+struct ThermalPass {
+    ThermalHydraulicState state;
+    CoupledPassRecord record;
+};
+
+std::expected<ThermalPass, ThermalHydraulicFailure>
+thermal_pass(const Problem& problem, const CoreLayout& layout, CoreBoundary& boundary,
+             std::span<const double> node_power_w, const ThermalHydraulicState& previous,
+             const Parallelism& parallelism) {
+    const double tolerance = problem.input.coupling_options.field_tolerance;
+    std::expected<ThermalHydraulicState, ThermalHydraulicFailure> next =
+        solve_thermal_hydraulics(problem, layout, boundary, node_power_w, &previous, parallelism);
+    if (!next) {
+        return std::unexpected(std::move(next.error()));
+    }
+    CoupledPassRecord record = pass_record(previous.node_states, next->node_states, tolerance);
+    if (loop_shapes_inlet(problem)) {
+        const std::expected<bool, ThermalHydraulicFailure> settled =
+            update_inlets(problem, layout, *next, tolerance, boundary);
+        if (!settled) {
+            return std::unexpected(settled.error());
+        }
+        record.fields_converged = record.fields_converged && *settled;
+    }
+    return ThermalPass{.state = std::move(*next), .record = record};
 }
 
 // TM §10.2: the poison densities at the start, zero with equilibrium, the input densities with
@@ -134,7 +193,8 @@ start_coupled_steady_state(const Problem& problem, const Parallelism& parallelis
     std::vector<double> node_power_w =
         initial_node_power(problem, layout, problem.input.coupling_options.initial_power_shape);
     std::expected<ThermalHydraulicState, ThermalHydraulicFailure> thermal =
-        solve_thermal_hydraulics(problem, layout, node_power_w, nullptr, parallelism);
+        solve_thermal_hydraulics(problem, layout, imposed_core_boundary(problem), node_power_w,
+                                 nullptr, parallelism);
     if (!thermal.has_value()) {
         return std::unexpected(std::move(thermal.error()));
     }
@@ -193,8 +253,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     const CouplingOptions& coupling_options = problem.input.coupling_options;
     const double thermal_power_w = problem.input.operating_state.thermal_power_w;
     const double omega = coupling_options.power_relaxation;
-    const double field_tolerance = coupling_options.field_tolerance;
 
+    CoreBoundary boundary = imposed_core_boundary(problem);
     CoreLayout layout = std::move(start.layout);
     std::vector<double> node_power_w = std::move(start.node_power_w);
     ThermalHydraulicState thermal = std::move(start.thermal_hydraulics);
@@ -248,17 +308,16 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         for (std::size_t node = 0; node < node_power_w.size(); ++node) {
             node_power_w[node] = (omega * power_w[node]) + ((1.0 - omega) * node_power_w[node]);
         }
-        // TM §18.2 step 2: the thermal-hydraulic solve from the previous state.
-        std::expected<ThermalHydraulicState, ThermalHydraulicFailure> next =
-            solve_thermal_hydraulics(problem, layout, node_power_w, &thermal, parallelism);
+        // TM §18.2 steps 2 and 4: the thermal-hydraulic solve from the previous state, and the
+        // record of the field changes.
+        std::expected<ThermalPass, ThermalHydraulicFailure> next =
+            thermal_pass(problem, layout, boundary, node_power_w, thermal, parallelism);
         if (!next.has_value()) {
             failure = std::move(next.error());
             update.stop = true;
             return update;
         }
-        // TM §18.2 step 4: the coupled pass record of the field changes.
-        const CoupledPassRecord pass =
-            pass_record(thermal.node_states, next->node_states, field_tolerance);
+        const CoupledPassRecord& pass = next->record;
         update.coupled_pass = pass;
         // TM §7.6, before the boron step: a search must not stop at a range end for a k that the
         // correction is still moving.
@@ -296,9 +355,9 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         // The boron of every node state is the search's, before the cross sections. The field
         // changes above do not see the boron.
         if (search.has_value()) {
-            set_boron(next->node_states, search->boron_ppm());
+            set_boron(next->state.node_states, search->boron_ppm());
         }
-        thermal = std::move(*next);
+        thermal = std::move(next->state);
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
         cross_sections = evaluate_cross_sections(problem, thermal.node_states);

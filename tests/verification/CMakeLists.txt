@@ -34,6 +34,8 @@ add_executable(nts_verification_tests
     nodal_kinetics_test.cpp
     neighbour_correction_test.cpp
     point_kinetics_test.cpp
+    primary_loop_test.cpp
+    rocom_test.cpp
     lmw_test.cpp
 )
 target_include_directories(nts_verification_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/io")
@@ -53,6 +55,8 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_POISON_STEP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/poison_step_reference.csv"
     NTS_SLAB_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/slab_kinetics_reference.csv"
     NTS_INFINITE_MEDIUM_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/infinite_medium_kinetics_reference.csv"
+    NTS_PRIMARY_LOOP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/primary_loop_reference.csv"
+    NTS_ROCOM_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/rocom_reference.csv"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"
     NTS_SECOND_CORE_LIBRARY="${PROJECT_SOURCE_DIR}/external/BEAVRS_minimal/second_core_library.hdf5"
@@ -67,8 +71,8 @@ target_link_libraries(nts_verification_tests
 # limits, independence of the iteration and the second-core symmetry. The rest are code tests.
 nts_discover_tests(nts_verification_tests
     PHYSICS ${NTS_TEST_THREADS}
-            "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:XenonEquilibriumVerification.*:XenonEquilibriumCore.ConsistencyWithFeedbackOff:XenonEquilibriumCore.ConsistencyWithFeedbackOn:CoupledTransient.AHeldPowerReachesTheEquilibriumOfTheNewPower:CoupledTransient.AHeldPowerIsSecondOrderInTheStep:CoupledTransient.AFreeCoreWithTheBoronOfAHeldOneFollowsItsPower:InfiniteMediumTransient.*:Transient.NullTransientHoldsTheSteadyState:NodalKinetics.*:PointKinetics.FollowsTheAmplitudeOfAMovingCore:CoupledTransient.TheSteadyStateStaysVerificationCore:CoupledTransient.TheSteadyStateStaysSecondCore:CoupledTransient.TheStepIsOfFirstOrder*:CoupledTransient.EveryStepBalancesItsEnergySecondCore:CoupledTransient.TheParcsSequenceApproachesTheConvergedOne:CoupledTransient.AScramLeavesTheDecayHeat:DynamicReactivity.*:LmwBenchmark.*"
+            "BareHomogeneous.*:FundamentalMode.*:IaeaTwoDimensional.HybridMatchesMediumTwoNodalSolution/*:IaeaTwoDimensional.FlatLeakageDifferenceFromQuadraticIsReported/*:IaeaThreeDimensional.*:CoupledSteadyStateVerification.ZeroPowerLimit:CoupledSteadyStateVerification.ConsistencyAtPower:CoupledSteadyStateVerification.StateIndependentOfIterationHybrid:CoupledSteadyStateVerification.StateIndependentOfIterationFiniteDifference:CoupledSteadyStateVerification.SecondCoreMirrorSymmetry:XenonEquilibriumVerification.*:XenonEquilibriumCore.ConsistencyWithFeedbackOff:XenonEquilibriumCore.ConsistencyWithFeedbackOn:CoupledTransient.WithAPressurizerTheSteadyStateStaysVerificationCore:CoupledTransient.WithAPressurizerTheSteadyStateStaysSecondCore:CoupledTransient.WithAPressurizerEveryStepBalancesSecondCore:CoupledTransient.WithSectorsAndMetalTheSteadyStateStaysVerificationCore:CoupledTransient.WithSectorsAndMetalTheSteadyStateStaysSecondCore:CoupledTransient.WithSectorsAndMetalEveryStepBalancesSecondCore:CoupledTransient.WithSectorsAndMetalTheLoopOfATrippedPumpTurnsRound:CoupledTransient.AHeldPowerReachesTheEquilibriumOfTheNewPower:CoupledTransient.AHeldPowerIsSecondOrderInTheStep:CoupledTransient.AFreeCoreWithTheBoronOfAHeldOneFollowsItsPower:InfiniteMediumTransient.*:Transient.NullTransientHoldsTheSteadyState:NodalKinetics.*:PointKinetics.FollowsTheAmplitudeOfAMovingCore:CoupledTransient.TheSteadyStateStaysVerificationCore:CoupledTransient.TheSteadyStateStaysSecondCore:CoupledTransient.TheStepIsOfFirstOrder*:CoupledTransient.EveryStepBalancesItsEnergySecondCore:CoupledTransient.WithAPlantTheSteadyState*:CoupledTransient.WithAPlantTheStepIsOfFirstOrder*:CoupledTransient.WithAPlantEveryStepBalancesSecondCore:CoupledTransient.WithAPlantTheLoopOfATrippedPumpTurnsRound:PrimaryLoop.NaturalCirculation*:CoupledTransient.TheParcsSequenceApproachesTheConvergedOne:CoupledTransient.AScramLeavesTheDecayHeat:DynamicReactivity.*:LmwBenchmark.*"
     THREADS ${NTS_THREAD_SWEEP_THREADS} "*ThreadCount*"
             ${NTS_TEST_THREADS}
-            "CoupledTransient.*:LibraryAlbedo.*:CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes"
+            "CoupledTransient.*:LibraryAlbedo.*:CmfdProperties.*:IaeaTwoDimensional.*:NodalSlab.*:CoupledSteadyStateVerification.ReflectorStatesAndInitialShapes:CriticalBoronHeterogeneous.*:CriticalBoronFeedback.*:XenonEquilibriumCore.*"
     PROPERTIES TIMEOUT 3600)

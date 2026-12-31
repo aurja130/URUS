@@ -947,7 +947,7 @@ TEST_F(UrusEndToEnd, RecordsTheThreadCountOfTheRun) {
 
 TEST_F(UrusEndToEnd, MalformedThreadsOptionIsAUsageErrorWithExitStatus1AndNoOutput) {
     const std::string quoted_input = shell_quote(write_case("valid"));
-    const std::array<std::string, 9> option_lines{
+    const std::array<std::string, 12> option_lines{
         "-o out.h5 --threads",               // no value
         "-o out.h5 --threads 0",             // below 1
         "-o out.h5 --threads 4097",          // above 4096
@@ -957,6 +957,9 @@ TEST_F(UrusEndToEnd, MalformedThreadsOptionIsAUsageErrorWithExitStatus1AndNoOutp
         "-o out.h5 --threads -1",            // negative
         "-o out.h5 --threads 2 --threads 2", // repeated
         "-o out.h5 --verbose",               // unknown extra argument
+        "-o out.h5 --progress",              // no value
+        "-o out.h5 --progress a --progress b",
+        "-o out.h5 --progress ''",
     };
     for (std::size_t n = 0; n < option_lines.size(); ++n) {
         SCOPED_TRACE(option_lines[n]);

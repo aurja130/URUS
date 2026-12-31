@@ -4,7 +4,8 @@
 
 // Coupled transients (milestone 3 plan §5; TM §18.3, §18.5) on the verification core and the second
 // core: the null transient, the order of the step, the energy of every step, the PARCS sequence,
-// a step taken again, the thread count, a scram with decay heat and steps that fail.
+// a step taken again, the thread count, a scram with decay heat and steps that fail; the same with
+// a primary loop around the core (milestone 4 plan §5).
 
 #include "nts/common/diagnostic.hpp"
 #include "nts/common/parallel.hpp"
@@ -12,10 +13,17 @@
 #include "nts/couple/coupled_step.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/power_held.hpp"
+#include "nts/couple/primary_loop.hpp"
 #include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
+#include "nts/plant/pressurized_step.hpp"
+#include "nts/plant/pressurizer.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/xs/poisons.hpp"
 
 #include <gtest/gtest.h>
@@ -131,6 +139,7 @@ struct Case {
     Problem problem;
     couple::CoreLayout layout;
     couple::CoupledSteadyState steady;
+    std::optional<plant::SteadyLoop> loop; // with a plant
 };
 
 TransientOptions& options_of(Problem& problem) {
@@ -161,6 +170,33 @@ std::string_view case_options(std::string_view name) {
     }
     if (name == "verification_core_rod_bank") {
         return "--bank-position CTR=60";
+    }
+    if (name == "verification_core plant") {
+        return "--plant";
+    }
+    if (name == "verification_core one pump at rest") {
+        return "--plant --pump-at-rest pump_a";
+    }
+    if (name == "verification_core sectors and metal") {
+        return "--plant --plant-sectors --plant-metal";
+    }
+    if (name == "verification_core sectors and a pump at rest") {
+        return "--plant --plant-sectors --plant-metal --pump-at-rest pump_a";
+    }
+    if (name == "second_core_verification sectors and metal") {
+        return "--bank-position AIC=100 --plant --plant-sectors --plant-metal";
+    }
+    if (name == "second_core_verification plant") {
+        return "--bank-position AIC=100 --plant";
+    }
+    if (name == "verification_core charging") {
+        return "--plant --plant-sectors --plant-metal --plant-pressurizer --plant-charging";
+    }
+    if (name == "verification_core pressurizer") {
+        return "--plant --plant-pressurizer";
+    }
+    if (name == "second_core_verification pressurizer") {
+        return "--bank-position AIC=100 --plant --plant-sectors --plant-metal --plant-pressurizer";
     }
     return name == "second_core_verification" ? "--bank-position AIC=100" : "";
 }
@@ -210,10 +246,19 @@ public:
         if (!steady->steady.convergence.converged) {
             fail("the steady state did not converge");
         }
+        std::optional<plant::SteadyLoop> loop;
+        if (problem.input.loop_network) {
+            auto solved = couple::initialize_loop(problem, layout, steady->thermal_hydraulics);
+            if (!solved) {
+                fail(solved.error().message);
+            }
+            loop = std::move(*solved);
+        }
         return cases
             .emplace(std::string(name), Case{.problem = std::move(problem),
                                              .layout = std::move(layout),
-                                             .steady = std::move(*steady)})
+                                             .steady = std::move(*steady),
+                                             .loop = std::move(loop)})
             .first->second;
     }
 
@@ -226,7 +271,8 @@ kinetics::Transient run(const Problem& problem, const Case& from,
                         std::size_t threads = worker_threads) {
     const Parallelism parallelism(threads);
     couple::ThermalFeedback feedback(problem, from.layout, from.steady.thermal_hydraulics,
-                                     from.steady.steady.power_w, parallelism);
+                                     from.steady.steady.power_w, parallelism,
+                                     from.loop ? &*from.loop : nullptr);
     return kinetics::solve_transient(problem, from.steady.steady,
                                      from.steady.thermal_hydraulics.node_states,
                                      from.steady.poisons, parallelism, &feedback);
@@ -246,6 +292,14 @@ const kinetics::ThermalLevel& thermal_of(const kinetics::TransientLevel& level) 
         fail("the level has no thermal side");
     }
     return *level.thermal;
+}
+
+const kinetics::LoopLevel& loop_of(const kinetics::TransientLevel& level) {
+    const std::optional<kinetics::LoopLevel>& loop = thermal_of(level).loop;
+    if (!loop) {
+        fail("the level has no loop");
+    }
+    return *loop;
 }
 
 const kinetics::PoisonMeans& poisons_of(const kinetics::TransientLevel& level) {
@@ -282,6 +336,18 @@ void expect_null(const Case& from) {
         const NodeState& then = from.steady.thermal_hydraulics.node_states[node];
         state = std::max({state, relative(now.doppler_temperature_k, then.doppler_temperature_k),
                           relative(now.moderator_density_kg_m3, then.moderator_density_kg_m3)});
+    }
+    if (from.loop) {
+        const kinetics::LoopLevel& now = loop_of(transient.history.back());
+        const kinetics::LoopLevel& then = loop_of(transient.history.front());
+        const double loop =
+            std::max({relative(now.inlet_enthalpy_j_per_kg, then.inlet_enthalpy_j_per_kg),
+                      relative(now.core_flow_kg_per_s, then.core_flow_kg_per_s),
+                      std::abs(now.relative_pump_speed.at(0) - then.relative_pump_speed.at(0)),
+                      relative(now.secondary_temperature_k, then.secondary_temperature_k),
+                      relative(now.system_pressure_pa, then.system_pressure_pa)});
+        std::cout << "loop " << loop << "; ";
+        EXPECT_LE(loop, 1.0e-9);
     }
     std::cout << "largest change after 1,000 steps: node power " << power << ", T_D and rho_m "
               << state << "\n";
@@ -429,6 +495,23 @@ void expect_same(const kinetics::Transient& a, const kinetics::Transient& b) {
                   thermal_of(b.history[n]).coolant_outflow_w);
         EXPECT_EQ(thermal_of(a.history[n]).doppler_temperature_k,
                   thermal_of(b.history[n]).doppler_temperature_k);
+        if (thermal_of(a.history[n]).loop) {
+            const kinetics::LoopLevel& x = loop_of(a.history[n]);
+            const kinetics::LoopLevel& y = loop_of(b.history[n]);
+            EXPECT_EQ(x.inlet_enthalpy_j_per_kg, y.inlet_enthalpy_j_per_kg);
+            EXPECT_EQ(x.relative_pump_speed, y.relative_pump_speed);
+            EXPECT_EQ(x.secondary_temperature_k, y.secondary_temperature_k);
+            EXPECT_EQ(x.pump_flow_kg_per_s, y.pump_flow_kg_per_s);
+            EXPECT_EQ(x.surge_flow_kg_per_s, y.surge_flow_kg_per_s);
+            EXPECT_EQ(x.core_solves, y.core_solves);
+            ASSERT_EQ(x.boron.has_value(), y.boron.has_value());
+            const kinetics::BoronLevel own = x.boron.value_or(kinetics::BoronLevel{});
+            const kinetics::BoronLevel other = y.boron.value_or(kinetics::BoronLevel{});
+            EXPECT_EQ(own.core_ppm, other.core_ppm);
+            EXPECT_EQ(own.loop_ppm, other.loop_ppm);
+            EXPECT_EQ(own.highest_inlet_ppm, other.highest_inlet_ppm);
+            EXPECT_EQ(own.pressurizer_ppm, other.pressurizer_ppm);
+        }
     }
 }
 
@@ -494,6 +577,481 @@ TEST_F(CoupledTransient, TheThreadCountDoesNotChangeTheResult) {
         SCOPED_TRACE(threads);
         expect_same(one, run(problem, from, threads));
     }
+}
+
+// The heat load falls over `ramp_s`, and the flow and the pressure with it.
+Problem load_drop(const Case& from, double step_s, double ramp_s = 0.8) {
+    Problem problem = from.problem;
+    const std::vector<double> times{0.0, ramp_s, 2.0 * ramp_s};
+    set_steps(problem, times.back(), step_s);
+    KnobSchedules& schedules = problem.input.control_signals.schedules;
+    schedules.heat_load_fraction = {.time_s = times, .value = {1.0, 0.8, 0.8}};
+    schedules.flow_fraction = {.time_s = times, .value = {1.0, 0.95, 0.95}};
+    schedules.pressure_change_pa = {.time_s = {0.0, times.back()}, .value = {0.0, -1.0e5}};
+    return problem;
+}
+
+TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core plant"));
+}
+
+TEST_F(CoupledTransient, WithAPlantTheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification plant"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core sectors and metal"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification sectors and metal"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndAPumpAtRestTheSteadyStateStays) {
+    expect_null(case_of("verification_core sectors and a pump at rest"));
+}
+
+TEST_F(CoupledTransient, WithAPumpAtRestTheSteadyStateStays) {
+    const Case& from = case_of("verification_core one pump at rest");
+    expect_null(from);
+    // An imposed flow is the running pump's work.
+    const kinetics::Transient transient = run(load_drop(from, 0.2), from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    const kinetics::LoopLevel& start = loop_of(transient.history.front());
+    const kinetics::LoopLevel& end = loop_of(transient.history.back());
+    EXPECT_NEAR(end.core_flow_kg_per_s / start.core_flow_kg_per_s, 0.95, 1.0e-9);
+    EXPECT_EQ(end.relative_pump_speed.at(0), 0.0);
+    EXPECT_LT(end.relative_pump_speed.at(1), start.relative_pump_speed.at(1));
+    EXPECT_LT(start.pump_flow_kg_per_s.at(0), 0.0);
+}
+
+// The core and the loop each balance in every step, whichever sequence.
+void expect_plant_balances(const std::string& name) {
+    const Case& from = CoupledTransient::case_of(name);
+    for (const CouplingSequence sequence : {CouplingSequence::converged, CouplingSequence::parcs}) {
+        Problem problem = load_drop(from, 0.1);
+        problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+        options_of(problem).coupling_sequence = sequence;
+        options_of(problem).coupled_tolerance = 1.0e-4;
+        const kinetics::Transient transient = run(problem, from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        double energy = 0.0;
+        double mass = 0.0;
+        double loop_heat = 0.0; // heat scale of the loop's change
+        double loop_gain = 0.0;
+        for (std::size_t n = 1; n < transient.history.size(); ++n) {
+            const kinetics::TransientLevel& level = transient.history[n];
+            const kinetics::LoopLevel& loop = loop_of(level);
+            energy = std::max(energy, std::abs(loop.energy_defect));
+            mass = std::max(mass, std::abs(loop.mass_defect));
+            loop_heat += loop.heat_load_w * level.step_s;
+            loop_gain +=
+                (thermal_of(level).coolant_outflow_w + loop.pump_power_w - loop.heat_load_w) *
+                level.step_s;
+        }
+        const kinetics::LoopLevel& end = loop_of(transient.history.back());
+        std::cout << name << ": largest defects: core " << largest_energy_defect(transient)
+                  << ", loop energy " << energy << ", loop mass " << mass << "\n";
+        EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+        EXPECT_LE(energy, 1.0e-9);
+        EXPECT_LE(mass, 1.0e-9);
+        // The loop warms up and pushes water out.
+        EXPECT_GT(loop_gain / loop_heat, 0.0);
+        EXPECT_LT(end.loop_mass_kg, 0.0);
+        EXPECT_GT(end.secondary_temperature_k,
+                  loop_of(transient.history.front()).secondary_temperature_k);
+    }
+}
+
+TEST_F(CoupledTransient, WithAPlantEveryStepBalancesVerificationCore) {
+    expect_plant_balances("verification_core plant");
+}
+
+TEST_F(CoupledTransient, WithAPlantEveryStepBalancesSecondCore) {
+    expect_plant_balances("second_core_verification plant");
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalEveryStepBalancesVerificationCore) {
+    expect_plant_balances("verification_core sectors and metal");
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalEveryStepBalancesSecondCore) {
+    expect_plant_balances("second_core_verification sectors and metal");
+}
+
+TEST_F(CoupledTransient, WithAPlantTheStepIsOfFirstOrderOnTheSecondCore) {
+    const Case& from = case_of("second_core_verification plant");
+    expect_first_order(refined_powers(from, 0.05, [&](Problem& problem) {
+        problem.input.control_signals.schedules =
+            load_drop(from, 0.05).input.control_signals.schedules;
+    }));
+}
+
+TEST_F(CoupledTransient, WithAPlantTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core plant");
+    const Problem problem = load_drop(from, 0.2);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+// One pump of two trips and the core shuts down: its rotor runs down, the other pump takes over,
+// the water of its loop turns round, and every balance holds.
+Problem one_pump_trips(const Case& from, double end_s, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    KnobSchedules& schedules = problem.input.control_signals.schedules;
+    schedules.heat_load_fraction = {.time_s = {0.0, 1.0, 5.0}, .value = {1.0, 1.0, 0.2}};
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 0.0, 1000.0}});
+    if (!problem.input.loop_network) {
+        fail("the problem has no plant");
+    }
+    const std::vector<plant::Component>& components = problem.input.loop_network->components;
+    const auto pump = std::ranges::find(components, "pump_a", &plant::Component::name);
+    schedules.pumps = {
+        {.component = static_cast<std::size_t>(pump - components.begin()), .trip_time_s = 1.0}};
+    return problem;
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core sectors and metal");
+    const Problem problem = one_pump_trips(from, 2.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core sectors and metal");
+    Problem problem = one_pump_trips(from, 3.0, 0.5);
+    options_of(problem).step_power_change_limit = 0.3;
+    options_of(problem).nodal_update_threshold = 0.0;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+TEST_F(CoupledTransient, WithAPlantARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core plant");
+    Problem problem = load_drop(from, 0.5, 1.0);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// Of a plant whose pump tripped: the balances of every step, and the water that turns round.
+void expect_loop_turns_round(const Case& from) {
+    Problem problem = one_pump_trips(from, 121.0, 1.0);
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    double before = loop_of(transient.history.front()).relative_pump_speed.at(0);
+    for (const kinetics::TransientLevel& level : transient.history) {
+        const kinetics::LoopLevel& loop = loop_of(level);
+        EXPECT_LE(std::abs(loop.energy_defect), 1.0e-9) << level.time_s;
+        EXPECT_LE(std::abs(loop.mass_defect), 1.0e-9) << level.time_s;
+        EXPECT_GE(loop.relative_pump_speed.at(0), 0.0);
+        EXPECT_LE(loop.relative_pump_speed.at(0), before) << level.time_s;
+        EXPECT_NEAR(loop.relative_pump_speed.at(1),
+                    loop_of(transient.history.front()).relative_pump_speed.at(1), 1.0e-9);
+        before = loop.relative_pump_speed.at(0);
+    }
+    const kinetics::LoopLevel& start = loop_of(transient.history.front());
+    const kinetics::LoopLevel& end = loop_of(transient.history.back());
+    std::cout << "flows at the end over the start's: "
+              << end.pump_flow_kg_per_s.at(0) / start.pump_flow_kg_per_s.at(0) << " and "
+              << end.pump_flow_kg_per_s.at(1) / start.pump_flow_kg_per_s.at(1) << ", core "
+              << end.core_flow_kg_per_s / start.core_flow_kg_per_s << ", speed "
+              << end.relative_pump_speed.at(0) / start.relative_pump_speed.at(0) << "\n";
+    EXPECT_LT(end.pump_flow_kg_per_s.at(0), 0.0);
+    EXPECT_GT(end.pump_flow_kg_per_s.at(1), start.pump_flow_kg_per_s.at(1));
+    EXPECT_LE(largest_energy_defect(transient), 1.0e-9);
+}
+
+TEST_F(CoupledTransient, WithAPlantTheLoopOfATrippedPumpTurnsRound) {
+    expect_loop_turns_round(case_of("verification_core plant"));
+}
+
+TEST_F(CoupledTransient, WithSectorsAndMetalTheLoopOfATrippedPumpTurnsRound) {
+    expect_loop_turns_round(case_of("verification_core sectors and metal"));
+}
+
+TEST_F(CoupledTransient, WithAPlantATrippedPumpIsTheSameOnEveryThreadCountAndAfterARejectedStep) {
+    const Case& from = case_of("verification_core plant");
+    const Problem problem = one_pump_trips(from, 2.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    expect_same(one, run(problem, from, 8));
+    Problem cut = one_pump_trips(from, 3.0, 0.5);
+    options_of(cut).step_power_change_limit = 0.3;
+    options_of(cut).nodal_update_threshold = 0.0;
+    expect_no_trace_of_rejected_steps(cut, from);
+}
+
+const kinetics::PressurizerLevel& vessel_of(const kinetics::TransientLevel& level) {
+    const std::optional<kinetics::PressurizerLevel>& vessel = loop_of(level).pressurizer;
+    if (!vessel) {
+        fail("the level has no pressurizer");
+    }
+    return *vessel;
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheSteadyStateStaysVerificationCore) {
+    expect_null(case_of("verification_core pressurizer"));
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheSteadyStateStaysSecondCore) {
+    expect_null(case_of("second_core_verification pressurizer"));
+}
+
+// The heat load moves, and with it the pressure.
+Problem load_change(const Case& from, double load, double end_s, double step_s) {
+    Problem problem = from.problem;
+    set_steps(problem, end_s, step_s);
+    problem.input.control_signals.schedules.heat_load_fraction = {.time_s = {0.0, 0.5 * end_s},
+                                                                  .value = {1.0, load}};
+    return problem;
+}
+
+// Core, loop and pressurizer together, in every step and for either sequence: the mass is that of
+// the start, the relief valves being shut, and the energy changes by what the fuel gives, the pumps
+// and the heaters, less heat load and heat loss.
+void expect_pressurized_balances(const std::string& name) {
+    const Case& from = CoupledTransient::case_of(name);
+    for (const CouplingSequence sequence : {CouplingSequence::converged, CouplingSequence::parcs}) {
+        Problem problem = load_change(from, 0.95, 4.0, 0.2);
+        problem.input.coupling_options.fuel_rod_tolerance_k = 1.0e-7;
+        options_of(problem).coupling_sequence = sequence;
+        options_of(problem).coupled_tolerance = 1.0e-4;
+        const kinetics::Transient transient = run(problem, from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        const plant::SteadyLoop loop = from.loop.value_or(plant::SteadyLoop{});
+        const double loss_w = loop.pressurizer.value_or(plant::PressurizerState{}).heat_loss_w;
+        const plant::LoopNetwork network =
+            problem.input.loop_network.value_or(plant::LoopNetwork{});
+        const double vessel_m3 = plant::pressurizer_of(network)->volume_m3;
+        const double loop_m3 = plant::loop_volume_m3(plant::make_loop_mesh(network).value());
+        const auto energy_of = [&](const kinetics::TransientLevel& level) {
+            const kinetics::PressurizerLevel& vessel = vessel_of(level);
+            const kinetics::LoopLevel& at = loop_of(level);
+            return at.loop_energy_j + (vessel.water_mass_kg * vessel.water_enthalpy_j_per_kg) +
+                   (vessel.steam_mass_kg * vessel.steam_enthalpy_j_per_kg) -
+                   ((loop_m3 + vessel_m3) * at.system_pressure_pa);
+        };
+        double together = 0.0; // the largest miss of loop and vessel
+        double parts = 0.0;    // of core and loop by themselves
+        double volume = 0.0;
+        for (std::size_t n = 1; n < transient.history.size(); ++n) {
+            const kinetics::TransientLevel& level = transient.history[n];
+            const kinetics::TransientLevel& before = transient.history[n - 1];
+            const kinetics::LoopLevel& at = loop_of(level);
+            const kinetics::PressurizerLevel& vessel = vessel_of(level);
+            // The core gives loop and bypass metal its outflow; its own storage is in its defect.
+            const double in_w = thermal_of(level).coolant_outflow_w + at.pump_power_w -
+                                at.heat_load_w + vessel.heater_power_w - loss_w;
+            const double change = energy_of(level) - energy_of(before);
+            const double miss =
+                std::abs(change - (in_w * level.step_s)) / (loop.state.heat_scale_w * level.step_s);
+            if (!at.metal_energy_j) { // the output does not divide it between loop and bypass
+                together = std::max(together, miss);
+            }
+            parts = std::max({parts, std::abs(at.energy_defect), std::abs(at.mass_defect),
+                              std::abs(thermal_of(level).energy_defect)});
+            volume = std::max(volume, std::abs(vessel.volume_defect));
+        }
+        const kinetics::TransientLevel& start = transient.history.front();
+        const kinetics::TransientLevel& end = transient.history.back();
+        std::cout << name << ": loop and vessel "
+                  << (loop_of(end).metal_energy_j ? "not told apart" : std::format("{}", together))
+                  << ", core and loop " << parts << ", volume " << volume << ", pressure "
+                  << loop_of(start).system_pressure_pa << " to " << loop_of(end).system_pressure_pa
+                  << " Pa\n";
+        EXPECT_LE(together, 1.0e-9);
+        EXPECT_LE(parts, 1.0e-9);
+        EXPECT_LE(volume, 1.0e-9);
+        // Less heat leaves: the water swells into the vessel.
+        EXPECT_GT(loop_of(end).system_pressure_pa, loop_of(start).system_pressure_pa + 1.0e4);
+        EXPECT_GT(vessel_of(end).water_volume_m3, vessel_of(start).water_volume_m3);
+        EXPECT_LT(vessel_of(end).heater_power_w, vessel_of(start).heater_power_w);
+    }
+}
+
+TEST_F(CoupledTransient, WithAPressurizerEveryStepBalancesVerificationCore) {
+    expect_pressurized_balances("verification_core pressurizer");
+}
+
+TEST_F(CoupledTransient, WithAPressurizerEveryStepBalancesSecondCore) {
+    expect_pressurized_balances("second_core_verification pressurizer");
+}
+
+TEST_F(CoupledTransient, WithAPressurizerTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core pressurizer");
+    const Problem problem = load_change(from, 0.9, 2.0, 0.2);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 4U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithAPressurizerARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core pressurizer");
+    Problem problem = load_change(from, 0.8, 2.0, 0.5);
+    set_boron(problem, {.time_s = {0.0, 1.0, 2.0}, .value = {0.0, 40.0, 40.0}});
+    options_of(problem).step_power_change_limit = 0.03;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// Charged water of `ppm` from `time_s` on, while the heat load falls.
+Problem charged_with(const Case& from, double ppm, double time_s, double end_s, double step_s) {
+    Problem problem = load_change(from, 0.95, end_s, step_s);
+    problem.input.control_signals.schedules.charged_boron_ppm =
+        KnobTable{.time_s = {time_s}, .value = {ppm}};
+    options_of(problem).coupled_tolerance = 1.0e-4;
+    return problem;
+}
+
+// Charging alone, the water with the loop's own boron: steady state and boron stay.
+TEST_F(CoupledTransient, WithChargingTheSteadyStateStays) {
+    const Case& from = case_of("verification_core charging");
+    expect_null(from);
+    Problem problem = from.problem;
+    set_steps(problem, 20.0, 0.5);
+    problem.input.control_signals.schedules.charged_boron_ppm =
+        KnobTable{.time_s = {100.0}, .value = {0.0}}; // after the end
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    const kinetics::TransientLevel& first = transient.history.front();
+    for (const kinetics::TransientLevel& level : transient.history) {
+        EXPECT_NEAR(level.power_w, first.power_w, 1.0e-8 * first.power_w);
+        const kinetics::BoronLevel boron = loop_of(level).boron.value_or(kinetics::BoronLevel{});
+        EXPECT_NEAR(boron.core_ppm, boron.charged_ppm, 1.0e-9 * boron.charged_ppm);
+        EXPECT_NEAR(boron.loop_ppm, boron.charged_ppm, 1.0e-9 * boron.charged_ppm);
+    }
+}
+
+// Clean and borated water into a plant with sectors, metal and a pressurizer whose load falls:
+// boron, mass and energy balance in every step, the charged loop's sector sees it first, and the
+// core's power goes the way of its boron.
+TEST_F(CoupledTransient, WithChargedBoronEveryStepBalances) {
+    const Case& from = case_of("verification_core charging");
+    std::vector<double> power;
+    for (const double ppm : {0.0, 2.0e4}) {
+        const kinetics::Transient transient = run(charged_with(from, ppm, 1.0, 20.0, 0.5), from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        const double start_ppm =
+            loop_of(transient.history.front()).boron.value_or(kinetics::BoronLevel{}).core_ppm;
+        const double sign = ppm > start_ppm ? 1.0 : -1.0;
+        double defect = 0.0;
+        double loop_defect = 0.0;
+        for (const kinetics::TransientLevel& level : transient.history) {
+            const kinetics::LoopLevel& loop = loop_of(level);
+            const kinetics::BoronLevel boron = loop.boron.value_or(kinetics::BoronLevel{});
+            defect = std::max(defect, std::abs(boron.defect));
+            loop_defect =
+                std::max({loop_defect, std::abs(loop.energy_defect), std::abs(loop.mass_defect)});
+            EXPECT_NEAR(boron.charged_ppm, level.time_s > 1.0 ? ppm : start_ppm, 1.0e-9);
+        }
+        const kinetics::BoronLevel end =
+            loop_of(transient.history.back()).boron.value_or(kinetics::BoronLevel{});
+        std::cout << "charged with " << ppm << " ppm: inlets " << end.lowest_inlet_ppm << " to "
+                  << end.highest_inlet_ppm << " ppm, largest defects: boron " << defect << ", loop "
+                  << loop_defect << "\n";
+        EXPECT_LE(defect, 1.0e-10);
+        EXPECT_LE(loop_defect, 1.0e-9);
+        EXPECT_GT(sign * (end.core_ppm - start_ppm), 0.0);
+        EXPECT_GT(end.highest_inlet_ppm - end.lowest_inlet_ppm,
+                  0.3 * std::abs(end.core_inlet_ppm - start_ppm));
+        power.push_back(transient.history.back().power_w);
+    }
+    EXPECT_GT(power[0], 1.02 * power[1]);
+}
+
+TEST_F(CoupledTransient, WithChargedBoronTheThreadCountDoesNotChangeTheResult) {
+    const Case& from = case_of("verification_core charging");
+    const Problem problem = charged_with(from, 2.0e4, 0.5, 4.0, 0.25);
+    const kinetics::Transient one = run(problem, from, 1);
+    for (const std::size_t threads : {2U, 8U}) {
+        SCOPED_TRACE(threads);
+        expect_same(one, run(problem, from, threads));
+    }
+}
+
+TEST_F(CoupledTransient, WithChargedBoronARejectedStepLeavesNoTrace) {
+    const Case& from = case_of("verification_core charging");
+    Problem problem = charged_with(from, 2.0e4, 0.0, 2.0, 0.5);
+    problem.input.control_signals.schedules.heat_load_fraction =
+        KnobTable{.time_s = {0.0, 1.0, 2.0}, .value = {1.0, 0.5, 0.5}};
+    options_of(problem).step_power_change_limit = 1.0e-4;
+    expect_no_trace_of_rejected_steps(problem, from);
+}
+
+// Steps far longer than a turn of the loop: the power goes to the heat load and the water stays
+// liquid, wherever the predicted power would have boiled it. Steps of an hour end where those of
+// five minutes do, but for what the two sizes make of the way there, less than 0.2 K.
+TEST_F(CoupledTransient, WithAPlantStepsOfAnHourFollowTheHeatLoad) {
+    const Case& from = case_of("verification_core plant");
+    std::vector<double> power;
+    std::vector<double> inlet;
+    for (const double step_s : {3600.0, 300.0}) {
+        Problem problem = from.problem;
+        set_steps(problem, 4.0 * 3600.0, step_s);
+        problem.input.control_signals.schedules.heat_load_fraction = {.time_s = {0.0, 3600.0},
+                                                                      .value = {1.0, 0.95}};
+        options_of(problem).theta = {1.0};
+        options_of(problem).decay_heat = false; // whose slow groups never settle
+        options_of(problem).coupled_tolerance = 1.0e-6;
+        options_of(problem).coupled_pass_limit = 100;
+        const kinetics::Transient transient = run(problem, from);
+        ASSERT_TRUE(transient.converged) << transient.failure;
+        const kinetics::LoopLevel& end = loop_of(transient.history.back());
+        power.push_back(transient.history.back().power_w);
+        inlet.push_back(end.inlet_enthalpy_j_per_kg);
+        std::int64_t passes = 0;
+        for (const kinetics::TransientLevel& level : transient.history) {
+            passes = std::max(passes, level.coupled_passes);
+        }
+        std::cout << "steps of " << step_s << " s: at most " << passes << " passes, power "
+                  << power.back() / transient.history.front().power_w << ", inlet enthalpy "
+                  << inlet.back() << " J/kg\n";
+        EXPECT_NEAR(power.back(), end.heat_load_w - end.pump_power_w, 1.0e-5 * power.back());
+    }
+    EXPECT_NEAR(power[0], power[1], 1.0e-5 * power[1]);
+    EXPECT_NEAR(inlet[0], inlet[1], 1.0e3); // J/kg
+}
+
+// A shutdown at falling flow with the heat load held: the power leaves the heat load far behind,
+// and short steps take it as it comes: from the predicted power, not from that of the heat load.
+TEST_F(CoupledTransient, WithAPlantAShutdownIsNotHeldAtTheHeatLoad) {
+    const Case& from = case_of("verification_core plant");
+    Problem problem = from.problem;
+    set_steps(problem, 3.0, 0.1);
+    set_boron(problem, {.time_s = {0.0, 1.0}, .value = {0.0, 1000.0}});
+    problem.input.control_signals.schedules.flow_fraction = {.time_s = {0.0, 2.0},
+                                                             .value = {1.0, 0.5}};
+    options_of(problem).coupled_tolerance = 1.0e-6;
+    const kinetics::Transient transient = run(problem, from);
+    ASSERT_TRUE(transient.converged) << transient.failure;
+    std::int64_t passes = 0;
+    for (const kinetics::TransientLevel& level : transient.history) {
+        if (level.time_s > 0.45) {
+            passes = std::max(passes, level.coupled_passes);
+        }
+    }
+    std::cout << "power at the end "
+              << transient.history.back().power_w / transient.history.front().power_w
+              << " of the start's, at most " << passes << " passes behind the drop\n";
+    EXPECT_LT(transient.history.back().power_w, 0.1 * transient.history.front().power_w);
+    EXPECT_LE(passes, 4);
+
+    // At a third of the flow the weight of the cold side alone drives more past pumps at rest.
+    problem.input.control_signals.schedules.flow_fraction = {.time_s = {0.0, 2.0},
+                                                             .value = {1.0, 0.2}};
+    const kinetics::Transient impossible = run(problem, from);
+    EXPECT_FALSE(impossible.converged);
+    EXPECT_TRUE(impossible.failure.contains("the pumps stand still")) << impossible.failure;
 }
 
 // Boron that shuts the core down in 1 s; after 1,000 s only decay heat is left. The precursors are

@@ -1,6 +1,6 @@
 # Definitions
 
-The glossary of the concept map. It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
+The glossary of the concept map and of [the plant model](PLANT_MODEL.md). It links to [CONCEPTS](CONCEPTS.md), [CODE](CODE.md),
 [TESTS](TESTS.md) and [BENCHMARKS](BENCHMARKS.md). "TM §n" is a section of
 [the theory manual](../THEORY_MANUAL.md), where every equation behind a term is stated and
 cited; "Vision §n" is a section of [the vision](../VISION.md). D1–D5 are the departures and
@@ -145,13 +145,13 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | form loss | The pressure loss of a local obstacle such as a spacer grid or a nozzle. Values for BEAVRS: the grid coefficients of the VERA Watts Bar Unit 1 inputs, nozzles 0, revisited if results disagree with published data. (2026-12-05; before: "Values for BEAVRS come from a generic referenced data set.") | O12; TM §16.2; Captain, 2026-12-05 |
 | hydraulic diameter | D_h = 4A/P_w, four times the flow area over the wetted perimeter; the length in the friction and heat-transfer correlations. | TM §15.1 |
 | heated diameter | D_e = 4A/P_h, four times the flow area over the heated perimeter (the fuel rods only, not the guide tubes); 12 % larger than the hydraulic diameter in a BEAVRS assembly. Not used: Dittus–Boelter takes the hydraulic diameter (decided 2026-12-05; before: "The alternative length in Dittus–Boelter."). | TM §16.3; McAdams (1942) p. 200; Captain, 2026-12-05 |
-| loss coefficient | K, the pressure loss of a form loss divided by ½ρv²; one per spacer grid and per nozzle. | TM §16.2 |
+| loss coefficient | K, the pressure loss of a form loss divided by ½ρv²; one per spacer grid and per nozzle. In a loop component one number for all that it loses, wall friction included; it does not hold what height and speed do to the pressure. Changed 2026-12-29: the loop added. | TM §16.2 |
 | bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel. | TM §15.1 |
 | onset of nucleate boiling | The point where the wall exceeds saturation enough for bubbles to form while the bulk coolant stays subcooled; the wall heat transfer switches from Dittus–Boelter to Thom there. | TM §16.3 |
 | homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |
 | cross flow | Lateral flow between neighbouring assemblies; optional. | TM §15.9 |
 | IAPWS-IF97 | The industrial formulation of water and steam properties the engine uses. | Vision §2.2; TM §16.1 |
-| water property envelope | The states at which the engine evaluates water properties: 273.15 K ≤ T ≤ 623.15 K and p_sat(273.15 K) ≤ p ≤ 16.5 MPa, liquid (IAPWS-IF97 region 1) or vapour (region 2); a state outside it, or a (p, h) state inside the two-phase dome, is an error that names the state. | TM §16.1; milestone 2 plan §3 2.1, 2026-12-01 |
+| water property envelope | The states at which the engine evaluates water properties: 273.15 K ≤ T ≤ 673.15 K and p_sat(273.15 K) ≤ p ≤ 20 MPa, liquid or vapour, with regions 1, 2 and 3 of IAPWS-IF97; a state outside it, or a (p, h) state inside the two-phase dome, is an error that names the state. Changed 2026-12-30; was up to 623.15 K and 16.5 MPa, regions 1 and 2. | TM §16.1; milestone 4 plan §3 4.6 |
 | backward equation | An IAPWS-IF97 equation that gives T directly from (p, h); it agrees with the basic equation only to its stated consistency, so the engine follows it with Newton steps on h(p, T). | IAPWS R7-97(2012) §5.2, §6.3; TM §16.1 |
 | critical enhancement | The part of the viscosity (μ₂) or thermal conductivity (λ₂) that grows near the critical point; the engine sets μ₂ = 1 and computes λ₂ by the industrial recipe of IAPWS R15-11 §3.1. | IAPWS R12-08 §3; R15-11 §3.1 |
 | saturation | The state where liquid and vapour coexist: at a pressure p the saturation temperature T_sat(p), at a temperature T the saturation pressure p_sat(T), with the saturated liquid enthalpy h_f and vapour enthalpy h_g. | IAPWS R7-97(2012) §8; TM §16.1 |
@@ -164,8 +164,53 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | BWR | Boiling water reactor: the coolant boils in bulk inside the core, so void is the main feedback and control is by blades and recirculation flow. Not in scope; proposed for later, **Open:** decision P9. | Project plan §6 P9, 2026-11-26 |
 | critical power ratio | The BWR thermal margin: the assembly power at which dryout would begin, over the actual power; plays the role the DNB ratio plays for a PWR. | Project plan §6 P9, 2026-11-26 |
 | void history | The void fraction a BWR node's fuel was depleted at; a library axis beside the instantaneous void. | Project plan §6 P9, 2026-11-26 |
-| boron transport | Boron carried with the coolant through channels and loop, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
-| primary loop | The coolant path outside the core in one equivalent loop: plena, hot leg, steam generator, pump, cold leg. Not in PARCS or SIMULATE-5. | Vision §2.2; TM §17 |
+| boron transport | Boron carried with the coolant through channels, loop and pressurizer, so that a change reaches each place after its transit time. | O6; TM §15.7, §17.7 |
+| primary loop | The coolant path outside the core: plena, hot leg, steam generator, pump, cold leg, as one merged loop or several, as the input lists them. Not in PARCS or SIMULATE-5. Changed 2026-12-29; was "… in one equivalent loop: …". | Vision §2.2; TM §17; the Captain, 2026-12-29 |
+| secondary loop | The water and steam between the steam generators and the turbine and back as feedwater. Not modelled: the heat load stands for it. | The Captain, 2026-12-30; project plan P10 |
+| tertiary loop | The cooling water that takes the condenser's heat to a lake, river or cooling tower. Not modelled. | The Captain, 2026-12-30; project plan P14 |
+| loop component | One part of the primary loop with its own data, state, equations and tests: pipe, plenum, steam generator, pump, core. It may stand for several identical ones in parallel. Its model can be replaced without changing the others. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| coolant connection | The link from the outlet of one loop component to the inlet of the next; it carries flow, pressure, enthalpy and boron. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| heat connection | The link through which heat leaves a loop component without coolant; at the steam generator the heat load is at its other end, later a secondary side. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| loop network | The loop components of a run and the connections between them. | The Captain, 2026-12-29; milestone 4 plan §2.1 |
+| network solver | The solution of the mass, energy and momentum balances of a whole loop network together, by Newton's method. | Milestone 4 plan §2.1, approved 2026-12-29 |
+| merged loop | One loop whose components each stand for the identical ones of several parallel loops. | Milestone 4 plan §1.2 |
+| plant document | The input document that lists the loop components with their data, and the connections. Optional: without it the core inlet is imposed. Its layout was frozen 2026-12-29. | Milestone 4 plan §3 4.1; problem input contract §9a |
+| component end | Where a coolant connection takes hold of a loop component: the inlet or the outlet, for a pipe also a place at its side. A plenum has no ends and takes connections at any height it spans. | Problem input contract §9a, 2026-12-29 |
+| pressure boundary | The place on the loop where the system pressure is imposed and the water that no longer fits leaves; a plant has either it or a pressurizer. Changed 2026-12-30; was "…; the pressurizer takes its place later." | TM §17.3; problem input contract §9a, 2026-12-29 |
+| core border | What the core's thermal hydraulics receive from outside: system pressure, core flow, inlet enthalpy and inlet boron. Either the operating state imposes them or a loop delivers them; the core does not know which. | Milestone 4 plan §3 4.1, 2026-12-29 |
+| generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. | O12; data approved by the Captain, 2026-12-29; milestone 4 plan §8 |
+| surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
+| pressurizer | The vessel, partly water and partly steam, joined to one hot leg, that takes up the expansion of the loop's water and holds the pressure: heaters raise it, spray, relief valves and safety valves lower it. | The Captain, 2026-12-29; milestone 4 plan §1.1, Proposal 6 |
+| relief valve | A valve on the pressurizer that a controller opens at a set pressure, so that the safety valves need not. Zion has two. | Milestone 4 plan §8.2, 2026-12-30 |
+| safety valve | A valve on the pressurizer that its own spring opens when the pressure passes the design pressure, and closes again somewhat below. Zion has three. | The Captain, 2026-12-30; milestone 4 plan §8.2 |
+| proportional heaters | The pressurizer's small group of electric heaters, whose power falls steadily as the pressure rises past its set value; it makes up the heat losses. | Milestone 4 plan §8.3, 2026-12-30 |
+| backup heaters | The pressurizer's large group of electric heaters, on when the pressure is clearly too low. | Milestone 4 plan §8.3, 2026-12-30 |
+| spray | Water from the cold legs, sprayed into the pressurizer's steam when the pressure is too high; it condenses steam. It is driven by the flow of its cold leg and stops with it. Changed 2026-12-30; was without the second sentence. | TM §17.3, 2026-12-30 |
+| surge line | The pipe that joins the pressurizer to one hot leg. Saturated water from the pressurizer boils in it when the pressure falls while it is under way. Changed 2026-12-30 (4.6-x1); was the only place of the loop where water may boil. | TM §17.3, 2026-12-30 |
+| quality | The part of the mass of water and steam in equilibrium that is steam: 0 for water, 1 for saturated steam. | TM §15.2, §17.3, 2026-12-30 |
+| charging flow | Water pumped into a cold leg from outside the loop, whose flow and boron the operator chooses. | The Captain, 2026-12-30; TM §17.7 |
+| charged water | All water that comes into the loop from outside: the charging flow and the seal water. It has one boron. | TM §17.7, 2026-12-30 |
+| seal water | A small steady flow of cold water into each pump, which keeps the coolant from its shaft seals. | Milestone 4 plan §8.3; TM §17.7, 2026-12-30 |
+| letdown | The water that leaves the loop for outside, as much as comes in, so that the content does not change. | The Captain, 2026-12-30; TM §17.7 |
+| set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
+| relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
+| rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |
+| upper head | The water above the upper plenum, under the vessel's lid, through which little coolant flows. | Milestone 4 plan, Proposal 2 |
+| sector | The assemblies that a loop's water reaches at the core's inlet, or whose water a hot leg takes at its outlet: as large as the loop's share of the flow, moving with it, with blurred borders. A loop without flow has none. Replaces *vessel quarter*, 2026-12-30: "One of four equal sectors of downcomer, lower and upper plenum, each belonging to one loop." | The Captain, 2026-12-30; TM §17.2a |
+| mixing plane | The border between a plenum with sectors and the core, where the water of the loops is shared among the assemblies. It holds no water. | TM §17.2a, 2026-12-30 |
+| mixing width | How far the borders between sectors are blurred, over the core radius: 0 sharp, very large one mixed plenum. For Zion 0.2 below and above the core; results with unequal loops also at 0.5. Replaces *mixing fraction*, 2026-12-30: "The part of the temperature or boron difference between the vessel quarters that a plenum evens out." | TM §17.2a; milestone 4 plan §3 4.5 |
+| wall | A slab of metal of a loop component, touched by its water on one side and divided into layers. Those of the core touch the water that bypasses the channels. | TM §17.2, 2026-12-30 |
+| heat in the metal | The heat that pipes, vessel, internals and tubes take up or give back as the coolant's temperature changes. | Milestone 4 plan, Proposal 5, approved 2026-12-29; replaces the neglect of TM §17.2 |
+| reversed flow | Coolant that runs backwards through a loop, as in the loop of a stopped pump while the others run. Supported in the loops, not in the core channels. | The Captain, 2026-12-29; milestone 4 plan, Proposal 3 |
+| natural circulation | Flow driven by the weight difference of the cold and the hot side alone, with the pumps stopped; their rotors stand locked or, without a motor, are turned by the water, which leaves more flow. | TM §17.4, §17.9 |
+| coastdown | The slowing of pump and flow after the motor is switched off. | TM §17.4 |
+| startup test | A measurement made at a new plant before or during its first rise in power, such as a coastdown or natural circulation. Those of Salem 2, McGuire, Catawba and Zion are set beside the loop. | Milestone 4 plan §5.2, 2026-12-30 |
+| progress file | A text file that a transient writes while it runs, one line per accepted step, for plots in real time. A view, not a result. | Output contract §2a, 2026-12-31 |
+| live view | The page that draws transients in a browser while they run, in two groups: signals, what the schedules ask for, and responses, what the plant does. | The Captain, 2026-12-31 |
+| scenario | A run of the plant in which a person works one knob or several, judged by a hand estimate and not by a measurement. | Milestone 4 plan §5.1, 2026-12-30 |
+| hand estimate | What a short calculation from masses, flows and coefficients expects of a run, written down before it; the run agrees within 30 % unless said otherwise. | Milestone 4 plan §5.1, 2026-12-30 |
+| pump trip | The motor of a pump switched off: from then on its rotor follows its own balance. | TM §17.4, 2026-12-30 |
+| ratchet | The device on a reactor coolant pump that lets its rotor stand still but not turn backwards. | TM §17.4; milestone 4 plan, Proposal 3 |
 | plenum | A mixing volume below or above the core. | TM §17.1 |
 | hot leg | The pipe from the upper plenum to the steam generator. | TM §17.1 |
 | cold leg | The pipe from the pump to the lower plenum. | TM §17.1 |
@@ -173,11 +218,18 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | steam generator | The heat exchanger to the secondary side; only its primary side is modelled. | TM §17.5 |
 | heat load | The total heat the steam generator removes from the primary coolant, imposed as a knob and shared among the tube cells by conductance. | Vision §3; O14; TM §17.5 |
 | secondary temperature | The single secondary-side temperature solved so that the tube cells remove exactly the heat load. | TM §17.5 |
-| pump | The reactor coolant pump of the equivalent loop. | TM §17.4 |
+| pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
-| pump speed | The rotational speed of the pump, the meaning of the flow knob; imposed flow comes first. | O3; TM §17.4 |
-| loop closure | The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass. | TM §17.8 |
-| system pressure | The primary pressure, imposed; no pressurizer model. | O4; TM §17.3 |
+| pump speed | The rotational speed of the pump, the meaning of the flow knob. Constant without a schedule, except while the core flow is imposed. Changed 2026-12-30; was "… imposed flow comes first." | O3; TM §17.4; the Captain, 2026-12-30 |
+| pump at rest | A pump whose rotor stands still from the start of the run; the others give the core its flow, and water may run backwards through its loop. | The Captain, 2026-12-30 |
+| relative pump speed | The speed of a pump over its rated speed. One value for all running pumps while the core flow is imposed, found so that the core gets it; else each pump has its own. Changed 2026-12-30; was one value for all pumps of a steady loop. | TM §17.8, 2026-12-29 |
+| pump power | The shaft power of the pumps, torque times speed; all of it ends as heat in the coolant. | TM §17.4, 2026-12-29 |
+| loop cell | A piece of a loop component with one enthalpy, one boron concentration and one pressure. | TM §17.1, 2026-12-29 |
+| loop junction | The border between two loop cells, inside a component or at a connection, with one mass flow. | TM §17.1, 2026-12-29 |
+| water at rest | The coolant of a branch that joins the loop at one place only, such as the surge line: without flow at steady state, it has the enthalpy of the cell it hangs on. | TM §17.8, 2026-12-29 |
+| network tolerance | The largest residual the network solver accepts, relative to the core flow, to the core's heat with the pumps' rated power, and to the pumps' rated pressure rise: 1e-8. | Milestone 4 plan §2.2, 2026-12-29 |
+| loop closure | Making loop and core agree inside each coupled pass, at every step length; done by the network solver. Changed 2026-12-29; was "The secant iteration on the core inlet enthalpy that makes loop and core agree inside each coupled pass." | The Captain, 2026-12-29; milestone 4 plan §2.1; replaces the method of TM §17.8 |
+| system pressure | The primary pressure: given by the pressurizer, or imposed by the input. Changed 2026-12-29; was "The primary pressure, imposed; no pressurizer model." | O4, replaced by the Captain's decision of 2026-12-29; TM §17.3 |
 
 ## Coupling and results
 
@@ -229,8 +281,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 
 | Term | Meaning | Decision |
 | --- | --- | --- |
-| problem input | The HDF5 file a run is started from: it holds the four input documents, each written in it or in a document file it links to. Changed 2026-11-20; was "The single HDF5 file that defines a run." | Vision §1; Problem input contract §2, 2026-11-20 |
-| reactor description | Geometry, composition map, boundary conditions, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine. Changed 2026-11-19; was "Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine." | Vision §5; Problem input contract §3–§4, 2026-11-19 |
+| problem input | The HDF5 file a run is started from: it holds the input documents, each written in it or in a document file it links to. Changed 2026-11-20; was "The single HDF5 file that defines a run." | Vision §1; Problem input contract §2, 2026-11-20 |
+| reactor description | Geometry, composition map, boundary conditions, rod banks and channels of the reactor; nothing about BEAVRS is built into the engine. Changed 2026-12-29: the loop is in the plant document; was "… channels and loop of the reactor; …". Changed 2026-11-19; was "Geometry, composition map, rod banks, channels and loop of the reactor; nothing about BEAVRS is built into the engine." | Vision §5; Problem input contract §3–§4, 2026-11-19 |
 | composition map | The node-by-node assignment of compositions. A position may be excluded, outside the domain, so a core need not be rectangular. | Vision §5; Milestone 1 plan §3 |
 | excluded position | A position of the composition map that lies outside the domain: it has no node, no node state and no data. | Problem input contract §3, 2026-11-19 |
 | bounding face | One of the six faces of the box the composition map fills; a node face lying on it takes its boundary condition. | Problem input contract §4, 2026-11-19 |
@@ -252,7 +304,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | input validation | The checks an input must pass before anything is solved. | Vision §5 |
 | problem input contract | The documented layout, units, defaults and validation rules of the problem input, versioned like the library contract. | Milestone 1 plan §3, 2026-11-19 |
 | input writer | The Python program that writes a problem input from a description in code, one description per input document, as one file or as document files linked from the problem input; it does not validate, the engine does. Changed 2026-11-20; was "The Python program that writes a problem input from a description in code; it does not validate, the engine does." | Milestone 1 plan §3, 2026-11-19 and (1.3a) 2026-11-20 |
-| input document | One of the four parts of a problem input, one responsibility each: the reactor document, the operating state document, the control signals document and the settings document. Each carries its kind and its own format version, and is stored either as a group of the problem input or as a document file linked from it. Changed 2026-12-06; was "… the initial state document, …". | Vision §1; Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
+| input document | One of the parts of a problem input, one responsibility each: the reactor document, the operating state document, the control signals document, the settings document and the optional plant document. Each carries its kind and its own format version, and is stored either as a group of the problem input or as a document file linked from it. Changed 2026-12-29; was without the plant document. Changed 2026-12-06; was "… the initial state document, …". | Vision §1; Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
 | reactor document | The input document of the reactor as built: its reactor description and its library binding. Written once and used by every run of that reactor. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
 | operating state document | The input document of the operating state a run starts from, stated value by value; starting from an earlier output comes later. Renamed 2026-12-06 from "initial state document" (problem input contract format version 3); meaning unchanged. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a); milestone 2 plan §3 2.4 |
 | control signals document | The input document of the knob schedules applied during a run. | Captain, 2026-11-20; Milestone 1 plan §3 (1.3a) |
@@ -363,6 +415,9 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | hot zero power | The reactor critical at operating temperature and pressure with negligible fission power, so no fuel or coolant feedback; the state of the BEAVRS startup physics tests. | BEAVRS §3; TM §19.2 |
+| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. No run can start there yet. | Project plan P15, 2026-12-30 |
+| neutron source | A steady emitter of neutrons in the core that keeps a small measurable flux while the core is subcritical. Not modelled; the source level stands in for it after a shutdown. | Project plan P15, 2026-12-30 |
+| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators. Not modelled. | Project plan P15, 2026-12-30 |
 | hot full power | The reactor at rated power with its operating temperatures and flows. | TM §19.2 |
 | power defect | The reactivity lost between hot zero power and hot full power, from the fuel and coolant temperature rise. | TM §19.2 |
 | bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. Compared with the plant at the falling boron. | BEAVRS §3.2; TM §19.2 |
@@ -386,7 +441,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | build preset | A named build configuration of the engine. | AGENTS.md |
 | sanitizer | A compiler instrumentation that detects memory errors, undefined behaviour or data races at run time. | `.omp/LOCAL_ENVIRONMENT.md` |
 | local CI | The one local script that runs every gate. | AGENTS.md |
-| change selection | The local CI steps that the files changed since a given commit concern (committed, uncommitted and untracked changes, and inside a submodule the files that differ from the commit it pinned): the toolchain, license-header and concept-map checks always; the Python checks for Python files, tools and everything under `tests/` (the Python tests read its reference tables and scan its C++ sources); the C++ format check, the five build presets and clang-tidy for engine sources, tests, CMake files, clang configuration and the input tools the engine tests run; in the submodule, both groups for nodal libraries, the Python checks for the `beavrs` package and none for the rest; every step for the local CI's own script and for a file no rule names. A sub-milestone close runs it since the snapshot of the previous local CI gate record; the close of a milestone's last sub-milestone runs every step. | Captain, 2026-12-15 |
+| module border | A rule on which part of the engine may use which, checked by the local CI: the thermal hydraulics use the common parts alone, the plant uses the thermal hydraulics, and of the rest only the coupling, the input and output and the program use the plant. | Milestone 4 plan §2, §3 4.1, 2026-12-29 |
+| change selection | The local CI steps that the files changed since a given commit concern (committed, uncommitted and untracked changes, and inside a submodule the files that differ from the commit it pinned): the toolchain, license-header, module-border and concept-map checks always; the Python checks for Python files, tools and everything under `tests/` (the Python tests read its reference tables and scan its C++ sources); the C++ format check, the five build presets and clang-tidy for engine sources, tests, CMake files, clang configuration and the input tools the engine tests run; in the submodule, both groups for nodal libraries, the Python checks for the `beavrs` package and none for the rest; every step for the local CI's own script and for a file no rule names. A sub-milestone close runs it since the snapshot of the previous local CI gate record; the close of a milestone's last sub-milestone runs every step. Never the sanitizer presets, which only the full local CI at the close of a milestone runs (2026-12-30; were included). | Captain, 2026-12-15 |
 | code test | A test that checks the code does what it did when its sub-milestone was accepted: formulas and results on designed inputs pinned exactly or to round-off, error paths, exit statuses, input and output contracts, bit-for-bit thread-count invariance, and the absence of memory errors and data races. Every test that is not a physics test; the local CI runs them in every preset. | Captain, 2026-12-07 |
 | physics test | A test that judges the method or the physics against a reference: order of convergence, agreement with a benchmark, a physical limit, independence of the iteration, a full-core result. It carries the CTest label `physics`; the local CI never runs it. | Captain, 2026-12-07 |
 | physics suite | All physics tests, run on the release build by the `physics` test preset. At each sub-milestone close only the physics tests its changes can plausibly affect run, chosen by reasoning and recorded; at the close of a milestone's last sub-milestone the whole suite runs. Either way before the local CI. | Captain, 2026-12-07 |

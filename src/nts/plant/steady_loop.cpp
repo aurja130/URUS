@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Aurora Jahan
+// Licensed under the GNU GPL v3 or later, WITHOUT ANY WARRANTY; see LICENSE.
+
+#include "nts/plant/steady_loop.hpp"
+
+#include "nts/common/invariant.hpp"
+#include "nts/plant/homologous_curve.hpp"
+#include "nts/plant/loop_mesh.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/network_equations.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <format>
+#include <numeric>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nts::plant {
+namespace {
+
+// The speed at which the head curve gives `head` at `relative_flow`, by bisection.
+double speed_for(const Pump& pump, double relative_flow, double head) {
+    double low = 0.0;
+    double high = 1.0;
+    while (evaluate(pump.head, relative_flow, high).value < head && high < 1.0e3) {
+        high *= 2.0;
+    }
+    for (int step = 0; step < 40; ++step) {
+        const double middle = 0.5 * (low + high);
+        (evaluate(pump.head, relative_flow, middle).value < head ? low : high) = middle;
+    }
+    return 0.5 * (low + high);
+}
+
+// TM §17.8, the start.
+std::expected<LoopUnknowns, std::string> steady_start(const LoopNetwork& network,
+                                                      const LoopMesh& mesh, const SteadyCore& core,
+                                                      const LoopConditions& conditions,
+                                                      const NetworkEquations& equations) {
+    const double outlet = core.inlet_enthalpy_j_per_kg + (core.heat_w / core.flow_kg_per_s);
+    LoopUnknowns x;
+    x.enthalpy_j_per_kg.assign(mesh.cells.size(), core.inlet_enthalpy_j_per_kg);
+    x.enthalpy_j_per_kg[mesh.core] = outlet;
+    x.pressure_pa.assign(mesh.cells.size(), core.system_pressure_pa);
+    x.flow_kg_per_s.assign(mesh.junctions.size(), core.flow_kg_per_s);
+    x.core_stream_flow_kg_per_s = core.streams.flow_kg_per_s;
+    const std::expected<LoopWater, std::string> inlet =
+        loop_water(core.system_pressure_pa, core.inlet_enthalpy_j_per_kg);
+    const std::expected<LoopWater, std::string> hot = loop_water(core.system_pressure_pa, outlet);
+    if (!inlet || !hot) {
+        return std::unexpected(std::format("the core's {}: {}", inlet ? "outlet" : "inlet",
+                                           inlet ? hot.error() : inlet.error()));
+    }
+    const std::expected<double, std::string> rise =
+        equations.linear_flows(inlet->density_kg_per_m3, core.pressure_drop_pa, x);
+    if (!rise) {
+        return std::unexpected(rise.error());
+    }
+    // Any running pump gives the speed that raises the pressure so far.
+    const auto running =
+        std::ranges::find(conditions.pumps, PumpDrive::core_flow, &PumpCondition::drive);
+    double speed = 0.0;
+    if (running != conditions.pumps.end()) {
+        const LoopPump& first =
+            mesh.pumps[static_cast<std::size_t>(running - conditions.pumps.begin())];
+        const Component& component = network.components[first.component];
+        const Pump& pump = std::get<Pump>(component.data);
+        const double flow_unit = inlet->density_kg_per_m3 * static_cast<double>(component.count) *
+                                 pump.rated_flow_m3_per_s;
+        speed = speed_for(pump, x.flow_kg_per_s[first.junction] / flow_unit, *rise);
+    }
+    for (const PumpCondition& pump : conditions.pumps) {
+        x.relative_speed.push_back(pump.drive == PumpDrive::core_flow ? speed : 0.0);
+    }
+
+    std::vector<double> conductance;
+    for (const LoopCell& cell : mesh.cells) {
+        if (cell.conductance_w_per_k > 0.0) {
+            conductance.push_back(cell.conductance_w_per_k);
+        }
+    }
+    const std::vector<double> tubes(conductance.size(), inlet->temperature_k);
+    x.secondary_temperature_k =
+        secondary_temperature_k(tubes, conductance, conditions.heat_scale_w);
+    return x;
+}
+
+SteadyLoop result_of(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& last,
+                     const LoopConditions& conditions, std::size_t iterations) {
+    // Every wall has the temperature of its water.
+    std::vector<double> walls;
+    walls.reserve(mesh.wall_layers);
+    for (const CellWall& wall : mesh.walls) {
+        walls.insert(walls.end(), wall.wall.layers, last.water[wall.cell].temperature_k);
+    }
+    SteadyLoop loop{.cells = cell_states(network, mesh, last),
+                    .connection_flow_kg_per_s = last.x.flow_kg_per_s,
+                    .relative_speed = last.x.relative_speed.empty()
+                                          ? 0.0
+                                          : std::ranges::max(last.x.relative_speed),
+                    .secondary_temperature_k = last.x.secondary_temperature_k,
+                    .heat_load_w = last.heat_load_w,
+                    .pump_power_w = last.pump_power_w,
+                    .charged = conditions.charged,
+                    .charging_w = last.charging_w,
+                    .iterations = iterations,
+                    .mass_residual = last.largest.mass,
+                    .energy_residual = last.largest.energy,
+                    .momentum_residual = last.largest.momentum,
+                    .core_stream_inlet_j_per_kg = last.core_stream_inlet_j_per_kg,
+                    .lower_share = last.lower_share,
+                    .upper_share = last.upper_share,
+                    .state = loop_time_state(last, conditions, std::move(walls)),
+                    .steam = steam_in(mesh, last)};
+    loop.connection_flow_kg_per_s.resize(network.connections.size()); // the connections come first
+    return loop;
+}
+
+} // namespace
+
+std::vector<std::vector<LoopCellState>> cell_states(const LoopNetwork& network,
+                                                    const LoopMesh& mesh, const LoopIterate& at) {
+    std::vector<std::vector<LoopCellState>> cells(network.components.size());
+    for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+        if (cell != mesh.boundary && !mesh.cells[cell].mixing_plane) {
+            cells[mesh.cells[cell].component].push_back(
+                LoopCellState{.enthalpy_j_per_kg = at.x.enthalpy_j_per_kg[cell],
+                              .temperature_k = at.water[cell].temperature_k,
+                              .density_kg_per_m3 = at.water[cell].density_kg_per_m3,
+                              .pressure_pa = at.x.pressure_pa[cell],
+                              .quality = at.water[cell].quality});
+        }
+    }
+    return cells;
+}
+
+LoopSteam steam_in(const LoopMesh& mesh, const LoopIterate& at) {
+    std::vector<bool> beside_boundary(mesh.cells.size(), false);
+    for (std::optional<std::size_t> cell = mesh.boundary; cell && mesh.cells[*cell].hangs_on;
+         cell = mesh.cells[*cell].hangs_on) {
+        beside_boundary[*cell] = true;
+    }
+    LoopSteam steam;
+    for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+        const LoopCell& own = mesh.cells[cell];
+        const double quality = at.water[cell].quality;
+        if (quality > 0.0 && cell != mesh.core && !own.mixing_plane && !beside_boundary[cell]) {
+            ++steam.cells;
+            if (quality > steam.quality) {
+                steam.quality = quality;
+                steam.component = own.component;
+            }
+        }
+    }
+    return steam;
+}
+
+LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
+                              std::vector<double> wall_temperature_k) {
+    LoopTimeState state{.x = at.x,
+                        .density_kg_per_m3 = {},
+                        .wall_temperature_k = std::move(wall_temperature_k),
+                        .system_pressure_pa = conditions.system_pressure_pa,
+                        .heat_scale_w = conditions.heat_scale_w};
+    state.density_kg_per_m3.reserve(at.water.size());
+    for (const LoopWater& water : at.water) {
+        state.density_kg_per_m3.push_back(water.density_kg_per_m3);
+    }
+    return state;
+}
+
+double secondary_temperature_k(std::span<const double> temperature_k,
+                               std::span<const double> conductance_w_per_k, double heat_w) {
+    NTS_ASSERT(!temperature_k.empty() && temperature_k.size() == conductance_w_per_k.size() &&
+                   heat_w > 0.0,
+               "the secondary temperature needs cells and a heat load");
+    std::vector<std::size_t> hottest_first(temperature_k.size());
+    std::ranges::iota(hottest_first, std::size_t{0});
+    std::ranges::sort(hottest_first, [&](std::size_t a, std::size_t b) {
+        return temperature_k[a] > temperature_k[b];
+    });
+    // With the k hottest cells at work the temperature follows; it is the solution when the next
+    // cell is not above it.
+    double conductance = 0.0;
+    double weighted = 0.0;
+    double result = 0.0;
+    for (std::size_t k = 0; k < hottest_first.size(); ++k) {
+        const std::size_t cell = hottest_first[k];
+        conductance += conductance_w_per_k[cell];
+        weighted += conductance_w_per_k[cell] * temperature_k[cell];
+        result = (weighted - heat_w) / conductance;
+        if (k + 1 == hottest_first.size() || temperature_k[hottest_first[k + 1]] <= result) {
+            break;
+        }
+    }
+    return result;
+}
+
+std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& network,
+                                                         const SteadyCore& core, double tolerance) {
+    return solve_steady_loop(network, core, {}, {}, tolerance);
+}
+
+std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& network,
+                                                         const SteadyCore& core,
+                                                         std::span<const std::size_t> at_rest,
+                                                         const CoreFunction& answers,
+                                                         double tolerance) {
+    const std::expected<LoopMesh, std::string> mesh = make_loop_mesh(network);
+    if (!mesh) {
+        return std::unexpected(mesh.error());
+    }
+    std::vector<PumpCondition> pumps;
+    for (const LoopPump& pump : mesh->pumps) {
+        const bool rests = std::ranges::contains(at_rest, pump.component);
+        pumps.push_back(PumpCondition{.drive = rests ? PumpDrive::imposed : PumpDrive::core_flow,
+                                      .relative_speed = 0.0});
+    }
+    const bool circulates = at_rest.size() == mesh->pumps.size() && !pumps.empty();
+    const LoopConditions conditions{.system_pressure_pa = core.system_pressure_pa,
+                                    .core_flow_kg_per_s = core.flow_kg_per_s,
+                                    .pumps = std::move(pumps),
+                                    .core_inlet_enthalpy_j_per_kg = core.inlet_enthalpy_j_per_kg,
+                                    .heat_load_w = 0.0,
+                                    .insurge_enthalpy_j_per_kg = 0.0,
+                                    .start = std::nullopt,
+                                    .heat_scale_w = core.heat_w + rated_pump_power_w(network),
+                                    .core_streams = core.streams.place,
+                                    .metal = {},
+                                    .spray = {},
+                                    .charged = charged_water(network, *mesh)};
+    NTS_ASSERT(!mesh->has_planes() ||
+                   (!core.streams.place.empty() &&
+                    core.streams.flow_kg_per_s.size() == core.streams.place.size() &&
+                    core.streams.gain_j_per_kg.size() == core.streams.place.size()),
+               "sectors need the streams of the core");
+    // The mean at the inlet being imposed, that at the core's outlet is known.
+    const CoreFunction imposed =
+        [&core](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+        const std::vector<double>& gain = core.streams.gain_j_per_kg;
+        std::vector<double> outlet(gain.size());
+        for (std::size_t c = 0; c < gain.size(); ++c) {
+            outlet[c] = gain[c] + (inlet.stream_enthalpy_j_per_kg.empty()
+                                       ? inlet.enthalpy_j_per_kg
+                                       : inlet.stream_enthalpy_j_per_kg[c]);
+        }
+        return CoreAnswer{.outlet_flow_kg_per_s = inlet.flow_kg_per_s,
+                          .outlet_enthalpy_j_per_kg =
+                              core.inlet_enthalpy_j_per_kg + (core.heat_w / core.flow_kg_per_s),
+                          .pressure_drop_pa = core.pressure_drop_pa,
+                          .streams = {.inlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_enthalpy_j_per_kg = std::move(outlet)}};
+    };
+    CoreDerivatives derivatives;
+    derivatives.by_flow.outlet_flow_kg_per_s = 1.0;
+    derivatives.by_enthalpy.streams.outlet_enthalpy_j_per_kg.assign(core.streams.place.size(), 1.0);
+
+    const NetworkEquations equations(network, *mesh, conditions, circulates ? answers : imposed);
+    std::expected<LoopUnknowns, std::string> start =
+        steady_start(network, *mesh, core, conditions, equations);
+    if (!start) {
+        return std::unexpected(std::move(start.error()));
+    }
+    std::expected<LoopIterate, std::string> now =
+        equations.evaluate(std::move(*start), derivatives);
+    if (!now) {
+        return std::unexpected(std::move(now.error()));
+    }
+    if (circulates) {
+        const std::expected<CoreDerivatives, std::string> taken = equations.core_derivatives(*now);
+        if (!taken) {
+            return std::unexpected(taken.error());
+        }
+        derivatives = *taken;
+        now = equations.evaluate(std::move(now->x), derivatives);
+        if (!now) {
+            return std::unexpected(std::move(now.error()));
+        }
+    }
+    const std::expected<std::size_t, std::string> iterations =
+        solve_network(equations, tolerance, /*renew=*/circulates, derivatives, *now);
+    if (!iterations) {
+        return std::unexpected(iterations.error());
+    }
+    return result_of(network, *mesh, *now, conditions, *iterations);
+}
+
+} // namespace nts::plant

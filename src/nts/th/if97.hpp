@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <cstdint>
+
 // The IAPWS Industrial Formulation 1997 for the thermodynamic properties of water and steam
-// (IAPWS R7-97(2012), "IF97"): regions 1 and 2, their backward equations T(p, h), and region 4
+// (IAPWS R7-97(2012), "IF97"): regions 1, 2 and 3, their backward equations T(p, h), and region 4
 // (TM §16.1). Units: Pa, K, J kg⁻¹, kg m⁻³, m s⁻¹.
 //
 // These functions evaluate their equations wherever they are called and check no range, so
@@ -65,5 +67,28 @@ struct ThermodynamicState {
 // with Table 34.
 [[nodiscard]] double saturation_pressure_pa(double temperature_k);
 [[nodiscard]] double saturation_temperature_k(double pressure_pa);
+
+// Region 3 (dense liquid and near-critical fluid), IF97 Eq. (28) with Table 30: the dimensionless
+// Helmholtz energy f(ρ, T) / (R T) in δ = ρ / ρ* and τ = T* / T, ρ* = 322 kg m⁻³, T* = 647.096 K.
+// Valid for 623.15 K ≤ T ≤ 863.15 K and 16.5 MPa ≤ p ≤ 100 MPa (the release's region 3 range);
+// the envelope in "nts/th/water_properties.hpp" restricts it further.
+enum class Region3Branch : std::uint8_t { liquid, vapour };
+
+// Density of the (p, T) state of region 3 on one branch: the root of p(ρ, T) = p that lies on
+// the stable side of the spinodal. Below the critical temperature the liquid root lies above
+// the liquid spinodal and the vapour root below the vapour spinodal, each found by bisection on
+// (∂p/∂ρ)_T = 0. Above the critical temperature both branches use the single monotone root.
+[[nodiscard]] double region3_density_kg_per_m3(double pressure_pa, double temperature_k,
+                                               Region3Branch branch);
+// Region 3 properties at (ρ, T), IF97 Eq. (28) with Table 30 and the relations of Table 3.
+[[nodiscard]] ThermodynamicState region3(double density_kg_per_m3, double temperature_k);
+// Region 3 properties at (p, T): the density from region3_density_kg_per_m3, then region3.
+[[nodiscard]] ThermodynamicState region3_pt(double pressure_pa, double temperature_k,
+                                            Region3Branch branch);
+
+// The boundary between regions 2 and 3, IF97 Eq. (5) (p from T) and Eq. (6) (T from p) with
+// Table 1. It runs from 16.5291643 MPa at 623.15 K to 100 MPa at 863.15 K.
+[[nodiscard]] double b23_pressure_pa(double temperature_k);
+[[nodiscard]] double b23_temperature_k(double pressure_pa);
 
 } // namespace nts::th::if97

@@ -66,6 +66,9 @@ Review and Deliver):
 4. Reviewers approve the final snapshot.
 5. The concept nodes it built are `implemented`, the DBC files are current, and
    `CURRENT_PROJECT_STATE.md` records the gate results.
+6. Before the gate the orchestrator asks the Captain whether to repeat the BEAVRS and NEACRP
+   comparisons (`CODE_COMPARISONS.md`), and says which of the milestone's changes could move
+   them; she decides each time (the Captain's decision, 2026-12-30).
 
 Two standing rules: no validation claim rests on the present library (TM §19.3, its
 statistics support code exercise only), and no OpenMC run starts before the Captain approves
@@ -176,21 +179,26 @@ eight-group data with two groups of zero abundance (P7).
 
 ### Milestone 4 · Primary loop
 
-**Outcome.** The closed loop sets the core inlet temperature, flow and boron, so all four
+**Closed 2026-12-31** (`CURRENT_PROJECT_STATE.md` §3).
+
+**Outcome.** The closed loop sets the core inlet temperature, flow, pressure and boron, so all four
 knobs act where they act in a plant: load change through the heat load, pump speed changes
 and coastdown, boron injection with its transport delay, rod moves with loop feedback.
 Nothing in PARCS or SIMULATE-5 to compare with; the evidence is balances, refinement and
-limiting cases.
+limiting cases, and since 2026-12-31 startup tests of like plants for coastdown and natural circulation.
 
 **Scope.**
-1. Plena, hot and cold legs with transport delay, steam generator primary side with the
-   conductance-weighted heat load (O14), imposed system pressure (O4) (TM §17.1–§17.5).
+1. Loop components joined by connections, solved by a general solver (the Captain, 2026-12-29): plena,
+   hot and cold legs with transport delay, steam generator primary side with the
+   conductance-weighted heat load (O14) (TM §17.1–§17.5).
 2. Loop steady state and its initialization from the core (TM §17.6).
-3. Loop time integration and loop closure inside each coupled pass (TM §17.8).
+3. Loop time integration and loop closure inside each coupled pass (TM §17.8, its method replaced).
 4. Flow knob: imposed flow first, then pump speed with the homologous curves (O3).
 5. Boron knob: uniform first, then injection with transport in channels and loop (O6;
    TM §15.7, §17.7).
-6. Heat load knob.
+6. Heat load knob; a secondary side replaces it later (the Captain, 2026-12-29).
+7. Pressurizer with heaters, spray, relief and safety valves, making the system pressure a result (the
+   Captain, 2026-12-29; was the imposed pressure of O4).
 
 **Closes on.** Primary loop checks (TM §17.9, including natural circulation); null transient
 with the loop; coupled transients with the loop (step refinement, energy, mass and boron
@@ -212,7 +220,9 @@ the DNB margin reported.
 3. Pin power reconstruction and detector response (TM §13).
 4. Two-phase channels: subcooled boiling and drift flux, after the Captain chooses the
    correlations (O13; TM §15.3, §16.4).
-5. Cross flow (TM §15.9) and the DNB monitor (TM §16.5).
+5. Cross flow (TM §15.9) and the DNB monitor (TM §16.5). Since 4.5 the assemblies can have different inlet
+   temperatures; without cross flow such a difference rises through closed channels unspread, so the engine may
+   overstate it when the loops differ. SIMULATE-5 has cross flow in its PWR model (S5 §2.5).
 6. The scan that fixes the default kernel switch threshold on IAEA 3D and BEAVRS (O8).
 
 **Closes on.** Rod cusping (smoothness and split-node match; integral bank worths against
@@ -448,10 +458,12 @@ each one is due.
 | P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance. **Decided 2026-12-27: yes** |
 | P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6. **Decided 2026-12-01: yes**, the transient from milestone 3 on; no target before milestone 6. |
 | P9 | BWR cores (Captain's proposal, 2026-11-26), after milestone 5, when the core components are built and PWRs are handled properly. Today the plan is PWR-only: single-phase channels with local subcooled boiling at most (TM §15.3), no void axis in the library (library contract §3.1), no control blades, and a PWR primary loop | A later milestone beyond milestone 6, scoped when due: (1) library axes for instantaneous void and void history, and the DM work to generate them; (2) bulk-boiling channels on the drift-flux model of milestone 5 with BWR correlations and a critical power ratio monitor in place of DNB; (3) cruciform control blades in the rod model; (4) a BWR plant loop (recirculation, steam separation, pressure control) beside the PWR loop; (5) a BWR benchmark with plant or Monte Carlo references. The nodal neutronics, kinetics and coupling carry over unchanged. Decide before milestone 6 closes |
-| P10 | Plant systems (Captain's proposal, 2026-12-25), visited once the core simulator is finished (milestone 5). Aim: the exercises of the IAEA PCTRAN handbook (`Resources/TCS-68web.pdf`) and the PWR simulator workshop (`Resources/TCS-22_web.pdf`). Today the plan merges the loops into one, imposes the system pressure (O4) and the heat load, and has no automatic control | A later milestone, scoped when due: (1) a pressurizer with heaters, spray and relief, making the system pressure a result; (2) the steam generator secondary side with water inventory, pressure, feedwater and steam flow; (3) separate coolant loops, so that one pump can trip; (4) automatic control and trips (rods on average coolant temperature, pressurizer pressure, steam generator level). It would cover the handbook's four normal-operation exercises, the trip of one coolant pump and the loss of feedwater. Left out: pipe breaks and severe accidents, which need another class of code; steam generator tube rupture is a stretch goal. Comparison by trend only: PCTRAN models a generic 1800 MWt two-loop plant. Changes `VISION.md` §2.2 and §3 if adopted |
+| P10 | Plant systems (Captain's proposal, 2026-12-25), visited once the core simulator is finished (milestone 5). Aim: the exercises of the IAEA PCTRAN handbook (`Resources/TCS-68web.pdf`) and the PWR simulator workshop (`Resources/TCS-22_web.pdf`). Today the plan merges the loops into one, imposes the system pressure (O4) and the heat load, and has no automatic control | A later milestone, scoped when due: (1) a pressurizer with heaters, spray and relief, making the system pressure a result; (2) the steam generator secondary side with water inventory, pressure, feedwater and steam flow; (3) separate coolant loops, so that one pump can trip; (4) automatic control and trips (rods on average coolant temperature, pressurizer pressure, steam generator level). It would cover the handbook's four normal-operation exercises, the trip of one coolant pump and the loss of feedwater. Left out: pipe breaks and severe accidents, which need another class of code; steam generator tube rupture is a stretch goal. Comparison by trend only: PCTRAN models a generic 1800 MWt two-loop plant. Changes `VISION.md` §2.2 and §3 if adopted. Parts and data of the secondary loop: [PLANT_MODEL](DBC/PLANT_MODEL.md) §2 |
 | P11 | Full-cycle burnup (Captain's proposal, 2026-12-25): the middle and end of cycle 1, and following the cycle with long time steps. Today depletion is out of scope (TM §0.1) and every model holds fresh fuel | After the core simulator is finished (milestone 5), as P10, the Captain's decision; scoped when due: (1) single-assembly depletion runs, one per unrodded composition, to the end of cycle 1 (326 EFPD core average, and beyond it to the highest assembly exposure), extending the runs to about 30 EFPD of milestone 2 plan §1.3; (2) a burnup axis in the nodal library, lattice calculations with the depleted fuel at several burnups (at least the middle and end of cycle; the number set by a sensitivity check, since the absorbers deplete unevenly), about 2–2.5 days of banyan per burnup point on the coarse grid and 8–11 on the full grid [INFERENCE, DM1's planning rate]; (3) burnup tracked per node in the engine: a steady critical-boron solve, a burnup step of days to weeks, repeated. Validated on the measured cycle 1 boron letdown (BEAVRS Tables 24 and 25). To settle when scoped: the state history the fuel is depleted at, delayed-neutron data and fission yields with plutonium, burnt-fuel conductivity. Changes `VISION.md` §6 and §8 if adopted |
 | P12 | DM3, a second production library without the known holes in the data, as a data milestone of its own (§4) | Yes. **The path agreed 2026-12-26:** DM1 and milestone 2 close on the present runs with corrections, and milestone 3 does not wait. The scope and the size stay **Open** until the DM2 comparison is in. |
 | P13 | Newer nuclear data (the Captain, 2026-12-27): validate the engine with ENDF/B-VII.1 first, then move to JEFF-4.0 or ENDF/B-IX | After the main work, her decision: not before the engine is validated on ENDF/B-VII.1, so that data and engine never change together. A new production library with the same code. JEFF-4.0 is installed and holds eight delayed groups, which closes hole H19; ENDF/B-IX.0 was still being prepared for a first beta release in November 2026 (CSEWG meeting), so its date is open |
+| P14 | Tertiary loop (the Captain, 2026-12-30): the cooling water of the condenser and its heat sink. Today the plant ends at the heat load of the steam generators | After the secondary loop of P10, which must bring the condenser first; scope in [PLANT_MODEL](DBC/PLANT_MODEL.md) §3 |
+| P15 | From cold shutdown to full power and back to cold shutdown (the Captain, 2026-12-30): one run through heating, first criticality, rise to full power, shutdown and cooling. Today a run starts critical, at operating pressure, with a pump running | **Open:** when. Scope, by what is missing, in [PLANT_MODEL](DBC/PLANT_MODEL.md) §4: (1) a subcritical core with a neutron source; (2) the pressurizer full of water, and the drawing of its steam bubble; (3) residual heat removal; (4) an operator: rules that read the plant and move the knobs, which overlaps P10 (4); (5) runs over days, stored and continued. Holes H20 and H21 of the library data. Its middle part, hot zero power to full power and back, needs none of these but (4), and with schedules written beforehand not even that |
 
 ## 7. Changes
 
@@ -490,3 +502,13 @@ each one is due.
 | 2026-12-27 | The Captain decides P7 (yes) and that milestone 3 starts beside the open sub-milestone 2.8, which stays open; the engine is validated on ENDF/B-VII.1 before any newer nuclear data (P13). The [milestone 3 plan](MILESTONE_3/MILESTONE_3_PLAN.md) drafted. |
 | 2026-12-29 | Milestones 2 and 3 closed. The Captain: the Zenodo record waits for the second production library, DM3, so DM1 is done without it. The known weaknesses go to `CLEANUP_LIST.md`, to be worked through when the main engine is mostly done; results of other codes and the basis of the limits to `CODE_COMPARISONS.md`. |
 | 2026-12-29 | DM2 closed: the Captain accepts the statistics of all three cases. The agent workspace `.omp/` leaves the repository and stays on her machine, on her word. |
+| 2026-12-29 | The Captain decides for milestone 4: Zion as the generic four-loop plant, SI units for plant data, and a loop of components with a general solver in place of one fixed ring (TM §17.8). The [milestone 4 plan](MILESTONE_4/MILESTONE_4_PLAN.md) drafted. |
+| 2026-12-29 | The Captain adds the pressurizer to milestone 4 (part 1 of P10; replaces O4), keeps the heat load a knob until a secondary side replaces it, and leaves local pressure differences out of the loop's densities for now. Separate loops, so that one pump can trip (part 3 of P10), are proposed for milestone 4 in its second draft. |
+| 2026-12-29 | The Captain approves the milestone 4 plan with the Zion data set: four loops, reversed flow in the loops but not in the core, vessel mixing, heat in the metal, and the water properties extended to 20 MPa (IAPWS-IF97 region 3). |
+| 2026-12-30 | The Captain asks for cross flow; it is already scope item 5 of milestone 5, whose reason is now written there. |
+| 2026-12-30 | The Captain asks for one document of what the plant model holds, `DBC/PLANT_MODEL.md`: the primary loop, and the secondary (P10) and tertiary loop (P14, new) as scope proposals. |
+| 2026-12-30 | The Captain's decision: the sanitizer presets run only in the full local CI at the close of a milestone, no longer at the close of a sub-milestone; they took about 55 of 85 minutes and our records show no engine fault they caught. |
+| 2026-12-30 | The Captain adds the way from cold shutdown to full power and back as a scope proposal (§6 P15), with its data holes H20 and H21 (DM1 plan §12) and the parts it needs (`DBC/PLANT_MODEL.md` §4). |
+| 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
+| 2026-12-30 | The Captain's decision: the BEAVRS and NEACRP comparisons are offered at the end of every milestone and repeated when she asks (§2 point 6); at the close of milestone 4 they are. |
+| 2026-12-31 | Milestone 4 closed. On the Captain's question it was also compared with measurements: coastdowns and natural circulation of like plants. |

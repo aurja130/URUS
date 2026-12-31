@@ -19,7 +19,7 @@ CLI: `python3 -m tools.inputs.second_core <case> <output_dir> --library <file>
 [--kernel hybrid|finite_difference] [--nodal-update-period N] [--power-relaxation OMEGA]
 [--initial-power-shape flat|cosine] [--thermal-power-w P] [--no-bypass]
 [--bank-position NAME=STEP]... [--no-rod-banks] [--boron PPM] [--critical-boron]
-[--target-eigenvalue K] [--xenon-samarium none|equilibrium]
+[--target-eigenvalue K] [--xenon-samarium none|equilibrium] [--plant]
 [--transient END_S STEP_S [--transient-feedback] [--bank-schedule NAME=S:STEP,...]...
 [--boron-schedule S:PPM,...] [--power-schedule S:FRACTION,...]]`
 writes `<output_dir>/problem.h5`, prints its path and exits 0. Options left out keep the case's
@@ -39,6 +39,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
+from tools.inputs import second_plant
 
 type Position = tuple[int, int]  # (i, j): x and y index, zero-based (contract §1)
 
@@ -243,6 +244,16 @@ class TransientCase:
     bank_schedules: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     boron_schedule: pi.KnobTable | None = None
     power_schedule: pi.KnobTable | None = None  # with moving xenon, whose power boron holds
+    # With a plant (contract §9).
+    heat_load_schedule: pi.KnobTable | None = None
+    flow_schedule: pi.KnobTable | None = None
+    pressure_schedule: pi.KnobTable | None = None
+    pumps: Mapping[str, pi.PumpSchedule] = field(default_factory=dict[str, pi.PumpSchedule])
+    heaters_schedule: pi.KnobTable | None = None  # of the pressurizer, as the next two
+    spray_schedule: pi.KnobTable | None = None
+    relief_valves_schedule: pi.KnobTable | None = None
+    charging_schedule: pi.KnobTable | None = None  # kg/s, with charging, as the next one
+    charged_boron_schedule: pi.KnobTable | None = None  # ppm
     feedback: bool = False
 
 
@@ -690,6 +701,15 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 rod_banks={index[name]: table for name, table in transient.bank_schedules.items()},
                 boron_change=transient.boron_schedule,
                 power_fraction=transient.power_schedule,
+                heat_load_fraction=transient.heat_load_schedule,
+                flow_fraction=transient.flow_schedule,
+                pressure_change_pa=transient.pressure_schedule,
+                pumps=dict(transient.pumps),
+                pressurizer_heaters=transient.heaters_schedule,
+                pressurizer_spray=transient.spray_schedule,
+                pressurizer_relief_valves=transient.relief_valves_schedule,
+                charging_flow_kg_s=transient.charging_schedule,
+                charged_boron_ppm=transient.charged_boron_schedule,
             ),
         ),
     )
@@ -701,10 +721,19 @@ def write_case(
     library: Path,
     options: Overrides = NO_OVERRIDES,
     transient: TransientCase | None = None,
+    *,
+    plant: bool = False,
+    plant_sectors: bool = False,
+    plant_metal: bool = False,
+    plant_pressurizer: bool = False,
+    plant_charging: bool = False,
+    pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
-    The library path is written resolved (absolute).
+    The library path is written resolved (absolute). With `plant` the case has the two loops of
+    `second_plant`, with sectors, walls, a pressurizer and charging on request, of which
+    `pumps_at_rest` stand still at the start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -717,6 +746,11 @@ def write_case(
         if name not in banks:
             known = ", ".join(sorted(banks)) or "none"
             raise ValueError(f"case {case_name!r} has no rod bank {name!r}; known banks: {known}")
+    if pumps_at_rest:
+        signals = documents.control_signals or pi.ControlSignalsDocument()
+        documents = replace(
+            documents, control_signals=replace(signals, pumps_at_rest=pumps_at_rest)
+        )
     if transient is not None:
         documents = _as_transient(documents, transient)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -726,6 +760,20 @@ def write_case(
         operating_state=pi.OperatingStateDocument(operating_state=documents.state),
         settings=documents.settings,
         control_signals=documents.control_signals,
+        plant=(
+            pi.PlantDocument(
+                second_plant.plant(
+                    pi.heated_length_m(documents.reactor),
+                    sectors=plant_sectors,
+                    metal=plant_metal,
+                    core_metal=plant_metal and not options.no_bypass,
+                    pressurizer=plant_pressurizer,
+                    charging=plant_charging,
+                )
+            )
+            if plant
+            else None
+        ),
     )
     pi.write_problem_input(problem, problem_path)
     return problem_path
@@ -842,6 +890,67 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="S:PPM,...",
         help="change of the boron over time against the steady state, from 0",
     )
+    for name, values, text in (
+        ("heat-load", "FRACTION", "heat load of the steam generators, a fraction of the start's"),
+        ("flow", "FRACTION", "core flow, a fraction of the start's"),
+        ("pressure", "PA", "change of the system pressure, from 0"),
+        ("heaters", "FRACTION", "heaters of the pressurizer by hand, of their capacity"),
+        ("spray", "FRACTION", "spray of the pressurizer by hand, of its capacity, from 0"),
+        ("relief-valves", "FRACTION", "relief valves by hand, of their capacity, from 0"),
+        ("charging", "KG_S", "charging flow, from that of the plant"),
+        ("charged-boron", "PPM", "boron of the charged water, from its first time on"),
+    ):
+        parser.add_argument(
+            f"--{name}-schedule",
+            type=_schedule,
+            metavar=f"S:{values},...",
+            help=f"with --plant: {text}",
+        )
+    parser.add_argument(
+        "--pump-speed",
+        action="append",
+        default=[],
+        type=_bank_schedule,
+        metavar="NAME=S:FRACTION,...",
+        help="with --plant: speed of a pump, a fraction of the running pumps' at the start, "
+        "repeatable",
+    )
+    parser.add_argument(
+        "--pump-trip",
+        action="append",
+        default=[],
+        type=_bank_position,
+        metavar="NAME=S",
+        help="with --plant: the time a pump loses its motor, repeatable",
+    )
+    parser.add_argument(
+        "--pump-at-rest",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --plant: a pump that stands still at the start, repeatable",
+    )
+    parser.add_argument(
+        "--plant", action="store_true", help="the made-up plant of two loops around the core"
+    )
+    parser.add_argument(
+        "--plant-sectors",
+        action="store_true",
+        help="with --plant: the loops share the assemblies in sectors",
+    )
+    parser.add_argument(
+        "--plant-metal", action="store_true", help="with --plant: walls of metal store heat"
+    )
+    parser.add_argument(
+        "--plant-pressurizer",
+        action="store_true",
+        help="with --plant: a pressurizer in the place of the pressure boundary",
+    )
+    parser.add_argument(
+        "--plant-charging",
+        action="store_true",
+        help="with --plant: charging, seal water and letdown",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
@@ -849,12 +958,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.bank_schedule
         or args.boron_schedule is not None
         or args.power_schedule is not None
+        or args.heat_load_schedule is not None
+        or args.flow_schedule is not None
+        or args.pressure_schedule is not None
+        or args.heaters_schedule is not None
+        or args.spray_schedule is not None
+        or args.relief_valves_schedule is not None
+        or args.charging_schedule is not None
+        or args.charged_boron_schedule is not None
+        or args.pump_speed
+        or args.pump_trip
         or args.transient_feedback
     ):
         parser.error(
-            "--bank-schedule, --boron-schedule, --power-schedule and --transient-feedback "
+            "the schedules of the bank, the boron, the power, the heat load, the flow, the "
+            "pressure, the pumps, the pressurizer and the charging, and --transient-feedback "
             "require --transient"
         )
+    if {name for name, _ in args.pump_speed} & {name for name, _ in args.pump_trip}:
+        parser.error("a pump takes --pump-speed or --pump-trip, not both")
     transient = None
     if args.transient is not None:
         transient = TransientCase(
@@ -863,6 +985,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             bank_schedules=dict(args.bank_schedule),
             boron_schedule=args.boron_schedule,
             power_schedule=args.power_schedule,
+            heat_load_schedule=args.heat_load_schedule,
+            flow_schedule=args.flow_schedule,
+            pressure_schedule=args.pressure_schedule,
+            pumps={
+                **{name: pi.PumpSchedule(speed_fraction=table) for name, table in args.pump_speed},
+                **{name: pi.PumpSchedule(trip_time_s=time) for name, time in args.pump_trip},
+            },
+            heaters_schedule=args.heaters_schedule,
+            spray_schedule=args.spray_schedule,
+            relief_valves_schedule=args.relief_valves_schedule,
+            charging_schedule=args.charging_schedule,
+            charged_boron_schedule=args.charged_boron_schedule,
             feedback=args.transient_feedback,
         )
     options = Overrides(
@@ -881,7 +1015,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         xenon_samarium=args.xenon_samarium,
     )
     try:
-        print(write_case(args.case, args.output_dir, args.library, options, transient))
+        print(
+            write_case(
+                args.case,
+                args.output_dir,
+                args.library,
+                options,
+                transient,
+                plant=args.plant,
+                plant_sectors=args.plant_sectors,
+                plant_metal=args.plant_metal,
+                plant_pressurizer=args.plant_pressurizer,
+                plant_charging=args.plant_charging,
+                pumps_at_rest=tuple(args.pump_at_rest),
+            )
+        )
     except ValueError as error:
         parser.error(str(error))
     return 0

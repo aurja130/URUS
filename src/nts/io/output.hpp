@@ -12,6 +12,8 @@
 #include "nts/couple/field_exchange.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
+#include "nts/plant/loop_network.hpp"
+#include "nts/plant/steady_loop.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/control_rods.hpp"
@@ -131,7 +133,23 @@ struct RodOutput {
 struct TransientOutput {
     const kinetics::Transient& transient;
     std::span<const double> delayed_fraction_ratio;
+    // With a plant, in the order of kinetics::LoopLevel::relative_pump_speed.
+    std::vector<std::string> pump_names;
 };
+
+// Output contract §5d: the steady loop around the core, whose boron is that of the core. Present
+// exactly when the input has a plant and the steady state converged.
+struct LoopOutput {
+    const plant::LoopNetwork& network;
+    const plant::SteadyLoop& loop;
+    double boron_ppm = 0.0;
+    std::size_t channels = 0; // of the core
+};
+
+// Output contract §6, `methods/loop_steam`: what a run with steam in the loop has to say about it,
+// nothing without; `urus` prints the same text. `transient` may be null.
+[[nodiscard]] std::optional<std::string> loop_steam_note(const LoopOutput& loop,
+                                                         const kinetics::Transient* transient);
 
 // Output contract §5a: the cusping note of a run with partly rodded nodes; `urus` prints the same
 // text after the eigenvalue.
@@ -165,6 +183,7 @@ write_output(const std::filesystem::path& file, const ReactorDescription& reacto
              const std::optional<RodOutput>& rods,
              const std::optional<couple::CriticalBoronResult>& boron_search,
              const std::optional<PoisonDensities>& poisons,
-             const std::optional<TransientOutput>& transient = std::nullopt);
+             const std::optional<TransientOutput>& transient = std::nullopt,
+             const std::optional<LoopOutput>& loop = std::nullopt);
 
 } // namespace nts

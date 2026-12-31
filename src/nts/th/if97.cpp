@@ -4,6 +4,8 @@
 
 #include "nts/th/if97.hpp"
 
+#include "nts/common/invariant.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -334,6 +336,100 @@ ThermodynamicState make_state(double p, double t, double v, double h, double u, 
     return state;
 }
 
+// IAPWS R7-97(2012) Table 30: region 3 residual Helmholtz energy, Eq. (28). n1 is the coefficient
+// of ln δ; the terms are i = 2 to 40, with the δ exponent I and the τ exponent J.
+constexpr double region3_log_coefficient = 0.10658070028513e1;
+constexpr std::array<Term, 39> region3_terms{{
+    {.i = 0, .j = 0, .n = -0.15732845290239e2},    {.i = 0, .j = 1, .n = 0.20944396974307e2},
+    {.i = 0, .j = 2, .n = -0.76867707878716e1},    {.i = 0, .j = 7, .n = 0.26185947787954e1},
+    {.i = 0, .j = 10, .n = -0.28080781148620e1},   {.i = 0, .j = 12, .n = 0.12053369696517e1},
+    {.i = 0, .j = 23, .n = -0.84566812812502e-2},  {.i = 1, .j = 2, .n = -0.12654315477714e1},
+    {.i = 1, .j = 6, .n = -0.11524407806681e1},    {.i = 1, .j = 15, .n = 0.88521043984318},
+    {.i = 1, .j = 17, .n = -0.64207765181607},     {.i = 2, .j = 0, .n = 0.38493460186671},
+    {.i = 2, .j = 2, .n = -0.85214708824206},      {.i = 2, .j = 6, .n = 0.48972281541877e1},
+    {.i = 2, .j = 7, .n = -0.30502617256965e1},    {.i = 2, .j = 22, .n = 0.39420536879154e-1},
+    {.i = 2, .j = 26, .n = 0.12558408424308},      {.i = 3, .j = 0, .n = -0.27999329698710},
+    {.i = 3, .j = 2, .n = 0.13899799569460e1},     {.i = 3, .j = 4, .n = -0.20189915023570e1},
+    {.i = 3, .j = 16, .n = -0.82147637173963e-2},  {.i = 3, .j = 26, .n = -0.47596035734923},
+    {.i = 4, .j = 0, .n = 0.43984074473500e-1},    {.i = 4, .j = 2, .n = -0.44476435428739},
+    {.i = 4, .j = 4, .n = 0.90572070719733},       {.i = 4, .j = 26, .n = 0.70522450087967},
+    {.i = 5, .j = 1, .n = 0.10770512626332},       {.i = 5, .j = 3, .n = -0.32913623258954},
+    {.i = 5, .j = 26, .n = -0.50871062041158},     {.i = 6, .j = 0, .n = -0.22175400873096e-1},
+    {.i = 6, .j = 2, .n = 0.94260751665092e-1},    {.i = 6, .j = 26, .n = 0.16436278447961},
+    {.i = 7, .j = 2, .n = -0.13503372241348e-1},   {.i = 8, .j = 26, .n = -0.14834345352472e-1},
+    {.i = 9, .j = 2, .n = 0.57922953628084e-3},    {.i = 9, .j = 26, .n = 0.32308904703711e-2},
+    {.i = 10, .j = 0, .n = 0.80964802996215e-4},   {.i = 10, .j = 1, .n = -0.16557679795037e-3},
+    {.i = 11, .j = 26, .n = -0.44923899061815e-4},
+}};
+
+// IAPWS R7-97(2012) Table 1: coefficients of the B23 boundary, Eqs. (5) and (6).
+constexpr double b23_n1 = 0.34805185628969e3;
+constexpr double b23_n2 = -0.11671859879975e1;
+constexpr double b23_n3 = 0.10192970039326e-2;
+constexpr double b23_n4 = 0.57254459862746e3;
+constexpr double b23_n5 = 0.13918839778870e2;
+constexpr double b23_pressure_reducing_pa = 1.0e6;
+
+// Dimensionless Helmholtz energy of region 3 and its derivatives: phi_d = d phi / d delta,
+// phi_dt = d^2 phi / (d delta d tau), and so on, with phi = f / (R T).
+struct Helmholtz3 {
+    double phi = 0.0;
+    double phi_d = 0.0;
+    double phi_dd = 0.0;
+    double phi_t = 0.0;
+    double phi_tt = 0.0;
+    double phi_dt = 0.0;
+};
+
+Helmholtz3 region3_helmholtz(double delta, double tau) {
+    Helmholtz3 f;
+    f.phi = region3_log_coefficient * std::log(delta);
+    f.phi_d = region3_log_coefficient / delta;
+    f.phi_dd = -region3_log_coefficient / (delta * delta);
+    for (const Term& t : region3_terms) {
+        const double d0 = dpow(delta, t.i, 0);
+        const double d1 = dpow(delta, t.i, 1);
+        const double d2 = dpow(delta, t.i, 2);
+        const double t0 = dpow(tau, t.j, 0);
+        const double t1 = dpow(tau, t.j, 1);
+        const double t2 = dpow(tau, t.j, 2);
+        f.phi += t.n * d0 * t0;
+        f.phi_d += t.n * d1 * t0;
+        f.phi_dd += t.n * d2 * t0;
+        f.phi_t += t.n * d0 * t1;
+        f.phi_tt += t.n * d0 * t2;
+        f.phi_dt += t.n * d1 * t1;
+    }
+    return f;
+}
+
+// D = (∂p/∂ρ)_T / (R T) = 2 δ φ_δ + δ² φ_δδ; it is zero on the spinodal and positive on the
+// stable side of the isotherm.
+double region3_stiffness(double delta, double tau) {
+    const Helmholtz3 f = region3_helmholtz(delta, tau);
+    return (2.0 * delta * f.phi_d) + (delta * delta * f.phi_dd);
+}
+
+// Bisection for the spinodal between a stable point (stiffness > 0) and an unstable point
+// (stiffness < 0); returns the stable end of the final bracket, which lies within round-off of
+// the spinodal.
+double region3_spinodal_stable_end(double tau, double stable, double unstable) {
+    double a = stable;
+    double b = unstable;
+    for (int k = 0; k < 100; ++k) {
+        const double mid = 0.5 * (a + b);
+        if (mid == a || mid == b) {
+            break;
+        }
+        if (region3_stiffness(mid, tau) > 0.0) {
+            a = mid;
+        } else {
+            b = mid;
+        }
+    }
+    return a;
+}
+
 } // namespace
 
 // Region 1 properties at (p, T) from the Gibbs energy of Eq. (7); relations of Table 3.
@@ -483,6 +579,110 @@ double saturation_temperature_k(double pressure_pa) {
     const double d = 2.0 * g / (-f - std::sqrt((f * f) - (4.0 * e * g)));
     const double x = n10 + d;
     return (x - std::sqrt((x * x) - (4.0 * (n9 + (n10 * d))))) / 2.0;
+}
+
+// Region 3 properties at (ρ, T) from the Helmholtz energy of Eq. (28) with Table 30; relations of
+// Table 3 in the (ρ, T) form. IAPWS R7-97(2012) Eq. (28), Table 30, Table 3; TM §16.1
+ThermodynamicState region3(double density_kg_per_m3, double temperature_k) {
+    const double r = specific_gas_constant_j_per_kg_k;
+    const double rt = r * temperature_k;
+    const double delta = density_kg_per_m3 / critical_density_kg_per_m3;
+    const double tau = critical_temperature_k / temperature_k;
+    const Helmholtz3 f = region3_helmholtz(delta, tau);
+
+    const double p = density_kg_per_m3 * rt * delta * f.phi_d;
+    const double v = 1.0 / density_kg_per_m3;
+    const double h = rt * ((tau * f.phi_t) + (delta * f.phi_d));
+    const double u = rt * tau * f.phi_t;
+    const double s = r * ((tau * f.phi_t) - f.phi);
+    const double cv = -r * tau * tau * f.phi_tt;
+    const double stiffness = (2.0 * delta * f.phi_d) + (delta * delta * f.phi_dd);
+    const double dgp = (delta * f.phi_d) - (tau * delta * f.phi_dt);
+    const double cp = cv + (r * dgp * dgp / stiffness);
+    const double w_squared = (cp / cv) * rt * stiffness;
+    const double drho_dp = 1.0 / (rt * stiffness);
+    return make_state(p, temperature_k, v, h, u, s, cp, cv, w_squared, drho_dp);
+}
+
+// Region 3 density at (p, T) on one branch. The residual g(δ) = δ² φ_δ − π, with
+// π = p / (ρ_c R T), has g' = D > 0 on the stable side of the isotherm, so the root is bracketed
+// by the stable ends of the isotherm. [OURS] The bracket is [δ_spinodal, 2.4] for the liquid and
+// [10⁻⁸, δ_spinodal] for the vapour, each spinodal found by bisection on D; above T_c there is no
+// spinodal and the bracket is [10⁻⁸, 2.4]. Newton steps are taken within the bracket, and a step
+// that leaves it is replaced by bisection.
+double region3_density_kg_per_m3(double pressure_pa, double temperature_k, Region3Branch branch) {
+    const double tau = critical_temperature_k / temperature_k;
+    const double pi = pressure_pa / (critical_density_kg_per_m3 * specific_gas_constant_j_per_kg_k *
+                                     temperature_k);
+    constexpr double delta_floor = 1.0e-8;
+    // 773 kg/m³: above the 762 kg/m³ of region 3 at 100 MPa and 623.15 K. Eq. (28) turns down
+    // again soon after.
+    constexpr double delta_ceiling = 2.4;
+    constexpr double delta_unstable = 1.0;
+
+    double lo = delta_floor;
+    double hi = delta_ceiling;
+    if (tau > 1.0) {
+        NTS_ASSERT(region3_stiffness(delta_unstable, tau) < 0.0,
+                   "the region 3 isotherm below T_c has an unstable band at delta = 1");
+        if (branch == Region3Branch::liquid) {
+            lo = region3_spinodal_stable_end(tau, delta_ceiling, delta_unstable);
+        } else {
+            hi = region3_spinodal_stable_end(tau, delta_floor, delta_unstable);
+        }
+    }
+
+    const auto residual = [tau, pi](double delta) {
+        const Helmholtz3 f = region3_helmholtz(delta, tau);
+        return (delta * delta * f.phi_d) - pi;
+    };
+    NTS_ASSERT(residual(lo) < 0.0 && residual(hi) > 0.0,
+               "the (p, T) state has a region 3 density on the requested branch");
+
+    double x = 0.5 * (lo + hi);
+    for (int k = 0; k < 100; ++k) {
+        const Helmholtz3 f = region3_helmholtz(x, tau);
+        const double g = (x * x * f.phi_d) - pi;
+        const double dg = (2.0 * x * f.phi_d) + (x * x * f.phi_dd);
+        if (g < 0.0) {
+            lo = x;
+        } else {
+            hi = x;
+        }
+        double next = x - (g / dg);
+        if (next <= lo || next >= hi) {
+            next = 0.5 * (lo + hi);
+        }
+        if (std::abs(next - x) <= 1.0e-13 * x) {
+            return next * critical_density_kg_per_m3;
+        }
+        x = next;
+    }
+    NTS_ASSERT(false, "the region 3 density solver converges within 100 steps");
+    return x * critical_density_kg_per_m3;
+}
+
+// Region 3 properties at (p, T): the density of region3_density_kg_per_m3, then region3, with
+// the pressure set to the input value (the density is solved to round-off).
+ThermodynamicState region3_pt(double pressure_pa, double temperature_k, Region3Branch branch) {
+    ThermodynamicState state =
+        region3(region3_density_kg_per_m3(pressure_pa, temperature_k, branch), temperature_k);
+    state.pressure_pa = pressure_pa;
+    return state;
+}
+
+// B23 boundary pressure from temperature: IAPWS R7-97(2012) Eq. (5) with Table 1.
+double b23_pressure_pa(double temperature_k) {
+    return b23_pressure_reducing_pa *
+           (b23_n1 + (b23_n2 * temperature_k) + (b23_n3 * temperature_k * temperature_k));
+}
+
+// B23 boundary temperature from pressure: IAPWS R7-97(2012) Eq. (6) with Table 1; the square
+// root is undefined below n5 MPa.
+double b23_temperature_k(double pressure_pa) {
+    const double pi = pressure_pa / b23_pressure_reducing_pa;
+    NTS_ASSERT(pi >= b23_n5, "the B23 boundary temperature needs p >= 13.9188 MPa");
+    return b23_n4 + std::sqrt((pi - b23_n5) / b23_n3);
 }
 
 } // namespace nts::th::if97

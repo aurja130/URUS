@@ -46,6 +46,8 @@ namespace {
 // Test reactor: 3 x 2 x 2 positions, position 11 = [z=1][y=1][x=2] excluded, 11 nodes.
 constexpr std::size_t excluded_position = 11;
 constexpr std::size_t position_count = 12;
+// The documents before the plant share two arrays in the output.
+constexpr auto plant_document = static_cast<std::size_t>(nts::InputDocument::plant);
 
 using nts::test::TestDirectory;
 
@@ -127,7 +129,7 @@ nts::RunRecord test_record(const nts::SteadyState& state, const nts::ClampCounts
     record.classification = nts::classify_run(state.convergence, record.adjoint_convergence,
                                               record.options.outer_iteration_limit, clamp_counts);
     record.problem_input = {.file = "/cases/problem.yaml", .sha256 = std::string(64, 'b')};
-    for (std::size_t document = 0; document < nts::input_document_count; ++document) {
+    for (std::size_t document = 0; document < plant_document; ++document) {
         record.documents[document] = {.file =
                                           "/cases/document_" + std::to_string(document) + ".yaml",
                                       .sha256 = std::string(64, static_cast<char>('c' + document))};
@@ -871,13 +873,32 @@ TEST(RunRecord, WritesConvergenceOptionsMethodsAndProvenance) {
     EXPECT_EQ(int_dataset(provenance, "threads"), 3);
 
     const std::vector<std::string> document_files =
-        string_array(provenance, "document_files", nts::input_document_count);
+        string_array(provenance, "document_files", plant_document);
     const std::vector<std::string> document_hashes =
-        string_array(provenance, "document_sha256", nts::input_document_count);
-    for (std::size_t document = 0; document < nts::input_document_count; ++document) {
+        string_array(provenance, "document_sha256", plant_document);
+    for (std::size_t document = 0; document < plant_document; ++document) {
         EXPECT_EQ(document_files[document], record.documents[document].file.string());
         EXPECT_EQ(document_hashes[document], record.documents[document].sha256);
     }
+}
+
+// The plant has members of its own, absent without a plant (output contract §6).
+TEST(RunRecord, NamesThePlantDocumentOnlyWhenThereIsOne) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    nts::RunRecord record = test_record(state, {});
+    const TestDirectory scratch;
+    const auto provenance_of = [&](const std::string& name) {
+        const std::filesystem::path path = scratch.path() / name;
+        EXPECT_TRUE(write_test(path, reactor, state, record).has_value());
+        return H5::H5File(path.string(), H5F_ACC_RDONLY).openGroup("/run_record/provenance");
+    };
+    EXPECT_FALSE(provenance_of("without.h5").nameExists("plant_file"));
+    EXPECT_FALSE(provenance_of("without.h5").nameExists("plant_sha256"));
+    record.documents[plant_document] = {.file = "/cases/plant.h5", .sha256 = std::string(64, 'p')};
+    const H5::Group with = provenance_of("with.h5");
+    EXPECT_EQ(string_dataset(with, "plant_file"), "/cases/plant.h5");
+    EXPECT_EQ(string_dataset(with, "plant_sha256"), std::string(64, 'p'));
 }
 
 TEST(RunRecord, WritesFlatTransverseLeakageToOptionsAndMethods) {
@@ -1951,7 +1972,8 @@ TEST(TransientOutput, WritesHistoryFieldsAndConvergenceOfAConvergedRun) {
                                        .node_states = {},
                                        .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     record.classification = nts::classify_run_with_transient(record.classification, transient);
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
@@ -2037,7 +2059,8 @@ TEST(TransientOutput, WritesTheMovingPoisons) {
                                         .promethium_per_cm3 = std::vector<double>(count, 7.0),
                                         .samarium_per_cm3 = std::vector<double>(count, 8.0)}});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
@@ -2090,7 +2113,8 @@ TEST(TransientOutput, WritesTheAdjointWeightedEditsOfEveryLevel) {
     edits.point_kinetics.delayed_fraction = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
     edits.amplitude = 1.25;
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
@@ -2161,7 +2185,8 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
                                        .node_states = nodes,
                                        .poisons = std::nullopt});
     const std::vector<double> ratios{1.0, 1.0};
-    const nts::TransientOutput output{.transient = transient, .delayed_fraction_ratio = ratios};
+    const nts::TransientOutput output{
+        .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
     const TestDirectory scratch;
     const std::filesystem::path file = scratch.path() / "output.h5";
     ASSERT_TRUE(nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
@@ -2211,6 +2236,142 @@ TEST(TransientOutput, WritesTheThermalSideOfEveryLevel) {
     const H5::Group settings = run_record.openGroup("options").openGroup("transient");
     EXPECT_EQ(string_dataset(settings, "coupling_sequence"), "parcs");
     EXPECT_EQ(int_dataset(settings, "decay_heat"), 1);
+}
+
+// Every value of the pressurizer and its relief tank under its name.
+TEST(TransientOutput, WritesThePressurizerOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient =
+        nts::TransientOptions{.step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    nts::kinetics::Transient transient;
+    transient.history.resize(2);
+    using Level = nts::kinetics::PressurizerLevel;
+    const auto set = [&transient](const std::optional<Level>& first,
+                                  const std::optional<Level>& last) {
+        transient.history[0].thermal.emplace().loop.emplace().pressurizer = first;
+        transient.history[1].thermal.emplace().loop.emplace().pressurizer = last;
+    };
+    set(Level{.relief_tank = Level::ReliefTank{}},
+        Level{.water_volume_m3 = 1.0,
+              .water_mass_kg = 2.0,
+              .steam_mass_kg = 3.0,
+              .water_enthalpy_j_per_kg = 4.0,
+              .steam_enthalpy_j_per_kg = 5.0,
+              .heater_power_w = 6.0,
+              .spray_flow_kg_per_s = 7.0,
+              .relief_flow_kg_per_s = 8.0,
+              .safety_flow_kg_per_s = 9.0,
+              .volume_defect = 10.0,
+              .relief_tank =
+                  Level::ReliefTank{.temperature_k = 11.0, .pressure_pa = 12.0, .broken = true}});
+    const std::vector<double> ratios{1.0, 1.0};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const auto write = [&] {
+        const nts::TransientOutput output{
+            .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
+        return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                 std::nullopt, std::nullopt, output)
+            .has_value();
+    };
+    ASSERT_TRUE(write());
+    {
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        const H5::Group group = h5.openGroup("transient/history/pressurizer");
+        const std::vector<std::pair<const char*, double>> expected{
+            {"water_volume", 1.0},
+            {"water_mass", 2.0},
+            {"steam_mass", 3.0},
+            {"water_enthalpy", 4.0},
+            {"steam_enthalpy", 5.0},
+            {"heater_power", 6.0},
+            {"spray_flow", 7.0},
+            {"relief_valve_flow", 8.0},
+            {"safety_valve_flow", 9.0},
+            {"volume_defect", 10.0},
+            {"relief_tank/temperature", 11.0},
+            {"relief_tank/pressure", 12.0}};
+        for (const auto& [name, value] : expected) {
+            EXPECT_EQ(double_array(group, name, 2), (std::vector<double>{0.0, value})) << name;
+        }
+        EXPECT_EQ(int_array(group.openGroup("relief_tank"), "broken", 2),
+                  (std::vector<std::int64_t>{0, 1}));
+    }
+    // Without a tank no group of it, without a pressurizer none at all.
+    set(Level{}, Level{});
+    ASSERT_TRUE(write());
+    EXPECT_FALSE(H5::H5File(file.string(), H5F_ACC_RDONLY)
+                     .openGroup("transient/history/pressurizer")
+                     .nameExists("relief_tank"));
+    set(std::nullopt, std::nullopt);
+    ASSERT_TRUE(write());
+    EXPECT_FALSE(H5::H5File(file.string(), H5F_ACC_RDONLY)
+                     .openGroup("transient/history")
+                     .nameExists("pressurizer"));
+}
+
+// The charging and the moving boron of every level under their names.
+TEST(TransientOutput, WritesChargingAndBoronOfEveryLevel) {
+    const nts::ReactorDescription reactor = test_reactor();
+    const nts::SteadyState state = test_state(reactor);
+    const std::vector<nts::NodeState> nodes = test_node_states(reactor);
+    nts::RunRecord record = test_record(state, nts::ClampCounts{});
+    record.transient =
+        nts::TransientOptions{.step_end_time_s = {1.0}, .step_size_s = {1.0}, .field_time_s = {}};
+    nts::kinetics::Transient transient;
+    transient.history.resize(2);
+    using Charging = nts::kinetics::ChargingLevel;
+    using Boron = nts::kinetics::BoronLevel;
+    const auto set = [&transient](std::size_t level, const std::optional<Charging>& charging,
+                                  const std::optional<Boron>& boron) {
+        nts::kinetics::LoopLevel& loop = transient.history[level].thermal.emplace().loop.emplace();
+        loop.charging = charging;
+        loop.boron = boron;
+    };
+    set(0, Charging{}, Boron{.pressurizer_ppm = 0.0});
+    set(1, Charging{.flow_kg_per_s = 1.0, .seal_flow_kg_per_s = 2.0, .heat_loss_w = 3.0},
+        Boron{.charged_ppm = 4.0,
+              .core_inlet_ppm = 5.0,
+              .lowest_inlet_ppm = 6.0,
+              .highest_inlet_ppm = 7.0,
+              .core_ppm = 8.0,
+              .loop_ppm = 9.0,
+              .pressurizer_ppm = 10.0,
+              .mass_kg = 11.0,
+              .defect = 12.0});
+    const std::vector<double> ratios{1.0, 1.0};
+    const TestDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "output.h5";
+    const auto write = [&] {
+        const nts::TransientOutput output{
+            .transient = transient, .delayed_fraction_ratio = ratios, .pump_names = {}};
+        return nts::write_output(file, reactor, state, nodes, record, std::nullopt, std::nullopt,
+                                 std::nullopt, std::nullopt, output)
+            .has_value();
+    };
+    ASSERT_TRUE(write());
+    {
+        const H5::Group group =
+            H5::H5File(file.string(), H5F_ACC_RDONLY).openGroup("transient/history");
+        const std::vector<std::pair<const char*, double>> expected{
+            {"charging/flow", 1.0},       {"charging/seal_flow", 2.0}, {"charging/heat_loss", 3.0},
+            {"boron/charged", 4.0},       {"boron/core_inlet", 5.0},   {"boron/lowest_inlet", 6.0},
+            {"boron/highest_inlet", 7.0}, {"boron/core", 8.0},         {"boron/loop", 9.0},
+            {"boron/pressurizer", 10.0},  {"boron/mass", 11.0},        {"boron/defect", 12.0}};
+        for (const auto& [name, value] : expected) {
+            EXPECT_EQ(double_array(group, name, 2), (std::vector<double>{0.0, value})) << name;
+        }
+    }
+    set(0, std::nullopt, std::nullopt);
+    set(1, std::nullopt, std::nullopt);
+    ASSERT_TRUE(write());
+    const H5::Group group =
+        H5::H5File(file.string(), H5F_ACC_RDONLY).openGroup("transient/history");
+    EXPECT_FALSE(group.nameExists("charging"));
+    EXPECT_FALSE(group.nameExists("boron"));
 }
 
 TEST(RunRecord, ClassifiesFailedTransientAsStatusThreeWithItsTimeStep) {
