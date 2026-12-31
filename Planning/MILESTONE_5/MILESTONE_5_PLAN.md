@@ -1,6 +1,6 @@
 # Milestone 5 Plan · Plant and roundtrip
 
-**Status.** Draft of 2026-12-31, for the Captain's approval. Nothing is built. §1.1 holds what she has decided, §1.2 what this plan proposes, §1.3 what is needed from her. Each sub-milestone's contract freezes when its session starts (§4).
+**Status.** Approved by the Captain 2026-12-31, with Proposals 1, 5 and 6 and the run list of the cold references (§1.4). 5.1 started the same day. Proposals 2, 3, 4 and 7 are decided at their sub-milestones. Each sub-milestone's contract freezes when its session starts (§4).
 
 **Outcome** (Project plan §3). The plant is put together from verified parts, and one run takes it on the *roundtrip*: from cold shutdown through heating, first criticality and the rise to full power, and back to cold shutdown. An operator who follows a written procedure works the knobs. The run is faster than real time all the way.
 
@@ -56,25 +56,26 @@ flowchart LR
 
 | Item | Proposal | Alternative | Due |
 |---|---|---|---|
-| Proposal 1: the parts | Five: *water volume*, *flow path*, *wall*, *heat path*, *controller* (§2.1). Every component of milestone 4 becomes a fixed arrangement of them, with its data as today | Add the new components to the present closed list, one by one: less work now, and no plant beyond the ones we foresee | Approval |
+| Proposal 1: the parts. **Approved 2026-12-31** | Five: *water volume*, *flow path*, *wall*, *heat path*, *controller* (§2.1). Every component of milestone 4 becomes a fixed arrangement of them, with its data as today | Add the new components to the present closed list, one by one: less work now, and no plant beyond the ones we foresee | Approval |
 | Proposal 2: the neutron source | Zion's two primary source assemblies at their places (UFSAR Fig. 4.2-3), each with the californium of Salem 2: 7.5 × 10⁸ neutrons per second (startup report p. 5). The secondary sources give nothing in a fresh core, since they must first be activated. Zion's core has BEAVRS's 193 positions, but its burnable absorbers lie elsewhere, so only the places are taken over | A made-up source. The approach to criticality hardly depends on its strength, only the level does | Start of 5.5 |
 | Proposal 3: departure D8, a steady state with an external source | The engine solves the source problem with the true multiplication, k not divided out. PARCS calls such a start possible but gives no equations (manual §2.1); SIMULATE-5's paper has none. Needed because nothing else describes a subcritical core | Start critical, as today: no roundtrip | Start of 5.5 |
 | Proposal 4: the bypass may turn | The core's bypass has no heat. When the last pump stops after shutdown, its water is heavier than the assemblies' and sinks (§2.4). It is allowed to flow downwards; the assemblies still may not. Changes the decision of 2026-12-29, "in the loops, not in the core" | Keep it upward and stop the run there: the trip could end only with a pump running | Start of 5.4 |
-| Proposal 5: start and end state | 333 K (140 °F), 2.5 MPa, pressurizer full, pumps at rest, residual heat removal running: inside the 320 to 400 psig of the Westinghouse manual §19 | Colder and without pressure: needs filling and venting, which are left out | Approval |
-| Proposal 6: how long at full power | Until 48 h after the load began to rise, as the rise of 4.8, so that xenon has built up. The whole trip then lasts about four days (§5.1) | Turn back at once: a shorter run, without the xenon peak after shutdown | Approval |
+| Proposal 5: start and end state. **Approved 2026-12-31** | 333 K (140 °F), 2.5 MPa, pressurizer full, pumps at rest, residual heat removal running: inside the 320 to 400 psig of the Westinghouse manual §19 | Colder and without pressure: needs filling and venting, which are left out | Approval |
+| Proposal 6: how long at full power. **Approved 2026-12-31** | Until 48 h after the load began to rise, as the rise of 4.8, so that xenon has built up. The whole trip then lasts about four days (§5.1) | Turn back at once: a shorter run, without the xenon peak after shutdown | Approval |
 | Proposal 7: the operator's rules | A closed list of controllers (§3 5.7) with published set points where they exist. A procedure is an ordered list of phases, each with its set points and the condition that ends it. No programming language in the input | Schedules written beforehand: fails as in C32, where the load left heat over | Start of 5.7 |
 
 ### 1.3 Prerequisites
 
 | Category | Item | Due | State |
 |---|---|---|---|
-| Decide | Proposals 1, 5 and 6; Proposals 2, 3, 4 and 7 at their sub-milestones | Approval | Open |
-| Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one: read so far only in a search excerpt | Start of 5.3 | Open |
-| Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Open |
+| Decide | Proposals 1, 5 and 6 | Approval | Done 2026-12-31 |
+| Decide | Proposals 2, 3, 4 and 7 | Their sub-milestones | Open |
+| Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
+| Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
 | Approve data | Additions to the Zion data set (§8), those marked open once found | Start of the sub-milestone that uses them | Open |
-| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Open |
+| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
 
-### 1.4 The cold references: run list, for approval
+### 1.4 The cold references: run list, approved 2026-12-31
 
 An addition to DM2, with its model, checks and reference file.
 
@@ -127,12 +128,32 @@ On this laptop (i7-1370P) with nothing else running:
 
 Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in the core. *Before the trip* there is no decay heat, all water is equally warm, and nothing pulls it down. *After shutdown,* with 20 MW the mean assembly warms its water by 13 K and is lighter by some 115 Pa than a channel without heat; friction and grids take only some 50 Pa. A channel without any heat, the bypass, therefore turns over; an assembly with 0.4 of the mean power still rises, at about half the mean flow [our estimate, equal pressure drops, 2026-12-31]. While one pump runs, as Zion's procedure asks down to 333 K (UFSAR §5.2.2.1.3), friction rules and none of this happens.
 
+**Result of the trials (2026-12-31, engine of milestone 4, unchanged).**
+- *Cold and slow:* eight steady BEAVRS cores at 333 K, 2.5 MPa and 2000 ppm, 2 × 2 nodes, rods in and out, all converged. Without heat every assembly gets the same flow. With 20 MW at 373 kg/s all assemblies still rise, but the weakest at the edge, at 0.06 and 0.04 of the mean power, get only 14 % (rods out) and 9 % (rods in) of the mean flow, the strongest 1.8 and 2.2 times; with 8 MW 47 %; with one pump running all within 0.3 %. So an assembly comes near to standing still, and with more heat or less flow it may turn. Half and more of the heated cells lie outside the range of friction and heat transfer correlations. The power shape is that of a fission chain; the decay heat after a trip has the flatter shape of the power before it.
+- *The bypass cannot turn today:* the engine gives it a fixed 5 % of the core flow, whatever the pressures say. 5.4 must first give it a pressure balance of its own; Proposal 4 stands.
+- *Where the time goes:* the load change of 4.8, its first 30 s in 120 steps, alone on the machine: 88 s at 8 threads, 76 at 14 and at 20; 0.6 s a step against 2.7 when three runs shared the machine. Of 110 samples of the main thread at 14 threads 75 % lie in the thermal hydraulics, 67 % in the core's channels, asked for by the loop's solver; 54 % in the water properties, 16 % of it for steam where there is none; 25 % in the neutronics and the rest. So 5.8 begins with the water properties and the number of channel solves; no part of it is needed earlier.
+- *The startup procedure (Westinghouse manual §19)* expects some 50 °F/h with four pumps, against 31 to 36 °F/h by our estimate of §5.1, though its steam generators are drained during the heating. To be looked at in 5.9. It allows at most 120 gal/min of letdown.
+
 ## 3. Sub-milestones
 
 ### 5.1 Plant from parts
 
 **Builds.** The two trials (§2.2). The parts of §2.1 and the components of milestone 4 made of them; several circuits joined by heat paths; valves; volumes with an imposed state; the plant document in its new form; building blocks in the input writer.
 **Acceptance.** The plants of milestone 4 within 1e-9; three plants nobody designed the parts for: (a) three loops on the second core, (b) a heated loop without a core, its natural circulation against the closed form, (c) two circuits that exchange heat, against the textbook exchanger. Each wrong plant is refused with one message that names the place.
+
+*Contract, frozen 2026-12-31* (equations: TM §17.10):
+- *Circuits.* Components joined by coolant connections form a circuit. Each circuit has one place that sets its pressure. That of the core keeps the rules of milestone 4 and holds all steam generators, the pressurizer and the charging. Any other circuit has a pressure boundary with a pressure of its own, and is either *closed*, with a path that returns, or *open*: a *water source* gives it water of known flow and temperature, which leaves by the pressure boundary.
+- *Heat path.* The plant document lists *heat connections* by name between two pipes with the same number of cells, in one or in different circuits, in counterflow or in parallel flow. Physics to choose from: a constant conductance; one that follows the flow of the first pipe by a power; metal in layers between the two waters, which also stores heat. A pipe may have *heat* of its own, as from heaters.
+- *Valve.* A component like the pump, with a loss that grows as its opening falls; closed it lets nothing through. Water that a closed valve cuts off from the place that sets the pressure could not expand: the run stops and names it.
+- *Controllers* are those of the pressurizer; more come with 5.7. By schedule go: valve openings, heat of a pipe, flow of a water source, pumps of every circuit.
+- *A plant without a core* is a problem of its own: a plant document, a transient or none, schedules; no reactor, no library. Its steady state is found by marching from rest (TM §17.10). Its output holds cells, flows, heat and histories.
+- *Rule on heat:* at a steady state a circuit that receives heat gives it to an open circuit, directly or through others, or to the circuit of the core. Else it is refused.
+- *Input writer:* `heat_exchanger` and `westinghouse_plant`, a plant of any number of loops from the numbers of one.
+- *Format.* Additive in version 3 of input and output.
+- *Changed at the freeze against §2.1:* a wall wetted on both sides is a choice of the heat path, not of the wall. The imposed flow of a flow path is the water source.
+- *Not here:* pressurizer, steam generators or charging outside the core's circuit; boron outside it (it stays without); a water source in the core's circuit.
+
+*Tolerances fixed at the freeze:* §5, and: steady state of a plant without a core 1e-10 in every residual; a pipe pair in N cells against its own discrete solution 1e-9; conductance of a wall between two waters at steady state against the sum of its resistances 1e-9.
 
 ### 5.2 Steam generator secondary side
 
@@ -295,3 +316,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Date | Change |
 |---|---|
 | 2026-12-31 | First draft, after the Captain's decisions of the day (§1.1). |
+| 2026-12-31 | Approved by the Captain with Proposals 1, 5, 6 and the run list of §1.4; she supplied the four documents of §1.3. Trials of §2.2 done; contract of 5.1 frozen. |

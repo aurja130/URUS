@@ -18,7 +18,7 @@ What is modelled of the plant outside the core, and what is not: [PLANT_MODEL](D
 | 2 Coupled steady state | `milestone-2` | **Closed 2026-12-29** (gate §3). Started 2026-12-01: Start decisions P3, P4, P5 and P8 made (§2). Plan approved 2026-12-01 ([plan](MILESTONE_2/MILESTONE_2_PLAN.md), sub-milestones 2.1–2.8); its Proposals 1–3 stay open, each due at its sub-milestone (§2). 2.1 Water properties done 2026-12-01, 2.2 Coolant channels and closures done 2026-12-06, 2.3 Steady fuel rod done 2026-12-06, 2.4 Coupled steady state done 2026-12-06 (§1.2), the BEAVRS fuel rod data approved and Proposals 4 and 5 adopted (§2); Proposal 3 adopted 2026-12-07 (constant α); 2.5 Rod banks done 2026-12-07 (§1.2); Proposal 2 adopted 2026-12-17: 2.6 and 2.7 proceed on the development library before DM1 closes, only 2.8 waits for DM1 and DM2. 2.6 Critical boron done 2026-12-17 (§1.2). 2.7 Equilibrium xenon and samarium done 2026-12-18 (§1.2) |
 | 3 Kinetics | — | The Captain starts it beside the open 2.8, 2026-12-27. [Plan](MILESTONE_3/MILESTONE_3_PLAN.md) approved 2026-12-27; 3.1 and 3.2 done 2026-12-27; 3.3 (reactivity and point kinetics) done 2026-12-28; 3.4 (fuel rod in time, decay heat) done 2026-12-28; 3.5 (coolant channels in time) done 2026-12-28; 3.6 (coupled transients) done 2026-12-28; 3.7 (xenon and samarium in time, long steps), 3.7b (power held by boron) and 3.8 (NEACRP benchmark, reference transient, milestone gate) done 2026-12-29. **Closed 2026-12-29**; merged into `main` with milestone 2 |
 | 4 Primary loop | `milestone-4` | **Closed 2026-12-31** (gate §3); merged into `main`. [Plan](MILESTONE_4/MILESTONE_4_PLAN.md) approved by the Captain 2026-12-29, with the Zion data set (§8); sub-milestones 4.1 to 4.8 with 4.4-x1 and 4.6-x1 done 2026-12-29 to 2026-12-31 (§1.2b). Open for her: the pumps run down too slowly against startup tests, 2 of 8 outside 5 % (clean-up list C30) |
-| 5 Plant and roundtrip | `milestone-5` | Scope decided by the Captain 2026-12-31. [Plan](MILESTONE_5/MILESTONE_5_PLAN.md) drafted the same day, waiting for her approval; nothing built |
+| 5 Plant and roundtrip | `milestone-5` | Started 2026-12-31. [Plan](MILESTONE_5/MILESTONE_5_PLAN.md) approved by the Captain the same day; 5.1 in work |
 | 6 Fidelity | — | Not started. Was milestone 5 until 2026-12-31 |
 | 7 Polishing | — | Not started. Was milestone 6 until 2026-12-31; ends with version 0.1 |
 
@@ -158,12 +158,12 @@ States: open, done (with date), waived (by the Captain, with date).
 | 4 | Approve data | Charging and letdown: flows and places (plan §8.3) | Start of 4.7 | Done 2026-12-29 |
 | 4 | Obtain | Division of the pressurizer heaters, steady spray, surge line length | Start of 4.6 | Done 2026-12-29, sources and approval in plan §8.3 |
 | 4 | Obtain | The Zion safety report and NUREG/CR-2401 as PDF, to check the values read from extracted text | Close of 4.1 | Done 2026-12-29: downloaded by the Captain; every table used compared with its page, all values equal (milestone 4 plan §1.3) |
-| 5 | Decide | Milestone 5 plan, Proposals 1, 5 and 6 | Approval | Open |
+| 5 | Decide | Milestone 5 plan, Proposals 1, 5 and 6 | Approval | Done 2026-12-31: approved |
 | 5 | Decide | Milestone 5 plan, Proposals 2 and 3 (neutron source; departure D8), 4 (bypass may turn), 7 (operator's rules) | Start of 5.5, 5.4, 5.7 | Open |
 | 5 | Decide | P8: the run-time target | Start | Done 2026-12-31 (milestone 5 plan §2.3) |
-| 5 | Obtain | Westinghouse Technology Systems Manual §19.0, §5.1, §8.1, §11.2 (`PAPER_WISHLIST.md`) | Start of 5.3, 5.4, 5.7, 5.2 | Open |
+| 5 | Obtain | Westinghouse Technology Systems Manual §19.0, §5.1, §8.1, §11.2 | Start of 5.3, 5.4, 5.7, 5.2 | Done 2026-12-31: from the Captain, `Resources/` |
 | 5 | Approve data | Additions to the Zion data set (milestone 5 plan §8) | Start of the sub-milestone that uses them | Open |
-| 5 | Run | Cold references, 16 runs (milestone 5 plan §1.4) | Any time; wanted before 5.9 | Open |
+| 5 | Run | Cold references, 16 runs (milestone 5 plan §1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time open |
 | 6 | Decide | O13: critical heat flux and drift-flux correlations | Scope 3 | Open |
 | 6 | Obtain | Documents of the chosen correlations | Scope 3 | Open |
 | 6 | Obtain | Published PARCS or SIMULATE steady-state results for BEAVRS (optional) | Close | Open |

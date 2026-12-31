@@ -4,14 +4,7 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-All free of charge; the NRC's site refuses downloads by a program. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
-
-| Paper | For |
-|---|---|
-| *Westinghouse Technology Systems Manual* §19.0, Plant Operations: <https://www.nrc.gov/docs/ML1122/ML11223A342.pdf> | Milestone 5: the order, set points and limits of a startup from cold shutdown (Appendix 19-1). First of the four |
-| The same, §5.1, Residual Heat Removal: <https://www.nrc.gov/docs/ML1122/ML11223A219.pdf> | 5.4, and pressure control with the pressurizer full |
-| The same, §11.2, Steam Dump Control: <https://www.nrc.gov/docs/ML1122/ML11223A294.pdf> | 5.2 and 5.7: capacity and set points |
-| The same, §8.1, Rod Control: <https://www.nrc.gov/docs/ML1122/ML11223A252.pdf> | 5.7: overlap of the banks, coolant temperature over the load |
+Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md). The NRC's site refuses downloads by a program.
 
 ## Open questions, no paper known
 
@@ -61,5 +54,9 @@ Nothing to fetch; a paper that answers one is welcome.
 
 | Paper | For |
 |---|---|
+| *Westinghouse Technology Systems Manual* §19.0, Plant Operations (in `Resources/`, from the Captain, 2026-12-31; read in part): <https://www.nrc.gov/docs/ML1122/ML11223A342.pdf> | Milestone 5: the order, set points and limits of a startup from cold shutdown (Appendix 19-1). First of the four |
+| The same, §5.1, Residual Heat Removal (the same): <https://www.nrc.gov/docs/ML1122/ML11223A219.pdf> | 5.4, and pressure control with the pressurizer full |
+| The same, §11.2, Steam Dump Control (the same): <https://www.nrc.gov/docs/ML1122/ML11223A294.pdf> | 5.2 and 5.7: capacity and set points |
+| The same, §8.1, Rod Control (the same): <https://www.nrc.gov/docs/ML1122/ML11223A252.pdf> | 5.7: overlap of the banks, coolant temperature over the load |
 | WCAP-7964, "Axial Xenon Transient Tests at the Rochester Gas and Electric Reactor" (NRC ML22325A280) | Measured period and damping of the axial swing: a validation case |
 | NUREG/IA-0468 Rev. 1, *RELAP5 model of Ringhals 4 against a load step test* (NRC ML20156A309, from the Captain) | Load steps of ±10 % at a three-loop plant, measured in 2015: once the secondary side and automatic control exist (P10) |
