@@ -41,7 +41,7 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 | C19 | The axial xenon swing is compared with no measurement | Axial offset −47 to +50 % after a day at half power, no rods moved | WCAP-7964, tests at the Ginna plant (`PAPER_WISHLIST.md`); Kruners 2010, load follows of Ringhals 2 |
 | C20 | With the default threshold for nodal updates, steps of an hour carry a small error | About 1 pcm, 0.1 % in power | A smaller default for long steps, after a timing study |
 | C21 | A transient on a library without decay-heat data runs with decay heat off | Too little power after a scram | Nothing: the output says so. Look again when scrams are modelled |
-| C30 | Our pumps run down too slowly against startup tests of like plants (milestone 4 plan §3 4.8) | Core flow too high by 2.5 to 5.9 % of its start within 10 s; 2 of 8 tests outside 5 % | The Captain's choice: a friction torque with a source, or the inertia; 10 % less halves the miss |
+| C30 | Our pumps run down too slowly against startup tests of like plants (milestone 4 plan §3 4.8) | Core flow too high by 2.5 to 5.9 % of its start within 10 s; 2 of 8 tests outside 5 % | The Captain's choice: a friction torque with a source, or the inertia; 10 % less brings all eight inside 5 % |
 | C31 | Steps become slow when the hottest channels start to boil while flow and power change much | Second core, one of two pumps tripped: 10 s and more a step, against 0.4 s | Derivatives of the core's answer near saturation; with milestone 5, two-phase flow |
 | C32 | A load written beforehand for a shutdown by boron leaves heat over | Inlet +17 K after 12 min, +9.5 K after 30 | An operator, or automatic control (P10) |
 

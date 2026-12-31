@@ -146,7 +146,7 @@ only the three points of Zion 1 belong to the plant whose data we use, and they 
 | 2 of 4 | Salem 2 | 0.737 | 0.778 | **+0.059** | 0.05 |
 | 2 of 3 | Salem 2 | 0.659 | 0.712 | **+0.058** | 0.05 |
 
-RETRAN, in the report on McGuire, stays within 0.02 to 0.025 in core flow after its pump's inertia was lowered by 10 % to meet one of these tests.
+RETRAN, in the report on McGuire, stays within 0.02 to 0.03 in core flow after its pump's inertia was lowered by 10 % to meet one of these tests.
 
 **Natural circulation:** temperature rise at 2.89 % power 34.8 °F, Salem 2 about 40 (limit 8). Flow in per cent of nominal, listed:
 
