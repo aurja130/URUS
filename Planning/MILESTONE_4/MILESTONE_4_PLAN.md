@@ -436,6 +436,58 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 - Runs with unequal loops also at mixing width 0.5: one pump tripped, clean water. The rise to full power has unequal loops only in its first eleven minutes and is run at 0.2 alone.
 - `PrimaryLoop` changes nothing and keeps its status; `Knobs` and `KnobSchedule` are finished here.
 
+*Changed after first results, 2026-12-31, estimates untouched.* (1) The input of the rise asked by default for power held by boron, which a plant refuses; corrected before it had run. (2) The four runs of the second core were first made at its critical boron, 1300 ppm, then at 600 ppm; the pump trip there gave way to a pump slowed to 80 %. Both results are below.
+
+**Result, startup tests** (§5.2; every run converged, energy defects of a step below 6e-10).
+
+| Pumps tripped | Plant | Largest miss in 10 s, of the starting flow | Limit 5 % | The same with 10 % less inertia, not adopted |
+|---|---|---|---|---|
+| 4 of 4 | Salem 2 | +3.7 % | met | +1.5 % |
+| 4 of 4 | McGuire, Catawba | +4.6 % | met | +2.1 % |
+| 3 of 3 | Salem 2 | +3.7 % | met | |
+| 3 of 3 | McGuire | +4.1 % | met | |
+| 1 of 4 | McGuire, Catawba | +2.5 % | met | |
+| 1 of 3 | McGuire | +2.5 % | met | |
+| 2 of 4 | Salem 2 | +5.9 % | **missed** | +4.7 % |
+| 2 of 3 | Salem 2 | +5.8 % | **missed** | +4.2 % |
+
+- *Coastdown:* 6 of 8 met. Every miss has the same sign: our flow falls too slowly. RETRAN's authors found the same and lowered the pump's inertia by 10 %; that would halve ours too, and so might a friction torque, which we leave out (Proposal 7). **Open, for the Captain:** whether to change either.
+- *Natural circulation:* rise 34.8 °F at 2.89 %, against about 40 (limit 20 %): met. Flow in per cent of nominal: 5.12, 6.28 and 6.63 against Zion's own 5.00, 5.99 and 6.65; 5.38 against Salem's 5.22 at 2.89 %; 0.1 to 0.6 above Salem's other points. McGuire and Catawba at about 3 %: 35.6 °F against 26 and 29.3. Our water settled some 15 °F colder than Salem's.
+
+**Result, scenarios** (every BEAVRS run converged; energy defects at most 2.3e-9 in the core, 3.0e-10 in the loop, boron 3.9e-12; no table clamped).
+
+| Scenario | Quantity | Engine | Estimate | |
+|---|---|---|---|---|
+| Load +10 % | Heat missing per kelvin after 1 min (MJ/K) | 1589 | 1106 to 2000 | met |
+| | Delay from the tubes to the core (s) | 7.5 | 6.8 | met |
+| | Steepest fall of the pressure (MPa/s) | 0.031 | at most 0.17 | met |
+| | Power over load; inlet at the end (K) | 1.000; −7.3 | 1; −8.6 | met |
+| All pumps tripped | Half the flow after (s) | 13.0 | 12.6 | met |
+| | Natural circulation after 15 min (kg/s); rise over the core (K) | 913; 13.9 | 838; 15.2 | met |
+| One pump tripped | Core flow; flow of a running loop | 0.692; 0.992 | 0.73; 1.11 | met |
+| | Flow of the stopped loop | −0.208 | −0.41 | **missed** |
+| | Power over load | 1.001 | 1 | met |
+| Clean water | Fall of the boron (ppm/min); half the front (s) | 0.841; 2.3 | 0.757; 2.0 | met |
+| Bank D to step 170 | Lowest power; power over load at the end | 0.942; 1.000 | a dip; 1 | met |
+| | Inlet at the end (K) | −5.3 | −6.0 | met |
+| | Power with the inlet held | −7.1 % | −7.4 % | met |
+| Zero to full power | Power over load; flow over the full one at the end | 1.000; 0.995 | 1; 1 | met |
+| | Inlet over 48 h (K) | −3.3 to +4.3 | within 10 | met |
+| | Boron off the programme (ppm); xenon over the programme's | at most 2.2; 1.001 | 10; 1 | met |
+| | Water into the pressurizer (m³) | 11.7 | 14.7 | met |
+| Borated water, load lowered | Boron after 30 min (ppm); fission below 5 % after (s) | +247; 594 | +226; 585 | met |
+| | Inlet at the end (K) | +9.5 | within 6 | **missed** |
+| | Least water in the pressurizer (m³) | 23.7 | 5 to 25, about 16 | met |
+
+- *Stopped loop:* the estimate was wrong. The pressure over the core, some 56 kPa, drives water back through the loop (414 kPa at full flow) and the standing pump (1.40 of 608 kPa, Table A.41): 21 %. Without the pump, 37 to 39 %: it had been left out. The steady loop of 4.5 with a pump at rest gives 21.8 %.
+- *Borated water:* the core shut down as expected, but the load written beforehand reached the decay heat some two minutes before the core's heat did: after 10 min 4.5 % against 7.0 %, of which 4.4 points fission that delayed neutrons still carried. The inlet rose by 17 K at 12 min and came back to +9.5 K. The run reaches its 30 minutes, the pressurizer neither full nor empty.
+- *Mixing width 0.5:* the numbers above change by less than 0.1 %. The assemblies' inlets differ by at most 3.1 K with one pump tripped, against 7.3 K at 0.2; at the end 1.9 against 3.1 K.
+- *Second core at 600 ppm:* 7 of 8 signs as expected. Load −2 %: inlet +1.8 K, power −1.3 %. Pump a to 80 %, load −10 %: core flow −11.8 %; the other pump gains 0.6 % at first and ends 1.6 % *below* its start in mass, since its water warms and thins: **missed**, the estimate had forgotten the density. Clean water −1.1 ppm, power +0.6 %. Bank AIC 12 steps in: power −0.25 % at the lowest, inlet −0.18 K.
+- *Second core at 1300 ppm, first runs:* with so much boron warmer water *adds* reactivity, +11 pcm/K (steady states 10 K apart; −10 at 600 ppm). A load 2 % lower raised the power by 2.9 % in a minute, against the expected sign: **missed**. With one pump tripped and the load at 60 % the power rose to 1.19 until the pressurizer was full and the run stopped by name after 22 s. The same trip at 600 ppm was stopped by hand at 33 s: as the hottest channels boil, a step takes 10 s and more (clean-up list C31).
+- *Run times* at 4 to 6 threads, three runs side by side: 14 to 32 min for 520 steps with a loop, 4 min without; the rise 48 min for 830 steps at 12 threads.
+- No refinement of the scenarios in time or space was run; the orders of convergence rest on the verification cases.
+
+
 ## 4. Contract freeze and status flips
 
 As milestone 2 plan §4. The plant document and the output are additive in format version 3 if they can be; otherwise a new version. This milestone finishes

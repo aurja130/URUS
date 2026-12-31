@@ -183,13 +183,13 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Startup tests of like plants
 **Concepts:** `PrimaryLoop`, `LoopClosure`, `Pump`
-**Comments:** 2026-12-30, orchestrator: added on the Captain's question; the first measured check of the loop in motion. Limits fixed before the curves were read and before any run. Not run.
+**Comments:** 2026-12-30, orchestrator: added on the Captain's question; the first measured check of the loop in motion. Limits fixed before the curves were read and before any run. 2026-12-31, orchestrator: run with `tools/comparisons/plant_tests.py`. Coastdown 6 of 8 within the limit; both misses, 5.9 and 5.8 %, at Salem 2 with two pumps tripped; our flow falls too slowly in every case. Temperature rise 34.8 °F, inside. Zion's own three points, listed, within 5 % of our flow. Results in the milestone 4 plan §3 4.8.
 **Reference:** Salem 2 startup report (ML18086A357), Figs. 3.3.1 to 3.3.4, 6.0.1 (with three points of Zion's test of 1973) and §6.1; McGuire and Catawba tests in ML010040120, Figs. 5.3.1-4, -7, -9, -11 and 5.3.2-1. Read by eye from the figures.
 **Tolerance:** Core flow within 5 % of its start at every second for 10 s; temperature rise at 2.89 % of full power within 20 %. Flows and rises at other powers listed.
 
 ## Scenarios
 **Concepts:** `Knobs`, `KnobSchedule`, `PrimaryLoop`
-**Comments:** 2026-12-30, orchestrator: BEAVRS on Zion's loops, each knob, the rise from zero to full power and a shutdown by boron; each knob on the second core. The results of the first five were known in outline from 4.4 to 4.7 when their estimates were made precise. Not run as a set.
+**Comments:** 2026-12-30, orchestrator: BEAVRS on Zion's loops, each knob, the rise from zero to full power and a shutdown by boron; each knob on the second core. The results of the first five were known in outline from 4.4 to 4.7 when their estimates were made precise. 2026-12-31, orchestrator: run with `tools/comparisons/plant_scenarios.py`; every BEAVRS run converged. Two estimates missed on BEAVRS (flow of a stopped loop, whose estimate had left out the pump's resistance; inlet temperature after a shutdown by boron) and two on the second core (sign of the power at 1300 ppm, where warmer water adds reactivity; mass flow of the running loop). Results in the milestone 4 plan §3 4.8.
 **Reference:** Hand estimates, milestone 4 plan §5.1; no measurement.
 **Tolerance:** 30 % where a number is estimated; otherwise the range the plan states. Every step converged.
 

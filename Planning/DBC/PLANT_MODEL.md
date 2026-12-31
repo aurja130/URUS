@@ -1,6 +1,6 @@
 # Plant Model
 
-What the simulator models of the plant outside the core, and what it leaves out. Asked for by the Captain, 2026-12-30. As of milestone 4.6; updated in the commit that builds or drops something here. Part of the concept map since 2026-12-30: "Concept" is a node of [CONCEPTS](CONCEPTS.md), whose code [CODE](CODE.md) names.
+What the simulator models of the plant outside the core, and what it leaves out. Asked for by the Captain, 2026-12-30. As of the close of milestone 4; updated in the commit that builds or drops something here. Part of the concept map since 2026-12-30: "Concept" is a node of [CONCEPTS](CONCEPTS.md), whose code [CODE](CODE.md) names.
 
 Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md) §8. Equations: [theory manual](../THEORY_MANUAL.md) §17. Papers still needed: [wishlist](../PAPER_WISHLIST.md). Terms: [DEFINITIONS](DEFINITIONS.md). The data are those of Zion, a four-loop Westinghouse plant, completed from like plants.
 
@@ -37,8 +37,8 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 |---|---|---|---|
 | Transport delay | `LoopLegs` | Water carries its enthalpy from cell to cell | A front is smeared over some cells |
 | Friction and form losses | `LoopClosure` | Loss coefficients on the flow squared | Constant with the flow; the two sources differ by 43 % for the vessel |
-| Weight and natural circulation | `LoopClosure` | Density differences over height drive the flow; with all pumps stopped they alone do | No measured case compared |
-| Inertia of water and rotors, coastdown | `LoopClosure`, `Pump` | Momentum per connection, balance of each rotor | No friction torque, since no source gives one |
+| Weight and natural circulation | `LoopClosure` | Density differences over height drive the flow; with all pumps stopped they alone do | Flow within 5 % of Zion's own test of 1973; temperature rise 13 % below Salem 2, above McGuire and Catawba |
+| Inertia of water and rotors, coastdown | `LoopClosure`, `Pump` | Momentum per connection, balance of each rotor | No friction torque, since no source gives one; against tests at Salem 2, McGuire and Catawba the flow falls too slowly, by 2.5 to 5.9 % of its start within 10 s |
 | Reversed flow | `LoopClosure` | In every part but the core's channels, for instance through a stopped pump | A run stops when a core channel turns |
 | Thermal expansion | `SystemPressure` | Water leaves or enters by the surge line as densities change; the pressurizer takes it up and the pressure follows | Densities at one system pressure |
 | Heat to the steam generators | `SteamGenerator` | Per tube cell, by its conductance to one secondary temperature; the total is the heat load | Conductance constant with flow and power |
