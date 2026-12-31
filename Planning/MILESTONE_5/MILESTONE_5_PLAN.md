@@ -138,6 +138,8 @@ Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in th
 
 ### 5.1 Plant from parts
 
+**Done 2026-12-31** (gate: [state](../CURRENT_PROJECT_STATE.md) §3). Against the contract: a plant without a reactor writes no progress file, so the live view does not show it; the physics of a component is chosen for heat connections and walls, as §2.1 was cut at the freeze.
+
 **Builds.** The two trials (§2.2). The parts of §2.1 and the components of milestone 4 made of them; several circuits joined by heat paths; valves; volumes with an imposed state; the plant document in its new form; building blocks in the input writer.
 **Acceptance.** The plants of milestone 4 within 1e-9; three plants nobody designed the parts for: (a) three loops on the second core, (b) a heated loop without a core, its natural circulation against the closed form, (c) two circuits that exchange heat, against the textbook exchanger. Each wrong plant is refused with one message that names the place.
 
