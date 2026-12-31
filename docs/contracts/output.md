@@ -63,7 +63,7 @@ converged; a run without a transient, or whose steady state fails, leaves no lin
 `/transient/history/` (§5c) with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
 `doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
 `system_pressure`, `secondary_temperature`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
-has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>` per rod bank. An existing file is replaced. It is a view, not a result: the
+has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>` per rod bank. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
 output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
 ## 3. Root

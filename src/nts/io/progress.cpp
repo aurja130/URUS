@@ -4,10 +4,16 @@
 
 #include "nts/io/progress.hpp"
 
+#include "nts/kinetics/transient.hpp"
+
 #include <cstddef>
+#include <filesystem>
 #include <format>
+#include <ios>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace nts {
 

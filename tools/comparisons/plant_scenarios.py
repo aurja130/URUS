@@ -63,6 +63,9 @@ PUMP_HEAT_W: Final = 16.4e6
 CHARGING_LOSS_W: Final = 1.9e6
 STORED_HEAT_J: Final = 36.0e9  # that fuel, water and metal give up from full to zero power
 INLET_CP_J_KG_K: Final = 5450.0
+# Of the second core. At its critical 1300 ppm warmer water adds reactivity, 11 pcm/K, and nothing
+# holds its power but the operator; at 600 ppm it takes 10 pcm/K (plan §3 4.8).
+SECOND_BORON_PPM: Final = 600.0
 ROD_STEP: Final = 170.0  # of bank D, about 100 pcm below step 207
 BORIC_ACID_PPM: Final = zion_plant.BORIC_ACID_TANK_PPM
 
@@ -365,6 +368,7 @@ def rise(library: Path, basis: Basis, start_heat_load_w: float) -> pi.ProblemInp
         step_size_s=(60.0, 5.0, 60.0, 600.0),
         theta=1.0,
         xenon_samarium=pi.PoisonMotion.TRANSIENT,
+        power_control=pi.PowerControl.NONE,  # the plant holds the power, not the boron
     )
     return _transient(
         rise_start(library),
@@ -394,7 +398,7 @@ def _second(
             "second_core",
             directory,
             library,
-            replace(second_core.NO_OVERRIDES, critical_boron=True),
+            replace(second_core.NO_OVERRIDES, boron_ppm=SECOND_BORON_PPM),
             replace(transient, feedback=True),
             plant=True,
             plant_sectors=True,
@@ -425,8 +429,8 @@ SECOND_RUNS: Final[Mapping[str, Callable[[Path, Path], Path]]] = {
         second_core.TransientCase(
             60.0,
             0.25,
-            heat_load_schedule=_ramp(0.6, 10.0),
-            pumps={"pump_a": pi.PumpSchedule(None, 1.0)},
+            heat_load_schedule=_ramp(0.9, 10.0),
+            pumps={"pump_a": pi.PumpSchedule(_ramp(0.8, 10.0))},
         )
     ),
     "second-boron": _second(

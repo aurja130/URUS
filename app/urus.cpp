@@ -279,13 +279,56 @@ std::span<const nts::NodeState> recorded_node_states(const nts::Problem& problem
     return problem.input.operating_state.node_states;
 }
 
+std::vector<std::string> pump_names_of(const nts::Problem& problem) {
+    return problem.input.loop_network ? nts::plant::pump_names(*problem.input.loop_network)
+                                      : std::vector<std::string>{};
+}
+
+std::vector<std::string> bank_names_of(const nts::Problem& problem) {
+    std::vector<std::string> names;
+    names.reserve(problem.input.rod_banks.size());
+    for (const nts::RodBank& bank : problem.input.rod_banks) {
+        names.push_back(bank.name);
+    }
+    return names;
+}
+
+// The progress file of a run with a transient that asks for one (output contract §2a).
+std::expected<std::optional<nts::ProgressFile>, int> open_progress(const Arguments& arguments,
+                                                                   const nts::Problem& problem) {
+    std::optional<nts::ProgressFile> progress;
+    if (!arguments.progress || !problem.input.transient) {
+        return progress;
+    }
+    progress.emplace(*arguments.progress, pump_names_of(problem), bank_names_of(problem));
+    if (!progress->good()) {
+        std::println(stderr, "urus: cannot write the progress file {}",
+                     arguments.progress->string());
+        return std::unexpected(exit_usage);
+    }
+    return progress;
+}
+
+// A progress file that could not be written to its end leaves the results as they are.
+void print_if_incomplete(const std::optional<nts::ProgressFile>& progress) {
+    if (progress && !progress->good()) {
+        std::println(stderr, "urus: the progress file is incomplete: writing it failed");
+    }
+}
+
 // The transient of the input from the converged steady state, with feedback when that has it.
 std::optional<nts::kinetics::Transient>
 solve_transient_of(const nts::Problem& problem, const Forward& forward,
                    std::span<const nts::NodeState> node_states, const nts::Parallelism& parallelism,
-                   const nts::kinetics::LevelObserver& observer) {
+                   std::optional<nts::ProgressFile>& progress) {
     if (!problem.input.transient || !forward.state.convergence.converged) {
         return std::nullopt;
+    }
+    nts::kinetics::LevelObserver observer;
+    if (progress) {
+        observer = [&progress](const nts::kinetics::TransientLevel& level) {
+            progress->write(level);
+        };
     }
     if (problem.input.transient->power_held) {
         const nts::couple::HeldStart start{
@@ -303,19 +346,6 @@ solve_transient_of(const nts::Problem& problem, const Forward& forward,
     }
     return nts::kinetics::solve_transient(problem, forward.state, node_states, forward.poisons,
                                           parallelism, feedback ? &*feedback : nullptr, observer);
-}
-
-std::vector<std::string> pump_names_of(const nts::Problem& problem) {
-    return problem.input.loop_network ? nts::plant::pump_names(*problem.input.loop_network)
-                                      : std::vector<std::string>{};
-}
-
-std::vector<std::string> bank_names_of(const nts::Problem& problem) {
-    std::vector<std::string> names;
-    for (const nts::RodBank& bank : problem.input.rod_banks) {
-        names.push_back(bank.name);
-    }
-    return names;
 }
 
 void print_transient(const nts::kinetics::Transient& transient, bool decay_heat) {
@@ -390,18 +420,10 @@ int run_urus(int argc, char** argv) {
         return exit_rejected;
     }
 
-    std::optional<nts::ProgressFile> progress;
-    nts::kinetics::LevelObserver observer;
-    if (arguments->progress && problem.input.transient) {
-        progress.emplace(*arguments->progress, pump_names_of(problem), bank_names_of(problem));
-        if (!progress->good()) {
-            std::println(stderr, "urus: cannot write the progress file {}",
-                         arguments->progress->string());
-            return exit_usage;
-        }
-        observer = [&progress](const nts::kinetics::TransientLevel& level) {
-            progress->write(level);
-        };
+    std::expected<std::optional<nts::ProgressFile>, int> progress =
+        open_progress(*arguments, problem);
+    if (!progress) {
+        return progress.error();
     }
 
     const std::chrono::steady_clock::time_point solve_start = std::chrono::steady_clock::now();
@@ -413,10 +435,8 @@ int run_urus(int argc, char** argv) {
     // output records; it is solved only when the steady state converged.
     const std::span<const nts::NodeState> node_states = recorded_node_states(problem, *forward);
     const std::optional<nts::kinetics::Transient> transient =
-        solve_transient_of(problem, *forward, node_states, parallelism, observer);
-    if (progress && !progress->good()) {
-        std::println(stderr, "urus: the progress file is incomplete: writing it failed");
-    }
+        solve_transient_of(problem, *forward, node_states, parallelism, *progress);
+    print_if_incomplete(*progress);
     const double solve_wall_time_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - solve_start).count();
     const double wall_time_s =
