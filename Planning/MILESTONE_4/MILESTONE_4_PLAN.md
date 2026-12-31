@@ -436,7 +436,7 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 - Runs with unequal loops also at mixing width 0.5: one pump tripped, clean water. The rise to full power has unequal loops only in its first eleven minutes and is run at 0.2 alone.
 - `PrimaryLoop` changes nothing and keeps its status; `Knobs` and `KnobSchedule` are finished here.
 
-*Changed after first results, 2026-12-31, estimates untouched.* (1) The input of the rise asked by default for power held by boron, which a plant refuses; corrected before it had run. (2) The four runs of the second core were first made at its critical boron, 1300 ppm, then at 600 ppm; the pump trip there gave way to a pump slowed to 80 %. Both results are below.
+*Changed after first results, 2026-12-31, estimates untouched.* (1) The input of the rise asked by default for power held by boron, which a plant refuses; corrected before it had run. (2) The four runs of the second core were first made at its critical boron, 1300 ppm, then at 600 ppm; the pump trip with the load at 60 % there gave way to a pump slowed to 80 % with the load at 90 %. (3) At the review: the tool had judged the least water in the pressurizer of the borated run by a range of 5 to 25 m³ that this plan never set; by its rule of 30 % the row is missed, and the tool now judges it so. Both results are below.
 
 **Result, startup tests** (§5.2; every run converged, energy defects of a step below 6e-10).
 
@@ -477,10 +477,10 @@ Uniform boron stays available. The boron of a run that holds the power by boron 
 | | Water into the pressurizer (m³) | 11.7 | 14.7 | met |
 | Borated water, load lowered | Boron after 30 min (ppm); fission below 5 % after (s) | +247; 594 | +226; 585 | met |
 | | Inlet at the end (K) | +9.5 | within 6 | **missed** |
-| | Least water in the pressurizer (m³) | 23.7 | 5 to 25, about 16 | met |
+| | Least water in the pressurizer (m³) | 23.7 | 16 | **missed** |
 
 - *Stopped loop:* the estimate was wrong. The pressure over the core, some 56 kPa, drives water back through the loop (414 kPa at full flow) and the standing pump (1.40 of 608 kPa, Table A.41): 21 %. Without the pump, 37 to 39 %: it had been left out. The steady loop of 4.5 with a pump at rest gives 21.8 %.
-- *Borated water:* the core shut down as expected, but the load written beforehand reached the decay heat some two minutes before the core's heat did: after 10 min 4.5 % against 7.0 %, of which 4.4 points fission that delayed neutrons still carried. The inlet rose by 17 K at 12 min and came back to +9.5 K. The run reaches its 30 minutes, the pressurizer neither full nor empty.
+- *Borated water:* the core shut down as expected, but the load written beforehand reached the decay heat some two minutes before the core's heat did: after 10 min 4.5 % against 7.0 %, of which 4.4 points fission that delayed neutrons still carried. The inlet rose by 17 K at 12 min and came back to +9.5 K. The warmer water also keeps the pressurizer fuller: 23.7 m³ at the least, 28.0 at the end, against 16. The run reaches its 30 minutes, the pressurizer neither full nor empty.
 - *Mixing width 0.5:* the numbers above change by less than 0.1 %. The assemblies' inlets differ by at most 3.1 K with one pump tripped, against 7.3 K at 0.2; at the end 1.9 against 3.1 K.
 - *Second core at 600 ppm:* 7 of 8 signs as expected. Load −2 %: inlet +1.8 K, power −1.3 %. Pump a to 80 %, load −10 %: core flow −11.8 %; the other pump gains 0.6 % at first and ends 1.6 % *below* its start in mass, since its water warms and thins: **missed**, the estimate had forgotten the density. Clean water −1.1 ppm, power +0.6 %. Bank AIC 12 steps in: power −0.25 % at the lowest, inlet −0.18 K.
 - *Second core at 1300 ppm, first runs:* with so much boron warmer water *adds* reactivity, +11 pcm/K (steady states 10 K apart; −10 at 600 ppm). A load 2 % lower raised the power by 2.9 % in a minute, against the expected sign: **missed**. With one pump tripped and the load at 60 % the power rose to 1.19 until the pressurizer was full and the run stopped by name after 22 s. The same trip at 600 ppm was stopped by hand at 33 s: as the hottest channels boil, a step takes 10 s and more (clean-up list C31).

@@ -861,6 +861,20 @@ TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {
     const RunResult nowhere =
         run_urus(std::format("{} -o nowhere.h5 --progress none/p.tsv", shell_quote(input)), "no");
     expect_no_output(nowhere, "nowhere.h5", "cannot write the progress file");
+
+    // A steady run replaces an earlier file by an empty one; a device without room fails later, and
+    // the run goes on.
+    const std::string steady = write_case("verification_core", "steady", "");
+    const RunResult empty = run_urus(
+        std::format("{} -o steady.h5 --progress watched.tsv", shell_quote(steady)), "steady");
+    ASSERT_EQ(empty.status, status_ok) << empty.err;
+    EXPECT_EQ(fs::file_size(root_ / "watched.tsv"), 0U);
+    const RunResult full = run_urus(std::format("{} -o full.h5 --progress /dev/full --threads {}",
+                                                shell_quote(input), NTS_TEST_THREADS),
+                                    "full");
+    EXPECT_EQ(full.status, status_ok);
+    EXPECT_TRUE(full.err.contains("the progress file is incomplete"));
+    EXPECT_EQ(full.out, plain.out);
 }
 
 // Loops with sectors and walls of metal: what each channel gets, whose water it is, and the heat

@@ -564,8 +564,8 @@ def _boration_rows(name: str, h: History, basis: Basis) -> Rows:
         about(name, "fission power below 5 % (s)", crossing(h.time, fission, 0.05), float(last)),
         Row(name, "change of the inlet at the end (K)", float(h.inlet_change_k()[-1]),
             "0 within 6 K", -6.0, 6.0),
-        Row(name, "least water in the pressurizer (m3)", float(h["pressurizer/water_volume"].min()),
-            "about 16", 5.0, 25.0),
+        about(name, "least water in the pressurizer (m3)",
+              float(h["pressurizer/water_volume"].min()), 16.0),
     ]  # fmt: skip
 
 

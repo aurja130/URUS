@@ -293,11 +293,12 @@ std::vector<std::string> bank_names_of(const nts::Problem& problem) {
     return names;
 }
 
-// The progress file of a run with a transient that asks for one (output contract §2a).
+// The progress file of a run that asks for one (output contract §2a); without a transient it stays
+// empty.
 std::expected<std::optional<nts::ProgressFile>, int> open_progress(const Arguments& arguments,
                                                                    const nts::Problem& problem) {
     std::optional<nts::ProgressFile> progress;
-    if (!arguments.progress || !problem.input.transient) {
+    if (!arguments.progress) {
         return progress;
     }
     progress.emplace(*arguments.progress, pump_names_of(problem), bank_names_of(problem));

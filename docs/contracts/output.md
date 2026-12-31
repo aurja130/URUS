@@ -56,14 +56,14 @@ or 5 an existing `<output>` is left untouched.
 
 ## 2a. Progress file
 
-With `--progress <file>` a run with a transient also writes a text file while it runs, for plots in real time: one line per
+With `--progress <file>` a run also writes its transient to a text file while it goes on, for plots in real time: one line per
 accepted time level, handed to the operating system as soon as the level is accepted, after a first line with the names of the columns.
 Columns are separated by tabs, numbers have nine significant digits. The first entry is the steady state, so the file starts when that has
-converged; a run without a transient, or whose steady state fails, leaves no lines. The names are paths below
-`/transient/history/` (§5c) with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
+converged; a run without a transient, or whose steady state fails, leaves the file empty. The names are those of the datasets below
+`/transient/history/` (§5c), with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
 `doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
 `system_pressure`, `secondary_temperature`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
-has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>` per rod bank. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
+has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>`, the column of each rod bank in that dataset, by its name. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
 output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
 ## 3. Root

@@ -189,7 +189,7 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## Scenarios
 **Concepts:** `Knobs`, `KnobSchedule`, `PrimaryLoop`
-**Comments:** 2026-12-30, orchestrator: BEAVRS on Zion's loops, each knob, the rise from zero to full power and a shutdown by boron; each knob on the second core. The results of the first five were known in outline from 4.4 to 4.7 when their estimates were made precise. 2026-12-31, orchestrator: run with `tools/comparisons/plant_scenarios.py`; every BEAVRS run converged. Two estimates missed on BEAVRS (flow of a stopped loop, whose estimate had left out the pump's resistance; inlet temperature after a shutdown by boron) and two on the second core (sign of the power at 1300 ppm, where warmer water adds reactivity; mass flow of the running loop). Results in the milestone 4 plan §3 4.8.
+**Comments:** 2026-12-30, orchestrator: BEAVRS on Zion's loops, each knob, the rise from zero to full power and a shutdown by boron; each knob on the second core. The results of the first five were known in outline from 4.4 to 4.7 when their estimates were made precise. 2026-12-31, orchestrator: run with `tools/comparisons/plant_scenarios.py`; every BEAVRS run converged. Three estimates missed on BEAVRS (flow of a stopped loop, whose estimate had left out the pump's resistance; inlet temperature and pressurizer water after a shutdown by boron) and two on the second core (sign of the power at 1300 ppm, where warmer water adds reactivity; mass flow of the running loop). Results in the milestone 4 plan §3 4.8.
 **Reference:** Hand estimates, milestone 4 plan §5.1; no measurement.
 **Tolerance:** 30 % where a number is estimated; otherwise the range the plan states. Every step converged.
 
