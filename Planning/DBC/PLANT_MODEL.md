@@ -61,13 +61,13 @@ Values and their sources: [milestone 4 plan](../MILESTONE_4/MILESTONE_4_PLAN.md)
 | Temperature sensors in bypass lines of the legs | What control and trips see, with its delay | P10 |
 | Loop stop valves, two per loop; Zion has them, most such plants do not | Isolating a loop; a stopped loop without backflow; starting a cold loop | Not planned |
 | Safety injection and accumulators | Loss of coolant, steam line break | Not planned |
-| Residual heat removal | Shutdown below some 450 K | Scope proposal P15, §4 |
+| Residual heat removal | Shutdown below some 450 K | Milestone 5, §4 |
 
 ### 1.4 Phenomena not modelled
 
 | Phenomenon | What it would change | When |
 |---|---|---|
-| Cross flow between assemblies | Differences between neighbouring channels even out on the way up | Milestone 5, scope 5 |
+| Cross flow between assemblies | Differences between neighbouring channels even out on the way up | Milestone 6, scope 4 |
 | Steam that parts from the water: a bubble in the upper head, layers, pumps that lose head | Loss of coolant; natural circulation with steam | Not planned |
 | Gas that does not condense | Nitrogen from accumulators, hydrogen | Not planned |
 | Flow within a plenum or between downcomer quarters | The sectors as a result, swirl included | Not planned; CFD on ROCOM first, if ever |
@@ -93,7 +93,7 @@ The water and steam that carry the heat from the steam generators to the turbine
 | Auxiliary feedwater | Decay heat after a trip | To be collected |
 | Control: level, steam dump, rods on coolant temperature | The plant acting by itself | Westinghouse manual §8.1, §11.1, §12.1 to be collected; §10.2 and §10.3 here |
 
-Phenomena it needs: two-phase flow with natural recirculation, shrink and swell of the level, heat transfer that depends on flow and pressure, critical flow of steam. Smallest useful first step: the secondary side of the steam generators as one boiling volume each, with steam flow and feedwater as knobs.
+Phenomena it needs: two-phase flow with natural recirculation, shrink and swell of the level, heat transfer that depends on flow and pressure, critical flow of steam. The first step, decided 2026-12-31 for milestone 5: the secondary side of the steam generators as one boiling volume each, with steam demand and feedwater, without shrink and swell. The rest of the table stays a proposal.
 
 ## 3. Tertiary loop (scope proposal, P14)
 
@@ -107,15 +107,15 @@ The cooling water that takes the condenser's heat to a lake, river or cooling to
 
 It acts slowly and weakly on the reactor. Its use is to show the plant's efficiency and the loss of the heat sink. An imposed cooling-water temperature and flow would do for the first version.
 
-## 4. From cold shutdown to full power and back (scope proposal, P15)
+## 4. From cold shutdown to full power and back (P15, milestone 5)
 
 One run of a day or more through every state of the plant. **Today** a run starts critical, at one pressure, with at least one pump running and steam in the pressurizer. From hot zero power to full power and back it can be run with what is built, if every schedule is written beforehand.
 
 | Phase | What happens | Missing in the engine | Missing data |
 |---|---|---|---|
-| Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump | Strength and place of the neutron sources; flow and heat of the residual heat removal |
+| Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump; heat transfer in very slow flow | At hand 2026-12-31: places of the sources (Zion), their strength (Salem 2), flow and heat of the residual heat removal (Zion) |
 | Drawing the bubble | Pressurizer full of water; its heaters boil the first steam | A pressurizer without steam, whose pressure follows charging and letdown; letdown that differs from the charging | Procedure and pressures |
-| Heating | Pumps heat plant and metal over hours | Little: losses that change with the Reynolds number, since cold water is ten times as viscous | Limits of the heating rate; pump torque in cold water |
+| Heating | Pumps heat plant and metal over hours | The water of the steam generators' secondary side, some 300 t, which takes part of the heat; losses that change with the Reynolds number are left out, expected to matter by some per cent | Limits of the heating rate at hand; pump torque in cold water |
 | First criticality | Rods out, boron diluted, the count rate rises | The source, as above; steps that follow a core still below critical | Procedure |
 | Rise to full power | Heat load, rods and boron together, while xenon builds | An operator | Programs of coolant temperature and pressurizer level over the load |
 | Shutdown | Load down, rods in, xenon peaks after hours | An operator | — |

@@ -138,8 +138,17 @@ rejected when it is read.
 2. **Coupling:** core TH, fuel conduction, steady-state coupled solve, critical boron.
 3. **Kinetics:** transient neutronics, Xe/Sm, decay heat, coupled transients.
 4. **Primary loop:** loop model driving the two TH knobs; time-scheduled knobs.
-5. **Fidelity:** discontinuity factors, rod cusping, pin power reconstruction, cross flow.
-6. **Polishing:** Python package, documentation, student-facing examples.
+5. **Plant and roundtrip:** a plant built from parts, taken from cold shutdown to full power and back by an operator following a procedure, faster than real time; rod cusping.
+6. **Fidelity:** discontinuity factors, pin power reconstruction, two-phase channels, cross flow.
+7. **Polishing:** Python package, documentation, student-facing examples.
+
+Version 0.1 is released at the end of stage 7. It needs, by the Captain's decision of 2026-12-31:
+
+- the primary loop and its phenomena complete enough for the roundtrip from cold shutdown to full power and back;
+- a generic four-loop Westinghouse plant defined in a modular way;
+- that roundtrip in real time or faster on the Captain's laptop (Project plan §6 P8).
+
+(2026-12-31: stage 5 added, the former 5 and 6 moved up by one.)
 
 ## 8. Open questions
 
@@ -151,8 +160,8 @@ rejected when it is read.
   HDF5 C++ API.
 - BWR cores, once the core components are built and PWRs are handled properly
   (proposal recorded 2026-11-26, Project plan §6 P9): in scope later or not?
-- Plant systems around the core (pressurizer, steam generator secondary side, separate
-  loops, automatic control and trips), once the core simulator is finished (proposal
-  recorded 2026-12-25, Project plan §6 P10): in scope later or not?
+- Plant systems around the core (Project plan §6 P10). **Answered in part:** pressurizer and separate
+  loops are built; the steam generators' secondary side and an operator come in stage 5 (2026-12-31).
+  Turbine, condenser, feedwater train and automatic trips: in scope later or not?
 - Fuel depletion over cycle 1, once the core simulator is finished (proposal recorded
   2026-12-25, Project plan §6 P11): in scope later or not? Until decided the answer above stands.

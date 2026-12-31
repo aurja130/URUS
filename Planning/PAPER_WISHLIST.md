@@ -4,7 +4,14 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
+All free of charge; the NRC's site refuses downloads by a program. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
+
+| Paper | For |
+|---|---|
+| *Westinghouse Technology Systems Manual* §19.0, Plant Operations: <https://www.nrc.gov/docs/ML1122/ML11223A342.pdf> | Milestone 5: the order, set points and limits of a startup from cold shutdown (Appendix 19-1). First of the four |
+| The same, §5.1, Residual Heat Removal: <https://www.nrc.gov/docs/ML1122/ML11223A219.pdf> | 5.4, and pressure control with the pressurizer full |
+| The same, §11.2, Steam Dump Control: <https://www.nrc.gov/docs/ML1122/ML11223A294.pdf> | 5.2 and 5.7: capacity and set points |
+| The same, §8.1, Rod Control: <https://www.nrc.gov/docs/ML1122/ML11223A252.pdf> | 5.7: overlap of the banks, coolant temperature over the load |
 
 ## Open questions, no paper known
 

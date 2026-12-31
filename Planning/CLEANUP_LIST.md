@@ -14,7 +14,7 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 | C2 | Both 3D cores of DM2 were in view while the neighbour correction and the reflector-face factors were made | Their +2 and +11 pcm, 1.17 and 1.37 % are no independent test | A core nobody has looked at, in 3D; the exam cores were radial slices at one state |
 | C3 | The DM2 reference misses its own statistics target; accepted by the Captain | Assembly power σ 0.49 and 0.51 %, with the spacer grids 0.58 %, target 0.30 % | 14 to 15 more seeds per case, about 22 for the grid case; about a day of banyan for the first two |
 | C4 | No spacer grids in the library or in the judged Monte Carlo cores; the plant has them. Looked at 2026-12-29 (DM2 plan §5) | 66 ± 2 pcm in k with rods out; power moves inwards, +3.1 ± 0.2 % at the central assembly, −1.2 % in the outermost ones; −12 % in the layer from 36.7 to 41.8 cm | Grids in the second library (H8); until then, count the shift when power is compared with the plant (C5) |
-| C5 | No measured power distribution compared yet: the flux maps need the detector response | Unknown | Milestone 5 |
+| C5 | No measured power distribution compared yet: the flux maps need the detector response | Unknown | Milestone 6 |
 | C6 | Beginning of cycle only, fresh fuel. The burnup bias comes from single assemblies, not from the core | −61 ± 16 pcm in the mean, −767 to +885 pcm by assembly type | Burnup (Project plan P11) |
 | C7 | The power defect is reported in parts and only its boron swing is compared | Swing −18 ppm | Published parts of another code, if found |
 | C8 | Bank slices and exam runs fail the campaign's entropy drift check, because it takes successive batches as independent; used on other evidence | rms 1.70 and 2.04, limit 1.2; with the correlation counted at most 1.6 σ | A check that measures the correlation, written and reviewed, in `check_production` |
@@ -42,7 +42,7 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 | C20 | With the default threshold for nodal updates, steps of an hour carry a small error | About 1 pcm, 0.1 % in power | A smaller default for long steps, after a timing study |
 | C21 | A transient on a library without decay-heat data runs with decay heat off | Too little power after a scram | Nothing: the output says so. Look again when scrams are modelled |
 | C30 | Our pumps run down too slowly against startup tests of like plants (milestone 4 plan §3 4.8) | Core flow too high by 2.5 to 5.9 % of its start within 10 s; 2 of 8 tests outside 5 % | The Captain's choice: a friction torque with a source, or the inertia; 10 % less brings all eight inside 5 % |
-| C31 | Steps become slow when the hottest channels start to boil while flow and power change much | Second core, one of two pumps tripped: 10 s and more a step, against 0.4 s | Derivatives of the core's answer near saturation; with milestone 5, two-phase flow |
+| C31 | Steps become slow when the hottest channels start to boil while flow and power change much | Second core, one of two pumps tripped: 10 s and more a step, against 0.4 s | Derivatives of the core's answer near saturation: a candidate of 5.8; two-phase flow comes with milestone 6 |
 | C32 | A load written beforehand for a shutdown by boron leaves heat over | Inlet +17 K after 12 min, +9.5 K after 30 | An operator, or automatic control (P10) |
 
 ## 4. Tests and evidence that could rot

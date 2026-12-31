@@ -2405,7 +2405,7 @@ correlation (§16.4).
 
 A PWR at power operates single-phase with at most local subcooled boiling. The first
 implementation (stage 2 of `VISION.md` §7) is the single-phase limit with the equilibrium
-model as the fallback; the subcooled-boiling level comes with stage 5.
+model as the fallback; the subcooled-boiling level comes with stage 6.
 
 ### 15.4 Steady state of a closed channel [OURS]
 
@@ -2555,7 +2555,7 @@ $$
 before coding)**. With cross flow the channels can no longer be marched one at a time: all
 channels of an axial level are coupled through (15.16) and the level is solved as one system.
 The mixing coefficient $\beta_\text{mix}$, the gap resistance $K_G$ and $f_T$ are inputs.
-This is stage 5 of `VISION.md` §7.
+This is stage 6 of `VISION.md` §7.
 
 ### 15.10 Validity [OURS]
 
@@ -2617,7 +2617,7 @@ if the results disagree with published data.
 
 Two-phase multiplier: homogeneous by default,
 $\Phi^2_{lo}=1+x\left(\rho_f/\rho_g-1\right)$, consistent with the equilibrium model; the
-Friedel and Martinelli–Nelson multipliers discussed in Kolev §3.2 and §5.3 are stage-5
+Friedel and Martinelli–Nelson multipliers discussed in Kolev §3.2 and §5.3 are stage-6
 options.
 
 ### 16.3 Wall heat transfer
@@ -2647,7 +2647,7 @@ $$
 The wall temperature is the lower of the two that carry the heat flux: the convective one
 from (16.1) and, once it exceeds $T_\text{sat}$, the boiling one from (16.2). The switch
 between them marks the onset of nucleate boiling. The Chen correlation (Kolev §3.10,
-Eqs. (3.94)–(3.96)) is the stage-5 alternative that blends both mechanisms. In the fuel rod
+Eqs. (3.94)–(3.96)) is the stage-6 alternative that blends both mechanisms. In the fuel rod
 model the result enters as an effective $h_w=q''_w/(T_w-T_b)$ in (14.8). (16.1) is written
 with the hydraulic diameter, the usual convention; Kolev's Eq. (3.73) is printed with the
 heated diameter, and RELAP5 uses the heated one (RELAP5/MOD3 code manual, NUREG/CR-5535
@@ -2685,7 +2685,7 @@ $$
 
 (Kolev Eqs. (3.63)–(3.64), given there for $x_e<0$), which tends to $x_e$ in bulk boiling.
 In a transient the same relation defines the equilibrium flow quality towards which
-$\Gamma_g$ in (15.4) relaxes; the relaxation form is fixed at stage 5 (Kolev §3.6–§3.7
+$\Gamma_g$ in (15.4) relaxes; the relaxation form is fixed at stage 6 (Kolev §3.6–§3.7
 treats it).
 
 Drift-flux parameters are a selectable correlation with a stated validity range. No default
@@ -2701,7 +2701,7 @@ $$
 Kolev states no range for it. At 15.5 MPa the coefficient of $G$ is negative and (16.5)
 gives $V_{gj}=-0.25$ m s⁻¹ at the BEAVRS mass flux of about 3200 kg m⁻² s⁻¹, a vapour
 drifting downward in upflow. It must not be used at PWR conditions without the range from
-its primary source (critique `02-thermal-hydraulics-loop-coupling.md`, T-6). Until stage 5
+its primary source (critique `02-thermal-hydraulics-loop-coupling.md`, T-6). Until stage 6
 chooses a correlation [O13], two-phase states use $C_0=1$, $V_{gj}=0$. Kolev §4.4 lists
 further drift-flux correlations.
 
@@ -2711,7 +2711,7 @@ The channel and rod models are valid only below the critical heat flux. A depart
 nucleate boiling ratio, critical heat flux of a correlation divided by the local heat flux,
 is evaluated per node as an edit and as the envelope check of §15.10. Kolev §5.5 reviews
 critical heat flux prediction for bundles. The correlation is chosen and transcribed from
-its primary source at stage 5 [O13]. With one channel per assembly and the average rod, the
+its primary source at stage 6 [O13]. With one channel per assembly and the average rod, the
 ratio is an assembly-average indicator; it is not a hot-channel safety margin and must not
 be presented as one.
 
@@ -3510,7 +3510,7 @@ are deferred, as their recommendations say.
 | O10 | Fraction of power deposited directly in the coolant | Input value | **Adopted 2026-11-16:** input, taken from an OpenMC heating tally when O1 is run. **Decided 2026-12-01:** 0.038, the power deposited outside the pellets (water and cladding), §14.2 |
 | O11 | Zircaloy conductivity coefficient $c_1$ (§14.7) | 2.09×10⁻² (MATPRO, to be verified); the zirconium correlation Kolev Eq. (17.5.23) | **Adopted 2026-11-16:** verify MATPRO before coding; never code Kolev's printed 9.09×10⁻². **Verified 2026-12-05:** MATPRO-11 Eq. (B-2.1) and NUREG/CR-5273 Vol. 4 Eq. (4.4-1) give 2.09×10⁻² |
 | O12 | Hydraulic data BEAVRS does not give: grid and nozzle loss coefficients, every loop parameter, pump curves | A documented generic four-loop data set | **Adopted 2026-11-16:** assemble it as a referenced input file before stage 4. **Amended 2026-12-01** (Project plan §6 P3): the core part, the grid and nozzle loss coefficients, before milestone 2 scope 2; the loop part stays before stage 4. **Core part approved 2026-12-05:** the VERA Watts Bar Unit 1 grid values (end 0.9070, mid 0.9065), nozzles 0, with the friction law $a=0.204$ VERA uses (§16.2); revisited if results disagree with published data |
-| O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 5 | **Deferred 2026-11-16** to stage 5; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
+| O13 | Critical heat flux correlation for the monitor of §16.5, and drift-flux correlation valid at PWR pressure (§16.4) | To be chosen at stage 6 | **Deferred 2026-11-16** to the fidelity stage, since 2026-12-31 stage 6; until then $C_0=1$, $V_{gj}=0$ (§16.4) |
 | O14 | Distribution of the steam generator heat load over the tube cells | Conductance-weighted (17.7); uniform | **Adopted 2026-11-16:** (17.7) |
 
 ## 22. From this manual to the milestones
@@ -3524,11 +3524,12 @@ later item can be tested against an earlier one.
 | 2 Coupling | §16.1, §15.4, §15.6, §15.8, §14 (steady), §16.2–16.3 single-phase, §18.2, §6.3, §10.2 | Channel energy balance; coupled state independent of iteration parameters |
 | 3 Kinetics | §11, §9.2–9.3, §12, §10.3, §14.5 and §15.5 (transient), §18.3, §18.5–18.6 | Null transient; §19.1 rows 3 and 4; point-kinetics equivalence |
 | 4 Primary loop | §17, §15.7, knob schedules | §17.9 |
-| 5 Fidelity | §5.9 with data, §8.3, §13, §15.3 and §16.4 two-phase, §15.9, §16.5 | Rod-position smoothness; pin power exactness test |
-| 6 Polishing | — | — |
+| 5 Plant and roundtrip | §8.3; sections for the plant's parts, secondary side, residual heat removal, neutron source and operator, written at the freezes of milestone 5 | Rod-position smoothness; plants of stage 4 unchanged |
+| 6 Fidelity | §5.9 with data, §13, §15.3 and §16.4 two-phase, §15.9, §16.5 | Pin power exactness test |
+| 7 Polishing | — | — |
 
 Data work runs beside the stages: O1 before any validation claim of stage 1; L4 before
-§6.3; L7 before §10; L8 before §12; L1, L6, L10, L11 before stage 5.
+§6.3; L7 before §10; L8 before §12; L6 before stage 5; L1, L10, L11 before stage 6.
 
 ## Appendix A. Integrals behind the NEM moment equations
 

@@ -14,12 +14,13 @@ changes only by the Captain's decision, recorded in §7.
 
 ## 1. Shape
 
-Six engine milestones carry the numbers of the six stages of `VISION.md` §7, so that "stage n"
-in TM §21 and §22 and "milestone n" mean the same thing. Two data milestones, DM1 and DM2,
+Seven engine milestones carry the numbers of the seven stages of `VISION.md` §7, so that "stage n"
+in TM §21 and §22 and "milestone n" mean the same thing. (Until 2026-12-31 there were six: milestone 5
+was fidelity and milestone 6 polishing, now 6 and 7. Records written before that day use the old numbers.) Two data milestones, DM1 and DM2,
 produce the nodal data and the reference solutions with OpenMC. They run beside the engine
 milestones; each one gates the engine milestone that first needs its output. A third, DM3, which makes
 the production library again without its known holes, is a scope proposal (§4, P12); it gates no
-engine milestone.
+engine milestone. Version 0.1 is released at the end of milestone 7; versions 0.x are for the Captain alone.
 
 ```mermaid
 flowchart LR
@@ -30,12 +31,13 @@ flowchart LR
     DM2 -->|node references| M2
     M2 --> M3["3 Kinetics"]
     M3 --> M4["4 Primary loop"]
-    M4 --> M5["5 Fidelity"]
-    DM2 -->|pin references| M5
+    M4 --> M5["5 Plant and roundtrip"]
+    M5 --> M6["6 Fidelity"]
+    DM2 -->|pin references| M6
     DM1 -.->|holes in the data| DM3["DM3 Second production library (proposed)"]
     DM2 -.->|causes| DM3
-    DM3 -.->|better library| M5
-    M5 --> M6["6 Polishing"]
+    DM3 -.->|better library| M6
+    M6 --> M7["7 Polishing"]
 ```
 
 | Milestone | The Captain can then | Concept nodes it builds |
@@ -46,8 +48,9 @@ flowchart LR
 | 2 Coupled steady state | Compute BEAVRS at hot zero power and hot full power with feedback, critical boron, equilibrium xenon and rods, and compare with the plant | `CoreThermalHydraulics` (single phase), `SteadyCoupledSolve`, `FieldExchange`, `ConvergenceTest`, `CriticalBoron`, `RodBanks`, `RoddedMixing`, equilibrium part of `XenonSamarium` |
 | 3 Kinetics | Run transients driven by rods and boron with the core inlet held fixed, including scram, decay heat and xenon over days | `Kinetics`, `DecayHeat`, `AdjointEdits`, `XenonSamarium`, `TransientStep`, `TimeStepControl`, `KnobSchedule`, `HistoryOutput` |
 | 4 Primary loop | Use all four knobs as a student will: flow and heat load act through the loop, boron is injected and transported | `PrimaryLoop`, `BoronTransport`, `FlowKnob`, `HeatLoadKnob`, `BoronKnob` |
-| 5 Fidelity | Trust partial rod insertions, pin powers and detector signals, and see boiling, cross flow and DNB margin | `CuspingCorrection`, `DiscontinuityFactors` with data, `PinPower`, `CrossFlow`, `DriftFluxParameters`, `DnbMonitor` |
-| 6 Polishing | Give students a Python package, documentation and worked scenarios | New concepts for the package, added when its contract freezes |
+| 5 Plant and roundtrip | Put a plant together from parts and run it from cold shutdown to full power and back, faster than real time | `CuspingCorrection`; new concepts for the secondary side, residual heat removal, neutron source and operator, added when their contracts freeze |
+| 6 Fidelity | Trust pin powers and detector signals, and see boiling, cross flow and DNB margin | `DiscontinuityFactors` with data, `PinPower`, `CrossFlow`, `DriftFluxParameters`, `DnbMonitor` |
+| 7 Polishing | Give students a Python package, documentation and worked scenarios; version 0.1 | New concepts for the package, added when its contract freezes |
 
 ## 2. What closes a milestone
 
@@ -207,32 +210,51 @@ a hand estimate stated in the milestone plan.
 
 **Prerequisites.** §5.6.
 
-### Milestone 5 · Fidelity
+### Milestone 5 · Plant and roundtrip
 
-**Outcome.** Partial rod insertion without cusping, pin powers and detector signals
+**Outcome.** A plant is put together from verified parts, and one run takes it from cold shutdown through heating, first
+criticality and the rise to full power, and back to cold shutdown, an operator following a written procedure. Faster
+than real time throughout.
+
+**Scope.** Decided by the Captain 2026-12-31; details in the [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md), a draft until she approves it.
+1. Components built from a few parts, each with a choice of physics; several circuits (new).
+2. The secondary side of the steam generators as one boiling volume each (part 2 of P10).
+3. A pressurizer full of water, letdown apart from charging (P15).
+4. Residual heat removal, slow flow (P15).
+5. A subcritical core with a neutron source (P15).
+6. Cusping correction: fine-mesh three-node problem first; the kernel form only after its
+   two tests (D5; TM §8.3).
+7. An operator, runs stored and continued (P15; the control part of P10 as far as the roundtrip needs it).
+8. The speed target (P8).
+
+**Closes on.** The roundtrip against hand estimates; the speed target; plants of other shapes; rod cusping (smoothness and
+split-node match; integral bank worths against BEAVRS §3.2 and NUREG §3.3.1).
+
+**Prerequisites.** §5.7. Also DM1 item L6.
+
+### Milestone 6 · Fidelity
+
+**Outcome.** Pin powers and detector signals
 reconstructed and compared with Monte Carlo and the plant, subcooled boiling, cross flow, and
 the DNB margin reported.
 
 **Scope.**
-1. Cusping correction: fine-mesh three-node problem first; the kernel form only after its
-   two tests (D5; TM §8.3).
-2. Discontinuity factors with data, assessed against the DM2 references (TM §5.9).
-3. Pin power reconstruction and detector response (TM §13).
-4. Two-phase channels: subcooled boiling and drift flux, after the Captain chooses the
+1. Discontinuity factors with data, assessed against the DM2 references (TM §5.9).
+2. Pin power reconstruction and detector response (TM §13).
+3. Two-phase channels: subcooled boiling and drift flux, after the Captain chooses the
    correlations (O13; TM §15.3, §16.4).
-5. Cross flow (TM §15.9) and the DNB monitor (TM §16.5). Since 4.5 the assemblies can have different inlet
+4. Cross flow (TM §15.9) and the DNB monitor (TM §16.5). Since 4.5 the assemblies can have different inlet
    temperatures; without cross flow such a difference rises through closed channels unspread, so the engine may
    overstate it when the loops differ. SIMULATE-5 has cross flow in its PWR model (S5 §2.5).
-6. The scan that fixes the default kernel switch threshold on IAEA 3D and BEAVRS (O8).
+5. The scan that fixes the default kernel switch threshold on IAEA 3D and BEAVRS (O8).
 
-**Closes on.** Rod cusping (smoothness and split-node match; integral bank worths against
-BEAVRS §3.2 and NUREG §3.3.1); pin power reconstruction (analytic mode, DM2 pin references,
+**Closes on.** Pin power reconstruction (analytic mode, DM2 pin references,
 BEAVRS hot zero power flux maps, BEAVRS §3.1–§3.3); full-core OpenMC reference rerun with
 discontinuity factors; coupled steady state rerun with the two-phase model.
 
-**Prerequisites.** §5.7. Also DM1 items L1, L6, L10 and the DM2 pin references.
+**Prerequisites.** §5.8. Also DM1 items L1, L10 and the DM2 pin references.
 
-### Milestone 6 · Polishing
+### Milestone 7 · Polishing
 
 **Outcome.** Students use the simulator through a Python package that writes the problem
 input, runs the engine and reads the output, depending only on the HDF5 contract; the engine
@@ -242,7 +264,7 @@ and of the knobs. Worked scenarios: one per knob, and combined ones.
 **Closes on.** Package round trip against the engine on every scenario; every scenario
 converges and carries its run record; documentation reviewed against the contract.
 
-**Prerequisites.** §5.8.
+**Prerequisites.** §5.9.
 
 ## 4. Data milestones
 
@@ -297,7 +319,7 @@ state); statistics target; runs; the reference file.
 **Closes on.** Tally standard deviations meet the target; the octant-symmetry spread of the
 node powers agrees with the reported standard deviations.
 
-**Timing.** Node references before milestone 2 closes; pin references before milestone 5
+**Timing.** Node references before milestone 2 closes; pin references before milestone 6
 closes. One campaign serves both.
 
 **Prerequisites.** §5.3.
@@ -331,7 +353,7 @@ now: decide after DM2, and take (a) only if a quantity other than these proves w
 DM1 library in k, assembly and node power; each hole closed or accepted by the Captain.
 
 **Timing (proposed).** After milestone 2 closes, beside milestone 3, whose equations and benchmarks do
-not depend on it; before milestone 5, which judges fidelity. No engine milestone waits for it.
+not depend on it; before milestone 6, which judges fidelity. No engine milestone waits for it.
 
 ## 5. Prerequisites by milestone
 
@@ -428,18 +450,26 @@ and is not repeated in the tables.
 
 | Category | Item | When |
 |---|---|---|
-| Decide | O13: the critical heat flux correlation and the drift-flux correlation valid at PWR pressure | Scope 4 |
-| Obtain | The documents of the chosen correlations | Scope 4 |
-| Obtain | Published PARCS or SIMULATE steady-state results for BEAVRS beyond NUREG/IA-0529, if any exist | Close, optional |
-
-The BEAVRS measured detector signals are already on this machine, in the `measurements/`
-directory of the BEAVRS repository (`.omp/LOCAL_ENVIRONMENT.md`); nothing to obtain.
+| Decide | The proposals of the milestone 5 plan §1.2 | Approval; Scope 4, 5 and 7 |
+| Obtain | Westinghouse Technology Systems Manual §5.1, §8.1, §11.2 and §19.0 (free of charge, NRC) | Scopes 2, 3, 4 and 7 |
+| Approve data | Additions to the Zion data set (milestone 5 plan §8) | The scope that uses them |
+| Run | Two full-core references at cold shutdown, 16 runs (milestone 5 plan §1.4) | Close, wanted, not required |
 
 ### 5.8 Milestone 6
 
 | Category | Item | When |
 |---|---|---|
-| Decide | P8: the run-time target | Start |
+| Decide | O13: the critical heat flux correlation and the drift-flux correlation valid at PWR pressure | Scope 3 |
+| Obtain | The documents of the chosen correlations | Scope 3 |
+| Obtain | Published PARCS or SIMULATE steady-state results for BEAVRS beyond NUREG/IA-0529, if any exist | Close, optional |
+
+The BEAVRS measured detector signals are already on this machine, in the `measurements/`
+directory of the BEAVRS repository (`.omp/LOCAL_ENVIRONMENT.md`); nothing to obtain.
+
+### 5.9 Milestone 7
+
+| Category | Item | When |
+|---|---|---|
 | Decide | The worked scenarios, the audience and form of the user documentation, the supported Python versions and how the package is distributed | Start |
 
 ## 6. Decisions this plan asks for
@@ -456,14 +486,14 @@ each one is due.
 | P5 | `VISION.md` §6 lists the cycle 1 boron letdown, which needs depletion, out of scope (TM §0.1) | Narrow validation to beginning-of-cycle measurements: hot zero power physics tests, hot full power boron, beginning-of-cycle flux maps. Edit `VISION.md` §6, and §8, whose open questions TM §0.1 has answered. **Decided 2026-12-01: yes**; `VISION.md` §6 and §8 edited the same day, the BWR question (P9) left open. |
 | P6 | C++ standard (`VISION.md` §8 proposes C++20; the toolchain also supports C++23) | C++20, fixed in the coding standards at the start of milestone 1. **Decided 2026-11-17: C++23** (`std::expected`, `std::mdspan`, `std::print`; students need GCC ≥ 14 or Clang ≥ 18). |
 | P7 | Six-group kinetics benchmarks (LMW, NEACRP) as eight-group data with two zero-abundance groups | Yes: the structure stays fixed at eight; input validation accepts a zero abundance. **Decided 2026-12-27: yes** |
-| P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6. **Decided 2026-12-01: yes**, the transient from milestone 3 on; no target before milestone 6. |
+| P8 | A run-time target for student use; the vision states none | Record the run time of the BEAVRS hot full power steady state and of one reference transient at every milestone gate from milestone 2 on; the Captain sets the target before milestone 6. **Decided 2026-12-01: yes**, the transient from milestone 3 on. **Target set 2026-12-31:** the roundtrip of P15 on this laptop with nothing else running: every stretch of ten simulated minutes at least in real time, the whole in at most two hours, and no material change with halved steps (milestone 5 plan §2.3). |
 | P9 | BWR cores (Captain's proposal, 2026-11-26), after milestone 5, when the core components are built and PWRs are handled properly. Today the plan is PWR-only: single-phase channels with local subcooled boiling at most (TM §15.3), no void axis in the library (library contract §3.1), no control blades, and a PWR primary loop | A later milestone beyond milestone 6, scoped when due: (1) library axes for instantaneous void and void history, and the DM work to generate them; (2) bulk-boiling channels on the drift-flux model of milestone 5 with BWR correlations and a critical power ratio monitor in place of DNB; (3) cruciform control blades in the rod model; (4) a BWR plant loop (recirculation, steam separation, pressure control) beside the PWR loop; (5) a BWR benchmark with plant or Monte Carlo references. The nodal neutronics, kinetics and coupling carry over unchanged. Decide before milestone 6 closes |
-| P10 | Plant systems (Captain's proposal, 2026-12-25), visited once the core simulator is finished (milestone 5). Aim: the exercises of the IAEA PCTRAN handbook (`Resources/TCS-68web.pdf`) and the PWR simulator workshop (`Resources/TCS-22_web.pdf`). Today the plan merges the loops into one, imposes the system pressure (O4) and the heat load, and has no automatic control | A later milestone, scoped when due: (1) a pressurizer with heaters, spray and relief, making the system pressure a result; (2) the steam generator secondary side with water inventory, pressure, feedwater and steam flow; (3) separate coolant loops, so that one pump can trip; (4) automatic control and trips (rods on average coolant temperature, pressurizer pressure, steam generator level). It would cover the handbook's four normal-operation exercises, the trip of one coolant pump and the loss of feedwater. Left out: pipe breaks and severe accidents, which need another class of code; steam generator tube rupture is a stretch goal. Comparison by trend only: PCTRAN models a generic 1800 MWt two-loop plant. Changes `VISION.md` §2.2 and §3 if adopted. Parts and data of the secondary loop: [PLANT_MODEL](DBC/PLANT_MODEL.md) §2 |
+| P10 | Plant systems (Captain's proposal, 2026-12-25), visited once the core simulator is finished (milestone 5). Aim: the exercises of the IAEA PCTRAN handbook (`Resources/TCS-68web.pdf`) and the PWR simulator workshop (`Resources/TCS-22_web.pdf`). Then the plan merged the loops into one, imposed the system pressure (O4) and the heat load, and had no automatic control | (1) a pressurizer with heaters, spray and relief, making the system pressure a result: **done in milestone 4**; (2) the steam generator secondary side with water inventory, pressure, feedwater and steam flow: **milestone 5 as one boiling volume each, the Captain, 2026-12-31**; (3) separate coolant loops, so that one pump can trip: **done in milestone 4**; (4) automatic control and trips (rods on average coolant temperature, pressurizer pressure, steam generator level): **milestone 5 as far as the roundtrip needs an operator; trips stay open**. Turbine, condenser and feedwater train stay **open**, with the loss of feedwater. Left out: pipe breaks and severe accidents, which need another class of code; steam generator tube rupture is a stretch goal. Comparison by trend only: PCTRAN models a generic 1800 MWt two-loop plant. Parts and data of the secondary loop: [PLANT_MODEL](DBC/PLANT_MODEL.md) §2 |
 | P11 | Full-cycle burnup (Captain's proposal, 2026-12-25): the middle and end of cycle 1, and following the cycle with long time steps. Today depletion is out of scope (TM §0.1) and every model holds fresh fuel | After the core simulator is finished (milestone 5), as P10, the Captain's decision; scoped when due: (1) single-assembly depletion runs, one per unrodded composition, to the end of cycle 1 (326 EFPD core average, and beyond it to the highest assembly exposure), extending the runs to about 30 EFPD of milestone 2 plan §1.3; (2) a burnup axis in the nodal library, lattice calculations with the depleted fuel at several burnups (at least the middle and end of cycle; the number set by a sensitivity check, since the absorbers deplete unevenly), about 2–2.5 days of banyan per burnup point on the coarse grid and 8–11 on the full grid [INFERENCE, DM1's planning rate]; (3) burnup tracked per node in the engine: a steady critical-boron solve, a burnup step of days to weeks, repeated. Validated on the measured cycle 1 boron letdown (BEAVRS Tables 24 and 25). To settle when scoped: the state history the fuel is depleted at, delayed-neutron data and fission yields with plutonium, burnt-fuel conductivity. Changes `VISION.md` §6 and §8 if adopted |
 | P12 | DM3, a second production library without the known holes in the data, as a data milestone of its own (§4) | Yes. **The path agreed 2026-12-26:** DM1 and milestone 2 close on the present runs with corrections, and milestone 3 does not wait. The scope and the size stay **Open** until the DM2 comparison is in. |
 | P13 | Newer nuclear data (the Captain, 2026-12-27): validate the engine with ENDF/B-VII.1 first, then move to JEFF-4.0 or ENDF/B-IX | After the main work, her decision: not before the engine is validated on ENDF/B-VII.1, so that data and engine never change together. A new production library with the same code. JEFF-4.0 is installed and holds eight delayed groups, which closes hole H19; ENDF/B-IX.0 was still being prepared for a first beta release in November 2026 (CSEWG meeting), so its date is open |
 | P14 | Tertiary loop (the Captain, 2026-12-30): the cooling water of the condenser and its heat sink. Today the plant ends at the heat load of the steam generators | After the secondary loop of P10, which must bring the condenser first; scope in [PLANT_MODEL](DBC/PLANT_MODEL.md) §3 |
-| P15 | From cold shutdown to full power and back to cold shutdown (the Captain, 2026-12-30): one run through heating, first criticality, rise to full power, shutdown and cooling. Today a run starts critical, at operating pressure, with a pump running | **Open:** when. Scope, by what is missing, in [PLANT_MODEL](DBC/PLANT_MODEL.md) §4: (1) a subcritical core with a neutron source; (2) the pressurizer full of water, and the drawing of its steam bubble; (3) residual heat removal; (4) an operator: rules that read the plant and move the knobs, which overlaps P10 (4); (5) runs over days, stored and continued. Holes H20 and H21 of the library data. Its middle part, hot zero power to full power and back, needs none of these but (4), and with schedules written beforehand not even that |
+| P15 | From cold shutdown to full power and back to cold shutdown (the Captain, 2026-12-30): one run through heating, first criticality, rise to full power, shutdown and cooling. Today a run starts critical, at operating pressure, with a pump running | **Decided 2026-12-31: milestone 5.** The plant's first startup, with fresh fuel. Scope, by what is missing, in [PLANT_MODEL](DBC/PLANT_MODEL.md) §4: (1) a subcritical core with a neutron source; (2) the pressurizer full of water, and the drawing of its steam bubble; (3) residual heat removal; (4) an operator: rules that read the plant and move the knobs, which overlaps P10 (4); (5) runs over days, stored and continued; and the secondary side of the steam generators, whose water stores more heat than the primary's. Holes H20 and H21 of the library data |
 
 ## 7. Changes
 
@@ -512,3 +542,4 @@ each one is due.
 | 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
 | 2026-12-30 | The Captain's decision: the BEAVRS and NEACRP comparisons are offered at the end of every milestone and repeated when she asks (§2 point 6); at the close of milestone 4 they are. |
 | 2026-12-31 | Milestone 4 closed. On the Captain's question it was also compared with measurements: coastdowns and natural circulation of like plants. |
+| 2026-12-31 | The Captain's decisions: milestone 5 becomes the plant and its roundtrip (P15, parts of P10, a plant built from parts, the cusping correction); fidelity moves to milestone 6 and polishing to 7. Version 0.1 at the end of milestone 7, all 0.x for her alone; by then the roundtrip, a four-loop Westinghouse plant from parts and the speed target (P8) must be met. The [milestone 5 plan](MILESTONE_5/MILESTONE_5_PLAN.md) drafted. |

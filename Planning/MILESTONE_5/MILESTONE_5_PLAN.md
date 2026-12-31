@@ -1,0 +1,297 @@
+# Milestone 5 Plan · Plant and roundtrip
+
+**Status.** Draft of 2026-12-31, for the Captain's approval. Nothing is built. §1.1 holds what she has decided, §1.2 what this plan proposes, §1.3 what is needed from her. Each sub-milestone's contract freezes when its session starts (§4).
+
+**Outcome** (Project plan §3). The plant is put together from verified parts, and one run takes it on the *roundtrip*: from cold shutdown through heating, first criticality and the rise to full power, and back to cold shutdown. An operator who follows a written procedure works the knobs. The run is faster than real time all the way.
+
+**Closes on** (made precise in §5 and §6). The roundtrip on BEAVRS with the Zion plant, every step converged, its balances closed, against hand estimates written before the run; the speed target of §2.3; three plants nobody designed the parts for; partial rod insertion without cusping; every capability also on the second core with its own plant. Neither PARCS nor SIMULATE-5 models any of this plant, and no plant recorded such a trip for us: the evidence is balances, refinement, closed forms and independent references. Two measured things are set beside it: Salem 2's approach to criticality, and design numbers of Zion.
+
+**Sub-milestones** (§3 gives each one's scope and acceptance). *New* marks a concept node that enters the concept map when the sub-milestone's contract freezes.
+
+| Sub-milestone | The Captain can then | Concept nodes it builds |
+|---|---|---|
+| 5.1 Plant from parts | Build a plant with several circuits, valves and heat exchangers, choose the physics of each component, and run one without a core | `LoopNetwork`, `LoopClosure`, `InputWriter` change |
+| 5.2 Steam generator secondary side | Draw steam in place of setting the heat load, and see the reactor follow | new `SecondarySide`, `SteamDemandKnob`; `SteamGenerator`, `HeatLoadKnob` change |
+| 5.3 Water-full pressurizer | Start with the pressurizer full, draw the steam bubble, and let charging and letdown differ | `Pressurizer`, `SystemPressure`, `Charging` change |
+| 5.4 Residual heat removal and low flow | Hold the plant cold with all pumps at rest, and cool it down | new `ResidualHeatRemoval`; `ScLoopInit`, `CoolantChannel`, `Closures` change |
+| 5.5 Subcritical core | Start below critical with a neutron source and pass through criticality | new `NeutronSource`, `SubcriticalSolve`; `Kinetics`, `TransientStep` change |
+| 5.6 Rod cusping | Move rods through a node without a false ripple in reactivity | `CuspingCorrection` |
+| 5.7 Operator and long runs | Hand the plant to an operator with a procedure; store a run and continue it | new `PlantOperator`, `RunStore`; `TimeStepControl`, `KnobSchedule` change |
+| 5.8 Speed | Run the roundtrip faster than real time | `LoopClosure`, `Coupling` change |
+| 5.9 Roundtrip and milestone gate | Watch the whole trip | every node above `implemented` |
+
+```mermaid
+flowchart LR
+    A["5.1 Plant from parts"] --> B["5.2 Secondary side"]
+    A --> C["5.3 Water-full pressurizer"]
+    A --> D["5.4 Residual heat removal"]
+    C --> D
+    E["5.5 Subcritical core"] --> G["5.7 Operator, long runs"]
+    F["5.6 Rod cusping"] --> G
+    B --> G
+    D --> G
+    G --> H["5.8 Speed"]
+    H --> I["5.9 Roundtrip, gate"]
+```
+
+5.5 and 5.6 touch the neutronics alone and can be done at any time. The cold references (§1.4) run beside everything.
+
+## 1. Decisions and prerequisites
+
+### 1.1 Decided by the Captain, 2026-12-31
+
+| Item | Decision |
+|---|---|
+| The split | Milestone 5 is the plant and its roundtrip, milestone 6 fidelity, milestone 7 polishing. Of the old milestone 5 only the cusping correction stays here |
+| Version 0.1 | Released at the end of milestone 7. All versions 0.x are for her alone. The roundtrip, the four-loop plant from parts and the speed target must be met by then; this milestone meets them |
+| Modular plant | Components are built from a few verified parts, and each offers the physics that make sense for it. Not every physics in every component; three-dimensional neutronics only in the core |
+| Speed | §2.3, in her words agreed the same day |
+| Which startup | The plant's first: fresh fuel, no xenon, no decay heat. Decay heat matters on the way down only |
+| Secondary side | One volume of boiling water and steam per steam generator. The steam demand becomes the knob; the heat load stays as the other choice |
+| Cold references | Two full-core OpenMC states at cold shutdown, rods in and rods out, beside the milestone and not holding it up. The run list is hers to approve (§1.4) |
+| Operator | Follows a written procedure. Working the knobs by hand while a run goes on comes later, before version 0.1 [as understood from her answer] |
+| Left out | §7 |
+
+### 1.2 Proposed in this plan
+
+| Item | Proposal | Alternative | Due |
+|---|---|---|---|
+| Proposal 1: the parts | Five: *water volume*, *flow path*, *wall*, *heat path*, *controller* (§2.1). Every component of milestone 4 becomes a fixed arrangement of them, with its data as today | Add the new components to the present closed list, one by one: less work now, and no plant beyond the ones we foresee | Approval |
+| Proposal 2: the neutron source | Zion's two primary source assemblies at their places (UFSAR Fig. 4.2-3), each with the californium of Salem 2: 7.5 × 10⁸ neutrons per second (startup report p. 5). The secondary sources give nothing in a fresh core, since they must first be activated. Zion's core has BEAVRS's 193 positions, but its burnable absorbers lie elsewhere, so only the places are taken over | A made-up source. The approach to criticality hardly depends on its strength, only the level does | Start of 5.5 |
+| Proposal 3: departure D8, a steady state with an external source | The engine solves the source problem with the true multiplication, k not divided out. PARCS calls such a start possible but gives no equations (manual §2.1); SIMULATE-5's paper has none. Needed because nothing else describes a subcritical core | Start critical, as today: no roundtrip | Start of 5.5 |
+| Proposal 4: the bypass may turn | The core's bypass has no heat. When the last pump stops after shutdown, its water is heavier than the assemblies' and sinks (§2.4). It is allowed to flow downwards; the assemblies still may not. Changes the decision of 2026-12-29, "in the loops, not in the core" | Keep it upward and stop the run there: the trip could end only with a pump running | Start of 5.4 |
+| Proposal 5: start and end state | 333 K (140 °F), 2.5 MPa, pressurizer full, pumps at rest, residual heat removal running: inside the 320 to 400 psig of the Westinghouse manual §19 | Colder and without pressure: needs filling and venting, which are left out | Approval |
+| Proposal 6: how long at full power | Until 48 h after the load began to rise, as the rise of 4.8, so that xenon has built up. The whole trip then lasts about four days (§5.1) | Turn back at once: a shorter run, without the xenon peak after shutdown | Approval |
+| Proposal 7: the operator's rules | A closed list of controllers (§3 5.7) with published set points where they exist. A procedure is an ordered list of phases, each with its set points and the condition that ends it. No programming language in the input | Schedules written beforehand: fails as in C32, where the load left heat over | Start of 5.7 |
+
+### 1.3 Prerequisites
+
+| Category | Item | Due | State |
+|---|---|---|---|
+| Decide | Proposals 1, 5 and 6; Proposals 2, 3, 4 and 7 at their sub-milestones | Approval | Open |
+| Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one: read so far only in a search excerpt | Start of 5.3 | Open |
+| Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Open |
+| Approve data | Additions to the Zion data set (§8), those marked open once found | Start of the sub-milestone that uses them | Open |
+| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Open |
+
+### 1.4 The cold references: run list, for approval
+
+An addition to DM2, with its model, checks and reference file.
+
+| Case | State | Runs |
+|---|---|---|
+| Cold, rods out | Fuel and moderator 294 K, 1.01 g/cm³, 2000 ppm, all banks at 228 steps | 8 |
+| Cold, rods in | The same, all banks at 0 | 8 |
+
+The state is a node of the library's grid, so that no interpolation enters; real water at 333 K has 0.984 g/cm³. *Cost:* about 12 hours of banyan if all 16 run side by side with 16 threads each, as the 24 runs of DM2 [INFERENCE: planning rate of DM2 §2; a strongly absorbing core may need more inactive batches]. *Compared:* k and assembly powers, with the limits used for DM2, 150 pcm + 2σ, 2 % rms and 5 % at most + 2σ. A miss is reported and closes nothing: this milestone does not rest on it, since the core is critical only when hot. Closes hole H21.
+
+## 2. Engineering baseline (all sub-milestones)
+
+As milestone 4 plan §2. Additions:
+
+- **Earlier results stay.** The scenarios and startup tests of 4.8 are the regression of the plant. A run without a plant stays bit-identical. A plant of milestone 4 gives the same numbers within 1e-9 relative after 5.1, whose reordering of equations changes round-off, and bit-identical after every later sub-milestone that it does not use.
+- **Defining a plant** stays with the Python input writer (`tools/inputs/`), which gets readable building blocks: a loop, a steam generator, a four-loop Westinghouse plant with its numbers to change. The package for others is milestone 7.
+- **References** share no code with the engine, as before.
+
+### 2.1 The parts
+
+| Part | What it is | Physics to choose from |
+|---|---|---|
+| Water volume | Mass and energy (and boron) of the water in one space at one pressure | Water alone or with steam at one temperature; water below steam, as in pressurizer and steam generator; imposed state, for the water of another system |
+| Flow path | Momentum between two volumes | Loss coefficient; pump; valve with an opening; imposed flow |
+| Wall | Metal in layers | As in 4.5; wetted on one side or on both |
+| Heat path | Heat between two volumes, or from a source into one | Constant conductance; conductance that depends on flow; imposed heat, as of heaters |
+| Controller | Reads the plant and moves one valve, heater, pump or knob | Ramp between two set points, as the pressurizer's devices today; hold a value; follow a ramp in time |
+
+- A *component* is a named arrangement of parts with data of its own; the user sees components, not parts. The core stays what it is, a component with its own solver behind two flow connections.
+- Parts are a closed list in the code, as component kinds were: no plugins. A new choice of physics is a new class, its tests and one input reader.
+- *Rules that fall:* exactly one core, at least one steam generator and pump, one closed path. *Rules that take their place:* every circuit has one place that sets its pressure; every steady circuit can lose the heat it receives.
+- One solver for all circuits together, as today: Newton's method on all unknowns.
+
+### 2.2 Two trials before anything is built
+
+Both with the engine as it is, at the start of 5.1, a few hours each; their results can change the plan and go to the Captain.
+1. *Cold and slow.* The steady BEAVRS core at 333 K and 2.2 % flow, first without heat, then with 20 MW: do channels and rods converge, and how do the assemblies share the flow? Tests §2.4.
+2. *Where the time goes.* A profile of one scenario of 4.8, alone on the machine: by solves of the channels, of the loop and of the neutronics. Decides what 5.8 does, and whether part of it comes first.
+
+### 2.3 The speed target (the Captain, 2026-12-31; answers P8)
+
+On this laptop (i7-1370P) with nothing else running:
+1. every stretch of ten simulated minutes of the roundtrip runs at least in real time;
+2. the whole roundtrip takes at most two hours;
+3. with every step halved the result does not materially change. Proposed meaning [OURS]: at equal times within a phase, power within 1 % of full power, mean coolant temperature 1 K, pressure 0.1 MPa, boron 5 ppm; the phases end within ten minutes of the same time.
+
+*Where we are,* 4.8: a step costs 1 to 4 s with the plant, most runs sharing the machine. The 48 h rise took 48 min in 830 steps, 60 times real time; a load change at steps of 0.25 and 3 s ran at 0.64, a pump trip at 0.1. Four days in two hours is 48 times real time, some 2000 to 7000 steps at that cost. The plant makes the same rod movement 3.3 times as slow (833 s against 251 s). Pump trips and other fast events are not part of the target.
+
+### 2.4 What moves the water when only residual heat removal runs
+
+Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in the core. *Before the trip* there is no decay heat, all water is equally warm, and nothing pulls it down. *After shutdown,* with 20 MW the mean assembly warms its water by 13 K and is lighter by some 115 Pa than a channel without heat; friction and grids take only some 50 Pa. A channel without any heat, the bypass, therefore turns over; an assembly with 0.4 of the mean power still rises, at about half the mean flow [our estimate, equal pressure drops, 2026-12-31]. While one pump runs, as Zion's procedure asks down to 333 K (UFSAR §5.2.2.1.3), friction rules and none of this happens.
+
+## 3. Sub-milestones
+
+### 5.1 Plant from parts
+
+**Builds.** The two trials (§2.2). The parts of §2.1 and the components of milestone 4 made of them; several circuits joined by heat paths; valves; volumes with an imposed state; the plant document in its new form; building blocks in the input writer.
+**Acceptance.** The plants of milestone 4 within 1e-9; three plants nobody designed the parts for: (a) three loops on the second core, (b) a heated loop without a core, its natural circulation against the closed form, (c) two circuits that exchange heat, against the textbook exchanger. Each wrong plant is refused with one message that names the place.
+
+### 5.2 Steam generator secondary side
+
+**Builds.** Per steam generator one volume of water below steam at one pressure, both saturated or the water colder; heat paths from every tube cell, in either direction; feedwater with given temperature; steam to a common line with one demand; steam dump and safety valves; the metal of the shell if a source gives it. The *steam demand* as a knob, in per cent of full steam flow. Feedwater holds the water content on a programme over the load.
+**Not:** water level and its swell and shrink, circulation within the shell, moisture in the steam.
+**Acceptance.** §5. At steady full power the same primary state as with the heat load of the same size. A step of the demand: pressure falls, primary cools, power rises, without a rod moved. Zion's steam pressure at full load, 4.96 MPa, is listed: the conductance was derived from its steam temperature.
+
+### 5.3 Water-full pressurizer
+
+**Builds.** A pressurizer without steam, in which the loop's water expands against almost nothing; the first steam when the water reaches saturation, and its collapse; letdown apart from charging, by hand or holding pressure or level; auxiliary spray from the charging.
+**Acceptance.** §5. *Hand estimates:* a full primary takes 6.4 MPa per tonne of water too much, so 1 kg/s of mismatch is 0.38 MPa per minute; 1800 kW warm the full pressurizer from 333 K to saturation in 5 to 6 h, at 54 °F/h. The 55 °F/h of the UFSAR (§5.3.2.3) are no check of this: they hold for the lowest water level and with a small spray flow.
+
+### 5.4 Residual heat removal and low flow
+
+**Builds.** The circuit of Zion: from one hot leg through pumps and heat exchangers to the four cold legs, with a bypass around the exchangers that sets the cooling at constant flow, cooled by water of given temperature. A steady state with all pumps at rest. Heat transfer in slow and laminar flow, joined to Dittus-Boelter without a jump. The bypass of the core may turn (Proposal 4).
+**Acceptance.** §5. *Hand estimates:* at the design flow of their pumps both exchangers together carry some 0.9 MW per kelvin between coolant and cooling water, 23 MW at 333 K: enough for the decay heat of a day after shutdown, not for a coolant pump on top; so the last pump stops before the end.
+
+### 5.5 Subcritical core
+
+**Builds.** A neutron source per assembly and layer; the steady flux of a subcritical core with it; from there every transient with the source in it, k never divided out; decay heat that starts from nothing; the source level of 3.7 replaced by the source where there is one. The *inverse count rate* at a chosen assembly in the output. Solver tolerances that hold over ten decades of power.
+**Acceptance.** §5. *Hand estimate:* a source of 1.5 × 10⁹ neutrons per second in a core at k = 0.9 gives some 0.2 W. The approach by rods and by dilution is run at hot zero power as Salem 2 did it (startup report §4), its curves set beside ours: listed, not judged, since the core is another.
+**Risk.** Library and method miss the plant's critical boron by some tens of ppm; without dividing by k this shows, as it should: the core turns critical where the engine says.
+
+### 5.6 Rod cusping
+
+**Builds.** The three-node problem on a fine mesh (TM §8.3, PARCS), steady and in time; the kernel form (D5) only if the first is too slow or its step at a node border shows.
+**Acceptance.** §5; the LMW and NEACRP cases again; the BEAVRS bank worths where a bank stands inside a node. Closes C10.
+
+### 5.7 Operator and long runs
+
+**Builds.** Controllers: mean coolant temperature by steam dump, or cooling rate by residual heat removal; pressurizer level by letdown on the published programme (25 % at 557 °F to 61.5 % at 584.7 °F); pressure of the full system by letdown; boron towards a target by the water charged; rods in sequence with overlap, holding first the startup rate, then the coolant temperature. A procedure of phases. Steps that size themselves by how fast the plant changes, between given limits. A run stored at any step and continued bit for bit.
+**Acceptance.** §5; each controller alone on a small plant against a closed form; each phase of the procedure run by itself.
+
+### 5.8 Speed
+
+**Builds.** What the profile of §2.2 asks for. Candidates: fewer solves of the core's channels per pass; the core's answers near saturation (C31); the threads' share of each part; longer steps by the control of 5.7. No physics is simplified and no tolerance loosened without the Captain's word.
+**Acceptance.** §2.3 on every phase by itself.
+
+### 5.9 Roundtrip and milestone gate
+
+**Builds.** The procedure for BEAVRS with the Zion plant; the run; plots in the live view, with the vessel's limits of pressure over temperature as lines; a shorter trip of the second core with its own plant as a physics test. Before the first run the estimates of §5.1 are made precise and frozen.
+**Acceptance.** §5.1, §2.3, §6.
+
+## 4. Contract freeze and status flips
+
+As milestone 4 plan §4. The plant document changes its form in 5.1; whether that is a new format version is settled at its freeze. The L2 diagram of `PrimaryLoop` holds 11 of at most 12 nodes: at the freeze of 5.1 it is divided, and the new nodes of the table above enter as `planned`. This milestone finishes `ControlRods`.
+
+## 5. Benchmarks, references and tolerances (proposed)
+
+A tolerance marked (freeze) is fixed at its sub-milestone's freeze, before the engine's result is known.
+
+| Case | Sub | Reference | Tolerance | Justification |
+|---|---|---|---|---|
+| Runs without a plant | each | The engine at the milestone's start | Bit-identical but for new datasets | §2 |
+| Plants of milestone 4 | 5.1 | The same engine: steady loops, load change, pump trip, dilution | 1e-9 relative | The same equations in another order; the solver stops at 1e-12 in these cases |
+| Heated loop without a core | 5.1 | Weight against losses, the cube root of the heat | 1e-8 relative against an independent root; exponent 1/3 within 5 % | As natural circulation in 4.4 |
+| Heat exchanger | 5.1 | Effectiveness and number of transfer units, counterflow | Order 1 ± 0.2 in cells | Closed form |
+| Mass, energy, boron of every circuit | each | In and out against the change of the content | 1e-9 relative per step | Sums that telescope |
+| Boiling volume | 5.2 | Heat at constant volume, and steam let off: total mass, energy and volume of saturated water by another path | 1e-8 relative in pressure | As the pressurizer at saturation in 4.6 |
+| Heat backwards | 5.2 | Two volumes that come to one temperature | Energy 1e-10; order 1 ± 0.1 in the step | Closed form for constant heat capacities |
+| Heat load and steam demand | 5.2 | The same steady state reached by either knob | 1e-9 relative | One set of equations, another unknown given |
+| Full pressurizer | 5.3 | Water added to a closed volume, by its density | 1e-8 relative in pressure | IAPWS-IF97 alone |
+| First steam and its collapse | 5.3 | Total mass, energy and volume through the change | 1e-9 per step; pressure without a jump | No water may appear or vanish |
+| Residual heat exchangers | 5.4 | Design point, UFSAR Table 5.4-20: 8.2 MW each | 1 % | The table's own flows and temperatures agree with it within 0.6 % |
+| Laminar heat transfer | 5.4 | Constant Nusselt number of the chosen source; no jump where it meets Dittus-Boelter | (freeze) | The source is chosen at the freeze |
+| Core with a turned bypass | 5.4 | `primary_loop.py` extended | 1e-9 relative in every flow | As the reversed loop in 4.4 |
+| Subcritical one-node core | 5.5 | Two groups with a source, closed form, k from 0.8 to 0.9999 | 1e-10 relative | Algebra |
+| Subcritical slab | 5.5 | Fine-mesh solution of the source problem | (freeze) | Error of the nodal method |
+| Source and eigenvalue | 5.5 | Flux times (1 − k) as k goes to 1: the fundamental mode, weighted with the adjoint flux | Order 1 ± 0.1 in 1 − k | Perturbation theory |
+| Approach in time | 5.5 | Point kinetics with a source, a slow ramp through critical | (freeze) | Independent integration |
+| Null transient with a source | 5.5 | The steady subcritical core after 1,000 steps | 1e-9 relative | As milestone 3 |
+| Rod moving through nodes | 5.6 | The same rod on a mesh that follows its tip | (freeze) | TM §8.3: smoothness and the split node |
+| Stored and continued | 5.7 | The same run in one piece | Bit-identical | Nothing may be forgotten |
+| Controllers | 5.7 | First-order plant with a ramp: closed form | Order 1 ± 0.1 in the step | Closed form |
+| Speed | 5.8 | §2.3 | §2.3 | The Captain, 2026-12-31 |
+
+### 5.1 The roundtrip and its hand estimates
+
+A number must agree within 30 %, as in milestone 4, unless the plan is amended before the run.
+
+| Phase | What the operator does | Estimate |
+|---|---|---|
+| Cold shutdown | Holds 333 K and 2.5 MPa, 2000 ppm, shutdown banks out, control banks in | Core power below 1 W |
+| Drawing the bubble | Heaters on; letdown keeps the pressure | Boiling at 497 K after 5 to 6 h; then some 75 % of the pressurizer's water leaves |
+| Heating | Starts the four pumps, stops residual heat removal before 450 K, keeps the rate below 100 °F/h, brings the pressure to 15.5 MPa | 743 GJ to 559 K: primary water, metal and the 295 t in the steam generators. 11 to 13 h with pump heat alone, 7 to 8 without the secondary water. 72 t of water leave by the letdown |
+| First criticality | Control banks to their place, then clean water | From 2000 to some 900 ppm at 4.7 kg/s in 11 h; critical where the engine's own search says, within 5 ppm |
+| Rise to full power | As the sixth scenario of 4.8 | Its results |
+| Full power | Boron follows the xenon until 48 h after the start of the rise | Boron and xenon as in 4.8 |
+| Shutdown | Load down, rods in, boron up to its cold value before the water cools | Xenon peak some 8 to 10 h later; the core stays subcritical by at least 1 % throughout |
+| Cooling by steam | Steam dump at 50 °F/h | 450 K after 4 h |
+| Cooling by residual heat removal | At most the same rate; the last pump stopped near the end | 333 K after 4 h or more; Zion's design basis of 16 h is listed. 72 t of water charged on the way down |
+| Cold shutdown | Pressurizer cooled by auxiliary spray and filled | The state of the start but for decay heat, xenon and boron |
+
+About four days in all.
+
+## 6. Gate
+
+As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and NEACRP comparisons; the cusping correction can move the NEACRP ones, the rest of the milestone neither.
+
+## 7. Left out
+
+| Left out | What stands for it |
+|---|---|
+| Turbine, condenser, feedwater heaters, tertiary loop (P10, P14) | A steam demand and a feedwater temperature |
+| Trips, safety injection, accidents | Nothing: a trip without a fault |
+| Boric acid tanks, purification, gases | Charged water of chosen boron |
+| Filling, venting, refuelling | The run begins with a closed plant full of water |
+| Subcooled boiling, cross flow, DNB margin, pin powers, detector signals, assessment of the discontinuity factors | Milestone 6 |
+| Burnup during the trip (P11) | Fresh fuel; some two days at power |
+| Losses that change with the flow | Constant, as in 4.x; expected to matter by some per cent in cold water [INFERENCE] |
+| Heat in the wall of the pressurizer | No source gives its thickness |
+
+## 8. Additions to the Zion data set (for approval, as far as filled)
+
+| Quantity | SI value | Printed value | Source |
+|---|---|---|---|
+| **Secondary side, each steam generator** | | | |
+| Water volume, full load; no load | 52.0 m³; 99.8 m³ | 1838; 3524 ft³ | UFSAR 5.4-2 |
+| Steam volume, full load; no load | 114.1 m³; 66.4 m³ | 4030; 2344 ft³ | same |
+| Steam flow at full load | 441 kg/s | 3.5e6 lb/h | same |
+| Steam pressure at full load | 4.96 MPa | 705 psig | same |
+| Feedwater temperature at full load | 493.5 K | 428.6 °F | same |
+| **Residual heat removal** | | | |
+| Pumps: number; flow, head each | 2; 0.189 m³/s, 107 m | 3000 gal/min, 350 ft | UFSAR 5.4-20 |
+| Heat exchangers: number; duty each | 2; 8.21 MW | 28.0e6 Btu/h | same |
+| Coolant: flow, in, out | 233 kg/s, 331.8 K, 323.3 K | 1.85e6 lb/h, 137.5, 122.3 °F | same |
+| Cooling water: flow, in, out | 312 kg/s, 314.9 K, 321.2 K | 2.475e6 lb/h, 107.1, 118.5 °F | same |
+| Conductance each [OURS] | 0.87 MW/K | from the five numbers above, counterflow | — |
+| Cooling water supply | 308 K | 95 °F | same |
+| Put in service below | 450 K; 3.03 MPa | 350 °F; 425 psig | same; §5.4.7.1 |
+| **Neutron source** | | | |
+| Primary sources | two assemblies, second row from the edge on opposite sides, one place beside the axis | Fig. 4.2-3 | UFSAR |
+| Strength each, at Salem 2 | 7.5e8 1/s | 0.15 Ci of Cf-252 | ML18086A357 p. 5 |
+| **Operation** | | | |
+| Heating and cooling rate: normal; design limit | 27.8 K/h; 55.6 K/h | 50 °F/h; 100 °F/h | UFSAR §5.3.2.3; §5.3.3.3.1 |
+| Pressure with the pressurizer full | 2.31 to 2.86 MPa | 320 to 400 psig | Westinghouse manual §19, excerpt |
+| Startup rate, at Salem 2 | at most 0.4 decades per minute | 0.4 DPM | ML18086A357 p. 73 |
+| Dilution near critical, at Salem 2 | at most 100 pcm/h | same | same |
+| Open: steam dump capacity; largest letdown and auxiliary spray; overlap of the control banks; programme of the coolant temperature; metal of the steam generator shell; laminar heat transfer | | | the documents of §1.3 |
+
+*A misprint in the source:* UFSAR Table 5.4-2 prints 5.627 × 10⁶ Btu for the heat content of the secondary side at rated load. Its own volumes give 5.2 × 10⁷; the no-load value beside it, 9.628 × 10⁷, agrees with its volumes within 1.2 %. The exponent must be 7. Not used.
+
+*Derived [OURS]:* water in the four secondary sides 295 t at no load, 162 t at full load; heat capacity at no load 1.60 GJ/K, against 1.11 of the primary water and 0.75 of the metal.
+
+## 9. Risks
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| 5.1 rebuilds what works | Much work without visible gain, old results moved | The runs of 4.8 as regression; parts limited to §2.1 |
+| Flow so slow that channels do not converge | No cold state | First trial (§2.2), before anything is built |
+| A full system is stiff: pressure moves by MPa on kilograms | Small steps, slow phase | Pressure is an unknown of the same Newton system; letdown acts within the step |
+| Passing criticality over ten decades | Steps too small or a pass that chases its own power | Steps sized by the period; the startup rate limited by the operator, as in a plant |
+| Controllers and long steps swing against each other | A false oscillation | Controllers solved within the step, not from the last one |
+| The two-hour target is missed | The target of version 0.1 is open | Profile first; each phase timed from 5.2 on; the miss reported with what it would take |
+| Cold reactivity unproven | Boron margin in the cold state unknown | §1.4; the core is critical only when hot |
+| The milestone is large | Late | 5.1 to 5.6 are useful each by itself |
+
+## 10. Changes
+
+| Date | Change |
+|---|---|
+| 2026-12-31 | First draft, after the Captain's decisions of the day (§1.1). |

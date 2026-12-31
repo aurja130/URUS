@@ -218,6 +218,18 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | steam generator | The heat exchanger to the secondary side; only its primary side is modelled. | TM §17.5 |
 | heat load | The total heat the steam generator removes from the primary coolant, imposed as a knob and shared among the tube cells by conductance. | Vision §3; O14; TM §17.5 |
 | secondary temperature | The single secondary-side temperature solved so that the tube cells remove exactly the heat load. | TM §17.5 |
+| secondary side | The water and steam in the shell of a steam generator, around the tubes: it boils, its steam leaves, feedwater replaces it. Not modelled yet; planned as one volume of water below steam per steam generator. | The Captain, 2026-12-31; milestone 5 plan §3 5.2 |
+| steam demand | The steam flow asked of the steam generators, planned as the knob that takes the place of the heat load; the heat follows from it. | The Captain, 2026-12-31 |
+| steam dump | The valves that let steam past the turbine; they hold or lower the steam pressure, and with it the coolant temperature, when no turbine takes the steam. Planned. | Milestone 5 plan §3 5.2, 2026-12-31 |
+| feedwater | The water that replaces the steam in the steam generators. Planned, with a given temperature. | Milestone 5 plan §3 5.2, 2026-12-31 |
+| part | One of the few pieces every loop component is to be built from: water volume, flow path, wall, heat path, controller. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| water volume | A part: the mass and energy of the water in one space at one pressure. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| flow path | A part: the momentum of the water between two water volumes, with loss, pump or valve. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| heat path | A part: heat that passes between two water volumes, or from a source into one. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| controller | A part that reads the plant and moves one valve, heater, pump or knob. | Milestone 5 plan §2.1, proposed 2026-12-31 |
+| water-full pressurizer | A pressurizer without steam, as in a cold plant: the pressure then follows every kilogram that charging and letdown differ by. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
+| drawing the bubble | Heating the full pressurizer until its water boils and the first steam forms. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
+| auxiliary spray | Spray into the pressurizer fed by the charging, for when the pumps stand and give none. | Milestone 5 plan §3 5.3, 2026-12-31 |
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob. Constant without a schedule, except while the core flow is imposed. Changed 2026-12-30; was "… imposed flow comes first." | O3; TM §17.4; the Captain, 2026-12-30 |
@@ -415,9 +427,15 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | hot zero power | The reactor critical at operating temperature and pressure with negligible fission power, so no fuel or coolant feedback; the state of the BEAVRS startup physics tests. | BEAVRS §3; TM §19.2 |
-| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. No run can start there yet. | Project plan P15, 2026-12-30 |
-| neutron source | A steady emitter of neutrons in the core that keeps a small measurable flux while the core is subcritical. Not modelled; the source level stands in for it after a shutdown. | Project plan P15, 2026-12-30 |
-| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators. Not modelled. | Project plan P15, 2026-12-30 |
+| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. No run can start there yet; planned at 333 K and 2.5 MPa with the pressurizer full. | Project plan P15, 2026-12-30; milestone 5 plan §1.2 |
+| roundtrip | One run from cold shutdown through heating, first criticality and full power back to cold shutdown. | The Captain, 2026-12-31; project plan P15 |
+| operator | The part of a run that reads the plant and works the knobs, following a procedure. Planned. | Project plan P15; milestone 5 plan §3 5.7, 2026-12-31 |
+| procedure | What the operator follows: phases in order, each with its set points and the condition that ends it. Planned. | Milestone 5 plan §3 5.7, 2026-12-31 |
+| neutron source | A steady emitter of neutrons in the core that keeps a small measurable flux while the core is subcritical. A primary source emits by itself, a secondary source only after it was activated in a running core. Not modelled; the source level stands in for it after a shutdown. | Project plan P15, 2026-12-30; milestone 5 plan §1.2 |
+| subcritical core | A core whose fissions alone cannot keep the flux up, k below 1; with a neutron source its flux settles at a level that grows as 1/(1 − k). | Milestone 5 plan §3 5.5, 2026-12-31 |
+| inverse count rate | The count rate at a reference state over the present one; it falls to zero as the core comes to critical, and tells the operator how far it is. | Salem 2 startup report §4; milestone 5 plan §3 5.5, 2026-12-31 |
+| startup rate | How fast the flux grows, in decades per minute. | Salem 2 startup report §4, 2026-12-31 |
+| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators, and moves the coolant when all pumps stand. Not modelled. | Project plan P15, 2026-12-30; milestone 5 plan §3 5.4 |
 | hot full power | The reactor at rated power with its operating temperatures and flows. | TM §19.2 |
 | power defect | The reactivity lost between hot zero power and hot full power, from the fuel and coolant temperature rise. | TM §19.2 |
 | bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. Compared with the plant at the falling boron. | BEAVRS §3.2; TM §19.2 |
