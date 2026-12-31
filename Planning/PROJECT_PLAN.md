@@ -179,11 +179,13 @@ eight-group data with two groups of zero abundance (P7).
 
 ### Milestone 4 · Primary loop
 
+**Closed 2026-12-31** (`CURRENT_PROJECT_STATE.md` §3).
+
 **Outcome.** The closed loop sets the core inlet temperature, flow, pressure and boron, so all four
 knobs act where they act in a plant: load change through the heat load, pump speed changes
 and coastdown, boron injection with its transport delay, rod moves with loop feedback.
 Nothing in PARCS or SIMULATE-5 to compare with; the evidence is balances, refinement and
-limiting cases.
+limiting cases, and since 2026-12-31 startup tests of like plants for coastdown and natural circulation.
 
 **Scope.**
 1. Loop components joined by connections, solved by a general solver (the Captain, 2026-12-29): plena,
@@ -509,3 +511,4 @@ each one is due.
 | 2026-12-30 | The Captain adds the way from cold shutdown to full power and back as a scope proposal (§6 P15), with its data holes H20 and H21 (DM1 plan §12) and the parts it needs (`DBC/PLANT_MODEL.md` §4). |
 | 2026-12-30 | The Captain's decision: the two development builds are compiled with `-Og`. |
 | 2026-12-30 | The Captain's decision: the BEAVRS and NEACRP comparisons are offered at the end of every milestone and repeated when she asks (§2 point 6); at the close of milestone 4 they are. |
+| 2026-12-31 | Milestone 4 closed. On the Captain's question it was also compared with measurements: coastdowns and natural circulation of like plants. |

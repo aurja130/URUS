@@ -63,6 +63,7 @@ add_library(nts_core STATIC
     nts/io/problem_plant.cpp
     nts/io/problem_thermal_hydraulics.cpp
     nts/io/problem_transient.cpp
+    nts/io/progress.cpp
     nts/kinetics/knob_schedule.cpp
     nts/kinetics/reactivity.cpp
     nts/kinetics/time_integration.cpp

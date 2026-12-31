@@ -128,6 +128,36 @@ Against Bandini's nodal solutions on the same layers at most 0.51 % in power (li
 at most 1.98 %, at 30 s (limit 2 %); static k within 0.4 pcm (limit 10); milestone 3 plan §5. The reference frozen first, QUANDRY's, was missed: 2.45 % at 20 s against a limit of 2 %; it is very
 probably a coarse solution [INFERENCE], and the Captain approved the better reference in its place on 2026-12-27.
 
+## 3a. The primary loop against startup tests
+
+BEAVRS on the loops of Zion, 2026-12-31, `tools/comparisons/plant_tests.py`; milestone 4 plan §3 4.8, §5.2. The plants are like ours, not the same;
+only the three points of Zion 1 belong to the plant whose data we use, and they are listed, not judged.
+
+**Pump coastdown,** core flow over its start 10 s after the trip, and the largest difference within the 10 s:
+
+| Pumps tripped | Plant | Measured at 10 s | urus at 10 s | Largest difference | Limit |
+|---|---|---|---|---|---|
+| 4 of 4 | Salem 2 | 0.545 | 0.569 | +0.037 | 0.05 |
+| 4 of 4 | McGuire, Catawba | 0.524 | 0.569 | +0.046 | 0.05 |
+| 3 of 3 | Salem 2 | 0.547 | 0.571 | +0.037 | 0.05 |
+| 3 of 3 | McGuire | 0.530 | 0.571 | +0.041 | 0.05 |
+| 1 of 4 | McGuire, Catawba | 0.862 | 0.887 | +0.025 | 0.05 |
+| 1 of 3 | McGuire | 0.837 | 0.854 | +0.025 | 0.05 |
+| 2 of 4 | Salem 2 | 0.737 | 0.778 | **+0.059** | 0.05 |
+| 2 of 3 | Salem 2 | 0.659 | 0.712 | **+0.058** | 0.05 |
+
+RETRAN, in the report on McGuire, stays within 0.02 to 0.03 in core flow after its pump's inertia was lowered by 10 % to meet one of these tests.
+
+**Natural circulation:** temperature rise at 2.89 % power 34.8 °F, Salem 2 about 40 (limit 8). Flow in per cent of nominal, listed:
+
+| Plant | Power (%) | Measured | urus |
+|---|---|---|---|
+| Zion 1, 1973 | 2.51 | 5.00 | 5.12 |
+| Zion 1, 1973 | 4.51 | 5.99 | 6.28 |
+| Zion 1, 1973 | 5.27 | 6.65 | 6.63 |
+| Salem 2 | 1.91 | 4.20 | 4.65 |
+| Salem 2 | 2.89 | 5.22 | 5.38 |
+
 ## 4. The limits and what they rest on
 
 "Before" and "after" say whether the limit was fixed before we knew the engine's result for that row.
@@ -146,6 +176,8 @@ probably a coarse solution [INFERENCE], and the Captain approved the better refe
 | NEACRP ejected worth | 6 pcm | RESTA-3D within 5.4 of the same solution | Before; **how the worth is read (temperatures settled) was fixed after a first result**. Read with temperatures held the full-power worths miss; the reference's own powers contradict that reading |
 | NEACRP transient numbers | One per case, §2 | The largest deviation, in the 1993 report, of the three 3D nodal codes that gave every case (PANBOX, SIMTRAN, PANTHER on its standard mesh). At full power barely above the rounding of the reference | Before |
 | LMW power | 1 % on the same layers, 2 % against the fine mesh; k 10 pcm | 1 %: what two codes of the Risø report differ by; 2 %: the limit frozen first, kept | **After** the engine's results were known, with the new reference; approved by the Captain 2026-12-27 |
+| Pump coastdown | 5 % of the starting flow, 10 s | RETRAN's 2 to 5 % on the same tests after tuning (ML010040120 §5.3.1); reading the curves ±0.01 | Before the curves were read and any run of these cases; that our coastdown takes 13 s to half the flow was known |
+| Natural circulation, temperature rise | 20 % | The two powers of the test, 2.89 and 2.56 %, differ by 12 % | Before |
 
 The Captain uses no paywalled documents, so ANSI/ANS-19.6.1 itself was not read; the NRC startup reports stand in for it.
 The limits of verification cases (exact solutions, conservation, refinement) are in §5 of each milestone plan.
@@ -163,3 +195,5 @@ The limits of verification cases (exact solutions, conservation, refinement) are
 | NEACRP | Specification NEACRP-L-335 (Rev. 1); results NEA/NSC/DOC(93)25, Tables 3.1, 3.2, 5.1 to 5.10 (`Resources/benchmarks/`) |
 | Refined PANTHER | Knight and Bryce 1997, as quoted by Cui 2025 (RESTA-3D), Table 3; the original was not obtained |
 | LMW | Risø-R-496; Bandini, thesis, Pennsylvania State University 1990 |
+| Salem 2, Zion 1 | Salem Unit 2 startup test report, 1980, §3.3 and §6 (NRC ML18086A357, `Resources/`) |
+| McGuire, Catawba | McGuire/Catawba RETRAN benchmark analyses, §5.3 (NRC ML010040120, `Resources/`) |

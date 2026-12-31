@@ -43,7 +43,7 @@ class CoreThermalHydraulics implemented
 class NodalLibrary,Neutronics implemented
 class Results implemented
 class ProblemInput implemented
-class Knobs partial
+class Knobs implemented
 class PrimaryLoop implemented
 class Coupling implemented
 ```
@@ -51,7 +51,7 @@ class Coupling implemented
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from the input documents (reactor, operating state, control signals, settings and, for a primary loop, the plant), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-29; was without the plant. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | implemented |
-| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | partial |
+| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | implemented |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
@@ -103,12 +103,12 @@ class FlowKnob implemented
 class HeatLoadKnob implemented
 class RodKnob implemented
 class BoronKnob implemented
-class KnobSchedule partial
+class KnobSchedule implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | partial |
+| `KnobSchedule` | The value of each knob over time: a constant or a table. An instant where a knob jumps is a discontinuity the time stepping must land on. | knob schedule, time step | implemented |
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
 | `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. The second is worked by the charging flow and the boron of the charged water. Changed 2026-12-30; was "… Injection is the target; uniform concentration comes first." | knob, boron, boron transport, charging flow | implemented |
 | `FlowKnob` | Primary coolant flow as an operator control, given as the speed or the trip of each pump, or as an imposed flow. Without either the pumps hold their speed and the flow follows; a pump may stand still from the start. Changed 2026-12-30; was an imposed constant flow without a knob. | knob, pump speed, pump at rest | implemented |

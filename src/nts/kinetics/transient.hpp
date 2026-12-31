@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -245,6 +246,10 @@ struct Transient {
     double largest_nodal_power_change = 0.0;
 };
 
+// Receives every accepted level as it is recorded, entry 0 included, on the calling thread; it
+// changes nothing of the transient.
+using LevelObserver = std::function<void(const TransientLevel&)>;
+
 // Of the steady state's power; a transient's core power does not fall below it (TM §18.3).
 inline constexpr double source_level = 1.0e-12;
 
@@ -290,6 +295,7 @@ inline constexpr double source_level = 1.0e-12;
                                         std::span<const NodeState> node_states,
                                         const std::optional<PoisonDensities>& poisons,
                                         const Parallelism& parallelism,
-                                        StepFeedback* feedback = nullptr);
+                                        StepFeedback* feedback = nullptr,
+                                        const LevelObserver& observer = {});
 
 } // namespace nts::kinetics

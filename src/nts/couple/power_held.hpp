@@ -31,6 +31,7 @@ struct HeldStart {
 // Preconditions: problem.input.transient is set with moving poisons and the power held; the start
 // is converged and solved for `problem`.
 [[nodiscard]] kinetics::Transient solve_power_held(const Problem& problem, const HeldStart& start,
-                                                   const Parallelism& parallelism);
+                                                   const Parallelism& parallelism,
+                                                   const kinetics::LevelObserver& observer = {});
 
 } // namespace nts::couple
