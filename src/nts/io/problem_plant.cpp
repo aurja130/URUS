@@ -5,6 +5,7 @@
 // The plant document of the problem input (docs/contracts/problem_input.md §9a, §10 item 20): the
 // components of the primary loop and their connections, read into a loop network and checked.
 
+#include "nts/common/invariant.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem_reading.hpp"
 #include "nts/plant/loop_network.hpp"
@@ -50,15 +51,16 @@ constexpr std::string_view unit_j_per_kg = "J kg^-1";
 constexpr std::string_view unit_degree = "degree";
 constexpr std::string_view unit_w_per_m2_k = "W m^-2 K^-1";
 
-constexpr std::array<std::string_view, 9> pipe_members{"walls",
-                                                       "count",
-                                                       "length",
-                                                       "flow_area",
-                                                       "loss_coefficient",
-                                                       "inlet_elevation",
-                                                       "outlet_elevation",
-                                                       "cells",
-                                                       "side_position"};
+constexpr std::array<std::string_view, 10> pipe_members{"heat",
+                                                        "walls",
+                                                        "count",
+                                                        "length",
+                                                        "flow_area",
+                                                        "loss_coefficient",
+                                                        "inlet_elevation",
+                                                        "outlet_elevation",
+                                                        "cells",
+                                                        "side_position"};
 constexpr std::array<std::string_view, 6> plenum_members{
     "walls", "sectors", "count", "volume", "bottom_elevation", "top_elevation"};
 constexpr std::array<std::string_view, 3> sector_members{"component", "direction", "mixing_width"};
@@ -84,7 +86,18 @@ constexpr std::array<std::string_view, 3> curve_members{"by_speed", "by_forward_
                                                         "by_reversed_flow"};
 constexpr std::array<std::string_view, 3> core_members{"walls", "inlet_loss_coefficient",
                                                        "inlet_flow_area"};
-constexpr std::array<std::string_view, 1> pressure_boundary_members{"insurge_enthalpy"};
+constexpr std::array<std::string_view, 2> pressure_boundary_members{"insurge_enthalpy", "pressure"};
+constexpr std::array<std::string_view, 7> valve_members{
+    "walls", "count", "elevation", "volume", "flow_area", "loss_coefficient", "opening"};
+constexpr std::array<std::string_view, 3> water_source_members{"count", "flow", "temperature"};
+constexpr std::array<std::string_view, 7> heat_connection_members{
+    "from", "to", "arrangement", "conductance", "reference_flow", "flow_exponent", "wall"};
+constexpr std::array<std::string_view, 6> dividing_wall_members{"area",
+                                                                "thickness",
+                                                                "material",
+                                                                "layers",
+                                                                "heat_transfer_coefficient_from",
+                                                                "heat_transfer_coefficient_to"};
 constexpr std::array<std::string_view, 8> pressurizer_members{
     "volume", "water_volume",  "proportional_heaters", "backup_heaters",
     "spray",  "relief_valves", "safety_valves",        "relief_tank"};
@@ -228,6 +241,45 @@ std::string_view material_name(th::WallMaterial material) {
     return material == th::WallMaterial::inconel ? "inconel" : "stainless_steel";
 }
 
+std::string_view arrangement_name(bool counterflow) {
+    return counterflow ? "counterflow" : "parallel";
+}
+
+// The wall of `group` at `path`, whose heat transfer coefficient has the name `coefficient`.
+th::MetalWall read_wall(Reporter& reporter, const H5::Group& group, const std::string& path,
+                        const std::string& coefficient) {
+    const ComponentReader read(reporter, group, path);
+    th::MetalWall wall{.area_m2 = read.number("area", unit_square_metre, positive_rule),
+                       .thickness_m = read.number("thickness", unit_metre, positive_rule),
+                       .material = th::WallMaterial::stainless_steel,
+                       .layers = read.integer("layers", 1),
+                       .heat_transfer_coefficient_w_per_m2_k =
+                           read.number(coefficient, unit_w_per_m2_k, positive_rule)};
+    if (!group.nameExists("material")) {
+        reporter.add(child_location(path, "material"), "dataset is missing");
+    }
+    read_named_choice(reporter, group, path, "material",
+                      std::array{th::WallMaterial::stainless_steel, th::WallMaterial::inconel},
+                      material_name, "stainless_steel or inconel", wall.material);
+    return wall;
+}
+
+// The wall between the two waters of the heat connection `connection` at `path`.
+std::optional<th::DividingWall> read_dividing_wall(Reporter& reporter, const H5::Group& connection,
+                                                   const std::string& path) {
+    const std::string location = child_location(path, "wall");
+    const std::optional<H5::Group> group = open_group(reporter, connection, path, "wall");
+    if (!group) {
+        return std::nullopt;
+    }
+    check_members(reporter, *group, location, dividing_wall_members);
+    return th::DividingWall{
+        .metal = read_wall(reporter, *group, location, "heat_transfer_coefficient_from"),
+        .far_heat_transfer_coefficient_w_per_m2_k =
+            ComponentReader(reporter, *group, location)
+                .number("heat_transfer_coefficient_to", unit_w_per_m2_k, positive_rule)};
+}
+
 std::vector<th::MetalWall> ComponentReader::walls() const {
     if (!group_.nameExists("walls")) {
         return {};
@@ -250,20 +302,7 @@ std::vector<th::MetalWall> ComponentReader::walls() const {
             continue;
         }
         check_members(reporter_, *own, location, wall_members);
-        const ComponentReader read(reporter_, *own, location);
-        th::MetalWall wall{.area_m2 = read.number("area", unit_square_metre, positive_rule),
-                           .thickness_m = read.number("thickness", unit_metre, positive_rule),
-                           .material = th::WallMaterial::stainless_steel,
-                           .layers = read.integer("layers", 1),
-                           .heat_transfer_coefficient_w_per_m2_k = read.number(
-                               "heat_transfer_coefficient", unit_w_per_m2_k, positive_rule)};
-        if (!own->nameExists("material")) {
-            reporter_.add(child_location(location, "material"), "dataset is missing");
-        }
-        read_named_choice(reporter_, *own, location, "material",
-                          std::array{th::WallMaterial::stainless_steel, th::WallMaterial::inconel},
-                          material_name, "stainless_steel or inconel", wall.material);
-        walls.push_back(wall);
+        walls.push_back(read_wall(reporter_, *own, location, "heat_transfer_coefficient"));
     }
     return walls;
 }
@@ -319,11 +358,22 @@ ComponentData read_pipe(const ComponentReader& read) {
         .length_m = read.number("length", unit_metre, positive_rule),
         .flow_area_m2 = read.number("flow_area", unit_square_metre, positive_rule),
         .loss_coefficient = read.number("loss_coefficient", unit_dimensionless, non_negative_rule),
+        .heat_w = read.optional_number("heat", unit_watt, non_negative_rule).value_or(0.0),
         .inlet_elevation_m = read.number("inlet_elevation", unit_metre, finite_rule),
         .outlet_elevation_m = read.number("outlet_elevation", unit_metre, finite_rule),
         .cells = read.integer("cells", 1),
         .side_position =
             read.optional_number("side_position", unit_dimensionless, zero_to_one_closed_rule)};
+}
+
+ComponentData read_valve(const ComponentReader& read) {
+    return plant::Valve{
+        .elevation_m = read.number("elevation", unit_metre, finite_rule),
+        .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+        .flow_area_m2 = read.number("flow_area", unit_square_metre, positive_rule),
+        .loss_coefficient = read.number("loss_coefficient", unit_dimensionless, positive_rule),
+        .opening = read.optional_number("opening", unit_dimensionless, zero_to_one_closed_rule)
+                       .value_or(1.0)};
 }
 
 ComponentData read_plenum(const ComponentReader& read) {
@@ -518,20 +568,36 @@ std::optional<Component> read_component(Reporter& reporter, const H5::Group& gro
     }
     if (*kind == "pressure_boundary") {
         check_members(reporter, group, path, pressure_boundary_members);
-        return Component{.name = name,
-                         .count = 1,
-                         .data = plant::PressureBoundary{
-                             .insurge_enthalpy_j_per_kg =
-                                 read.number("insurge_enthalpy", unit_j_per_kg, positive_rule)}};
+        return Component{
+            .name = name,
+            .count = 1,
+            .data = plant::PressureBoundary{
+                .insurge_enthalpy_j_per_kg =
+                    read.number("insurge_enthalpy", unit_j_per_kg, positive_rule),
+                .pressure_pa = read.optional_number("pressure", unit_pascal, positive_rule)}};
     }
     if (*kind == "pressurizer") {
         check_members(reporter, group, path, pressurizer_members);
         return Component{
             .name = name, .count = 1, .data = read_pressurizer(reporter, group, path, read)};
     }
+    if (*kind == "valve") {
+        check_members(reporter, group, path, valve_members);
+        return Component{.name = name,
+                         .count = read.parallel_count(),
+                         .data = read_valve(read),
+                         .walls = read.walls()};
+    }
+    if (*kind == "water_source") { // its temperature: read_source_temperatures
+        check_members(reporter, group, path, water_source_members);
+        return Component{.name = name,
+                         .count = read.parallel_count(),
+                         .data = plant::WaterSource{
+                             .flow_kg_per_s = read.number("flow", unit_kg_per_s, positive_rule)}};
+    }
     reporter.add(path + "@kind", std::format("unknown component kind '{}'; expected pipe, plenum, "
-                                             "steam_generator, pump, core, pressure_boundary or "
-                                             "pressurizer",
+                                             "steam_generator, pump, core, pressure_boundary, "
+                                             "pressurizer, valve or water_source",
                                              *kind));
     return std::nullopt;
 }
@@ -634,13 +700,133 @@ std::vector<Connection> read_connections(Reporter& reporter, const H5::Group& ro
     return connections;
 }
 
-void report_faults(Reporter& reporter, const std::string& root_path, const LoopNetwork& network) {
+// The heat connections of the document (§9a), between pipes of `components`. Unusable ones are
+// diagnosed.
+std::vector<plant::HeatConnection>
+read_heat_connections(Reporter& reporter, const H5::Group& root, const std::string& root_path,
+                      const std::optional<std::vector<Component>>& components) {
+    if (!root.nameExists("heat_connections")) {
+        return {};
+    }
+    const std::string path = child_location(root_path, "heat_connections");
+    const std::optional<H5::Group> group =
+        open_group(reporter, root, root_path, "heat_connections");
+    std::vector<std::string> names;
+    if (!group || !guarded_read(reporter, path, [&] { names = member_names(*group); })) {
+        return {};
+    }
+    std::vector<plant::HeatConnection> connections;
+    for (const std::string& name : names) {
+        const std::string location = child_location(path, name);
+        if (detail::is_external_link(*group, name)) {
+            reporter.add(location, std::string(external_link_message));
+            continue;
+        }
+        const std::optional<H5::Group> own = open_group(reporter, *group, path, name);
+        if (!own) {
+            continue;
+        }
+        check_members(reporter, *own, location, heat_connection_members);
+        const ComponentReader read(reporter, *own, location);
+        const auto pipe = [&](const std::string& end) -> std::size_t {
+            const std::string text = read_text(reporter, *own, location, end).value_or("");
+            if (text.empty() || !components) {
+                return 0;
+            }
+            const auto found = std::ranges::find(*components, text, &Component::name);
+            if (found == components->end() || !std::holds_alternative<plant::Pipe>(found->data)) {
+                reporter.add(child_location(location, end),
+                             std::format("{} is not a pipe of the plant", text));
+                return 0;
+            }
+            return static_cast<std::size_t>(found - components->begin());
+        };
+        plant::HeatConnection connection{.name = name, .from = pipe("from"), .to = pipe("to")};
+        if (!own->nameExists("arrangement")) {
+            reporter.add(child_location(location, "arrangement"), "dataset is missing");
+        }
+        read_named_choice(reporter, *own, location, "arrangement", std::array{true, false},
+                          arrangement_name, "counterflow or parallel", connection.counterflow);
+        const bool law = own->nameExists("reference_flow");
+        if (own->nameExists("wall") == own->nameExists("conductance")) {
+            reporter.add(location, "has either a conductance or a wall");
+        } else if (own->nameExists("wall")) {
+            connection.wall = read_dividing_wall(reporter, *own, location);
+        } else {
+            connection.conductance_w_per_k =
+                read.number("conductance", unit_w_per_k, positive_rule);
+        }
+        if (law != own->nameExists("flow_exponent") || (law && own->nameExists("wall"))) {
+            reporter.add(location, "reference_flow and flow_exponent are given together, and only "
+                                   "beside a conductance");
+        } else if (law) {
+            connection.law = plant::ConductanceLaw{
+                .reference_flow_kg_per_s =
+                    read.number("reference_flow", unit_kg_per_s, positive_rule),
+                .exponent = read.number("flow_exponent", unit_dimensionless, positive_rule)};
+        }
+        connections.push_back(std::move(connection));
+    }
+    return connections;
+}
+
+// The water sources give water of their temperature at the pressure of their circuit, which only a
+// network without a fault has.
+void read_source_temperatures(Reporter& reporter, const H5::Group& root,
+                              const std::string& root_path, LoopNetwork& network) {
+    const std::vector<std::size_t> circuit = plant::circuits_of(network);
+    const std::string path = child_location(root_path, "components");
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        auto* source = std::get_if<plant::WaterSource>(&network.components[c].data);
+        if (source == nullptr) {
+            continue;
+        }
+        const std::string& name = network.components[c].name;
+        const std::string location = child_location(path, name);
+        const std::optional<H5::Group> group =
+            open_group(reporter, root.openGroup("components"), path, name);
+        if (!group) {
+            continue;
+        }
+        const double temperature_k = ComponentReader(reporter, *group, location)
+                                         .number("temperature", unit_kelvin, positive_rule);
+        std::optional<double> pressure_pa;
+        for (std::size_t other = 0; other < network.components.size(); ++other) {
+            const auto* boundary =
+                std::get_if<plant::PressureBoundary>(&network.components[other].data);
+            if (circuit[other] == circuit[c] && boundary != nullptr) {
+                pressure_pa = boundary->pressure_pa;
+            }
+        }
+        NTS_ASSERT(pressure_pa.has_value(), "the circuit of a water source has a pressure");
+        if (temperature_k == 0.0) {
+            continue;
+        }
+        const auto water = th::water_state_pt(*pressure_pa, temperature_k);
+        if (!water || water->phase != th::WaterPhase::liquid) {
+            reporter.add(child_location(location, "temperature"),
+                         water ? std::format("{} K is above saturation at the pressure of its "
+                                             "circuit",
+                                             temperature_k)
+                               : water.error().message);
+            continue;
+        }
+        source->enthalpy_j_per_kg = water->properties.enthalpy_j_per_kg;
+    }
+}
+
+void report_faults(Reporter& reporter, const std::string& root_path, const LoopNetwork& network,
+                   plant::PlantKind kind) {
     const std::string components_path = child_location(root_path, "components");
     detail::EntryReporter connection_entries(reporter, child_location(root_path, "connections"));
-    for (plant::NetworkFault& fault : plant::check_network(network)) {
+    for (plant::NetworkFault& fault : plant::check_network(network, kind)) {
         if (fault.connection) {
             connection_entries.add([&fault] { return connection_entry(*fault.connection); },
                                    std::move(fault.message));
+        } else if (fault.heat_connection) {
+            reporter.add(child_location(child_location(root_path, "heat_connections"),
+                                        network.heat_connections[*fault.heat_connection].name),
+                         std::move(fault.message));
         } else if (fault.component) {
             reporter.add(child_location(components_path, network.components[*fault.component].name),
                          std::move(fault.message));
@@ -753,6 +939,42 @@ std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const
     return texts;
 }
 
+namespace {
+
+// The network of the document at `root_path` with every rule of §9a that needs no more than it, or
+// nullopt with what is wrong.
+std::optional<LoopNetwork> read_network(Reporter& reporter, const H5::Group& root,
+                                        const std::string& root_path, plant::PlantKind kind,
+                                        std::optional<double> heated_length_m,
+                                        std::optional<bool> has_bypass,
+                                        std::optional<double> system_pressure_pa) {
+    const std::size_t before = reporter.count();
+    std::optional<std::vector<Component>> components =
+        read_components(reporter, root, root_path, heated_length_m, has_bypass);
+    std::vector<Connection> connections = read_connections(reporter, root, root_path, components);
+    std::vector<plant::HeatConnection> heat_connections =
+        read_heat_connections(reporter, root, root_path, components);
+    if (!components || reporter.count() > before) {
+        return std::nullopt;
+    }
+    std::optional<plant::Charging> charging =
+        read_charging(reporter, root, root_path, *components, system_pressure_pa);
+    LoopNetwork network{.components = std::move(*components),
+                        .connections = std::move(connections),
+                        .charging = std::move(charging),
+                        .heat_connections = std::move(heat_connections)};
+    report_faults(reporter, root_path, network, kind);
+    if (reporter.count() == before) {
+        read_source_temperatures(reporter, root, root_path, network);
+    }
+    if (system_pressure_pa && reporter.count() == before) {
+        check_operating_pressure(reporter, root_path, network, *system_pressure_pa);
+    }
+    return reporter.count() == before ? std::optional(std::move(network)) : std::nullopt;
+}
+
+} // namespace
+
 std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant, bool feedback,
                                       bool power_held, std::optional<double> heated_length_m,
                                       std::optional<bool> has_bypass,
@@ -770,24 +992,18 @@ std::optional<LoopNetwork> read_plant(Reporter& reporter, const Document& plant,
                      "a transient whose boron holds the power (power_control boron) cannot have a "
                      "plant: the power and the heat load would both be imposed");
     }
-    const std::size_t before_network = reporter.count();
-    std::optional<std::vector<Component>> components =
-        read_components(reporter, *plant.root, plant.root_path, heated_length_m, has_bypass);
-    std::vector<Connection> connections =
-        read_connections(reporter, *plant.root, plant.root_path, components);
-    if (!components || reporter.count() > before_network) {
+    std::optional<LoopNetwork> network =
+        read_network(reporter, *plant.root, plant.root_path, plant::PlantKind::with_core,
+                     heated_length_m, has_bypass, system_pressure_pa);
+    return reporter.count() == before ? std::move(network) : std::nullopt;
+}
+
+std::optional<LoopNetwork> read_plant_alone(Reporter& reporter, const Document& plant) {
+    if (!plant.root) {
         return std::nullopt;
     }
-    std::optional<plant::Charging> charging =
-        read_charging(reporter, *plant.root, plant.root_path, *components, system_pressure_pa);
-    LoopNetwork network{.components = std::move(*components),
-                        .connections = std::move(connections),
-                        .charging = std::move(charging)};
-    report_faults(reporter, plant.root_path, network);
-    if (system_pressure_pa && reporter.count() == before_network) {
-        check_operating_pressure(reporter, plant.root_path, network, *system_pressure_pa);
-    }
-    return reporter.count() == before ? std::optional(std::move(network)) : std::nullopt;
+    return read_network(reporter, *plant.root, plant.root_path, plant::PlantKind::alone,
+                        std::nullopt, std::nullopt, std::nullopt);
 }
 
 } // namespace nts::problem_detail

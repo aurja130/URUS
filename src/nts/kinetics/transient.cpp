@@ -64,6 +64,8 @@ Knobs knobs_at(const Problem& problem, const KnobSchedules& schedules, double ti
     return knobs;
 }
 
+} // namespace
+
 PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
     const auto value = [time_s](const std::optional<KnobTable>& table, double constant) {
         return table ? knob_value(*table, time_s) : constant;
@@ -84,6 +86,11 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
     const std::optional<KnobTable>& boron = schedules.charged_boron_ppm;
     const std::optional<double> charged =
         boron && time_s > boron->time_s.front() ? by_hand(boron) : std::nullopt;
+    std::vector<std::pair<std::size_t, double>> parts;
+    parts.reserve(schedules.parts.size());
+    for (const PartSchedule& part : schedules.parts) {
+        parts.emplace_back(part.component, knob_value(part.value, time_s));
+    }
     return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
                       .flow_fraction = by_hand(schedules.flow_fraction),
                       .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
@@ -92,8 +99,11 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
                       .spray = by_hand(schedules.pressurizer_spray),
                       .relief_valves = by_hand(schedules.pressurizer_relief_valves),
                       .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
-                      .charged_boron_ppm = charged};
+                      .charged_boron_ppm = charged,
+                      .parts = std::move(parts)};
 }
+
+namespace {
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change
 // added, the rod banks at their positions, and the neighbour states of `steady` and the poison

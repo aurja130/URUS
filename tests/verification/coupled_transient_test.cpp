@@ -853,7 +853,7 @@ void expect_pressurized_balances(const std::string& name) {
                                 at.heat_load_w + vessel.heater_power_w - loss_w;
             const double change = energy_of(level) - energy_of(before);
             const double miss =
-                std::abs(change - (in_w * level.step_s)) / (loop.state.heat_scale_w * level.step_s);
+                std::abs(change - (in_w * level.step_s)) / (loop.state.circuits.front().heat_scale_w * level.step_s);
             if (!at.metal_energy_j) { // the output does not divide it between loop and bypass
                 together = std::max(together, miss);
             }

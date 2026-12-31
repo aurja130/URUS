@@ -13,6 +13,7 @@
 #include "nts/th/water_properties.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <format>
@@ -26,16 +27,17 @@
 namespace nts::plant {
 namespace {
 
-// The enthalpy of the water that enters where the pressure is given: that of the input or of the
-// pressurizer, at most that of saturated water at the pressure of the step.
-std::expected<double, std::string> insurge_enthalpy_j_per_kg(const LoopNetwork& network,
-                                                             const LoopMesh& mesh,
-                                                             const LoopKnobs& knobs) {
-    const auto saturated = th::saturation_at(knobs.system_pressure_pa);
+// The enthalpy of the water that enters where the pressure of a circuit is given: that of the input
+// or of the pressurizer, at most that of saturated water at the pressure of the step.
+std::expected<double, std::string>
+insurge_enthalpy_j_per_kg(const LoopNetwork& network, const LoopMesh& mesh, std::size_t circuit,
+                          double pressure_pa, const LoopKnobs& knobs) {
+    const auto saturated = th::saturation_at(pressure_pa);
     if (!saturated) {
         return std::unexpected(saturated.error().message);
     }
-    const Component& boundary = network.components[mesh.cells[mesh.boundary].component];
+    const Component& boundary =
+        network.components[mesh.cells[mesh.circuits[circuit].boundary].component];
     const auto* imposed = std::get_if<PressureBoundary>(&boundary.data);
     const std::optional<double> given = imposed != nullptr
                                             ? std::optional(imposed->insurge_enthalpy_j_per_kg)
@@ -44,20 +46,27 @@ std::expected<double, std::string> insurge_enthalpy_j_per_kg(const LoopNetwork& 
     return std::min(*given, saturated->liquid.enthalpy_j_per_kg);
 }
 
-// The flow out of the loop through the pressure boundary, and the enthalpy it carries.
-void set_surge(const LoopMesh& mesh, const LoopUnknowns& x, LoopStep& step) {
+// What leaves a circuit through its pressure boundary.
+struct Surge {
+    double flow_kg_per_s = 0.0;
+    double enthalpy_w = 0.0;
+};
+Surge surge_of(const LoopMesh& mesh, std::size_t circuit, const LoopUnknowns& x) {
+    const std::size_t boundary = mesh.circuits[circuit].boundary;
+    Surge surge;
     for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
         const LoopJunction& junction = mesh.junctions[j];
-        const bool leaves = junction.to == mesh.boundary;
-        if (!leaves && junction.from != mesh.boundary) {
+        const bool leaves = junction.to == boundary;
+        if (!leaves && junction.from != boundary) {
             continue;
         }
         const double flow = x.flow_kg_per_s[j];
         const std::size_t donor = flow >= 0.0 ? junction.from : junction.to;
         const double outward = leaves ? flow : -flow;
-        step.surge_flow_kg_per_s += outward;
-        step.surge_enthalpy_w += outward * x.enthalpy_j_per_kg[donor];
+        surge.flow_kg_per_s += outward;
+        surge.enthalpy_w += outward * x.enthalpy_j_per_kg[donor];
     }
+    return surge;
 }
 
 std::span<const double> layers_of(const CellWall& wall, const LoopTimeState& state) {
@@ -78,23 +87,109 @@ std::vector<th::WallExchange> metal_of(const LoopMesh& mesh, const LoopTimeState
     return metal;
 }
 
-void set_defects(const LoopMesh& mesh, const LoopTimeState& start, double core_flow_kg_per_s,
-                 double step_s, LoopStep& step) {
+// Per heat link with a wall over a step of `step_s` from `start`.
+std::vector<th::DividingExchange> dividing_of(const LoopMesh& mesh, const LoopTimeState& start,
+                                              double step_s) {
+    std::vector<th::DividingExchange> dividing(mesh.heat_links.size());
+    for (std::size_t index = 0; index < mesh.heat_links.size(); ++index) {
+        const HeatLink& link = mesh.heat_links[index];
+        if (link.wall) {
+            dividing[index] =
+                th::dividing_exchange(*link.wall,
+                                      std::span(start.wall_temperature_k)
+                                          .subspan(link.first_layer, link.wall->metal.layers),
+                                      step_s);
+        }
+    }
+    return dividing;
+}
+
+// What a circuit without the core takes in, and the whole of its balances.
+void set_defects_alone(const LoopMesh& mesh, const LoopTimeState& start, std::size_t circuit,
+                       const LoopIterate& now, double metal_change_j, double step_s,
+                       LoopStep& step) {
+    const Surge surge = surge_of(mesh, circuit, now.x);
+    double mass_in = -surge.flow_kg_per_s;
+    double energy_in = now.circuit_heat_w[circuit] - surge.enthalpy_w;
+    for (const LoopSource& source : mesh.sources) {
+        if (mesh.circuit_of(mesh.junctions[source.junction]) == circuit) {
+            const double flow = now.x.flow_kg_per_s[source.junction];
+            mass_in += flow;
+            energy_in += flow * source.enthalpy_j_per_kg;
+        }
+    }
+    const CircuitConditions& scales = step.end.circuits[circuit];
+    const double mass = (loop_mass_kg(mesh, step.end, circuit) -
+                         loop_mass_kg(mesh, start, circuit) - (mass_in * step_s)) /
+                        (scales.flow_scale_kg_per_s * step_s);
+    const double energy =
+        (loop_energy_j(mesh, step.end, circuit) - loop_energy_j(mesh, start, circuit) +
+         metal_change_j - (energy_in * step_s)) /
+        (scales.heat_scale_w * step_s);
+    if (std::abs(mass) > std::abs(step.mass_defect)) {
+        step.mass_defect = mass;
+    }
+    if (std::abs(energy) > std::abs(step.energy_defect)) {
+        step.energy_defect = energy;
+    }
+}
+
+void set_core_defects(const LoopMesh& mesh, const LoopTimeState& start, const LoopIterate& now,
+                      double step_s, LoopStep& step) {
     const CoreAnswer& core = step.core;
     const double mass_in = core.outlet_flow_kg_per_s - step.core_inlet_flow_kg_per_s -
                            step.surge_flow_kg_per_s - step.spray_flow_kg_per_s;
     const double energy_in = (core.outlet_flow_kg_per_s * core.outlet_enthalpy_j_per_kg) -
                              (step.core_inlet_flow_kg_per_s * step.core_inlet_enthalpy_j_per_kg) +
-                             step.pump_power_w - step.heat_load_w - step.surge_enthalpy_w -
+                             now.circuit_heat_w.front() - step.heat_load_w - step.surge_enthalpy_w -
                              step.spray_enthalpy_w + step.charging_w;
+    const CircuitConditions& at = step.end.circuits.front();
     const double compression =
-        loop_volume_m3(mesh) * (step.end.system_pressure_pa - start.system_pressure_pa);
+        loop_volume_m3(mesh) * (at.pressure_pa - start.circuits.front().pressure_pa);
     step.mass_defect =
         (loop_mass_kg(mesh, step.end) - loop_mass_kg(mesh, start) - (mass_in * step_s)) /
-        (core_flow_kg_per_s * step_s);
+        (at.flow_scale_kg_per_s * step_s);
     step.energy_defect = (loop_energy_j(mesh, step.end) - loop_energy_j(mesh, start) +
                           step.metal_energy_change_j - (energy_in * step_s) - compression) /
-                         (start.heat_scale_w * step_s);
+                         (at.heat_scale_w * step_s);
+}
+
+// The walls at the end of a step, and what the balances of every circuit miss.
+void finish(const LoopMesh& mesh, const LoopTimeState& start, const LoopIterate& now, double step_s,
+            LoopStep& step) {
+    std::vector<double> walls = start.wall_temperature_k;
+    std::vector<double> metal_change_j(mesh.circuits.size());
+    for (const CellWall& wall : mesh.walls) {
+        metal_change_j[mesh.cells[wall.cell].circuit] +=
+            th::advance_wall(wall.wall, now.water[wall.cell].temperature_k, step_s,
+                             std::span(walls).subspan(wall.first_layer, wall.wall.layers));
+    }
+    step.metal_energy_change_j = metal_change_j.front();
+    double largest_wall_defect = 0.0;
+    for (std::size_t index = 0; index < mesh.heat_links.size(); ++index) {
+        const HeatLink& link = mesh.heat_links[index];
+        if (!link.wall) {
+            continue;
+        }
+        const double stored = th::advance_dividing_wall(
+            *link.wall, now.water[link.from].temperature_k, now.water[link.to].temperature_k,
+            step_s, std::span(walls).subspan(link.first_layer, link.wall->metal.layers));
+        const double defect = ((stored / step_s) + now.link_from_w[index] + now.link_to_w[index]) /
+                              step.end.circuits[mesh.cells[link.from].circuit].heat_scale_w;
+        if (std::abs(defect) > std::abs(largest_wall_defect)) {
+            largest_wall_defect = defect;
+        }
+    }
+    step.end.wall_temperature_k = std::move(walls);
+    if (mesh.has_core()) {
+        set_core_defects(mesh, start, now, step_s, step);
+    }
+    for (std::size_t circuit = mesh.has_core() ? 1 : 0; circuit < mesh.circuits.size(); ++circuit) {
+        set_defects_alone(mesh, start, circuit, now, metal_change_j[circuit], step_s, step);
+    }
+    if (std::abs(largest_wall_defect) > std::abs(step.energy_defect)) {
+        step.energy_defect = largest_wall_defect;
+    }
 }
 
 // Continuation in the length of the step, where Newton's method finds no way from the start.
@@ -135,39 +230,53 @@ std::expected<LoopIterate, std::string> solve_step(const NetworkEquations& equat
 } // namespace
 
 std::vector<PumpCondition> pumps_for_core_flow(const LoopMesh& mesh) {
-    return std::vector<PumpCondition>(mesh.pumps.size());
+    std::vector<PumpCondition> pumps(mesh.pumps.size());
+    for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
+        if (mesh.circuit_of(mesh.junctions[mesh.pumps[pump].junction]) != 0) {
+            pumps[pump] = {.drive = PumpDrive::imposed, .relative_speed = 1.0};
+        }
+    }
+    return pumps;
 }
 
-double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state) {
+double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state, std::size_t circuit) {
     double mass = 0.0;
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-        mass += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell];
+        if (mesh.cells[cell].circuit == circuit) {
+            mass += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell];
+        }
     }
     return mass;
 }
 
-double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state) {
+double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state, std::size_t circuit) {
     double energy = 0.0;
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-        energy += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell] *
-                  state.x.enthalpy_j_per_kg[cell];
+        if (mesh.cells[cell].circuit == circuit) {
+            energy += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell] *
+                      state.x.enthalpy_j_per_kg[cell];
+        }
     }
     return energy;
 }
 
 double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& state, double step_s) {
     double capacity = 0.0;
-    for (const th::WallExchange& metal : metal_of(mesh, state, step_s)) {
-        capacity += metal.conductance_w_per_k * step_s;
+    const std::vector<th::WallExchange> metal = metal_of(mesh, state, step_s);
+    for (std::size_t cell = 0; cell < metal.size(); ++cell) {
+        if (mesh.cells[cell].circuit == 0) {
+            capacity += metal[cell].conductance_w_per_k * step_s;
+        }
     }
-    const auto saturated = th::saturation_at(state.system_pressure_pa);
+    const double pressure_pa = state.circuits.front().pressure_pa;
+    const auto saturated = th::saturation_at(pressure_pa);
     NTS_ASSERT(saturated.has_value(), "the pressure of a loop has a saturated state");
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-        if (mesh.cells[cell].volume_m3 > 0.0) {
+        if (mesh.cells[cell].circuit == 0 && mesh.cells[cell].volume_m3 > 0.0) {
             // Water that boils counts as if it were just saturated.
             const auto water =
-                loop_water(state.system_pressure_pa, std::min(state.x.enthalpy_j_per_kg[cell],
-                                                              saturated->liquid.enthalpy_j_per_kg));
+                loop_water(pressure_pa, std::min(state.x.enthalpy_j_per_kg[cell],
+                                                 saturated->liquid.enthalpy_j_per_kg));
             NTS_ASSERT(water.has_value(), "the state of a loop is water");
             capacity += mesh.cells[cell].volume_m3 * water->density_kg_per_m3 /
                         water->temperature_by_enthalpy;
@@ -176,10 +285,12 @@ double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& sta
     return capacity;
 }
 
-double loop_volume_m3(const LoopMesh& mesh) {
+double loop_volume_m3(const LoopMesh& mesh, std::size_t circuit) {
     double volume = 0.0;
     for (const LoopCell& cell : mesh.cells) {
-        volume += cell.volume_m3;
+        if (cell.circuit == circuit) {
+            volume += cell.volume_m3;
+        }
     }
     return volume;
 }
@@ -190,30 +301,42 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                                                   const CoreFunction& core, LoopStepMemory& memory,
                                                   double tolerance) {
     NTS_ASSERT(knobs.pumps.size() == mesh.pumps.size(), "every pump has a condition");
-    NTS_ASSERT(step_s > 0.0 && knobs.core_flow_kg_per_s > 0.0 && knobs.heat_load_w >= 0.0,
+    NTS_ASSERT(step_s > 0.0 && (knobs.core_flow_kg_per_s > 0.0 || !mesh.has_core()) &&
+                   knobs.heat_load_w >= 0.0,
                "a time step of the loop has a length, a flow and a heat load");
-    const std::expected<double, std::string> insurge =
-        insurge_enthalpy_j_per_kg(network, mesh, knobs);
-    if (!insurge) {
-        return std::unexpected(std::format("pressure boundary: {}", insurge.error()));
+    std::vector<CircuitConditions> circuits = start.circuits;
+    for (std::size_t circuit = 0; circuit < circuits.size(); ++circuit) {
+        CircuitConditions& at = circuits[circuit];
+        at.start_pressure_pa = at.pressure_pa;
+        if (circuit == 0 && mesh.has_core()) {
+            at.pressure_pa = knobs.system_pressure_pa;
+            at.flow_scale_kg_per_s = knobs.core_flow_kg_per_s;
+        }
+        const std::expected<double, std::string> insurge =
+            insurge_enthalpy_j_per_kg(network, mesh, circuit, at.pressure_pa, knobs);
+        if (!insurge) {
+            return std::unexpected(std::format("pressure boundary: {}", insurge.error()));
+        }
+        at.insurge_enthalpy_j_per_kg = *insurge;
     }
-    LoopConditions conditions{.system_pressure_pa = knobs.system_pressure_pa,
-                              .core_flow_kg_per_s = knobs.core_flow_kg_per_s,
+    LoopConditions conditions{.circuits = std::move(circuits),
                               .pumps = knobs.pumps,
                               .core_inlet_enthalpy_j_per_kg = 0.0,
                               .heat_load_w = knobs.heat_load_w,
-                              .insurge_enthalpy_j_per_kg = *insurge,
                               .start =
                                   LoopStepStart{.enthalpy_j_per_kg = &start.x.enthalpy_j_per_kg,
                                                 .density_kg_per_m3 = &start.density_kg_per_m3,
                                                 .flow_kg_per_s = &start.x.flow_kg_per_s,
-                                                .system_pressure_pa = start.system_pressure_pa,
                                                 .step_s = step_s},
-                              .heat_scale_w = start.heat_scale_w,
                               .core_streams = knobs.core_streams,
                               .metal = metal_of(mesh, start, step_s),
                               .spray = knobs.spray,
-                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s)};
+                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s),
+                              .dividing = dividing_of(mesh, start, step_s)};
+    set_parts(mesh, knobs.parts, conditions);
+    if (const std::optional<std::size_t> shut = cut_off(mesh, conditions.valve_opening)) {
+        return std::unexpected(cut_off_message(network, *shut));
+    }
     const NetworkEquations equations(network, mesh, conditions, core);
     std::size_t iterations = 0;
     std::expected<LoopIterate, std::string> now =
@@ -226,12 +349,14 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
         while (found && time_s < step_s) {
             conditions.start->step_s = time_s;
             conditions.metal = metal_of(mesh, start, time_s);
+            conditions.dividing = dividing_of(mesh, start, time_s);
             found = solve_step(equations, start, continuation_tolerance, memory, iterations)
                         .has_value();
             time_s *= 4.0;
         }
         conditions.start->step_s = step_s;
         conditions.metal = metal_of(mesh, start, step_s);
+        conditions.dividing = dividing_of(mesh, start, step_s);
         now = solve_step(equations, start, tolerance, memory, iterations);
     }
     if (!now) {
@@ -239,15 +364,9 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     }
 
     LoopStep step;
-    std::vector<double> walls = start.wall_temperature_k;
-    for (const CellWall& wall : mesh.walls) {
-        step.metal_energy_change_j +=
-            th::advance_wall(wall.wall, now->water[wall.cell].temperature_k, step_s,
-                             std::span(walls).subspan(wall.first_layer, wall.wall.layers));
-    }
-    step.end = loop_time_state(*now, conditions, std::move(walls));
+    step.end = loop_time_state(*now, conditions, {});
     step.cells = cell_states(network, mesh, *now);
-    step.core_inlet_flow_kg_per_s = now->x.flow_kg_per_s[mesh.core_inlet];
+    step.core_inlet_flow_kg_per_s = mesh.has_core() ? now->x.flow_kg_per_s[mesh.core_inlet] : 0.0;
     step.core_inlet_enthalpy_j_per_kg = now->core_inlet_enthalpy_j_per_kg;
     step.core_stream_inlet_j_per_kg = now->core_stream_inlet_j_per_kg;
     step.core = now->core;
@@ -258,6 +377,9 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.spray_leg_flow_kg_per_s = now->spray_leg_kg_per_s;
     step.spray_leg_flow_kg_per_s.resize(mesh.spray_legs.size());
     step.charging_w = now->charging_w;
+    step.heater_w = now->heater_w;
+    step.link_from_w = now->link_from_w;
+    step.link_to_w = now->link_to_w;
     step.iterations = iterations;
     step.core_solves = equations.core_solves();
     step.residuals = now->largest;
@@ -266,8 +388,10 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
         step.pump_flow_kg_per_s.push_back(now->x.flow_kg_per_s[pump.junction]);
     }
     step.charged = std::move(conditions.charged);
-    set_surge(mesh, now->x, step);
-    set_defects(mesh, start, knobs.core_flow_kg_per_s, step_s, step);
+    const Surge surge = surge_of(mesh, 0, now->x);
+    step.surge_flow_kg_per_s = surge.flow_kg_per_s;
+    step.surge_enthalpy_w = surge.enthalpy_w;
+    finish(mesh, start, *now, step_s, step);
     return step;
 }
 

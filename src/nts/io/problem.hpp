@@ -184,6 +184,14 @@ struct PumpSchedule {
     std::optional<double> trip_time_s = std::nullopt; // exactly one of the two
 };
 
+// A valve, a pipe with heat or a water source of the plant that has a knob: the opening of the
+// valve, 0 to 1, whose first value is that of the steady state; of the others the fraction of their
+// steady heat or flow, the first 1.
+struct PartSchedule {
+    std::size_t component = 0; // of the loop network
+    KnobTable value;
+};
+
 // The knobs that change in a transient (§9); a knob without a table is constant.
 struct KnobSchedules {
     // Per rod bank, in steps; empty when no bank has a schedule, else one entry per bank. The first
@@ -205,7 +213,9 @@ struct KnobSchedules {
     // steady state. The latter not beside boron_change_ppm.
     std::optional<KnobTable> charging_flow_kg_per_s = std::nullopt;
     std::optional<KnobTable> charged_boron_ppm = std::nullopt;
-    std::vector<PumpSchedule> pumps; // the others hold their speed; not beside flow_fraction
+    // The others hold their speed; beside flow_fraction only pumps outside the core's circuit.
+    std::vector<PumpSchedule> pumps;
+    std::vector<PartSchedule> parts = {};
 };
 
 struct ControlSignals {

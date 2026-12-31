@@ -55,13 +55,13 @@ struct LoopSteam {
     double quality = 0.0; // there
 };
 
-// The loop at one time: what a time step starts from.
+// The plant at one time: what a time step starts from.
 struct LoopTimeState {
     LoopUnknowns x;
-    std::vector<double> density_kg_per_m3;  // per cell, at the system pressure
+    std::vector<double> density_kg_per_m3;  // per cell, at the pressure of its circuit
     std::vector<double> wall_temperature_k; // of all layers, by CellWall::first_layer
-    double system_pressure_pa = 0.0;
-    double heat_scale_w = 0.0; // what residuals of energy are measured by, that of the steady state
+    // Per circuit its pressure and scales: those of heat stay the ones of the steady state.
+    std::vector<CircuitConditions> circuits;
 };
 
 struct SteadyLoop {
@@ -70,12 +70,15 @@ struct SteadyLoop {
     // sectors are the parts of its loops.
     std::vector<std::vector<LoopCellState>> cells;
     std::vector<double> connection_flow_kg_per_s; // of all parallel ones together
-    double relative_speed = 0.0;                  // of every running pump, over its rated speed
+    double relative_speed = 0.0;                  // of every running pump of the first circuit
     double secondary_temperature_k = 0.0;
     double heat_load_w = 0.0;  // of all steam generators
     double pump_power_w = 0.0; // shaft power of all pumps, all of it heat of the coolant
     ChargedWater charged = {};
     double charging_w = 0.0; // the enthalpy the charged water brings less that of the letdown
+    std::vector<double> circuit_heat_w; // as in LoopIterate, as the next two
+    std::vector<double> link_from_w;
+    std::vector<double> link_to_w;
     // The convergence state: Newton steps and the largest residuals of TM (17.9) and (17.5) over
     // the core flow, the core's heat with the rated power of the pumps, and their largest rated
     // pressure rise.
@@ -121,6 +124,13 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
 [[nodiscard]] std::vector<std::vector<LoopCellState>>
 cell_states(const LoopNetwork& network, const LoopMesh& mesh, const LoopIterate& at);
 [[nodiscard]] LoopSteam steam_in(const LoopMesh& mesh, const LoopIterate& at);
+// The temperatures of all layers of the plant's walls beside water at these enthalpies that has
+// stood for long, in the order of LoopTimeState::wall_temperature_k.
+[[nodiscard]] std::vector<double> settled_walls(const LoopMesh& mesh, const LoopTimeState& state);
+// What a solution of the steady equations says.
+[[nodiscard]] SteadyLoop steady_result(const LoopNetwork& network, const LoopMesh& mesh,
+                                       const LoopIterate& last, const LoopConditions& conditions,
+                                       std::size_t iterations);
 // `wall_temperature_k` at that time.
 [[nodiscard]] LoopTimeState loop_time_state(const LoopIterate& at, const LoopConditions& conditions,
                                             std::vector<double> wall_temperature_k);

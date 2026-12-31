@@ -9,6 +9,7 @@
 #include "nts/common/units.hpp"
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/nodal_library.hpp"
+#include "nts/io/plant_problem.hpp"
 #include "nts/io/problem_reading.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/water_properties.hpp"
@@ -264,7 +265,8 @@ constexpr std::array<std::string_view, 3> control_signals_members{"rod_bank_posi
 constexpr std::array<std::string_view, 8> rod_bank_members{
     "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
     "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
-constexpr std::array<std::string_view, 3> plant_members{"components", "connections", "charging"};
+constexpr std::array<std::string_view, 4> plant_members{"components", "connections", "charging",
+                                                        "heat_connections"};
 // The members each document may hold (§2).
 constexpr std::array<std::span<const std::string_view>, input_document_count> document_members{
     reactor_members, operating_state_members, control_signals_members, settings_members,
@@ -2467,17 +2469,38 @@ std::string_view input_document_name(InputDocument document) {
     return document_names[index_of(document)];
 }
 
+namespace {
+
+bool is_problem_file(Reporter& reporter, const std::filesystem::path& file) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(file, error)) {
+        reporter.add("/", "the file does not exist or is not a regular file");
+        return false;
+    }
+    if (!H5::H5File::isHdf5(file.string())) {
+        reporter.add("/", "the file is not an HDF5 file");
+        return false;
+    }
+    return true;
+}
+
+bool has_known_version(Reporter& reporter, const H5::H5File& h5) {
+    const auto version = read_integer_attribute(reporter, h5, "/", "format_version");
+    if (version && *version != supported_format_version) {
+        reporter.add("/@format_version",
+                     std::format("format version {} is not supported; this engine reads version {}",
+                                 *version, supported_format_version));
+    }
+    return version && *version == supported_format_version;
+}
+
+} // namespace
+
 std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& file) {
     Reporter reporter(file.string());
     H5::Exception::dontPrint();
     try {
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(file, error)) {
-            reporter.add("/", "the file does not exist or is not a regular file");
-            return std::unexpected(reporter.take());
-        }
-        if (!H5::H5File::isHdf5(file.string())) {
-            reporter.add("/", "the file is not an HDF5 file");
+        if (!is_problem_file(reporter, file)) {
             return std::unexpected(reporter.take());
         }
         const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
@@ -2485,14 +2508,7 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         ProblemInput input;
         input.file = file;
 
-        const auto version = read_integer_attribute(reporter, h5, "/", "format_version");
-        if (version && *version != supported_format_version) {
-            reporter.add("/@format_version",
-                         std::format("format version {} is not supported; this engine reads "
-                                     "version {}",
-                                     *version, supported_format_version));
-        }
-        if (!version || *version != supported_format_version) {
+        if (!has_known_version(reporter, h5)) {
             return std::unexpected(reporter.take());
         }
 
@@ -2674,6 +2690,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                                    input.loop_network, input.control_signals.schedules);
         read_charging_schedules(pump_reporter, control_signals, transient_present,
                                 input.loop_network, input.control_signals.schedules);
+        read_part_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
+                            input.control_signals.schedules.parts);
         reporter.append(pump_reporter.take());
 
         if (reporter.count() > 0) {
@@ -2692,6 +2710,101 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                        .library = std::move(*library),
                        .compositions = std::move(*compositions),
                        .delayed_fraction_ratio = std::move(ratios)};
+    } catch (const H5::Exception& exception) {
+        reporter.add("/", std::format("HDF5 error in {}: {}", exception.getFuncName(),
+                                      exception.getDetailMsg()));
+        return std::unexpected(reporter.take());
+    }
+}
+
+bool is_plant_problem(const std::filesystem::path& file) {
+    H5::Exception::dontPrint();
+    try {
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        return h5.nameExists("plant") && !h5.nameExists("reactor");
+    } catch (const H5::Exception&) {
+        return false;
+    }
+}
+
+std::expected<PlantProblem, Diagnostics> load_plant_problem(const std::filesystem::path& file) {
+    Reporter reporter(file.string());
+    H5::Exception::dontPrint();
+    try {
+        if (!is_problem_file(reporter, file)) {
+            return std::unexpected(reporter.take());
+        }
+        const H5::H5File h5(file.string(), H5F_ACC_RDONLY);
+        const H5::Group root = h5.openGroup("/");
+        if (!has_known_version(reporter, h5)) {
+            return std::unexpected(reporter.take());
+        }
+        check_members(reporter, root, "", document_names, true);
+        std::array<std::optional<H5::H5File>, input_document_count> linked_files;
+        const Document control =
+            open_document(reporter, root, file, InputDocument::control_signals, linked_files);
+        const Document settings =
+            open_document(reporter, root, file, InputDocument::settings, linked_files);
+        const Document plant =
+            open_document(reporter, root, file, InputDocument::plant, linked_files);
+        if (root.nameExists("operating_state")) {
+            reporter.add("/operating_state", "a plant without a reactor has no operating state");
+        }
+        constexpr std::array<std::string_view, 2> control_members{"pumps_at_rest", "schedules"};
+        constexpr std::array<std::string_view, 1> own_settings{"transient"};
+        constexpr std::array<std::string_view, 4> own_schedules{"pumps", "valves", "heaters",
+                                                                "water_sources"};
+        const auto refuse_others = [&](const std::filesystem::path& where, const H5::Group& group,
+                                       const std::string& path,
+                                       std::span<const std::string_view> allowed) {
+            Reporter own(where.string());
+            for (const std::string& name : member_names(group)) {
+                if (!std::ranges::contains(allowed, name)) {
+                    own.add(child_location(path, name), "needs a reactor");
+                }
+            }
+            reporter.append(own.take());
+        };
+        if (control.root) {
+            refuse_others(control.file, *control.root, control.root_path, control_members);
+            if (is_child(*control.root, "schedules", H5O_TYPE_GROUP)) {
+                refuse_others(control.file, control.root->openGroup("schedules"),
+                              child_location(control.root_path, "schedules"), own_schedules);
+            }
+        }
+        if (settings.root) {
+            refuse_others(settings.file, *settings.root, settings.root_path, own_settings);
+        }
+
+        Reporter plant_reporter(plant.file.string());
+        std::optional<plant::LoopNetwork> network = read_plant_alone(plant_reporter, plant);
+        reporter.append(plant_reporter.take());
+        Reporter settings_reporter(settings.file.string());
+        PlantProblem problem;
+        problem.file = file;
+        problem.transient = read_plant_transient(settings_reporter, settings);
+        reporter.append(settings_reporter.take());
+        Reporter control_reporter(control.file.string());
+        const bool transient_present = settings.root && settings.root->nameExists("transient");
+        if (control.root && control.root->nameExists("schedules") && !transient_present) {
+            control_reporter.add(child_location(control.root_path, "schedules"),
+                                 "schedules need the transient group of the settings");
+        }
+        problem.pumps_at_rest = read_pumps_at_rest(control_reporter, control, true, network);
+        read_pump_schedules(control_reporter, control, transient_present, network,
+                            problem.pumps_at_rest, problem.schedules.pumps);
+        read_part_schedules(control_reporter, control, transient_present, network,
+                            problem.schedules.parts);
+        reporter.append(control_reporter.take());
+        if (reporter.count() > 0) {
+            return std::unexpected(reporter.take());
+        }
+        NTS_ASSERT(network.has_value(), "a plant problem without diagnostics has its network");
+        problem.network = std::move(*network);
+        problem.document_files[index_of(InputDocument::control_signals)] = control.file;
+        problem.document_files[index_of(InputDocument::settings)] = settings.file;
+        problem.document_files[index_of(InputDocument::plant)] = plant.file;
+        return problem;
     } catch (const H5::Exception& exception) {
         reporter.add("/", std::format("HDF5 error in {}: {}", exception.getFuncName(),
                                       exception.getDetailMsg()));

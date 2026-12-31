@@ -43,6 +43,9 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
             visit(*pump.speed_fraction);
         }
     }
+    for (auto& part : schedules.parts) {
+        visit(part.value);
+    }
 }
 
 // Whether `table` has two different values at `time_s`, one of its times.

@@ -128,7 +128,7 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
     if (loop != nullptr) {
         NTS_ASSERT(problem.input.loop_network.has_value(), "a loop has a network");
         loop_.emplace(*problem.input.loop_network, *loop, boundary_, layout.streams,
-                      layout.channels.size());
+                      problem.input.control_signals.pumps_at_rest, layout.channels.size());
         if (problem.input.control_signals.schedules.charged_boron_ppm) {
             const double ppm = boundary_.inlet_boron_ppm;
             loop_->carry_boron(ppm);

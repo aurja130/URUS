@@ -25,11 +25,12 @@
 namespace nts::plant {
 
 // A pipe divided into equal cells, its height linear along it: hot leg, suction leg, cold leg,
-// downcomer, surge line.
+// downcomer, surge line, one side of a heat exchanger.
 struct Pipe {
     double length_m = 0.0;
     double flow_area_m2 = 0.0;
     double loss_coefficient = 0.0; // on its own flow area
+    double heat_w = 0.0;           // into its water, as from heaters, in equal parts to its cells
     double inlet_elevation_m = 0.0;
     double outlet_elevation_m = 0.0;
     std::size_t cells = 1;
@@ -106,9 +107,26 @@ struct Core {
     double inlet_flow_area_m2 = 1.0;
 };
 
-// Where the system pressure is imposed and the water that no longer fits leaves the loop.
+// Where the pressure of a circuit is imposed and the water that no longer fits leaves it.
 struct PressureBoundary {
     double insurge_enthalpy_j_per_kg = 0.0; // of the water that comes in when the loop shrinks
+    // Of a circuit without the core; that of the core has the system pressure.
+    std::optional<double> pressure_pa = std::nullopt;
+};
+
+// Loses K W |W| / (2 rho A^2 opening^2); closed, at opening 0, it lets nothing through.
+struct Valve {
+    double elevation_m = 0.0; // of the inlet and the outlet
+    double volume_m3 = 0.0;
+    double flow_area_m2 = 0.0;
+    double loss_coefficient = 0.0; // fully open, > 0
+    double opening = 1.0;          // at the steady state, 0 to 1
+};
+
+// Water of another system that flows into the inlet of a pipe of an open circuit.
+struct WaterSource {
+    double flow_kg_per_s = 0.0; // > 0, of one
+    double enthalpy_j_per_kg = 0.0;
 };
 
 // A device of the pressurizer that follows its pressure: nothing at `none_at_pa`, `capacity` at
@@ -148,8 +166,8 @@ struct Pressurizer {
     std::optional<ReliefTank> relief_tank = std::nullopt;
 };
 
-using ComponentData =
-    std::variant<Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary, Pressurizer>;
+using ComponentData = std::variant<Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary,
+                                   Pressurizer, Valve, WaterSource>;
 
 struct Component {
     std::string name;
@@ -161,8 +179,8 @@ struct Component {
     std::vector<th::MetalWall> walls = {};
 };
 
-// Where a connection takes hold of a component. Pipe: inlet, outlet, side; steam generator, pump
-// and core: inlet, outlet; plenum, pressure boundary and pressurizer: volume.
+// Where a connection takes hold of a component. Pipe: inlet, outlet, side; steam generator, pump,
+// valve and core: inlet, outlet; plenum, pressure boundary, pressurizer and water source: volume.
 enum class EndKind : std::uint8_t { inlet, outlet, side, volume };
 
 struct ComponentEnd {
@@ -188,10 +206,29 @@ struct Charging {
     double seal_enthalpy_j_per_kg = 0.0;
 };
 
+// Conductance that follows the flow through the first pipe (TM §17.10).
+struct ConductanceLaw {
+    double reference_flow_kg_per_s = 0.0; // of one pipe, > 0
+    double exponent = 0.0;                // > 0, at most 1
+};
+
+// Heat between the waters of two pipes with the same number of cells.
+struct HeatConnection {
+    std::string name;
+    std::size_t from = 0; // pipes, indices into LoopNetwork::components
+    std::size_t to = 0;
+    bool counterflow = true;
+    // Of one pair of pipes; with `wall` it is not used.
+    double conductance_w_per_k = 0.0;
+    std::optional<ConductanceLaw> law = std::nullopt;
+    std::optional<th::DividingWall> wall = std::nullopt; // its near side at `from`, of one pair
+};
+
 struct LoopNetwork {
     std::vector<Component> components;
     std::vector<Connection> connections;
     std::optional<Charging> charging = std::nullopt;
+    std::vector<HeatConnection> heat_connections = {};
 };
 
 // Two heights closer than this are the same height.
@@ -205,18 +242,27 @@ find_end(std::span<const Component> components, std::string_view text);
 // The text of an end as find_end reads it.
 [[nodiscard]] std::string to_text(const LoopNetwork& network, const ComponentEnd& end);
 
+// The circuit of every component, numbered from 0: components joined by coolant connections share
+// one. That of the core is the first; the others follow in the order of their first components.
+[[nodiscard]] std::vector<std::size_t> circuits_of(const LoopNetwork& network);
+
 // What is wrong with the network, and where: at a component, at a connection, or, with neither, in
 // the network as a whole.
 struct NetworkFault {
     std::optional<std::size_t> component;
     std::optional<std::size_t> connection;
     std::string message;
+    std::optional<std::size_t> heat_connection = std::nullopt;
 };
 
+// Whether a plant has the core of a reactor or runs by itself.
+enum class PlantKind : std::uint8_t { with_core, alone };
+
 // The rules of contract §9a that concern the geometry of a component, the numbers of each kind,
-// the ends, the heights and the paths. Every broken rule gives one fault. The paths are followed
-// only through a network whose ends are all in order. Preconditions: each connection names existing
-// components with ends of their kind; the data meet the rules on single values.
-[[nodiscard]] std::vector<NetworkFault> check_network(const LoopNetwork& network);
+// the ends, the heights, the circuits and the heat connections. Every broken rule gives one fault.
+// The circuits are looked at only when the ends are all in order. Preconditions: each connection
+// names existing components with ends of their kind; the data meet the rules on single values.
+[[nodiscard]] std::vector<NetworkFault> check_network(const LoopNetwork& network,
+                                                      PlantKind kind = PlantKind::with_core);
 
 } // namespace nts::plant

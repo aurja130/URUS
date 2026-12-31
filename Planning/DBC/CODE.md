@@ -320,6 +320,7 @@ Code links to [CONCEPTS](CONCEPTS.md), [DEFINITIONS](DEFINITIONS.md), [TESTS](TE
 | `Pressurizer` | `src/nts/plant/pressurized_step.hpp` `advance_pressurized_loop` `spray_reference_flow` | Loop and vessel together: the pressure at which what the loop sends fills the vessel. |
 | `Pressurizer` | `src/nts/plant/loop_mesh.cpp` `find_spray_legs` | Where the spray is taken. |
 | `Charging` | `src/nts/plant/loop_network.hpp` `Charging`; `src/nts/plant/network_equations.hpp` `ChargedWater` `charged_water`; `src/nts/plant/loop_mesh.cpp` `find_charging`; `src/nts/io/problem_plant.cpp` `read_charging`; `tools/inputs/plant.py` `Charging` | What comes in and leaves, in the balances of steady state and time step. |
+| `Controller` | `src/nts/plant/loop_network.hpp` `PressureRamp`; `src/nts/plant/pressurizer.hpp` `PressurizerKnobs` `spray_kg_per_s` | Heaters, spray and valves of the pressurizer between their set points, or worked by hand. |
 | `LoopLegs` | `src/nts/plant/loop_boron.hpp` `advance_boron` `LoopBoron` `CoreBoron` `VesselWater` | Boron of every cell of the loop and of the pressurizer after a step whose flows are known. |
 | `Pressurizer` | `src/nts/couple/primary_loop.cpp` `LoopInTime` | Its state from step to step, its devices worked by hand, its level for the output. |
 | `Pressurizer` | `src/nts/plant/loop_network.hpp` `Pressurizer` `PressureRamp` `ReliefTank` | Its data as a loop component; the set points as ramps over the pressure. |

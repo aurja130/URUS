@@ -110,7 +110,7 @@ public:
         loop_ = step->loop.end;
         vessel_ = step->vessel.end;
         held_back_ = last_held_back_;
-        const double scale_w = steady_.state.heat_scale_w;
+        const double scale_w = steady_.state.circuits.front().heat_scale_w;
         const double in_w = core_.heat_w + step->loop.pump_power_w - step->loop.heat_load_w +
                             step->vessel.heater_w - loss -
                             (vented * vessel_.steam_enthalpy_j_per_kg);
@@ -215,7 +215,7 @@ TEST(PressurizedStep, ThePressureIsWhereTheVolumesFillTheVessel) {
     run.knobs().heat_load_w = 0.95 * run.steady_load_w();
     const PressurizedStep step = run.advance(1.0);
     EXPECT_GT(step.vessel.end.pressure_pa, operating_pa + 1.0e4);
-    EXPECT_EQ(step.loop.end.system_pressure_pa, step.vessel.end.pressure_pa);
+    EXPECT_EQ(step.loop.end.circuits.front().pressure_pa, step.vessel.end.pressure_pa);
     EXPECT_NEAR(step.vessel.water_volume_m3 + step.vessel.steam_volume_m3, 10.0, 1e-10);
     EXPECT_GT(step.loop.surge_flow_kg_per_s, 0.0);
 }

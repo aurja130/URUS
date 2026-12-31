@@ -60,14 +60,16 @@ public:
     // More water in the cell with what it has, below 0 less.
     void dilute(std::size_t cell, double flow_kg_per_s) { weight_[cell] += flow_kg_per_s; }
 
-    // What the junctions bring to every cell but the core, and to the boundary only as a vessel.
+    // What the junctions of the first circuit bring to every cell but the core, and to the boundary
+    // only as a vessel. The water of the others carries no boron (PLANT_MODEL.md).
     void add_flows(const PlaneWater& planes, bool vessel) {
         for (std::size_t j = 0; j < mesh_.junctions.size(); ++j) {
             const LoopJunction& junction = mesh_.junctions[j];
             const double flow = step_.end.x.flow_kg_per_s[j];
             const std::size_t donor = flow >= 0.0 ? junction.from : junction.to;
             const std::size_t taker = flow >= 0.0 ? junction.to : junction.from;
-            if (taker == mesh_.core || (taker == mesh_.boundary && !vessel) || flow == 0.0) {
+            if (mesh_.cells[taker].circuit != 0 || taker == mesh_.core ||
+                (taker == mesh_.boundary && !vessel) || flow == 0.0) {
                 continue;
             }
             const std::optional<MixedWater> none;
@@ -167,7 +169,7 @@ advance_boron(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSt
     BoronEquations equations(mesh, step, start_ppm);
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
         const double held_kg = mesh.cells[cell].volume_m3 * start.density_kg_per_m3[cell];
-        if (held_kg > 0.0 && cell != mesh.boundary) {
+        if (held_kg > 0.0 && cell != mesh.boundary && mesh.cells[cell].circuit == 0) {
             equations.take(cell, held_kg / step_s, start_ppm[cell]);
         }
     }
@@ -218,7 +220,9 @@ double loop_boron_kg(const LoopMesh& mesh, const LoopTimeState& state,
                      std::span<const double> cell_ppm) {
     double sum = 0.0;
     for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-        sum += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell] * cell_ppm[cell];
+        if (mesh.cells[cell].circuit == 0) {
+            sum += mesh.cells[cell].volume_m3 * state.density_kg_per_m3[cell] * cell_ppm[cell];
+        }
     }
     return th::ppm_mass_fraction * sum;
 }

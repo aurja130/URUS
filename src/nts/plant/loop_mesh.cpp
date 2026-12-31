@@ -16,6 +16,7 @@
 #include <iterator>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -47,13 +48,17 @@ public:
     explicit Builder(const LoopNetwork& network) : network_(network) {}
 
     LoopMesh build() {
+        const std::vector<std::size_t> circuit = circuits_of(network_);
+        mesh_.circuits.resize(circuit.empty() ? 0 : std::ranges::max(circuit) + 1);
         for (std::size_t c = 0; c < network_.components.size(); ++c) {
+            circuit_ = circuit[c];
             mesh_.first_cell.push_back(mesh_.cells.size());
             std::visit([this, c](const auto& data) { add_cells(c, data); },
                        network_.components[c].data);
             add_walls(c);
         }
         mesh_.first_cell.push_back(mesh_.cells.size());
+        mesh_.boundary = mesh_.circuits.front().boundary;
         for (const Connection& connection : network_.connections) {
             add_connection(connection);
         }
@@ -68,6 +73,9 @@ public:
         for (MixingPlane& plane : planes_) {
             const bool below = mesh_.junctions[mesh_.core_inlet].from == plane.cell;
             (below ? mesh_.lower_plane : mesh_.upper_plane) = std::move(plane);
+        }
+        for (std::size_t n = 0; n < network_.heat_connections.size(); ++n) {
+            add_heat_links(n);
         }
         return std::move(mesh_);
     }
@@ -84,11 +92,12 @@ private:
     void add_cell(std::size_t component, double elevation, double volume_m3,
                   double conductance = 0.0) {
         mesh_.cells.push_back(LoopCell{.component = component,
+                                       .circuit = circuit_,
                                        .elevation_m = elevation,
                                        .conductance_w_per_k = conductance,
                                        .volume_m3 = volume_m3 * count_of(component),
                                        .hangs_on = std::nullopt,
-                                       .mixing_plane = false});
+                                       .source = std::nullopt});
     }
     // The border between the last two cells.
     void add_border(double elevation, const HalfCell& from, const HalfCell& to) {
@@ -99,7 +108,9 @@ private:
                                        .from_loss = from.loss,
                                        .to_loss = to.loss,
                                        .inertia_per_m = from.inertia_per_m + to.inertia_per_m,
-                                       .pump = std::nullopt});
+                                       .pump = std::nullopt,
+                                       .valve = std::nullopt,
+                                       .source = std::nullopt});
     }
 
     void add_cells(std::size_t c, const Pipe& pipe) {
@@ -108,6 +119,7 @@ private:
         const double volume = pipe.length_m * pipe.flow_area_m2 / static_cast<double>(pipe.cells);
         for (std::size_t k = 0; k < pipe.cells; ++k) {
             add_cell(c, pipe.inlet_elevation_m + (middle_of(k, pipe.cells) * rise), volume);
+            mesh_.cells.back().heat_w = pipe.heat_w * count_of(c) / static_cast<double>(pipe.cells);
             if (k > 0) {
                 const double place = static_cast<double>(k) / static_cast<double>(pipe.cells);
                 add_border(pipe.inlet_elevation_m + (place * rise), half, half);
@@ -140,7 +152,9 @@ private:
                                            .from_loss = 0.0,
                                            .to_loss = 0.0,
                                            .inertia_per_m = 0.0,
-                                           .pump = std::nullopt});
+                                           .pump = std::nullopt,
+                                           .valve = std::nullopt,
+                                           .source = std::nullopt});
         }
         add_cell(c, middle, 0.0);
         mesh_.cells.back().mixing_plane = true;
@@ -183,13 +197,27 @@ private:
         mesh_.core = mesh_.cells.size();
         add_cell(c, 0.0, 0.0);
     }
-    void add_cells(std::size_t c, const PressureBoundary& /*boundary*/) {
-        mesh_.boundary = mesh_.cells.size();
+    void add_cells(std::size_t c, const PressureBoundary& boundary) {
+        mesh_.circuits[circuit_] = {.boundary = mesh_.cells.size(),
+                                    .pressure_pa = boundary.pressure_pa,
+                                    .insurge_enthalpy_j_per_kg =
+                                        boundary.insurge_enthalpy_j_per_kg};
         add_cell(c, 0.0, 0.0); // the elevation of its connection, set there
     }
     // To the loop's balances the same: a cell whose pressure is given.
     void add_cells(std::size_t c, const Pressurizer& /*vessel*/) {
         add_cells(c, PressureBoundary{});
+    }
+    void add_cells(std::size_t c, const Valve& valve) {
+        add_cell(c, valve.elevation_m, valve.volume_m3);
+    }
+    void add_cells(std::size_t c, const WaterSource& source) {
+        add_cell(c, 0.0, 0.0);
+        mesh_.cells.back().source = mesh_.sources.size();
+        mesh_.sources.push_back(LoopSource{.component = c,
+                                           .junction = nowhere, // known with its connection
+                                           .flow_kg_per_s = source.flow_kg_per_s * count_of(c),
+                                           .enthalpy_j_per_kg = source.enthalpy_j_per_kg});
     }
 
     // The walls of a component over its cells: of a steam generator over the tubes, the area in
@@ -226,6 +254,49 @@ private:
                         .inertia_per_m =
                             0.5 * pipe.length_m /
                             (static_cast<double>(pipe.cells) * pipe.flow_area_m2 * count_of(c))};
+    }
+
+    void add_heat_links(std::size_t n) {
+        const HeatConnection& heat = network_.heat_connections[n];
+        const std::size_t from = mesh_.first_cell[heat.from];
+        const std::size_t to = mesh_.first_cell[heat.to];
+        const std::size_t cells = mesh_.first_cell[heat.from + 1] - from;
+        const double count = count_of(heat.from);
+        const double part = count / static_cast<double>(cells);
+        for (std::size_t k = 0; k < cells; ++k) {
+            HeatLink link{.connection = n,
+                          .from = from + k,
+                          .to = to + (heat.counterflow ? cells - 1 - k : k),
+                          .conductance_w_per_k = part * heat.conductance_w_per_k,
+                          .wall = heat.wall};
+            if (heat.law) {
+                link.reference_flow_kg_per_s = count * heat.law->reference_flow_kg_per_s;
+                link.exponent = heat.law->exponent;
+                link.flow_junction = way_out(heat.from, link.from);
+            }
+            if (link.wall) {
+                link.wall->metal.area_m2 *= part;
+                link.first_layer = mesh_.wall_layers;
+                mesh_.wall_layers += link.wall->metal.layers;
+            }
+            mesh_.heat_links.push_back(std::move(link));
+        }
+    }
+
+    // The junction out of a cell of a pipe along it: the next border, or the connection at the end.
+    [[nodiscard]] std::size_t way_out(std::size_t pipe, std::size_t cell) const {
+        if (cell + 1 < mesh_.first_cell[pipe + 1]) {
+            const auto border =
+                std::ranges::find_if(mesh_.junctions, [cell](const LoopJunction& own) {
+                    return own.from == cell && own.to == cell + 1;
+                });
+            return static_cast<std::size_t>(border - mesh_.junctions.begin());
+        }
+        const auto outlet =
+            std::ranges::find_if(network_.connections, [pipe](const Connection& connection) {
+                return connection.from.component == pipe && connection.from.kind == EndKind::outlet;
+            });
+        return static_cast<std::size_t>(outlet - network_.connections.begin());
     }
 
     // Where the component `across` takes hold of a plenum with sectors: a loop at its own part,
@@ -265,6 +336,8 @@ private:
             side.elevation_m = generator->nozzle_elevation_m;
         } else if (const Pump* pump = std::get_if<Pump>(&component.data)) {
             side.elevation_m = pump->elevation_m;
+        } else if (const Valve* valve = std::get_if<Valve>(&component.data)) {
+            side.elevation_m = valve->elevation_m;
         } else if (const Core* core = std::get_if<Core>(&component.data)) {
             NTS_ASSERT(core->outlet_elevation_m.has_value(), "the core's heated length is known");
             side.elevation_m = end.kind == EndKind::inlet ? 0.0 : *core->outlet_elevation_m;
@@ -279,8 +352,10 @@ private:
             from.elevation_m ? from.elevation_m : to.elevation_m;
         NTS_ASSERT(elevation.has_value(), "one side of a connection has a height");
         const std::size_t junction = mesh_.junctions.size();
-        if (from.cell == mesh_.boundary || to.cell == mesh_.boundary) {
-            mesh_.cells[mesh_.boundary].elevation_m = *elevation;
+        for (const std::size_t cell : {from.cell, to.cell}) {
+            if (mesh_.is_boundary(cell) || mesh_.cells[cell].source) {
+                mesh_.cells[cell].elevation_m = *elevation;
+            }
         }
         if (to.cell == mesh_.core) {
             mesh_.core_inlet = junction;
@@ -292,20 +367,31 @@ private:
         if (from.cell == mesh_.core) {
             mesh_.core_outlet = junction;
         }
-        std::optional<std::size_t> pump;
-        if (std::holds_alternative<Pump>(network_.components[connection.from.component].data)) {
-            pump = mesh_.pumps.size();
-            mesh_.pumps.push_back(
-                LoopPump{.component = connection.from.component, .junction = junction});
-        }
-        mesh_.junctions.push_back(
-            LoopJunction{.from = from.cell,
+        LoopJunction own{.from = from.cell,
                          .to = to.cell,
                          .elevation_m = *elevation,
                          .from_loss = from.half.loss,
                          .to_loss = to.half.loss,
                          .inertia_per_m = from.half.inertia_per_m + to.half.inertia_per_m,
-                         .pump = pump});
+                         .pump = std::nullopt,
+                         .valve = std::nullopt,
+                         .source = std::nullopt};
+        const std::size_t before = connection.from.component;
+        if (std::holds_alternative<Pump>(network_.components[before].data)) {
+            own.pump = mesh_.pumps.size();
+            mesh_.pumps.push_back(LoopPump{.component = before, .junction = junction});
+        } else if (const auto* valve = std::get_if<Valve>(&network_.components[before].data)) {
+            own.valve = mesh_.valves.size();
+            const double area = valve->flow_area_m2 * count_of(before);
+            mesh_.valves.push_back(LoopValve{.component = before,
+                                             .junction = junction,
+                                             .loss = valve->loss_coefficient / (2.0 * area * area),
+                                             .opening = valve->opening});
+        } else if (const std::optional<std::size_t> source = mesh_.cells[from.cell].source) {
+            own.source = source;
+            mesh_.sources[*source].junction = junction;
+        }
+        mesh_.junctions.push_back(own);
         for (MixingPlane& plane : planes_) {
             const bool there = from.cell == plane.cell || to.cell == plane.cell;
             if (there && from.cell != mesh_.core && to.cell != mesh_.core) {
@@ -317,22 +403,45 @@ private:
 
     const LoopNetwork& network_;
     LoopMesh mesh_;
+    std::size_t circuit_ = 0; // of the component whose cells are added
     std::vector<LoopJunction> inside_;
     std::vector<MixingPlane> planes_;
 };
 
-// The cells reached from the core without the junction `without`, each with the cell it was
-// reached from.
-std::vector<std::optional<std::size_t>> reach(const LoopMesh& mesh, std::size_t without) {
-    std::vector<std::optional<std::size_t>> reached_from(mesh.cells.size());
-    reached_from[mesh.core] = mesh.core;
-    std::vector<std::size_t> open{mesh.core};
+// The junctions that let water through at the openings of the valves.
+std::vector<char> open_junctions(const LoopMesh& mesh, std::span<const double> opening) {
+    std::vector<char> open(mesh.junctions.size(), 1);
+    for (std::size_t v = 0; v < mesh.valves.size(); ++v) {
+        open[mesh.valves[v].junction] = opening[v] > 0.0 ? 1 : 0;
+    }
+    return open;
+}
+
+std::vector<double> steady_openings(const LoopMesh& mesh) {
+    std::vector<double> opening;
+    opening.reserve(mesh.valves.size());
+    for (const LoopValve& valve : mesh.valves) {
+        opening.push_back(valve.opening);
+    }
+    return opening;
+}
+
+using Reached = std::vector<std::optional<std::size_t>>;
+
+// The cells reached from `start` through the `open` junctions but `without`, each with the cell it
+// was reached from.
+Reached reach(const LoopMesh& mesh, std::size_t start, const std::vector<char>& open_junction,
+              std::size_t without = nowhere) {
+    Reached reached_from(mesh.cells.size());
+    reached_from[start] = start;
+    std::vector<std::size_t> open{start};
     while (!open.empty()) {
         const std::size_t cell = open.back();
         open.pop_back();
         for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
             const LoopJunction& junction = mesh.junctions[j];
-            if (j == without || (junction.from != cell && junction.to != cell)) {
+            if (j == without || open_junction[j] == 0 ||
+                (junction.from != cell && junction.to != cell)) {
                 continue;
             }
             const std::size_t other = junction.from == cell ? junction.to : junction.from;
@@ -345,15 +454,60 @@ std::vector<std::optional<std::size_t>> reach(const LoopMesh& mesh, std::size_t 
     return reached_from;
 }
 
-// TM §17.8, water at rest: marks the cells of every branch that joins the rest at one junction.
-std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopMesh& mesh) {
-    // On a branch without a closed path the way from the core is the only one.
-    const std::vector<std::optional<std::size_t>> way = reach(mesh, mesh.junctions.size());
+// A cell of the circuit through which water flows at steady state, if there is one: the core, a
+// water source, or a cell on a closed path; else the pressure boundary.
+std::size_t moving_cell(const LoopMesh& mesh, std::size_t circuit, const std::vector<char>& open) {
+    if (mesh.has_core() && mesh.cells[mesh.core].circuit == circuit) {
+        return mesh.core;
+    }
+    for (const LoopSource& source : mesh.sources) {
+        const LoopJunction& junction = mesh.junctions[source.junction];
+        if (mesh.circuit_of(junction) == circuit) {
+            return junction.from;
+        }
+    }
+    for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
+        const LoopJunction& junction = mesh.junctions[j];
+        if (open[j] != 0 && mesh.circuit_of(junction) == circuit &&
+            reach(mesh, junction.from, open, j)[junction.to]) {
+            return junction.from;
+        }
+    }
+    return mesh.circuits[circuit].boundary;
+}
+
+// Whether any water source lies among the cells reached, or among those not.
+bool holds_source(const LoopMesh& mesh, std::size_t circuit, const Reached& reached, bool inside) {
+    return std::ranges::any_of(mesh.sources, [&](const LoopSource& source) {
+        const std::size_t cell = mesh.junctions[source.junction].from;
+        return mesh.cells[cell].circuit == circuit && reached[cell].has_value() == inside;
+    });
+}
+
+// TM §17.8, water at rest: marks the cells of every branch of a circuit that joins the rest at one
+// open junction. The water of a source flows through such a junction to the pressure boundary.
+std::expected<void, std::string> mark_branches(const LoopNetwork& network, std::size_t circuit,
+                                               LoopMesh& mesh) {
+    const std::vector<char> open = open_junctions(mesh, steady_openings(mesh));
+    const std::size_t start = moving_cell(mesh, circuit, open);
+    // On a branch without a closed path the way from the start is the only one.
+    const Reached way = reach(mesh, start, open);
     for (std::size_t bridge = 0; bridge < mesh.junctions.size(); ++bridge) {
-        const std::vector<std::optional<std::size_t>> reached = reach(mesh, bridge);
+        const LoopJunction& junction = mesh.junctions[bridge];
+        if (open[bridge] == 0 || mesh.circuit_of(junction) != circuit) {
+            continue;
+        }
+        const Reached reached = reach(mesh, start, open, bridge);
+        const bool drains = !reached[mesh.circuits[circuit].boundary];
+        if (holds_source(mesh, circuit, reached, drains)) {
+            continue;
+        }
+        const auto beyond = [&](std::size_t cell) {
+            return mesh.cells[cell].circuit == circuit && !reached[cell];
+        };
         std::size_t cells = 0;
         for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
-            if (!reached[cell]) {
+            if (beyond(cell)) {
                 ++cells;
                 mesh.cells[cell].hangs_on = way[cell];
             }
@@ -361,12 +515,12 @@ std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopM
         if (cells == 0) {
             continue;
         }
-        const auto borders = static_cast<std::size_t>(
-            std::ranges::count_if(mesh.junctions, [&reached](const LoopJunction& junction) {
-                return !reached[junction.from] && !reached[junction.to];
-            }));
+        std::size_t borders = 0;
+        for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
+            const LoopJunction& own = mesh.junctions[j];
+            borders += open[j] != 0 && beyond(own.from) && beyond(own.to) ? 1U : 0U;
+        }
         if (borders >= cells) {
-            const LoopJunction& junction = mesh.junctions[bridge];
             const std::size_t inner = reached[junction.from] ? junction.to : junction.from;
             return std::unexpected(std::format(
                 "the part of the loop behind component {} joins the rest at one place and "
@@ -374,16 +528,39 @@ std::expected<void, std::string> mark_branches(const LoopNetwork& network, LoopM
                 network.components[mesh.cells[inner].component].name));
         }
     }
-    // Water that stands in a running pump or beside a colder secondary side changes its temperature
-    // without end.
+    return {};
+}
+
+// Water that stands in a running pump, at heaters or beside a colder secondary side changes its
+// temperature without end. Beside a heat connection it takes the temperature across; where the
+// water stands on both sides, only one of them does.
+std::expected<void, std::string> check_rest(const LoopNetwork& network,
+                                            std::span<const std::size_t> at_rest, LoopMesh& mesh) {
     for (const LoopCell& cell : mesh.cells) {
+        if (!cell.hangs_on) {
+            continue;
+        }
         const Component& component = network.components[cell.component];
-        const bool pump = std::holds_alternative<Pump>(component.data);
-        if (cell.hangs_on && (pump || std::holds_alternative<SteamGenerator>(component.data))) {
+        const bool pump = std::holds_alternative<Pump>(component.data) &&
+                          !std::ranges::contains(at_rest, cell.component);
+        const bool heated = cell.heat_w > 0.0;
+        if (pump || heated || std::holds_alternative<SteamGenerator>(component.data)) {
             return std::unexpected(std::format(
                 "{} {} lies on a branch that joins the rest at one place, so no water flows "
                 "through it at steady state and its temperature would not settle",
-                pump ? "pump" : "steam generator", component.name));
+                pump     ? "pump"
+                : heated ? "heated pipe"
+                         : "steam generator",
+                component.name));
+        }
+    }
+    for (const HeatLink& link : mesh.heat_links) {
+        LoopCell& from = mesh.cells[link.from];
+        LoopCell& to = mesh.cells[link.to];
+        if (to.hangs_on) {
+            to.heated_at_rest = true;
+        } else if (from.hangs_on) {
+            from.heated_at_rest = true;
         }
     }
     return {};
@@ -443,11 +620,42 @@ std::expected<void, std::string> find_charging(const LoopNetwork& network, LoopM
 
 } // namespace
 
-std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network) {
+std::optional<std::size_t> cut_off(const LoopMesh& mesh, std::span<const double> opening) {
+    if (std::ranges::all_of(opening, [](double own) { return own > 0.0; })) {
+        return std::nullopt;
+    }
+    const std::vector<char> open = open_junctions(mesh, opening);
+    for (std::size_t circuit = 0; circuit < mesh.circuits.size(); ++circuit) {
+        const Reached joined = reach(mesh, mesh.circuits[circuit].boundary, open);
+        for (std::size_t cell = 0; cell < mesh.cells.size(); ++cell) {
+            if (mesh.cells[cell].circuit == circuit && !joined[cell]) {
+                return mesh.cells[cell].component;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::string cut_off_message(const LoopNetwork& network, std::size_t component) {
+    return std::format("closed valves cut off {} from the place that sets the pressure, so that "
+                       "its water could not expand",
+                       network.components[component].name);
+}
+
+std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network,
+                                                    std::span<const std::size_t> at_rest) {
     LoopMesh mesh = Builder(network).build();
-    std::expected<void, std::string> marked = mark_branches(network, mesh);
-    if (!marked) {
-        return std::unexpected(std::move(marked.error()));
+    if (const std::optional<std::size_t> component = cut_off(mesh, steady_openings(mesh))) {
+        return std::unexpected(cut_off_message(network, *component));
+    }
+    for (std::size_t circuit = 0; circuit < mesh.circuits.size(); ++circuit) {
+        std::expected<void, std::string> marked = mark_branches(network, circuit, mesh);
+        if (!marked) {
+            return std::unexpected(std::move(marked.error()));
+        }
+    }
+    if (std::expected<void, std::string> rests = check_rest(network, at_rest, mesh); !rests) {
+        return std::unexpected(std::move(rests.error()));
     }
     find_spray_legs(network, mesh);
     if (std::expected<void, std::string> found = find_charging(network, mesh); !found) {

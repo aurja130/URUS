@@ -14,6 +14,7 @@
 #include "nts/kinetics/transient.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/loop_step.hpp"
 #include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/adjoint.hpp"
@@ -655,26 +656,28 @@ void write_sectors(const H5::Group& loop_group, const plant::LoopNetwork& networ
     }
 }
 
-// Output contract §5d, primary_loop/: the cells of every component, the flows of the connections,
-// and what the loop as a whole needs.
-void write_loop(const H5::H5File& file, const LoopOutput& output) {
+// Per heat connection the heat into the water of its pipe `to`.
+std::vector<double> heat_of_connections(const plant::LoopNetwork& network,
+                                        const plant::SteadyLoop& loop) {
+    std::vector<double> heat_w;
+    std::size_t link = 0; // one per cell of the pipes, connection by connection
+    for (const plant::HeatConnection& connection : network.heat_connections) {
+        const auto& pipe = std::get<plant::Pipe>(network.components[connection.from].data);
+        double sum = 0.0;
+        for (std::size_t cell = 0; cell < pipe.cells; ++cell) {
+            sum += loop.link_to_w[link++];
+        }
+        heat_w.push_back(sum);
+    }
+    return heat_w;
+}
+
+// Output contract §5d: the cells of every component, the flows of the connections and the heat of
+// the heat connections.
+void write_parts(const H5::Group& group, const LoopOutput& output) {
     const plant::LoopNetwork& network = output.network;
     const plant::SteadyLoop& loop = output.loop;
-    const H5::Group group = file.createGroup("primary_loop");
-    write_scalar_double(group, "heat_load", loop.heat_load_w, power_units);
-    write_scalar_double(group, "pump_power", loop.pump_power_w, power_units);
-    write_scalar_double(group, "relative_pump_speed", loop.relative_speed, dimensionless_units);
-    write_scalar_double(group, "secondary_temperature", loop.secondary_temperature_k,
-                        temperature_units);
-    if (!loop.charged.enters.empty()) {
-        const double flow = loop.charged.enters.front().flow_kg_per_s; // then the seal water
-        const H5::Group charging = group.createGroup("charging");
-        write_scalar_double(charging, "flow", flow, mass_flow_units);
-        write_scalar_double(charging, "seal_flow", loop.charged.letdown_kg_per_s - flow,
-                            mass_flow_units);
-        write_scalar_double(charging, "heat_loss", -loop.charging_w, power_units);
-    }
-
+    const std::vector<std::size_t> circuit = plant::circuits_of(network);
     const std::vector<std::string> pumps = plant::pump_names(network);
     const H5::Group components = group.createGroup("components");
     for (std::size_t c = 0; c < network.components.size(); ++c) {
@@ -699,7 +702,8 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         write("density", &plant::LoopCellState::density_kg_per_m3, density_units);
         write("pressure", &plant::LoopCellState::pressure_pa, pressure_units);
         write("quality", &plant::LoopCellState::quality, dimensionless_units);
-        write_double_array(own, "boron", std::vector<double>(cells.size(), output.boron_ppm), dims,
+        const double boron_ppm = circuit[c] == 0 ? output.boron_ppm : 0.0;
+        write_double_array(own, "boron", std::vector<double>(cells.size(), boron_ppm), dims,
                            boron_units);
         if (const auto* pump = std::get_if<plant::Pump>(&component.data)) {
             const auto index = std::ranges::find(pumps, component.name) - pumps.begin();
@@ -724,8 +728,6 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         }
     }
 
-    write_sectors(group, network, loop, output.channels);
-
     const H5::Group connections = group.createGroup("connections");
     std::vector<std::string> from;
     std::vector<std::string> to;
@@ -738,16 +740,59 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
     write_double_array(connections, "flow", loop.connection_flow_kg_per_s,
                        {static_cast<hsize_t>(loop.connection_flow_kg_per_s.size())},
                        mass_flow_units);
+
+    if (network.heat_connections.empty()) {
+        return;
+    }
+    const H5::Group heat = group.createGroup("heat_connections");
+    const std::vector<double> heat_w = heat_of_connections(network, loop);
+    for (std::size_t h = 0; h < network.heat_connections.size(); ++h) {
+        const plant::HeatConnection& connection = network.heat_connections[h];
+        const H5::Group own = heat.createGroup(connection.name);
+        write_scalar_string(own, "from", network.components[connection.from].name);
+        write_scalar_string(own, "to", network.components[connection.to].name);
+        write_scalar_double(own, "heat", heat_w[h], power_units);
+    }
+}
+
+// Output contract §5d, primary_loop/: what the loop as a whole needs, and its parts.
+void write_loop(const H5::H5File& file, const LoopOutput& output) {
+    const plant::SteadyLoop& loop = output.loop;
+    const H5::Group group = file.createGroup("primary_loop");
+    write_scalar_double(group, "heat_load", loop.heat_load_w, power_units);
+    write_scalar_double(group, "pump_power", loop.pump_power_w, power_units);
+    write_scalar_double(group, "relative_pump_speed", loop.relative_speed, dimensionless_units);
+    write_scalar_double(group, "secondary_temperature", loop.secondary_temperature_k,
+                        temperature_units);
+    if (!loop.charged.enters.empty()) {
+        const double flow = loop.charged.enters.front().flow_kg_per_s; // then the seal water
+        const H5::Group charging = group.createGroup("charging");
+        write_scalar_double(charging, "flow", flow, mass_flow_units);
+        write_scalar_double(charging, "seal_flow", loop.charged.letdown_kg_per_s - flow,
+                            mass_flow_units);
+        write_scalar_double(charging, "heat_loss", -loop.charging_w, power_units);
+    }
+    write_parts(group, output);
+    write_sectors(group, output.network, loop, output.channels);
 }
 
 // Output contract §6, loop_convergence/, present as primary_loop/.
-void write_loop_convergence(const H5::Group& run_record, const plant::SteadyLoop& loop) {
+void write_loop_convergence(const H5::Group& run_record, const plant::SteadyLoop& loop,
+                            double tolerance) {
     const H5::Group group = run_record.createGroup("loop_convergence");
     write_scalar_int(group, "iterations", static_cast<std::int64_t>(loop.iterations));
     write_scalar_double(group, "mass_residual", loop.mass_residual, dimensionless_units);
     write_scalar_double(group, "energy_residual", loop.energy_residual, dimensionless_units);
     write_scalar_double(group, "momentum_residual", loop.momentum_residual, dimensionless_units);
-    write_scalar_double(group, "tolerance", plant::network_tolerance, dimensionless_units);
+    write_scalar_double(group, "tolerance", tolerance, dimensionless_units);
+}
+
+// Output contract §6: the attributes of run_record/.
+void write_classification(const H5::Group& group, const RunClassification& classification) {
+    write_int_attribute(group, "valid", classification.valid ? 1 : 0);
+    write_int_attribute(group, "exit_status",
+                        static_cast<std::int64_t>(classification.exit_status));
+    write_string_attribute(group, "reason", classification.reason);
 }
 
 // Output contract §6, coupled_convergence/ (feedback 1): the coupled fields of the forward
@@ -1151,6 +1196,105 @@ void write_loop_history(const H5::Group& group, std::span<const kinetics::Transi
     write_int_array(group, "loop_core_solves", of_all(&Level::core_solves), dims);
 }
 
+// Output contract §5c, history/: the parts of a plant that a plain primary loop does not have, one
+// entry of `levels` per level; nothing without them.
+void write_parts_history(const H5::Group& group, const plant::LoopNetwork& network,
+                         std::span<const kinetics::PartsLevel* const> levels) {
+    if (levels.empty() || levels.front() == nullptr) {
+        return;
+    }
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(levels.size())};
+    const auto write = [&](const H5::Group& own, const std::string& name,
+                           std::vector<double> kinetics::PartsLevel::* member, std::size_t index,
+                           std::string_view units) {
+        std::vector<double> values;
+        values.reserve(levels.size());
+        for (const kinetics::PartsLevel* level : levels) {
+            values.push_back((level->*member)[index]);
+        }
+        write_double_array(own, name, values, dims, units);
+    };
+    const H5::Group components = group.createGroup("components");
+    std::size_t valve = 0;
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const H5::Group own = components.createGroup(network.components[c].name);
+        write(own, "temperature", &kinetics::PartsLevel::temperature_k, c, temperature_units);
+        if (std::holds_alternative<plant::Valve>(network.components[c].data)) {
+            write(own, "opening", &kinetics::PartsLevel::valve_opening, valve++,
+                  dimensionless_units);
+        }
+    }
+    const std::size_t count = network.connections.size();
+    std::vector<double> flow;
+    flow.reserve(levels.size() * count);
+    std::vector<double> heaters;
+    for (const kinetics::PartsLevel* level : levels) {
+        flow.insert(flow.end(), level->connection_flow_kg_per_s.begin(),
+                    level->connection_flow_kg_per_s.end());
+        heaters.push_back(level->heater_power_w);
+    }
+    write_double_array(group, "connection_flow", flow,
+                       {static_cast<hsize_t>(levels.size()), static_cast<hsize_t>(count)},
+                       mass_flow_units);
+    write_double_array(group, "heater_power", heaters, dims, power_units);
+    const H5::Group heat = group.createGroup("heat_connections");
+    for (std::size_t h = 0; h < network.heat_connections.size(); ++h) {
+        write(heat.createGroup(network.heat_connections[h].name), "heat",
+              &kinetics::PartsLevel::heat_connection_heat_w, h, power_units);
+    }
+}
+
+std::vector<const kinetics::PartsLevel*>
+parts_of(std::span<const kinetics::TransientLevel> history) {
+    std::vector<const kinetics::PartsLevel*> parts;
+    for (const kinetics::TransientLevel& level : history) {
+        const std::optional<kinetics::PartsLevel>& own = level.thermal->loop->parts;
+        parts.push_back(own ? &*own : nullptr);
+    }
+    return parts;
+}
+
+// Output contract §5e, transient/history/: a plant without a reactor at every level.
+void write_plant_history(const H5::Group& group, const plant::LoopNetwork& network,
+                         const std::vector<couple::PlantLevel>& history) {
+    using Level = couple::PlantLevel;
+    const std::vector<hsize_t> dims{static_cast<hsize_t>(history.size())};
+    const auto write = [&](const H5::Group& own, const std::string& name, std::string_view units,
+                           const auto& value) {
+        std::vector<double> values;
+        values.reserve(history.size());
+        for (const Level& level : history) {
+            values.push_back(value(level));
+        }
+        write_double_array(own, name, values, dims, units);
+    };
+    write(group, "time", time_units, [](const Level& level) { return level.time_s; });
+    write(group, "pump_power", power_units, [](const Level& level) { return level.pump_power_w; });
+    write(group, "mass_defect", dimensionless_units,
+          [](const Level& level) { return level.mass_defect; });
+    write(group, "energy_defect", dimensionless_units,
+          [](const Level& level) { return level.energy_defect; });
+    write(group, "residual", dimensionless_units,
+          [](const Level& level) { return level.residual; });
+    std::vector<std::int64_t> iterations;
+    std::vector<const kinetics::PartsLevel*> parts;
+    for (const Level& level : history) {
+        iterations.push_back(level.iterations);
+        parts.push_back(&level.parts);
+    }
+    write_int_array(group, "iterations", iterations, dims);
+    const std::vector<std::string> names = plant::pump_names(network);
+    const H5::Group pumps = group.createGroup("pumps");
+    for (std::size_t pump = 0; pump < names.size(); ++pump) {
+        const H5::Group own = pumps.createGroup(names[pump]);
+        write(own, "relative_speed", dimensionless_units,
+              [pump](const Level& level) { return level.relative_pump_speed[pump]; });
+        write(own, "flow", mass_flow_units,
+              [pump](const Level& level) { return level.pump_flow_kg_per_s[pump]; });
+    }
+    write_parts_history(group, network, parts);
+}
+
 // Output contract §5c, history/: one entry per accepted level, entry 0 the steady state; the rod
 // bank positions only with rod banks.
 void write_transient_history(const H5::Group& group,
@@ -1398,11 +1542,7 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
                       const std::optional<RodOutput>& rods,
                       const std::optional<TransientOutput>& transient) {
     const H5::Group group = file.createGroup("run_record");
-    const RunClassification& classification = record.classification;
-    write_int_attribute(group, "valid", classification.valid ? 1 : 0);
-    write_int_attribute(group, "exit_status",
-                        static_cast<std::int64_t>(classification.exit_status));
-    write_string_attribute(group, "reason", classification.reason);
+    write_classification(group, record.classification);
     write_convergence(group, "convergence", record.convergence,
                       record.convergence.largest_coupling_correction_ratio);
     if (record.xenon_samarium == PoisonOption::equilibrium) {
@@ -1615,6 +1755,44 @@ std::optional<std::string> loop_steam_note(const LoopOutput& loop,
         with_steam, levels, first, largest, place);
 }
 
+namespace {
+
+// Lets `write` fill the new file: first a temporary one in the same directory, renamed onto `file`
+// when complete. An error names the file; `file` is then untouched.
+std::expected<void, std::string>
+write_through_temporary(const std::filesystem::path& file,
+                        const std::function<void(const H5::H5File&)>& write) {
+    const std::filesystem::path directory =
+        file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error)) {
+        return std::unexpected(std::format("cannot write '{}': directory '{}' does not exist",
+                                           file.string(), directory.string()));
+    }
+
+    const std::filesystem::path temporary =
+        directory / std::format(".{}.tmp-{}", file.filename().string(), ::getpid());
+    try {
+        // Closed explicitly before the rename, inside the try: a failure while HDF5 flushes the
+        // file (ENOSPC, EIO, quota) must fail the write. The destructor would only report it.
+        H5::H5File output(temporary.string(), H5F_ACC_TRUNC);
+        write_int_attribute(output, "format_version", output_format_version);
+        write(output);
+        output.close();
+        std::filesystem::rename(temporary, file);
+    } catch (const H5::Exception& exception) {
+        remove_temporary(temporary);
+        return std::unexpected(std::format("cannot write '{}': HDF5 {} failed: {}", file.string(),
+                                           exception.getFuncName(), exception.getDetailMsg()));
+    } catch (const std::filesystem::filesystem_error& failure) {
+        remove_temporary(temporary);
+        return std::unexpected(std::format("cannot write '{}': {}", file.string(), failure.what()));
+    }
+    return {};
+}
+
+} // namespace
+
 std::expected<void, std::string> write_output(
     const std::filesystem::path& file, const ReactorDescription& reactor, const SteadyState& state,
     std::span<const NodeState> node_states, const RunRecord& record,
@@ -1666,21 +1844,7 @@ std::expected<void, std::string> write_output(
     NTS_ASSERT(!loop || state.convergence.converged,
                "write_output: a primary loop around a steady state that did not converge");
 
-    const std::filesystem::path directory =
-        file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
-    std::error_code error;
-    if (!std::filesystem::is_directory(directory, error)) {
-        return std::unexpected(std::format("cannot write '{}': directory '{}' does not exist",
-                                           file.string(), directory.string()));
-    }
-
-    const std::filesystem::path temporary =
-        directory / std::format(".{}.tmp-{}", file.filename().string(), ::getpid());
-    try {
-        // Closed explicitly before the rename, inside the try: a failure while HDF5 flushes the
-        // file (ENOSPC, EIO, quota) must fail the write. The destructor would only report it.
-        H5::H5File output(temporary.string(), H5F_ACC_TRUNC);
-        write_int_attribute(output, "format_version", output_format_version);
+    return write_through_temporary(file, [&](const H5::H5File& output) {
         write_eigenvalue(output, state);
         write_fields(output, reactor, state, node_states, thermal_hydraulics);
         if (rods) {
@@ -1703,23 +1867,37 @@ std::expected<void, std::string> write_output(
                          transient);
         if (loop) {
             write_loop(output, *loop);
-            write_loop_convergence(output.openGroup("run_record"), loop->loop);
+            write_loop_convergence(output.openGroup("run_record"), loop->loop,
+                                   plant::network_tolerance);
+            if (transient) {
+                write_parts_history(output.openGroup("transient/history"), loop->network,
+                                    parts_of(transient->transient.history));
+            }
             if (const std::optional<std::string> note =
                     loop_steam_note(*loop, transient ? &transient->transient : nullptr)) {
                 write_scalar_string(output.openGroup("run_record/methods"), "loop_steam", *note);
             }
         }
-        output.close();
-        std::filesystem::rename(temporary, file);
-    } catch (const H5::Exception& exception) {
-        remove_temporary(temporary);
-        return std::unexpected(std::format("cannot write '{}': HDF5 {} failed: {}", file.string(),
-                                           exception.getFuncName(), exception.getDetailMsg()));
-    } catch (const std::filesystem::filesystem_error& failure) {
-        remove_temporary(temporary);
-        return std::unexpected(std::format("cannot write '{}': {}", file.string(), failure.what()));
-    }
-    return {};
+    });
+}
+
+std::expected<void, std::string> write_plant_output(const std::filesystem::path& file,
+                                                    const plant::LoopNetwork& network,
+                                                    const couple::PlantRun& run,
+                                                    const RunRecord& record) {
+    return write_through_temporary(file, [&](const H5::H5File& output) {
+        const H5::Group group = output.createGroup("plant");
+        write_scalar_double(group, "pump_power", run.steady.pump_power_w, power_units);
+        write_parts(group, LoopOutput{.network = network, .loop = run.steady});
+        if (!run.history.empty()) {
+            write_plant_history(output.createGroup("transient").createGroup("history"), network,
+                                run.history);
+        }
+        const H5::Group run_record = output.createGroup("run_record");
+        write_classification(run_record, record.classification);
+        write_loop_convergence(run_record, run.steady, plant::loop_step_tolerance);
+        write_provenance(run_record, record);
+    });
 }
 
 } // namespace nts

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,9 +28,13 @@ template <typename Data> bool holds(const Component& component) {
     return std::holds_alternative<Data>(component.data);
 }
 
+bool holds_pressure(const Component& component) {
+    return holds<PressureBoundary>(component) || holds<Pressurizer>(component);
+}
+
 bool has_through_flow(const Component& component) {
-    return !holds<Plenum>(component) && !holds<PressureBoundary>(component) &&
-           !holds<Pressurizer>(component);
+    return !holds<Plenum>(component) && !holds<WaterSource>(component) &&
+           !holds_pressure(component);
 }
 
 std::string_view end_name(EndKind kind) {
@@ -159,20 +164,26 @@ template <typename Data> std::size_t number_of(const LoopNetwork& network) {
     return static_cast<std::size_t>(std::ranges::count_if(network.components, holds<Data>));
 }
 
-void check_numbers(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+void check_numbers(const LoopNetwork& network, PlantKind kind, std::vector<NetworkFault>& faults) {
     const auto add = [&faults](std::string message) {
         faults.push_back(NetworkFault{
             .component = std::nullopt, .connection = std::nullopt, .message = std::move(message)});
     };
-    if (const std::size_t cores = number_of<Core>(network); cores != 1) {
+    const std::size_t cores = number_of<Core>(network);
+    if (kind == PlantKind::alone) {
+        if (cores != 0) {
+            add("a component of kind core needs a reactor document");
+        }
+        if (network.components.empty()) {
+            add("the plant has no component");
+        }
+        return;
+    }
+    if (cores != 1) {
         add(std::format("{} components of kind core; exactly one is required", cores));
     }
-    if (const std::size_t boundaries =
-            number_of<PressureBoundary>(network) + number_of<Pressurizer>(network);
-        boundaries != 1) {
-        add(std::format("{} components of kind pressure_boundary or pressurizer; exactly one is "
-                        "required",
-                        boundaries));
+    if (number_of<PressureBoundary>(network) + number_of<Pressurizer>(network) == 0) {
+        add("0 components of kind pressure_boundary or pressurizer; exactly one is required");
     }
     if (number_of<SteamGenerator>(network) == 0) {
         add("no component of kind steam_generator; at least one is required");
@@ -206,6 +217,9 @@ std::optional<double> end_elevation(const Component& component, EndKind kind) {
     }
     if (const Pump* pump = std::get_if<Pump>(&component.data)) {
         return pump->elevation_m;
+    }
+    if (const Valve* valve = std::get_if<Valve>(&component.data)) {
+        return valve->elevation_m;
     }
     if (const Core* core = std::get_if<Core>(&component.data)) {
         return kind == EndKind::inlet ? std::optional(0.0) : core->outlet_elevation_m;
@@ -269,6 +283,11 @@ std::optional<std::string> connection_problem(const LoopNetwork& network,
         return std::format("to names {}; an outlet belongs in from",
                            to_text(network, connection.to));
     }
+    if (holds<WaterSource>(to) ||
+        (holds<WaterSource>(from) && (!holds<Pipe>(to) || connection.to.kind != EndKind::inlet))) {
+        return std::format("{} and {}: a water source gives its water to the inlet of a pipe",
+                           from.name, to.name);
+    }
     if (!has_length(from) && !has_length(to)) {
         return std::format("{} and {} are joined directly; one end must be a pipe, a steam "
                            "generator or the core",
@@ -327,7 +346,7 @@ void check_ends(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
         if (has_through_flow(component)) {
             expect_once(EndKind::inlet);
             expect_once(EndKind::outlet);
-        } else if (holds<PressureBoundary>(component) || holds<Pressurizer>(component)) {
+        } else if (!holds<Plenum>(component)) {
             expect_once(EndKind::volume);
         }
         if (const Pipe* pipe = std::get_if<Pipe>(&component.data)) {
@@ -369,27 +388,212 @@ std::vector<char> reached_from(const LoopNetwork& network, std::size_t start, bo
     return reached;
 }
 
-// The core lies on a closed path, and every other component hangs together with it.
-void check_paths(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
-    const auto core = static_cast<std::size_t>(
-        std::ranges::find_if(network.components, holds<Core>) - network.components.begin());
-    if (reached_from(network, core, false)[core] == 0) {
-        faults.push_back(
-            NetworkFault{.component = core,
-                         .connection = std::nullopt,
-                         .message = "no path leads from its outlet back to its inlet"});
+// What a circuit must have (contract §9a): one place that sets its pressure; with the core a path
+// that returns to it and the plant's steam generators, pressurizer and charging; without it a
+// closed path or water sources.
+class CircuitRules {
+public:
+    CircuitRules(const LoopNetwork& network, std::vector<NetworkFault>& faults)
+        : network_(network), faults_(faults), circuit_(circuits_of(network)) {}
+
+    void check() {
+        const std::size_t count = circuit_.empty() ? 0 : std::ranges::max(circuit_) + 1;
+        for (std::size_t circuit = 0; circuit < count; ++circuit) {
+            check_one(circuit);
+        }
     }
-    const std::vector<char> attached = reached_from(network, core, true);
-    for (std::size_t c = 0; c < network.components.size(); ++c) {
-        if (c != core && attached[c] == 0) {
-            faults.push_back(NetworkFault{.component = c,
-                                          .connection = std::nullopt,
-                                          .message = "not joined to the core by any path"});
+
+private:
+    void add(std::size_t component, std::string message) {
+        faults_.push_back(NetworkFault{
+            .component = component, .connection = std::nullopt, .message = std::move(message)});
+    }
+    template <typename Rule>
+    [[nodiscard]] std::vector<std::size_t> find(std::size_t circuit, const Rule& rule) const {
+        std::vector<std::size_t> found;
+        for (std::size_t c = 0; c < circuit_.size(); ++c) {
+            if (circuit_[c] == circuit && rule(network_.components[c])) {
+                found.push_back(c);
+            }
+        }
+        return found;
+    }
+
+    void check_one(std::size_t circuit) {
+        const std::size_t first =
+            static_cast<std::size_t>(std::ranges::find(circuit_, circuit) - circuit_.begin());
+        const std::vector<std::size_t> cores = find(circuit, holds<Core>);
+        const std::vector<std::size_t> pressures = find(circuit, holds_pressure);
+        const std::vector<std::size_t> sources = find(circuit, holds<WaterSource>);
+        // A plant with a core and no such place anywhere is one fault, of check_numbers.
+        const bool said = !cores.empty() && number_of<PressureBoundary>(network_) == 0 &&
+                          number_of<Pressurizer>(network_) == 0;
+        if (pressures.empty() && !said) {
+            add(cores.empty() ? first : cores.front(),
+                "its circuit has no place that sets the pressure: a pressure_boundary or, with the "
+                "core, a pressurizer");
+        } else if (pressures.size() > 1) {
+            add(pressures[1], std::format("the pressure of its circuit is already set at {}",
+                                          network_.components[pressures[0]].name));
+        }
+        if (!cores.empty()) {
+            check_core(cores.front(), pressures, sources);
+            return;
+        }
+        if (network_.charging) {
+            for (const std::size_t c : find(circuit, [this](const Component& component) {
+                     return component.name == network_.charging->into ||
+                            component.name == network_.charging->letdown_from;
+                 })) {
+                add(c, "charging and letdown belong in the circuit of the core");
+            }
+        }
+        for (const std::size_t c : find(circuit, [](const Component& component) {
+                 return holds<SteamGenerator>(component) || holds<Pressurizer>(component);
+             })) {
+            add(c, "belongs in the circuit of the core");
+        }
+        for (const std::size_t c : pressures) {
+            const auto* boundary = std::get_if<PressureBoundary>(&network_.components[c].data);
+            if (boundary != nullptr && !boundary->pressure_pa) {
+                add(c, "pressure is required outside the circuit of the core");
+            }
+        }
+        if (sources.empty() && !has_closed_path(circuit)) {
+            add(first, "its circuit has neither a closed path nor a water source, so that no water "
+                       "flows in it");
+        }
+    }
+
+    void check_core(std::size_t core, const std::vector<std::size_t>& pressures,
+                    const std::vector<std::size_t>& sources) {
+        if (reached_from(network_, core, false)[core] == 0) {
+            add(core, "no path leads from its outlet back to its inlet");
+        }
+        for (const std::size_t c : pressures) {
+            const auto* boundary = std::get_if<PressureBoundary>(&network_.components[c].data);
+            if (boundary != nullptr && boundary->pressure_pa) {
+                add(c, "pressure is rejected in the circuit of the core, which has the system "
+                       "pressure");
+            }
+        }
+        for (const std::size_t c : sources) {
+            add(c, "a water source stands outside the circuit of the core; charging brings water "
+                   "into that");
+        }
+    }
+
+    [[nodiscard]] bool has_closed_path(std::size_t circuit) const {
+        for (std::size_t c = 0; c < circuit_.size(); ++c) {
+            if (circuit_[c] == circuit && reached_from(network_, c, false)[c] != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const LoopNetwork& network_;
+    std::vector<NetworkFault>& faults_;
+    std::vector<std::size_t> circuit_;
+};
+
+// ----- The heat connections -----------------------------------------------------------------
+
+std::optional<std::string> heat_connection_problem(const LoopNetwork& network,
+                                                   const HeatConnection& heat) {
+    const Component& from = network.components[heat.from];
+    const Component& to = network.components[heat.to];
+    if (heat.from == heat.to) {
+        return std::format("joins {} to itself", from.name);
+    }
+    const auto cells = [](const Component& pipe) { return std::get<Pipe>(pipe.data).cells; };
+    if (cells(from) != cells(to)) {
+        return std::format("{} has {} cells and {} has {}; both need the same number", from.name,
+                           cells(from), to.name, cells(to));
+    }
+    if (from.count != to.count) {
+        return std::format("{} stands for {} and {} for {} in parallel; both need the same number",
+                           from.name, from.count, to.name, to.count);
+    }
+    return std::nullopt;
+}
+
+// At a steady state a circuit gives the heat it receives to an open circuit or to that of the core,
+// directly or through others.
+void check_heat_leaves(const LoopNetwork& network, std::vector<NetworkFault>& faults) {
+    const std::vector<std::size_t> circuit = circuits_of(network);
+    if (circuit.empty()) {
+        return;
+    }
+    std::vector<char> cooled(std::ranges::max(circuit) + 1, 0);
+    for (std::size_t c = 0; c < circuit.size(); ++c) {
+        const Component& component = network.components[c];
+        if (holds<Core>(component) || holds<WaterSource>(component)) {
+            cooled[circuit[c]] = 1;
+        }
+    }
+    for (std::size_t round = 0; round < cooled.size(); ++round) {
+        for (const HeatConnection& heat : network.heat_connections) {
+            const bool either = cooled[circuit[heat.from]] != 0 || cooled[circuit[heat.to]] != 0;
+            cooled[circuit[heat.from]] = either ? 1 : 0;
+            cooled[circuit[heat.to]] = either ? 1 : 0;
+        }
+    }
+    for (std::size_t own = 0; own < cooled.size(); ++own) {
+        if (cooled[own] == 0) {
+            const auto first = std::ranges::find(circuit, own) - circuit.begin();
+            faults.push_back(NetworkFault{
+                .component = static_cast<std::size_t>(first),
+                .connection = std::nullopt,
+                .message = "its circuit has no way to give off heat: no heat connection leads to "
+                           "an open circuit or to that of the core, directly or through others"});
         }
     }
 }
 
+void check_heat_connections(const LoopNetwork& network, bool circuits_in_order,
+                            std::vector<NetworkFault>& faults) {
+    const std::size_t before = faults.size();
+    for (std::size_t n = 0; n < network.heat_connections.size(); ++n) {
+        if (std::optional<std::string> problem =
+                heat_connection_problem(network, network.heat_connections[n])) {
+            faults.push_back(NetworkFault{.component = std::nullopt,
+                                          .connection = std::nullopt,
+                                          .message = std::move(*problem),
+                                          .heat_connection = n});
+        }
+    }
+    if (circuits_in_order && faults.size() == before) {
+        check_heat_leaves(network, faults);
+    }
+}
+
 } // namespace
+
+std::vector<std::size_t> circuits_of(const LoopNetwork& network) {
+    constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+    std::vector<std::size_t> circuit(network.components.size(), none);
+    std::size_t next = 0;
+    const auto number_from = [&](std::size_t start) {
+        const std::vector<char> reached = reached_from(network, start, true);
+        for (std::size_t c = 0; c < circuit.size(); ++c) {
+            if (c == start || reached[c] != 0) {
+                circuit[c] = next;
+            }
+        }
+        ++next;
+    };
+    const auto core = std::ranges::find_if(network.components, holds<Core>);
+    if (core != network.components.end()) {
+        number_from(static_cast<std::size_t>(core - network.components.begin()));
+    }
+    for (std::size_t c = 0; c < circuit.size(); ++c) {
+        if (circuit[c] == none) {
+            number_from(c);
+        }
+    }
+    return circuit;
+}
 
 std::string to_text(const LoopNetwork& network, const ComponentEnd& end) {
     const std::string& name = network.components[end.component].name;
@@ -510,16 +714,19 @@ void check_spray(const LoopNetwork& network, std::vector<NetworkFault>& faults) 
 
 } // namespace
 
-std::vector<NetworkFault> check_network(const LoopNetwork& network) {
+std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind kind) {
     std::vector<NetworkFault> faults;
     const std::vector<char> sound = check_components(network, faults);
-    check_numbers(network, faults);
+    check_numbers(network, kind, faults);
+    const bool complete = faults.empty();
     const std::size_t before_ends = faults.size();
     check_connections(network, sound, faults);
     check_ends(network, faults);
-    if (faults.size() == before_ends && number_of<Core>(network) == 1) {
-        check_paths(network, faults);
+    const bool joined = faults.size() == before_ends;
+    if (joined && number_of<Core>(network) == (kind == PlantKind::alone ? 0U : 1U)) {
+        CircuitRules(network, faults).check();
     }
+    check_heat_connections(network, complete && faults.empty(), faults);
     check_sectors(network, faults);
     check_spray(network, faults);
     return faults;

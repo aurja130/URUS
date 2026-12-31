@@ -38,6 +38,7 @@ add_library(nts_plant STATIC
     nts/plant/loop_network.cpp
     nts/plant/loop_step.cpp
     nts/plant/mixing_plane.cpp
+    nts/plant/plant_alone.cpp
     nts/plant/pressurized_step.cpp
     nts/plant/pressurizer.cpp
     nts/plant/network_equations.cpp
@@ -54,6 +55,8 @@ add_library(nts_core STATIC
     nts/couple/field_exchange.cpp
     nts/couple/coupled_step.cpp
     nts/couple/power_held.cpp
+    nts/couple/plant_parts.cpp
+    nts/couple/plant_run.cpp
     nts/couple/primary_loop.cpp
     nts/couple/stated_steady_state.cpp
     nts/io/hdf5_reading.cpp

@@ -23,8 +23,9 @@ namespace nts::plant {
 // The knobs at the end of a step.
 struct LoopKnobs {
     double system_pressure_pa = 0.0;
-    double heat_load_w = 0.0;         // >= 0, of all steam generators
-    double core_flow_kg_per_s = 0.0;  // > 0; imposed when a pump is driven for it, else a scale
+    double heat_load_w = 0.0; // >= 0, of all steam generators
+    // > 0; imposed when a pump is driven for it, else a scale. Not used without a core.
+    double core_flow_kg_per_s = 0.0;
     std::vector<PumpCondition> pumps; // per pump of the mesh
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<PlaneVector> core_streams = {}; // where they are; needed with sectors
@@ -32,6 +33,7 @@ struct LoopKnobs {
     std::optional<double> vessel_enthalpy_j_per_kg = std::nullopt;
     SprayDraw spray = {};
     std::optional<double> charging_kg_per_s = std::nullopt; // of the network without one
+    PartKnobs parts = {};
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -55,17 +57,22 @@ struct LoopStep {
     CoreAnswer core;
     double heat_load_w = 0.0;
     double pump_power_w = 0.0;
-    std::vector<double> pump_flow_kg_per_s;      // per pump of the mesh
-    double surge_flow_kg_per_s = 0.0;            // out of the loop through the pressure boundary
-    double surge_enthalpy_w = 0.0;               // carried by it
-    double spray_flow_kg_per_s = 0.0;            // out of the loop into the pressurizer's steam
-    double spray_enthalpy_w = 0.0;               // carried by it
+    std::vector<double> pump_flow_kg_per_s; // per pump of the mesh
+    double surge_flow_kg_per_s = 0.0; // out of the first circuit through its pressure boundary
+    double surge_enthalpy_w = 0.0;    // carried by it
+    double spray_flow_kg_per_s = 0.0; // out of the loop into the pressurizer's steam
+    double spray_enthalpy_w = 0.0;    // carried by it
     std::vector<double> spray_leg_flow_kg_per_s; // per spray leg
     ChargedWater charged;
     double charging_w = 0.0; // the enthalpy the charged water brings less that of the letdown
-    double metal_energy_change_j = 0.0; // stored in the walls over the step
-    // Over the step: change of the mass and the enthalpy of the loop outside the core, and of the
-    // heat in its walls, less what came in, over the core flow and the heat scale times the step.
+    double heater_w = 0.0;   // of heaters
+    std::vector<double> circuit_heat_w; // as in LoopIterate, as the next two
+    std::vector<double> link_from_w;
+    std::vector<double> link_to_w;
+    double metal_energy_change_j = 0.0; // stored in the walls of the first circuit over the step
+    // Over the step: change of the mass and the enthalpy of a circuit outside the core, and of the
+    // heat in its walls, less what came in, over its scales of flow and heat times the step; that
+    // of the circuit, or for energy the walls between two waters, where it is largest.
     double mass_defect = 0.0;
     double energy_defect = 0.0;
     std::size_t iterations = 0;
@@ -85,13 +92,15 @@ advance_loop(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSta
              const LoopKnobs& knobs, double step_s, const CoreFunction& core,
              LoopStepMemory& memory, double tolerance = loop_step_tolerance);
 
-// Σ V ρ and Σ V ρ h over the cells of the loop, the core not included, kg and J.
-[[nodiscard]] double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state);
-[[nodiscard]] double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state);
-// Σ V ρ c_p over the same cells and what their walls take up within a step, J/K.
+// Σ V ρ and Σ V ρ h over the cells of a circuit, the core not included, kg and J.
+[[nodiscard]] double loop_mass_kg(const LoopMesh& mesh, const LoopTimeState& state,
+                                  std::size_t circuit = 0);
+[[nodiscard]] double loop_energy_j(const LoopMesh& mesh, const LoopTimeState& state,
+                                   std::size_t circuit = 0);
+// Σ V ρ c_p over the cells of the first circuit and what their walls take up within a step, J/K.
 [[nodiscard]] double loop_heat_capacity_j_per_k(const LoopMesh& mesh, const LoopTimeState& state,
                                                 double step_s);
 // Σ V of the same cells, m^3.
-[[nodiscard]] double loop_volume_m3(const LoopMesh& mesh);
+[[nodiscard]] double loop_volume_m3(const LoopMesh& mesh, std::size_t circuit = 0);
 
 } // namespace nts::plant
