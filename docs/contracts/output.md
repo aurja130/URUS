@@ -310,6 +310,24 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 
 The pressure is the static pressure and ½ρv² together, at the middle of the cell; the density is that at the system pressure (TM §17.4).
 
+With heat connections (problem input contract §9a) `primary_loop/heat_connections/<name>/` holds `from` and `to` (strings) and
+`heat` (float64, `W`, into the water of `to`). Water outside the circuit of the core has boron 0.
+
+A plant with a valve, a water source, a heated pipe, a heat connection or more than one circuit adds to `transient/history/`
+(§5c), with one entry per level: `connection_flow` (`[levels, connections]`, `kg s^-1`, in the order of `connections/`),
+`heater_power` (`W`), `components/<name>/temperature` (`K`, at the end of its flow; of the core at its outlet), of a valve
+`components/<name>/opening`, and `heat_connections/<name>/heat` (`W`). `loop_energy` and `loop_mass` are those of the circuit of
+the core; `loop_mass_defect` and `loop_energy_defect` those of the circuit, or for energy of the wall between two waters, where
+they are largest.
+
+## 5e. Plant without a reactor
+
+The output of a problem input of §9b there: `plant/` with `pump_power` (`W`), `components/`, `connections/` and
+`heat_connections/` as in §5d; with a transient `transient/history/` with `time`, `pump_power`, `mass_defect`, `energy_defect`,
+`residual`, `iterations`, `pumps/<name>/relative_speed` and `flow`, and the members of §5d above; and of `run_record/` the
+attributes, `loop_convergence/` and `provenance/` (§6). A step of the transient that finds no end in 2⁻¹² of its length stops the
+run with exit status 3, the history up to it kept; no steady state gives exit status 5 and no output. `--progress` is rejected.
+
 ## 6. Run record
 
 `/run_record/` carries the attributes
@@ -522,3 +540,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.6-x1 (milestone 4 plan §3): `history/loop_steam_cells`, `loop_steam_quality`, `loop_steam_component` (§5c), `quality` of the loop's cells (§5d), `methods/loop_steam` (§6). |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `history/charging/`, `history/boron/` and `fields/boron` (§5c), `primary_loop/charging/` (§5d). |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |
+| 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): heat connections and the histories of the parts of a plant (§5d), a plant without a reactor (§5e). |

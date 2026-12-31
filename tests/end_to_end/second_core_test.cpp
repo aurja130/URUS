@@ -694,6 +694,40 @@ pi.write_problem_input(updated, target)
     }
 }
 
+// Milestone 5 plan §3 5.1: plants the engine was not written for (tools/inputs/example_plants.py).
+TEST_F(SecondCoreEndToEnd, PlantsPutTogetherFromPartsRun) {
+    const RunResult written =
+        run_shell(std::format("cd {} && {} -m tools.inputs.example_plants {} --library {}",
+                              shell_quote(NTS_SOURCE_DIR), shell_quote(NTS_PYTHON_EXECUTABLE),
+                              shell_quote(root_.string()), shell_quote(NTS_SECOND_CORE_LIBRARY)),
+                  "examples");
+    ASSERT_EQ(written.status, status_ok) << written.err;
+    for (const std::string name : {"heated_loop", "two_circuits"}) {
+        const RunResult run =
+            run_urus(std::format("{0}.h5 -o {0}.out --threads {1}", name, NTS_TEST_THREADS), name);
+        ASSERT_EQ(run.status, status_ok) << name << run.err;
+        const H5::H5File output((root_ / (name + ".out")).string(), H5F_ACC_RDONLY);
+        const H5::Group plant = output.openGroup("plant");
+        const double given = name == "heated_loop" ? 3.0e6 : 5.0e6;
+        const double pumps = doubles(plant, "pump_power").front();
+        const double removed = doubles(plant.openGroup("heat_connections/cooler"), "heat").front();
+        EXPECT_NEAR(removed / (given + pumps), 1.0, 1.0e-9) << name;
+        const H5::Group history = output.openGroup("transient/history");
+        for (const std::string defect : {"mass_defect", "energy_defect"}) {
+            for (const double value : doubles(history, defect)) {
+                EXPECT_LT(std::abs(value), 1.0e-9) << name << " " << defect;
+            }
+        }
+    }
+    {
+        H5::H5File input((root_ / "heated_loop.h5").string(), H5F_ACC_RDWR);
+        input.openGroup("settings").createGroup("theta");
+    }
+    const RunResult refused = run_urus("heated_loop.h5 -o refused.out", "refused");
+    EXPECT_EQ(refused.status, 2);
+    EXPECT_TRUE(refused.err.contains("theta")) << refused.err;
+}
+
 // Milestone 4 plan §3 4.2: the loop is solved around the converged core (output contract §5d), and
 // every result of the core is that of the run without it, bit for bit.
 TEST_F(SecondCoreEndToEnd, APlantIsSolvedAndLeavesTheCoreAsItIs) {
