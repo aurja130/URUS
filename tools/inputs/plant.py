@@ -62,6 +62,22 @@ class Sectors:
 
 
 @dataclass(frozen=True)
+class DividingWall:
+    """A slab of metal between the waters of the two pipes of a heat connection (TM 17.10)."""
+
+    area_m2: float = field(metadata=_stored("area", "m^2"))  # of one pair of pipes
+    thickness_m: float = field(metadata=_stored("thickness", "m"))
+    material: str = field(metadata=_stored("material", None))
+    layers: int = field(metadata=_stored("layers", None))
+    heat_transfer_coefficient_from_w_m2_k: float = field(
+        metadata=_stored("heat_transfer_coefficient_from", "W m^-2 K^-1")
+    )
+    heat_transfer_coefficient_to_w_m2_k: float = field(
+        metadata=_stored("heat_transfer_coefficient_to", "W m^-2 K^-1")
+    )
+
+
+@dataclass(frozen=True)
 class Pipe:
     KIND: ClassVar[str] = "pipe"
     length_m: float = field(metadata=_stored("length", "m"))
@@ -75,6 +91,8 @@ class Pipe:
     walls: Mapping[str, Wall] = field(
         default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
     )
+    # Into the water of one pipe, as from heaters.
+    heat_w: float | None = field(default=None, metadata=_stored("heat", "W"))
 
 
 @dataclass(frozen=True)
@@ -149,6 +167,8 @@ class Core:
 class PressureBoundary:
     KIND: ClassVar[str] = "pressure_boundary"
     insurge_enthalpy_j_kg: float = field(metadata=_stored("insurge_enthalpy", "J kg^-1"))
+    # Of a circuit without the core, and only of such a one.
+    pressure_pa: float | None = field(default=None, metadata=_stored("pressure", "Pa"))
 
 
 @dataclass(frozen=True)
@@ -204,9 +224,45 @@ class Pressurizer:
     relief_tank: ReliefTank | None = field(default=None, metadata=_stored("relief_tank", None))
 
 
-type Component = Pipe | Plenum | SteamGenerator | Pump | Core | PressureBoundary | Pressurizer
+@dataclass(frozen=True)
+class Valve:
+    """Opening 1 is fully open; the loss grows as 1 / opening^2, and 0 lets nothing through."""
+
+    KIND: ClassVar[str] = "valve"
+    elevation_m: float = field(metadata=_stored("elevation", "m"))
+    volume_m3: float = field(metadata=_stored("volume", "m^3"))
+    flow_area_m2: float = field(metadata=_stored("flow_area", "m^2"))
+    loss_coefficient: float = field(metadata=_stored("loss_coefficient", "1"))
+    opening: float = field(default=1.0, metadata=_stored("opening", "1"))  # at the steady state
+    count: int = field(default=1, metadata=_stored("count", None))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
+
+
+@dataclass(frozen=True)
+class WaterSource:
+    """Water of another system into the inlet of a pipe, outside the circuit of the core."""
+
+    KIND: ClassVar[str] = "water_source"
+    flow_kg_s: float = field(metadata=_stored("flow", "kg s^-1"))
+    temperature_k: float = field(metadata=_stored("temperature", "K"))
+    count: int = field(default=1, metadata=_stored("count", None))
+
+
+type Component = (
+    Pipe
+    | Plenum
+    | SteamGenerator
+    | Pump
+    | Core
+    | PressureBoundary
+    | Pressurizer
+    | Valve
+    | WaterSource
+)
 # Members that are groups of one record each, by dataset name.
-RECORDS: Final[Mapping[str, type[Heaters | Valves | ReliefTank | Sectors]]] = {
+RECORDS: Final[Mapping[str, type[Heaters | Valves | ReliefTank | Sectors | DividingWall]]] = {
     SECTORS: Sectors,
     "proportional_heaters": Heaters,
     "backup_heaters": Heaters,
@@ -214,10 +270,21 @@ RECORDS: Final[Mapping[str, type[Heaters | Valves | ReliefTank | Sectors]]] = {
     "relief_valves": Valves,
     "safety_valves": Valves,
     "relief_tank": ReliefTank,
+    "wall": DividingWall,
 }
 COMPONENT_KINDS: Final[Mapping[str, type[Component]]] = {
     kind.KIND: kind
-    for kind in (Pipe, Plenum, SteamGenerator, Pump, Core, PressureBoundary, Pressurizer)
+    for kind in (
+        Pipe,
+        Plenum,
+        SteamGenerator,
+        Pump,
+        Core,
+        PressureBoundary,
+        Pressurizer,
+        Valve,
+        WaterSource,
+    )
 }
 
 
@@ -237,6 +304,22 @@ class Charging:
 
 
 @dataclass(frozen=True)
+class HeatConnection:
+    """Heat between the waters of two pipes with the same number of cells (TM 17.10): through a
+    conductance, which may follow the flow of the pipe `from_pipe`, or a wall."""
+
+    from_pipe: str = field(metadata=_stored("from", None))
+    to_pipe: str = field(metadata=_stored("to", None))
+    arrangement: str = field(metadata=_stored("arrangement", None))  # "counterflow" | "parallel"
+    conductance_w_k: float | None = field(default=None, metadata=_stored("conductance", "W K^-1"))
+    reference_flow_kg_s: float | None = field(
+        default=None, metadata=_stored("reference_flow", "kg s^-1")
+    )
+    flow_exponent: float | None = field(default=None, metadata=_stored("flow_exponent", "1"))
+    wall: DividingWall | None = field(default=None, metadata=_stored("wall", None))
+
+
+@dataclass(frozen=True)
 class Plant:
     """Components by name, and connections as (from, to) pairs of ends: `name` for a plenum, a
     pressure boundary or a pressurizer, else `name.inlet`, `name.outlet` or, for a pipe,
@@ -245,6 +328,9 @@ class Plant:
     components: Mapping[str, Component]
     connections: tuple[tuple[str, str], ...]
     charging: Charging | None = None
+    heat_connections: Mapping[str, HeatConnection] = field(
+        default_factory=dict[str, "HeatConnection"]
+    )
 
 
 def chain(*names: str) -> list[tuple[str, str]]:

@@ -269,7 +269,7 @@ def _metal(plant: loop.Plant) -> dict[str, float]:
     """The heat capacity of the metal at 560 K by component, all loops together, MJ/K."""
     result: dict[str, float] = {}
     for name, part in plant.components.items():
-        if isinstance(part, loop.PressureBoundary | loop.Pressurizer):
+        if isinstance(part, loop.PressureBoundary | loop.Pressurizer | loop.WaterSource):
             continue
         count = 1 if isinstance(part, loop.Core) else part.count
         capacity = sum(zion_plant.metal_heat_capacity_j_k(wall) for wall in part.walls.values())
