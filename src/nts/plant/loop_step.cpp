@@ -9,6 +9,7 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
@@ -329,11 +330,20 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                                                 .flow_kg_per_s = &start.x.flow_kg_per_s,
                                                 .step_s = step_s},
                               .core_streams = knobs.core_streams,
-                              .metal = metal_of(mesh, start, step_s),
+                              .metal = {},
                               .spray = knobs.spray,
-                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s),
-                              .dividing = dividing_of(mesh, start, step_s)};
+                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s)};
     set_parts(mesh, knobs.parts, conditions);
+    const auto set_step = [&](double length_s) {
+        conditions.start->step_s = length_s;
+        conditions.metal = metal_of(mesh, start, length_s);
+        conditions.dividing = dividing_of(mesh, start, length_s);
+        if (start.steam_side) {
+            NTS_ASSERT(knobs.steam.has_value(), "a secondary side has its knobs");
+            conditions.steam.emplace(network, *start.steam_side, *knobs.steam, length_s);
+        }
+    };
+    set_step(step_s);
     if (const std::optional<std::size_t> shut = cut_off(mesh, conditions.valve_opening)) {
         return std::unexpected(cut_off_message(network, *shut));
     }
@@ -347,16 +357,12 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
         double time_s = first_continuation_s;
         bool found = true;
         while (found && time_s < step_s) {
-            conditions.start->step_s = time_s;
-            conditions.metal = metal_of(mesh, start, time_s);
-            conditions.dividing = dividing_of(mesh, start, time_s);
+            set_step(time_s);
             found = solve_step(equations, start, continuation_tolerance, memory, iterations)
                         .has_value();
             time_s *= 4.0;
         }
-        conditions.start->step_s = step_s;
-        conditions.metal = metal_of(mesh, start, step_s);
-        conditions.dividing = dividing_of(mesh, start, step_s);
+        set_step(step_s);
         now = solve_step(equations, start, tolerance, memory, iterations);
     }
     if (!now) {
@@ -392,6 +398,15 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.surge_flow_kg_per_s = surge.flow_kg_per_s;
     step.surge_enthalpy_w = surge.enthalpy_w;
     step.circuit_heat_w = now->circuit_heat_w;
+    if (now->steam) {
+        std::expected<SteamSideResult, std::string> steam = conditions.steam->finish(
+            *now->steam, now->tube_heat, conditions.circuits.front().heat_scale_w);
+        if (!steam) {
+            return std::unexpected(std::move(steam.error()));
+        }
+        step.end.steam_side = steam->state;
+        step.steam_side = std::move(*steam);
+    }
     finish(mesh, start, *now, step_s, step);
     return step;
 }

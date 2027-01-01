@@ -8,6 +8,7 @@
 #include "nts/common/invariant.hpp"
 #include "nts/couple/critical_boron.hpp"
 #include "nts/couple/field_exchange.hpp"
+#include "nts/couple/plant_parts.hpp"
 #include "nts/couple/plant_run.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
@@ -756,6 +757,82 @@ void write_parts(const H5::Group& group, const LoopOutput& output) {
     }
 }
 
+// Output contract §5c and §5d: the secondary sides at some levels, one value each in datasets of
+// `dims`; no dimensions for the steady state alone.
+void write_steam(const H5::Group& parent, const plant::LoopNetwork& network,
+                 std::span<const kinetics::SteamLevel> levels, bool as_history) {
+    using Level = kinetics::SteamLevel;
+    using Volume = Level::Volume;
+    const H5::Group group = parent.createGroup("steam");
+    const auto write = [&](const H5::Group& own, const std::string& name, std::string_view units,
+                           const auto& value) {
+        if (!as_history) {
+            write_scalar_double(own, name, value(levels.front()), units);
+            return;
+        }
+        std::vector<double> values;
+        values.reserve(levels.size());
+        for (const Level& level : levels) {
+            values.push_back(value(level));
+        }
+        write_double_array(own, name, values, {static_cast<hsize_t>(levels.size())}, units);
+    };
+    const auto member = [](double Level::* which) {
+        return [which](const Level& level) { return level.*which; };
+    };
+    write(group, "demand", mass_flow_units, member(&Level::demand_kg_per_s));
+    write(group, "demand_fraction", dimensionless_units, member(&Level::demand_fraction));
+    write(group, "line_pressure", pressure_units, member(&Level::line_pressure_pa));
+    write(group, "feedwater_temperature", temperature_units,
+          member(&Level::feedwater_temperature_k));
+    if (as_history) {
+        write(group, "mass_defect", dimensionless_units, member(&Level::mass_defect));
+        write(group, "energy_defect", dimensionless_units, member(&Level::energy_defect));
+    }
+    const H5::Group generators = group.createGroup("steam_generators");
+    std::size_t index = 0;
+    for (const plant::Component& component : network.components) {
+        if (!std::holds_alternative<plant::SteamGenerator>(component.data)) {
+            continue;
+        }
+        const H5::Group own = generators.createGroup(component.name);
+        const auto write_own = [&](const std::string& name, std::string_view units,
+                                   double Volume::* which) {
+            write(own, name, units, [index, which](const Level& level) {
+                return level.volumes.at(index).*which;
+            });
+        };
+        write_own("temperature", temperature_units, &Volume::temperature_k);
+        write_own("pressure", pressure_units, &Volume::pressure_pa);
+        write_own("water_volume", volume_units, &Volume::water_volume_m3);
+        write_own("mass", mass_units, &Volume::mass_kg);
+        write_own("heat", power_units, &Volume::heat_w);
+        write_own("steam_flow", mass_flow_units, &Volume::steam_flow_kg_per_s);
+        write_own("valve_flow", mass_flow_units, &Volume::valve_flow_kg_per_s);
+        write_own("feedwater_flow", mass_flow_units, &Volume::feedwater_flow_kg_per_s);
+        ++index;
+    }
+    NTS_ASSERT(network.steam_side.has_value(), "a secondary side has its data");
+    const std::vector<plant::SteamValve>& valves = network.steam_side->valves;
+    const H5::Group valve_group = group.createGroup("valves");
+    for (std::size_t v = 0; v < valves.size(); ++v) {
+        write(valve_group.createGroup(valves[v].name), "flow", mass_flow_units,
+              [v](const Level& level) { return level.valve_flow_kg_per_s.at(v); });
+    }
+}
+
+void write_steam_history(const H5::Group& group, const plant::LoopNetwork& network,
+                         std::span<const kinetics::TransientLevel> history) {
+    std::vector<kinetics::SteamLevel> levels;
+    for (const kinetics::TransientLevel& level : history) {
+        if (!level.thermal || !level.thermal->loop || !level.thermal->loop->steam) {
+            return; // the plant has none, at any level
+        }
+        levels.push_back(*level.thermal->loop->steam);
+    }
+    write_steam(group, network, levels, /*as_history=*/true);
+}
+
 // Output contract §5d, primary_loop/: what the loop as a whole needs, and its parts.
 void write_loop(const H5::H5File& file, const LoopOutput& output) {
     const plant::SteadyLoop& loop = output.loop;
@@ -774,6 +851,10 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         write_scalar_double(charging, "heat_loss", -loop.charging_w, power_units);
     }
     write_parts(group, output);
+    if (loop.steam_side) {
+        const kinetics::SteamLevel steam = couple::steam_level(output.network, *loop.steam_side);
+        write_steam(group, output.network, std::span(&steam, 1), /*as_history=*/false);
+    }
     write_sectors(group, output.network, loop, output.channels);
 }
 
@@ -1874,6 +1955,8 @@ std::expected<void, std::string> write_output(
             if (transient) {
                 write_parts_history(output.openGroup("transient/history"), loop->network,
                                     parts_of(transient->transient.history));
+                write_steam_history(output.openGroup("transient/history"), loop->network,
+                                    transient->transient.history);
             }
             if (const std::optional<std::string> note =
                     loop_steam_note(*loop, transient ? &transient->transient : nullptr)) {

@@ -82,7 +82,7 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 
 ## 2. Secondary loop (scope proposal, P10)
 
-The water and steam that carry the heat from the steam generators to the turbine and come back as feedwater. **Today** it is one number: the *heat load*, a knob, with one secondary temperature that follows from it. A secondary loop would make the heat load a result.
+The water and steam that carry the heat from the steam generators to the turbine and come back as feedwater. **Today** (2027-01-01) a plant may have the steam generators' *secondary side*: per steam generator one *boiling volume* of water and steam with its shell, joined at a *common line*, with *feedwater* on a programme and *steam valves*. The *steam demand* is then the knob and the heat load a result. Without it the heat load stays a knob with one secondary temperature.
 
 | Part | What it adds | Data at hand |
 |---|---|---|

@@ -115,6 +115,22 @@ TEST(TimeGrid, AJumpAtTheStartMarksLevelZeroAndEqualValuesAreNoJump) {
 
 // 0.1 + 0.2 is not 0.3 in binary. The two must be one level: a step of 5e-17 s would drown the
 // balance in round-off, and the jump must belong to that level.
+TEST(TimeGrid, TheSteamDemandLeavesItsSteadyValueAtALevel) {
+    KnobSchedules schedules;
+    schedules.steam_demand = nts::SteamDemandSchedule{
+        .hold_until_s = 1.5, .fraction = {.time_s = {2.5, 3.5, 3.5}, .value = {0.5, 0.5, 0.7}}};
+    schedules.steam_valves = {{.valve = 0, .opening = {.time_s = {0.5}, .value = {1.0}}}};
+    TimeGrid grid = time_grid(one_interval(4.0, 10.0), schedules);
+    EXPECT_EQ(times_of(grid), (std::vector<double>{0.0, 0.5, 1.5, 2.5, 3.5, 4.0}));
+    EXPECT_FALSE(grid.levels[2].jump);
+    EXPECT_TRUE(grid.levels[4].jump);
+    // Without a ramp from the steady value the demand jumps there.
+    schedules.steam_demand->hold_until_s = 2.5;
+    grid = time_grid(one_interval(4.0, 10.0), schedules);
+    EXPECT_EQ(times_of(grid), (std::vector<double>{0.0, 0.5, 2.5, 3.5, 4.0}));
+    EXPECT_TRUE(grid.levels[2].jump);
+}
+
 TEST(TimeGrid, TimesThatAgreeUpToRoundOffAreOneLevel) {
     constexpr double sum = 0.1 + 0.2;
     ASSERT_NE(sum, 0.3);

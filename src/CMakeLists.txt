@@ -43,6 +43,7 @@ add_library(nts_plant STATIC
     nts/plant/pressurizer.cpp
     nts/plant/network_equations.cpp
     nts/plant/steady_loop.cpp
+    nts/plant/steam_side.cpp
 )
 target_link_libraries(nts_plant PUBLIC nts_th nts_common Eigen3::Eigen PRIVATE nts_warnings)
 target_compile_definitions(nts_plant PUBLIC EIGEN_DONT_PARALLELIZE) # as nts_core, below

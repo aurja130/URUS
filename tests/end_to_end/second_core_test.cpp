@@ -819,6 +819,64 @@ TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheHeatLoadOfItsPlant) {
     }
 }
 
+// More steam is drawn and no rod moves: the steam generators cool the loop, and the power follows.
+// The steam dump is then opened by hand.
+TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheSteamDemand) {
+    const std::string plant =
+        "--kernel finite_difference --plant --plant-metal --transient-feedback ";
+    const std::string more = "--steam-demand-schedule 5:0.3 --steam-demand-hold 2 "
+                             "--steam-valve dump=40:0,45:0.5";
+    const RunResult result =
+        solve("verification_core", "steam", plant + "--plant-secondary --transient 60 1 " + more);
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    EXPECT_TRUE(result.out.contains("secondary side: steam demand = ")) << result.out;
+    const RunResult load = solve("verification_core", "load", plant + "--transient 1 1");
+    ASSERT_EQ(load.status, status_ok) << load.err;
+    const H5::H5File file((root_ / "steam.h5").string(), H5F_ACC_RDONLY);
+    const H5::H5File load_file((root_ / "load.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group steady = file.openGroup("primary_loop");
+    const H5::Group steady_load = load_file.openGroup("primary_loop");
+    // The steady state is that of the heat load (milestone 5 plan §5).
+    for (const char* name : {"heat_load", "secondary_temperature", "pump_power"}) {
+        const double value = scalar_double(steady_load, name);
+        EXPECT_NEAR(scalar_double(steady, name), value, 1e-9 * value) << name;
+    }
+    const H5::Group history = file.openGroup("transient/history");
+    const H5::Group steam = history.openGroup("steam");
+    const auto of = [&history](const char* name) { return doubles(history, name); };
+    const std::vector<double> demand = doubles(steam, "demand_fraction");
+    ASSERT_EQ(demand.size(), 61U);
+    EXPECT_EQ(demand.front(), scalar_double(steady.openGroup("steam"), "demand_fraction"));
+    EXPECT_EQ(demand.at(2), demand.front());
+    EXPECT_NEAR(demand.at(3), demand.front() + ((0.3 - demand.front()) / 3.0), 1e-12);
+    EXPECT_EQ(demand.at(5), 0.3);
+    EXPECT_EQ(demand.back(), 0.3);
+    const std::vector<double> pressure = doubles(steam, "line_pressure");
+    EXPECT_NEAR(pressure.at(2), pressure.front(), 1e-9 * pressure.front());
+    EXPECT_LT(pressure.at(40), pressure.front() - 1e5);
+    EXPECT_LT(of("core_inlet_enthalpy").at(40), of("core_inlet_enthalpy").front() - 1e3);
+    EXPECT_GT(of("heat_load").at(40), 1.5 * of("heat_load").front());
+    const std::vector<double> dump = doubles(steam.openGroup("valves/dump"), "flow");
+    EXPECT_EQ(dump.at(40), 0.0);
+    EXPECT_GT(dump.back(), 10.0);
+    // Both steam generators feed the line.
+    double given = 0.0;
+    for (const char* name : {"boiler_a", "boiler_b"}) {
+        const H5::Group own = steam.openGroup(std::string("steam_generators/") + name);
+        given += doubles(own, "steam_flow").back();
+        EXPECT_EQ(doubles(own, "pressure").back(), pressure.back());
+    }
+    EXPECT_NEAR(given, doubles(steam, "demand").back() + dump.back(), 1e-9 * given);
+    for (const char* defect : {"mass_defect", "energy_defect"}) {
+        for (const double value : doubles(steam, defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+    for (const double value : of("loop_energy_defect")) {
+        EXPECT_LE(std::abs(value), 1e-9);
+    }
+}
+
 // A pump trips: the output names both pumps and shows the coastdown.
 TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     const RunResult result =

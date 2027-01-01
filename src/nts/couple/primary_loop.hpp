@@ -91,6 +91,7 @@ private:
     std::vector<plant::PlaneVector> streams_;
     std::size_t channels_; // the first of them
     double steady_heat_load_w_;
+    double steady_steam_demand_kg_per_s_ = 0.0;
     double steady_core_flow_kg_per_s_;
     double steady_pressure_pa_;
     double steady_energy_j_;

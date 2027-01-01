@@ -48,6 +48,7 @@ add_executable(nts_unit_tests
     plant/pressurizer_test.cpp
     plant/small_plant.cpp
     plant/steady_loop_test.cpp
+    plant/steam_side_test.cpp
     solve/adjoint_test.cpp
     solve/bilu3d_test.cpp
     solve/core_fixture.cpp

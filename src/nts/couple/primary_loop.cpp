@@ -18,6 +18,7 @@
 #include "nts/plant/pressurized_step.hpp"
 #include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/boron_transport.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
@@ -186,6 +187,10 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
     }
     level_.charging = charging_level(steady.charged, steady.charging_w);
     level_.parts = parts_level(network, mesh_, steady.state, steady.link_to_w, {});
+    if (steady.steam_side) {
+        steady_steam_demand_kg_per_s_ = steady.steam_side->state.demand_kg_per_s;
+        level_.steam = steam_level(network, *steady.steam_side);
+    }
 }
 
 void LoopInTime::carry_boron(double ppm) {
@@ -349,6 +354,9 @@ void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
         .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_},
         .charging_kg_per_s = knobs.charging_flow_kg_per_s};
     knobs_.parts = part_knobs(*network_, mesh_, knobs.parts);
+    if (committed_.steam_side) {
+        knobs_.steam = steam_knobs(*network_, steady_steam_demand_kg_per_s_, knobs);
+    }
     charged_boron_ppm_ = knobs.charged_boron_ppm;
     devices_ = {
         .heaters = knobs.heaters, .spray = knobs.spray, .relief_valves = knobs.relief_valves};
@@ -432,6 +440,9 @@ void LoopInTime::commit() {
     }
     level_.charging = charging_level(step.charged, step.charging_w);
     level_.parts = parts_level(*network_, mesh_, step.end, step.link_to_w, knobs_.parts);
+    level_.steam = step.steam_side.transform([this](const plant::SteamSideResult& steam) {
+        return steam_level(*network_, steam);
+    });
     committed_circuit_heat_w_ = step.circuit_heat_w.front();
     committed_ = std::move(step.end);
     if (committed_boron_) {
@@ -444,7 +455,11 @@ void LoopInTime::commit() {
 }
 
 double LoopInTime::heat_wanted_w() const {
-    double wanted_w = knobs_.heat_load_w - committed_circuit_heat_w_;
+    const double removed_w =
+        committed_.steam_side && knobs_.steam
+            ? plant::steam_heat_w(*network_, *committed_.steam_side, *knobs_.steam)
+            : knobs_.heat_load_w;
+    double wanted_w = removed_w - committed_circuit_heat_w_;
     const plant::ChargedWater water =
         plant::charged_water(*network_, mesh_, knobs_.charging_kg_per_s);
     for (const plant::ChargedWater::Entry& entry : water.enters) {
@@ -457,7 +472,11 @@ double LoopInTime::heat_wanted_w() const {
 }
 
 double LoopInTime::heat_capacity_j_per_k(double step_s) const {
-    return plant::loop_heat_capacity_j_per_k(mesh_, committed_, step_s);
+    const double secondary =
+        committed_.steam_side
+            ? plant::steam_heat_capacity_j_per_k(*network_, *committed_.steam_side, step_s)
+            : 0.0;
+    return plant::loop_heat_capacity_j_per_k(mesh_, committed_, step_s) + secondary;
 }
 
 void LoopInTime::reject() {

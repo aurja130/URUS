@@ -32,6 +32,10 @@ void add_loop(const kinetics::LoopLevel& loop, const std::vector<std::string>& p
     columns.emplace_back("core_outlet_enthalpy", loop.outlet_enthalpy_j_per_kg);
     columns.emplace_back("system_pressure", loop.system_pressure_pa);
     columns.emplace_back("secondary_temperature", loop.secondary_temperature_k);
+    if (loop.steam) {
+        columns.emplace_back("steam/demand_fraction", loop.steam->demand_fraction);
+        columns.emplace_back("steam/line_pressure", loop.steam->line_pressure_pa);
+    }
     if (loop.pressurizer) {
         columns.emplace_back("pressurizer/water_volume", loop.pressurizer->water_volume_m3);
     }

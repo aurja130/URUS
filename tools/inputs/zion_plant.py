@@ -8,10 +8,16 @@ value is computed from it, so that a conversion stands in one place (`UNIT_SI`).
 plant document from them for a core of a given heated length. What no source gives is marked [OURS]
 with the way it was derived (plan §8.3).
 
+The secondary side (milestone 5 plan §8) is Zion's, with the steam valves of the plant that the
+Westinghouse manual describes, the shell of Surry's like steam generators and the feedwater
+temperatures of McGuire and Catawba.
+
 Sources: UFSAR, Zion Station Updated Final Safety Analysis Report, volume 3 (ML081370016); BEMUSE,
 NEA/CSNI/R(2008)6/VOL2, a RELAP5 model of Zion; FLECHT, NUREG/CR-2401 (a like plant); MSLB,
 NEA/NSC/DOC(99)8; Westinghouse manual, NRC Westinghouse Technology Systems Manual, §3.2 and §10.2
-(ML11223A213, ML11223A287).
+(ML11223A213, ML11223A287), and all its sections (ML20057E160); McGuire/Catawba, RETRAN benchmark
+analyses (ML010040120); Surry, steam generator repair program (ML19093A567); Turkey Point, safety
+report (ML011130297).
 """
 
 from __future__ import annotations
@@ -225,6 +231,37 @@ DATA: Final[Mapping[str, Printed]] = {
     "pump_casing_inner_radius": Printed(1.228, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
     "pump_casing_thickness": Printed(0.282, "m", "NUREG/IA-0008 heat structure 1400, Doel 2"),
     "pump_casing_mass": Printed(52.0, "t", "NUREG/IA-0008 Table 4.2, Doel 2"),
+    # Secondary side, each steam generator.
+    "full_load_water_volume": Printed(1838.0, "ft^3", "UFSAR Table 5.4-2"),
+    "full_load_steam_volume": Printed(4030.0, "ft^3", "UFSAR Table 5.4-2"),
+    "no_load_water_volume": Printed(3524.0, "ft^3", "UFSAR Table 5.4-2"),
+    "full_steam_flow": Printed(3.5e6, "lb/h", "UFSAR Table 5.4-2"),
+    "full_steam_pressure": Printed(705.0, "psig", "UFSAR Table 5.4-2"),
+    "steam_generator_height": Printed(812.0, "in", "UFSAR Table 5.4-2, 67 ft 8 in"),
+    "upper_shell_diameter": Printed(175.75, "in", "UFSAR Table 5.4-2, outer"),
+    "lower_shell_diameter": Printed(135.0, "in", "UFSAR Table 5.4-2, outer"),
+    "lower_shell_thickness": Printed(2.813, "in", "Surry Table 4.2-1"),
+    "turkey_point_upper_thickness": Printed(3.5, "in", "Turkey Point Table 4.1-4"),
+    "turkey_point_upper_diameter": Printed(166.0, "in", "Turkey Point Table 4.1-4, outer"),
+    # Of full power; zero power is the condensate. McGuire's and Catawba's own full load is 438.65,
+    # the mean of two runs.
+    "feedwater_full_load": Printed(428.6, "degF", "UFSAR Table 5.4-2"),
+    "like_feedwater_at_89": Printed(429.5, "degF", "McGuire/Catawba chapter 5"),
+    "like_feedwater_at_66.5": Printed(400.0, "degF", "McGuire/Catawba chapter 5"),
+    "like_feedwater_at_29.7": Printed(344.0, "degF", "McGuire/Catawba chapter 5"),
+    "like_feedwater_at_24": Printed(320.0, "degF", "McGuire/Catawba chapter 5"),
+    "condensate": Printed(120.0, "degF", "Westinghouse manual §7.2.2.1"),
+    # Steam valves; 5 safety valves and 1 relief valve per steam line.
+    "steam_valves_open_1": Printed(1170.0, "psig", "Westinghouse manual §7.1.3.4"),
+    "steam_valves_open_2": Printed(1200.0, "psig", "Westinghouse manual §7.1.3.4"),
+    "steam_valves_open_3": Printed(1210.0, "psig", "Westinghouse manual §7.1.3.4"),
+    "steam_valves_open_4": Printed(1220.0, "psig", "Westinghouse manual §7.1.3.4"),
+    "steam_valves_open_5": Printed(1230.0, "psig", "Westinghouse manual §7.1.3.4"),
+    "steam_safety_flow": Printed(16467380.0, "lb/h", "Westinghouse manual §7.1.3.4, all 20"),
+    "manual_steam_flow": Printed(15.07e6, "lb/h", "Westinghouse manual §7.1.2, full power"),
+    "steam_relief_opens": Printed(1125.0, "psig", "Westinghouse manual §7.1.3.3"),
+    "no_load_steam_pressure": Printed(1092.0, "psig", "Westinghouse manual §11.2.2.1"),
+    "steam_dump_band": Printed(100.0, "psi", "Westinghouse manual §11.2.2.1"),
 }
 
 LOOPS: Final = 4
@@ -353,6 +390,21 @@ BORIC_ACID_TANK_PPM: Final = 7000.0  # 4 % boric acid by weight, Westinghouse ma
 OPENING_LOSS: Final = 1.5
 OPENING_LENGTH_M: Final = 0.2
 HEAD_OUTLET_AREA_M2: Final = 0.1
+# Secondary side (milestone 5 plan §3 5.2, §8).
+STEAM_DUMP_SHARE: Final = 0.40  # of the full steam flow, UFSAR vol. 4 §7.7.1.1.1.6.1
+STEAM_RELIEF_SHARE: Final = 0.10  # Westinghouse manual §7.1.3.3
+STEAM_SAFETY_VALVES: Final = 5
+# [OURS] The steam dump opens from the saturation pressure of BEAVRS's hot zero power, 560 degF, as
+# the manual's does from that of its own 557 degF.
+STEAM_DUMP_OPENS_PA: Final = 7.80975e6
+FEEDWATER_CONTROL_TIME_S: Final = 120.0  # the integral time of the manual's §11.1.2.1 [OURS]
+LARGEST_FEEDWATER_FLOW: Final = 1.4  # two pumps of 70 %, manual §7.2.2.2
+LIKE_FEEDWATER_DROP_DEGF: Final = 10.0  # [OURS] Zion's feedwater below that of the like plants
+# The powers of the temperatures above as steam demands: power times the heat per kilogram at full
+# load over that at the temperature, steam at 705 psig, IAPWS-IF97 (tools/references/
+# secondary_side.py).
+FEEDWATER_DEMANDS: Final = (0.0, 0.20729, 0.26362, 0.63182, 0.87900, 1.0)
+BOILING_W_M2_K: Final = 1.0e4  # [OURS] between the shell and its boiling water
 # Zion's core, whose water volume and height give its flow area.
 ZION_HEATED_LENGTH_M: Final = 3.6576
 # Of the loss from the cold leg to the lower plenum, the part at the inlet nozzle; the rest is the
@@ -693,7 +745,104 @@ def _pump_casing(loop_flow: float) -> loop.Wall:
     return _wall(_casing_metal_m3(), 4.0 * math.pi * inner**2, STAINLESS, coefficient)
 
 
-def _steam_generator(loop_flow: float, count: int, metal: bool) -> loop.SteamGenerator:
+def shell_walls() -> dict[str, loop.Wall]:
+    """The shell of a steam generator, two cylinders and a flat elliptical head of depth D / 4
+    (plan §8). Surry gives the lower thickness; [OURS] the upper one is Turkey Point's in
+    proportion to the diameter, and the cylinders' lengths are those that hold the known volume of
+    water, steam and tubes within the known height."""
+    lower_outer, upper_outer = _si("lower_shell_diameter"), _si("upper_shell_diameter")
+    lower, upper = (
+        _si("lower_shell_thickness"),
+        _si("turkey_point_upper_thickness") * upper_outer / _si("turkey_point_upper_diameter"),
+    )
+    lower_inner, upper_inner = lower_outer - 2.0 * lower, upper_outer - 2.0 * upper
+    tubes = _si("heat_transfer_area") * _si("tube_outer_diameter") / 4.0
+    volume = _si("full_load_water_volume") + _si("full_load_steam_volume") + tubes
+    height = (
+        _si("steam_generator_height")
+        - _si("channel_head_inner_radius")
+        - CHANNEL_HEAD_THICKNESS_M
+        - _si("tube_sheet_thickness")
+        - upper
+    )
+    cylinders = height - upper_inner / 4.0
+    head_volume = math.pi * upper_inner**3 / 24.0
+    lower_area, upper_area = circle_area(lower_inner), circle_area(upper_inner)
+    upper_length = (volume - head_volume - lower_area * cylinders) / (upper_area - lower_area)
+    lower_length = cylinders - upper_length
+
+    def cylinder(inner: float, outer: float, length: float) -> tuple[float, float]:
+        return 0.25 * math.pi * (outer**2 - inner**2) * length, math.pi * inner * length
+
+    lower_metal, lower_wetted = cylinder(lower_inner, lower_outer, lower_length)
+    upper_metal, upper_wetted = cylinder(upper_inner, upper_outer, upper_length)
+    head = 1.084 * upper_inner**2  # area of a 2 : 1 elliptical head
+    return {
+        "lower_shell": _wall(lower_metal, lower_wetted, STAINLESS, BOILING_W_M2_K),
+        "upper_shell": _wall(
+            upper_metal + head * upper, upper_wetted + head, STAINLESS, BOILING_W_M2_K
+        ),
+    }
+
+
+def _shell(metal: bool) -> loop.Shell:
+    water = _si("full_load_water_volume")
+    return loop.Shell(
+        volume_m3=water + _si("full_load_steam_volume"),
+        full_load_water_volume_m3=water,
+        no_load_water_volume_m3=_si("no_load_water_volume"),
+        full_steam_flow_kg_s=_si("full_steam_flow"),
+        walls=shell_walls() if metal else {},
+    )
+
+
+def steam_side(generators: tuple[str, ...]) -> loop.SteamSide:
+    """Feedwater, steam dump at the common line, and relief and safety valves at each of the steam
+    generators named."""
+    full = _si("full_steam_flow")
+    drop = LIKE_FEEDWATER_DROP_DEGF * UNIT_SI["degF"][0]
+    like = [_si(f"like_feedwater_at_{power}") - drop for power in ("24", "29.7", "66.5", "89")]
+    safety_flow = full * _si("steam_safety_flow") / _si("manual_steam_flow") / STEAM_SAFETY_VALVES
+    valves = {
+        "dump": loop.SteamValve(
+            capacity_kg_s=STEAM_DUMP_SHARE * LOOPS * full,
+            capacity_pressure_pa=_si("full_steam_pressure"),
+            shut_at_pa=STEAM_DUMP_OPENS_PA,
+            open_at_pa=STEAM_DUMP_OPENS_PA + _si("steam_dump_band"),
+        ),
+        "relief": loop.SteamValve(
+            capacity_kg_s=STEAM_RELIEF_SHARE * full,
+            capacity_pressure_pa=_si("no_load_steam_pressure"),
+            shut_at_pa=_si("steam_relief_opens"),
+            open_at_pa=_si("steam_valves_open_1"),
+            at=generators,
+        ),
+    }
+    for number in range(1, STEAM_SAFETY_VALVES + 1):
+        opens = DATA[f"steam_valves_open_{number}"]
+        # Its flow is taken at the pressure of full opening [OURS].
+        open_at = opens.si + SAFETY_VALVE_ACCUMULATION * opens.value * PSI_PA
+        valves[f"safety_{number}"] = loop.SteamValve(
+            capacity_kg_s=safety_flow,
+            capacity_pressure_pa=open_at,
+            shut_at_pa=opens.si,
+            open_at_pa=open_at,
+            at=generators,
+        )
+    return loop.SteamSide(
+        feedwater=loop.Feedwater(
+            steam_demand=FEEDWATER_DEMANDS,
+            temperature_k=(_si("condensate"), *like, _si("feedwater_full_load")),
+            control_time_s=FEEDWATER_CONTROL_TIME_S,
+            largest_flow=LARGEST_FEEDWATER_FLOW,
+        ),
+        valves=valves,
+    )
+
+
+def _steam_generator(
+    loop_flow: float, count: int, metal: bool, secondary: bool
+) -> loop.SteamGenerator:
     """Mean tube length from the heat transfer area, the plena from the volume left after the
     tubes, the conductance from the heat over the logarithmic mean temperature difference, the
     tubes' top as if the bend were straight (plan §8.3)."""
@@ -724,6 +873,7 @@ def _steam_generator(loop_flow: float, count: int, metal: bool) -> loop.SteamGen
         tube_top_elevation_m=sheet + 0.5 * length,
         walls=walls,
         count=count,
+        shell=_shell(metal) if secondary else None,
     )
 
 
@@ -746,7 +896,9 @@ def _pump(count: int, metal: bool) -> loop.Pump:
     )
 
 
-def _loop_components(suffix: str, count: int, metal: bool) -> dict[str, loop.Component]:
+def _loop_components(
+    suffix: str, count: int, metal: bool, secondary: bool
+) -> dict[str, loop.Component]:
     """One loop with its quarter of the downcomer, or `count` equal ones."""
     flow = _si("coolant_flow") / LOOPS
     leg, low = _si("leg_elevation"), _si("suction_leg_lowest_elevation")
@@ -800,7 +952,7 @@ def _loop_components(suffix: str, count: int, metal: bool) -> dict[str, loop.Com
             ),
             count=count,
         ),
-        f"steam_generator{suffix}": _steam_generator(flow, count, metal),
+        f"steam_generator{suffix}": _steam_generator(flow, count, metal, secondary),
         f"suction_down{suffix}": loop.Pipe(
             length_m=down_length,
             flow_area_m2=suction_area,
@@ -1017,13 +1169,15 @@ def plant(
     sectors: bool = True,
     pressurizer: bool = True,
     charging: bool = True,
+    secondary: bool = False,
 ) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
     four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
     are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
     plant is merged. Without the `pressurizer` the pressure is imposed at the end of the surge
     line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and as much
-    leaves the start of that leg."""
+    leaves the start of that leg. With `secondary` the steam generators have a secondary side, and
+    the steam demand takes the place of the heat load."""
     split = sectors and not merged
     spray_from = ("cold_leg",) if merged else tuple(f"cold_leg_{number}" for number in SPRAY_LOOPS)
     end = "pressurizer" if pressurizer else "pressure_boundary"
@@ -1042,7 +1196,7 @@ def plant(
     connections += loop.chain("=upper_head", "head_outlet", "=upper_plenum")
     suffixes = [""] if merged else [f"_{number}" for number in range(1, LOOPS + 1)]
     for suffix in suffixes:
-        components |= _loop_components(suffix, LOOPS if merged else 1, metal)
+        components |= _loop_components(suffix, LOOPS if merged else 1, metal, secondary)
         around = ("hot_leg", "steam_generator", "suction_down", "suction_up", "pump", "cold_leg")
         names = [f"{name}{suffix}" for name in (*around, "downcomer")]
         connections += loop.chain("=upper_plenum", *names, "=lower_plenum")
@@ -1059,4 +1213,9 @@ def plant(
         components=components,
         connections=tuple(connections),
         charging=_charging(charged_leg) if charging else None,
+        steam_side=(
+            steam_side(tuple(f"steam_generator{suffix}" for suffix in suffixes))
+            if secondary
+            else None
+        ),
     )

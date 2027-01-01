@@ -26,6 +26,7 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/solve/adjoint.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/steady_state.hpp"
@@ -377,6 +378,14 @@ void print_loop(const nts::plant::LoopNetwork& network,
                  "{:.6f} of the rated one, secondary temperature = {:.3f} K",
                  loop->heat_load_w, loop->pump_power_w, loop->relative_speed,
                  loop->secondary_temperature_k);
+    if (loop->steam_side) {
+        const nts::plant::SteamSideState& steam = loop->steam_side->state;
+        std::println("secondary side: steam demand = {:.4f} of the full steam flow, {:.3f} kg/s at "
+                     "{:.4f} MPa, feedwater {:.2f} K",
+                     steam.demand_kg_per_s / nts::plant::full_steam_flow_kg_per_s(network),
+                     steam.demand_kg_per_s, steam.line_pressure_pa * 1.0e-6,
+                     loop->steam_side->feedwater_temperature_k);
+    }
     const std::vector<std::string> pumps = nts::plant::pump_names(network);
     for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
         if (loop->state.x.relative_speed[pump] == 0.0) {

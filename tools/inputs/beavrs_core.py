@@ -122,6 +122,7 @@ class CoreCase:
     plant_metal: bool = True
     plant_pressurizer: bool = True
     plant_charging: bool = True
+    plant_secondary: bool = False
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -427,6 +428,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
                 metal=case.plant_metal,
                 pressurizer=case.plant_pressurizer,
                 charging=case.plant_charging,
+                secondary=case.plant_secondary,
             )
         )
     return pi.ProblemInput(
@@ -533,6 +535,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--no-charging", action="store_true", help="with --plant: no charging, seal water, letdown"
     )
+    parser.add_argument(
+        "--secondary", action="store_true", help="with --plant: secondary sides, steam demand"
+    )
     args = parser.parse_args(argv)
     if args.reference_transient is not None:
         print(
@@ -554,6 +559,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         plant_metal=not args.no_metal,
         plant_pressurizer=not args.no_pressurizer,
         plant_charging=not args.no_charging,
+        plant_secondary=args.secondary,
         inlet_temperature_f=(
             case.inlet_temperature_f
             if args.inlet_temperature_f is None

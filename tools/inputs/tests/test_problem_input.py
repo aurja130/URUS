@@ -1723,3 +1723,22 @@ def test_optional_transient_members_are_written_only_when_given(tmp_path: Path) 
         "delayed_fractions",
     }
     assert not optional & names
+
+
+def test_a_plant_with_a_secondary_side_and_its_schedules_round_trip(tmp_path: Path) -> None:
+    plant = second_plant.plant(3.6576, metal=True, secondary=True)
+    schedules = pi.Schedules(
+        steam_demand=pi.SteamDemand(pi.KnobTable((2.0, 5.0), (0.5, 1.1)), 1.0),
+        steam_valves={"dump": pi.KnobTable((3.0,), (1.0,))},
+        feedwater_temperature_k=pi.KnobTable((0.5,), (400.0,)),
+    )
+    expected = dataclasses.replace(
+        _minimal_problem(),
+        plant=pi.PlantDocument(plant),
+        control_signals=pi.ControlSignalsDocument(schedules=schedules),
+    )
+    read = _round_trip(tmp_path, expected)
+    assert read.plant is not None
+    assert read.plant.plant == plant
+    assert read.control_signals is not None
+    assert read.control_signals.schedules == schedules

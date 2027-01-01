@@ -69,6 +69,14 @@ SECOND_BORON_PPM: Final = 600.0
 ROD_STEP: Final = 170.0  # of bank D, about 100 pcm below step 207
 BORIC_ACID_PPM: Final = zion_plant.BORIC_ACID_TANK_PPM
 
+# Of the steam demand (milestone 5 plan §5.1).
+MORE_STEAM: Final = 1.15  # of the full steam flow
+STEAM_STEP_S: Final = 1.0
+STEAM_HEAT_J_KG: Final = 1.84e6  # from feedwater of 493 K to steam of 5.4 to 6.3 MPa
+TUBES_W_K: Final = 1.19e8  # of the four steam generators
+# Per kelvin of all boiling water: 158 t of water, and steam that forms as its density rises.
+BOILING_HEAT_J_K: Final = 1.2e9
+
 # From zero to full power: pump 1 is started, then load and rods, then boron follows the xenon.
 RISE_START_H: Final = 0.5
 RISE_END_H: Final = 6.5
@@ -256,6 +264,16 @@ def _load(library: Path, basis: Basis) -> pi.ProblemInput:
     )
 
 
+def _steam(library: Path, basis: Basis) -> pi.ProblemInput:
+    del basis
+    demand = pi.SteamDemand(pi.KnobTable((STEAM_STEP_S,), (MORE_STEAM,)), STEAM_STEP_S)
+    return _transient(
+        core.problem(library, replace(_on_plant(), plant_secondary=True)),
+        pi.Schedules(steam_demand=demand),
+        _times((60.0, 900.0), (0.25, 3.0)),
+    )
+
+
 def _all_pumps(library: Path, basis: Basis) -> pi.ProblemInput:
     del basis
     problem = core.problem(library, _on_plant())
@@ -412,6 +430,7 @@ def _second(
 
 BEAVRS_RUNS: Final[Mapping[str, Callable[[Path, Basis], pi.ProblemInput]]] = {
     "load": _load,
+    "steam": _steam,
     "all-pumps": _all_pumps,
     "one-pump": _one_pump(zion_plant.MIXING_WIDTH),
     "one-pump-wide": _one_pump(0.5),
@@ -482,6 +501,32 @@ def _load_rows(name: str, h: History, basis: Basis) -> Rows:
         _same("power over the load at the end", name, h, 1.1),
         about(name, "change of the inlet at the end (K)", float(h.inlet_change_k()[-1]), inlet),
     ]
+
+
+def _steam_rows(name: str, h: History, basis: Basis) -> Rows:
+    demand, steam_k = h["steam/demand"], h["secondary_temperature"]
+    # Just after the step the boiling water gives the missing heat, its shell conducting too slowly;
+    # as it cools the tubes bring more.
+    after = 7.0
+    missing = float(demand[-1] - demand[0]) * STEAM_HEAT_J_KG / TUBES_W_K
+    fall = missing * (1.0 - np.exp(-after * TUBES_W_K / BOILING_HEAT_J_K))
+    load = float(h.over_start("heat_load")[-1])
+    # No rod moves: colder water makes up for the power's own reactivity. Above the steam the inlet
+    # stands at the core's temperature rise over e^N - 1, N the transfer units of the tubes.
+    inlet = basis.inlet_change_k(basis.power_defect_pcm[1] * (load - 1.0) / 0.1)
+    span = (h["core_outlet_enthalpy"] - h["core_inlet_enthalpy"]) / INLET_CP_J_KG_K
+    units = TUBES_W_K / (h["core_flow"][0] * INLET_CP_J_KG_K)
+    return [
+        about(name, f"fall of the steam temperature {after:g} s after the step (K)",
+              float(steam_k[0] - h.at("secondary_temperature", STEAM_STEP_S + after)), float(fall)),
+        Row(name, "heat load at the end over the heat of the steam drawn",
+            float(h["heat_load"][-1] / (demand[-1] * STEAM_HEAT_J_KG)), "1 within 2 %", 0.98, 1.02),
+        _same("power over the load at the end", name, h, load),
+        about(name, "change of the inlet at the end (K)", float(h.inlet_change_k()[-1]), inlet),
+        about(name, "change of the steam temperature at the end (K)",
+              float(steam_k[-1] - steam_k[0]),
+              float(inlet - (span[-1] - span[0]) / (np.exp(units) - 1.0))),
+    ]  # fmt: skip
 
 
 def _same(quantity: str, name: str, h: History, load: float) -> Row:
@@ -622,6 +667,7 @@ def _second_rows(name: str, h: History, basis: Basis) -> Rows:
 
 JUDGES: Final[Mapping[str, Callable[[str, History, Basis], Rows]]] = {
     "load": _load_rows,
+    "steam": _steam_rows,
     "all-pumps": _all_pumps_rows,
     "one-pump": _one_pump_rows,
     "one-pump-wide": _one_pump_rows,

@@ -192,6 +192,19 @@ struct PartSchedule {
     KnobTable value;
 };
 
+// The steam demand over the full steam flow (§9): that of the steady state up to a time, then linear
+// to the first point of the table, whose first time is not before; equal times are a jump.
+struct SteamDemandSchedule {
+    double hold_until_s = 0.0;
+    KnobTable fraction;
+};
+
+// A steam valve worked by hand: it follows the pressure up to the first time of the table.
+struct SteamValveSchedule {
+    std::size_t valve = 0; // of SteamSideData::valves
+    KnobTable opening;     // 0 to 1
+};
+
 // The knobs that change in a transient (§9); a knob without a table is constant.
 struct KnobSchedules {
     // Per rod bank, in steps; empty when no bank has a schedule, else one entry per bank. The first
@@ -217,6 +230,12 @@ struct KnobSchedules {
     std::vector<PumpSchedule> pumps;
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<PartSchedule> parts = {};
+    // With a secondary side only, and then no heat load. The feedwater follows the demand up to the
+    // first time of its table.
+    std::optional<SteamDemandSchedule> steam_demand = std::nullopt;
+    std::optional<KnobTable> feedwater_temperature_k = std::nullopt;
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<SteamValveSchedule> steam_valves = {};
 };
 
 struct ControlSignals {
