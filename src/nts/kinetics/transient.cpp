@@ -106,21 +106,38 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
             steam_valves.emplace_back(valve.valve, knob_value(valve.opening, time_s));
         }
     }
-    return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
-                      .flow_fraction = by_hand(schedules.flow_fraction),
-                      .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
-                      .pumps = std::move(pumps),
-                      .heaters = by_hand(schedules.pressurizer_heaters),
-                      .spray = by_hand(schedules.pressurizer_spray),
-                      .relief_valves = by_hand(schedules.pressurizer_relief_valves),
-                      .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
-                      .charged_boron_ppm = charged,
-                      .parts = std::move(parts),
-                      .steam_demand = demand,
-                      .feedwater_temperature_k = feedwater && time_s > feedwater->time_s.front()
-                                                     ? by_hand(feedwater)
-                                                     : std::nullopt,
-                      .steam_valves = std::move(steam_valves)};
+    // The letdown follows the table that began last.
+    PlantKnobs::Letdown letdown;
+    double began = -1.0;
+    for (const auto& [table, member] :
+         {std::pair{&schedules.letdown_flow_kg_per_s, &PlantKnobs::Letdown::flow_kg_per_s},
+          std::pair{&schedules.letdown_pressure_pa, &PlantKnobs::Letdown::pressure_pa},
+          std::pair{&schedules.letdown_water_volume_m3, &PlantKnobs::Letdown::water_volume_m3}}) {
+        if (*table && time_s > (*table)->time_s.front() && (*table)->time_s.front() > began) {
+            began = (*table)->time_s.front();
+            letdown = {};
+            letdown.*member = knob_value(**table, time_s);
+        }
+    }
+    const std::optional<KnobTable>& auxiliary = schedules.auxiliary_spray_part;
+    return PlantKnobs{
+        .heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
+        .flow_fraction = by_hand(schedules.flow_fraction),
+        .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
+        .pumps = std::move(pumps),
+        .heaters = by_hand(schedules.pressurizer_heaters),
+        .spray = by_hand(schedules.pressurizer_spray),
+        .relief_valves = by_hand(schedules.pressurizer_relief_valves),
+        .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
+        .charged_boron_ppm = charged,
+        .auxiliary_spray_part =
+            auxiliary && time_s > auxiliary->time_s.front() ? knob_value(*auxiliary, time_s) : 0.0,
+        .letdown = letdown,
+        .parts = std::move(parts),
+        .steam_demand = demand,
+        .feedwater_temperature_k =
+            feedwater && time_s > feedwater->time_s.front() ? by_hand(feedwater) : std::nullopt,
+        .steam_valves = std::move(steam_valves)};
 }
 
 namespace {

@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -30,8 +31,18 @@ namespace {
 constexpr std::size_t pressure_limit = 30; // tried in one step
 constexpr double largest_move_pa = 0.5e6;  // from one to the next
 
-// What the loop sends to the vessel at pressures near the one it was solved at: the surge falls
-// linearly as the pressure rises, and what is sprayed does not surge.
+// The end of a step as far as it is free: its pressure and the letdown over it.
+struct Ending {
+    double pressure_pa = 0.0;
+    double letdown_kg_per_s = 0.0;
+};
+
+// What the loop sends to the vessel at pressures and letdowns near those it was solved at: the
+// surge falls linearly as the pressure rises, and what is sprayed or let down does not surge.
+double auxiliary_w(const LoopStep& loop) {
+    return loop.charged.sprayed_kg_per_s * loop.charged.spray_enthalpy_j_per_kg;
+}
+
 class SurgeModel {
 public:
     SurgeModel(const LoopMesh& mesh, const Pressurizer& vessel, const PressurizerState& start,
@@ -59,7 +70,8 @@ public:
         }
     }
 
-    [[nodiscard]] std::expected<PressurizerInflow, std::string> at(double pressure_pa) const {
+    [[nodiscard]] std::expected<PressurizerInflow, std::string> at(const Ending& end) const {
+        const double pressure_pa = end.pressure_pa;
         const auto saturated = th::saturation_at(pressure_pa);
         if (!saturated) {
             return std::unexpected(saturated.error().message);
@@ -67,14 +79,15 @@ public:
         const double spray = spray_share_ * spray_kg_per_s(*vessel_, *devices_, pressure_pa);
         const double surge = solved_->surge_flow_kg_per_s -
                              (held_back_ * (pressure_pa - pressure_pa_)) -
-                             (spray - solved_->spray_flow_kg_per_s);
+                             (spray - solved_->spray_flow_kg_per_s) -
+                             (end.letdown_kg_per_s - solved_->charged.letdown_kg_per_s);
         const double carried = surge >= 0.0 ? loop_enthalpy_
                                             : std::min(start_->water_enthalpy_j_per_kg,
                                                        saturated->liquid.enthalpy_j_per_kg);
         return PressurizerInflow{.surge_kg_per_s = surge,
                                  .surge_w = surge * carried,
-                                 .spray_kg_per_s = spray,
-                                 .spray_w = spray * spray_enthalpy_};
+                                 .spray_kg_per_s = spray + solved_->charged.sprayed_kg_per_s,
+                                 .spray_w = (spray * spray_enthalpy_) + auxiliary_w(*solved_)};
     }
 
 private:
@@ -89,9 +102,36 @@ private:
     double spray_enthalpy_ = 0.0;
 };
 
+// The root of `excess` between `near` and `far`, where its values have two signs, within
+// `tolerance`: the false position with Illinois's halving.
+template <typename Excess>
+std::expected<double, std::string> close_in(double near, double near_value, double far,
+                                            double far_value, double tolerance,
+                                            const Excess& excess) {
+    constexpr int step_limit = 100;
+    for (int step = 0; step < step_limit && std::abs(far_value) > tolerance; ++step) {
+        const double middle = far - (far_value * (far - near) / (far_value - near_value));
+        if (middle == far || middle == near) {
+            break;
+        }
+        const std::expected<double, std::string> value = excess(middle);
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        if (*value * far_value < 0.0) {
+            near = far;
+            near_value = far_value;
+        } else {
+            near_value *= 0.5;
+        }
+        far = middle;
+        far_value = *value;
+    }
+    return far;
+}
+
 // The pressure at which `excess`, a falling function with the value `here` at `from`, is 0 within
-// `tolerance`, or the farthest one a move may reach. Bracketed by growing moves, then closed in by
-// the false position with Illinois's halving.
+// `tolerance`, or the farthest one a move may reach. Bracketed by growing moves.
 template <typename Excess>
 std::expected<double, std::string> next_pressure(double from, double here, double tolerance,
                                                  const Excess& excess) {
@@ -116,27 +156,114 @@ std::expected<double, std::string> next_pressure(double from, double here, doubl
         }
         far_value = *value;
     }
-    constexpr int step_limit = 100;
-    for (int step = 0; step < step_limit && std::abs(far_value) > tolerance; ++step) {
-        const double middle = far - (far_value * (far - near) / (far_value - near_value));
-        if (middle == far || middle == near) {
-            break;
-        }
-        const std::expected<double, std::string> value = excess(middle);
-        if (!value) {
-            return std::unexpected(value.error());
-        }
-        if (*value * far_value < 0.0) {
-            near = far;
-            near_value = far_value;
-        } else {
-            near_value *= 0.5;
-        }
-        far = middle;
-        far_value = *value;
-    }
-    return far;
+    return close_in(near, near_value, far, far_value, tolerance, excess);
 }
+
+// What the letdown holds at the end of a step, by the vessel's answer to a pressure and a letdown.
+class Holding {
+public:
+    using Answer = std::function<std::expected<PressurizerTrial, std::string>(const Ending&)>;
+
+    // Nothing, when neither is set in `devices`.
+    Holding(const PressurizerKnobs& devices, double vessel_m3, double largest_kg_per_s)
+        : pressure_pa_(devices.held_pressure_pa), water_m3_(devices.held_water_volume_m3),
+          vessel_m3_(vessel_m3), largest_(largest_kg_per_s) {}
+
+    [[nodiscard]] bool active() const { return pressure_pa_ || water_m3_; }
+
+    // Whether a step that ends so, its volumes filled within `tolerance`, holds it or is at the
+    // bound that keeps it from doing so.
+    [[nodiscard]] bool met(const Ending& end, const PressurizerTrial& trial,
+                           double tolerance) const {
+        if (!active()) {
+            return true;
+        }
+        // Above 0 more must be let down.
+        const double above = pressure_pa_ ? (end.pressure_pa - *pressure_pa_) / *pressure_pa_
+                                          : (trial.water_volume_m3 - *water_m3_) / vessel_m3_;
+        const double least = pressure_pa_ ? exact : std::max(exact, tolerance);
+        return std::abs(above) <= least || (above < 0.0 && end.letdown_kg_per_s <= 0.0) ||
+               (above > 0.0 && end.letdown_kg_per_s >= largest_);
+    }
+
+    // The end that `vessel` gives, seen from the solved `from`.
+    [[nodiscard]] std::expected<Ending, std::string> next(const Ending& from, double tolerance,
+                                                          const Answer& vessel) const {
+        if (pressure_pa_) {
+            const double pressure = std::clamp(*pressure_pa_, from.pressure_pa - largest_move_pa,
+                                               from.pressure_pa + largest_move_pa);
+            const auto letdown = letdown_for(pressure, tolerance, vessel, [](const auto& trial) {
+                return trial.without_water ? -1.0 : trial.excess;
+            });
+            if (!letdown || (*letdown > 0.0 && *letdown < largest_)) {
+                return letdown.transform([pressure](double flow) {
+                    return Ending{.pressure_pa = pressure, .letdown_kg_per_s = flow};
+                });
+            }
+            return pressure_with(from.pressure_pa, tolerance, vessel,
+                                 [&](double) { return letdown; });
+        }
+        return pressure_with(from.pressure_pa, tolerance, vessel, [&](double pressure) {
+            return letdown_for(pressure, tolerance, vessel, [this](const auto& trial) {
+                return trial.without_water ? -1.0
+                                           : (trial.water_volume_m3 - *water_m3_) / vessel_m3_;
+            });
+        });
+    }
+
+private:
+    static constexpr double exact = 1.0e-10;
+
+    // The letdown between its bounds that brings `above`, which falls with it, to 0, or the bound
+    // it lies beyond.
+    template <typename Above>
+    std::expected<double, std::string> letdown_for(double pressure, double tolerance,
+                                                   const Answer& vessel, const Above& above) const {
+        const auto at = [&](double letdown) {
+            return vessel({.pressure_pa = pressure, .letdown_kg_per_s = letdown}).transform(above);
+        };
+        const std::expected<double, std::string> none = at(0.0);
+        if (!none || *none <= 0.0) {
+            return none.transform([](double) { return 0.0; });
+        }
+        const std::expected<double, std::string> most = at(largest_);
+        if (!most || *most >= 0.0) {
+            return most.transform([this](double) { return largest_; });
+        }
+        return close_in(0.0, *none, largest_, *most, tolerance, at);
+    }
+
+    // The pressure that fills the vessel with the letdown each pressure asks for.
+    template <typename Letdown>
+    std::expected<Ending, std::string> pressure_with(double from, double tolerance,
+                                                     const Answer& vessel,
+                                                     const Letdown& letdown) const {
+        const auto excess = [&](double pressure) {
+            return std::expected<double, std::string>(letdown(pressure)).and_then([&](double flow) {
+                return vessel({.pressure_pa = pressure, .letdown_kg_per_s = flow})
+                    .transform([](const PressurizerTrial& trial) { return trial.excess; });
+            });
+        };
+        const std::expected<double, std::string> here = excess(from);
+        if (!here) {
+            return std::unexpected(here.error());
+        }
+        const std::expected<double, std::string> pressure =
+            std::abs(*here) <= tolerance ? here.transform([from](double) { return from; })
+                                         : next_pressure(from, *here, tolerance, excess);
+        if (!pressure) {
+            return std::unexpected(pressure.error());
+        }
+        return std::expected<double, std::string>(letdown(*pressure)).transform([&](double flow) {
+            return Ending{.pressure_pa = *pressure, .letdown_kg_per_s = flow};
+        });
+    }
+
+    std::optional<double> pressure_pa_;
+    std::optional<double> water_m3_;
+    double vessel_m3_;
+    double largest_;
+};
 
 // What an error means for the vessel: at the ends of its range it is the reason of all others.
 std::string explained(const Pressurizer& data, const PressurizerState& start, bool emptied,
@@ -158,16 +285,17 @@ std::string megapascal(double pressure_pa) {
     return std::format("{:.3f} MPa", pressure_pa * 1.0e-6);
 }
 
-// The relief tank with the steam of an accepted step; unset for a pressurizer without one.
+// The relief tank with what the valves let off in an accepted step; unset for a pressurizer without
+// one.
 std::expected<std::optional<ReliefTankState>, std::string>
 tank_after(const Pressurizer& data, const PressurizerState& vessel, const PressurizerTrial& trial,
            double step_s) {
     if (!data.relief_tank || !vessel.relief_tank) {
         return std::nullopt;
     }
-    const double steam_kg = step_s * (trial.relief_kg_per_s + trial.safety_kg_per_s);
-    return condense_in_tank(*data.relief_tank, *vessel.relief_tank, steam_kg,
-                            steam_kg * trial.end.steam_enthalpy_j_per_kg);
+    return condense_in_tank(*data.relief_tank, *vessel.relief_tank,
+                            step_s * (trial.relief_kg_per_s + trial.safety_kg_per_s),
+                            trial.valve_heat_j);
 }
 
 } // namespace
@@ -223,13 +351,24 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
 
     knobs.vessel_enthalpy_j_per_kg = vessel.water_enthalpy_j_per_kg;
     knobs.system_pressure_pa = memory.pressure_pa.value_or(vessel.pressure_pa);
+    const double largest_letdown =
+        network.charging ? network.charging->largest_letdown_kg_per_s.value_or(0.0) : 0.0;
+    const Holding holding(devices, data->volume_m3, largest_letdown);
+    if (holding.active()) {
+        NTS_ASSERT(largest_letdown > 0.0, "a letdown that holds something has a largest flow");
+        knobs.charging.letdown_kg_per_s =
+            std::clamp(memory.letdown_kg_per_s.value_or(
+                           charged_water(network, mesh, knobs.charging).entering_kg_per_s),
+                       0.0, largest_letdown);
+    }
     std::size_t iterations = 0;
     std::size_t core_solves = 0;
     struct Solved {
         double pressure_pa = 0.0;
-        double left_kg = 0.0; // the loop over the step
+        double left_kg = 0.0; // the loop over the step, the letdown as at the first solve
     };
     std::optional<Solved> before;
+    std::optional<double> first_letdown;
     bool emptied = false; // at the last pressure
     const auto failed = [&](const std::string& error) {
         return std::unexpected(explained(*data, vessel, emptied, error));
@@ -247,18 +386,27 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
         }
         iterations += loop->iterations;
         core_solves += loop->core_solves;
-        std::expected<PressurizerTrial, std::string> trial =
-            try_pressure(*data, vessel, devices,
-                         {.surge_kg_per_s = loop->surge_flow_kg_per_s,
-                          .surge_w = loop->surge_enthalpy_w,
-                          .spray_kg_per_s = loop->spray_flow_kg_per_s,
-                          .spray_w = loop->spray_enthalpy_w},
-                         pressure, step_s);
+        std::expected<PressurizerTrial, std::string> trial = try_pressure(
+            *data, vessel, devices,
+            {.surge_kg_per_s = loop->surge_flow_kg_per_s,
+             .surge_w = loop->surge_enthalpy_w,
+             .spray_kg_per_s = loop->spray_flow_kg_per_s + loop->charged.sprayed_kg_per_s,
+             .spray_w = loop->spray_enthalpy_w + auxiliary_w(*loop)},
+            pressure, step_s);
         if (!trial) {
             return failed("pressurizer: " + trial.error());
         }
-        if (std::abs(trial->excess) <= excess_tolerance) {
+        const Ending here{.pressure_pa = pressure,
+                          .letdown_kg_per_s = loop->charged.letdown_kg_per_s};
+        if (std::abs(trial->excess) <= excess_tolerance &&
+            holding.met(here, *trial, excess_tolerance)) {
+            if (trial->too_hot) {
+                return failed(std::format("pressurizer: its steam is hotter than {} K, up to which "
+                                          "the properties of water are known",
+                                          th::envelope_max_temperature_k));
+            }
             memory.pressure_pa = pressure;
+            memory.letdown_kg_per_s = knobs.charging.letdown_kg_per_s;
             std::expected<std::optional<ReliefTankState>, std::string> tank =
                 tank_after(*data, vessel, *trial, step_s);
             if (!tank) {
@@ -270,12 +418,15 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
             return PressurizedStep{.loop = std::move(*loop), .vessel = *trial, .pressures = tried};
         }
 
+        first_letdown = first_letdown.value_or(here.letdown_kg_per_s);
         const Solved now{.pressure_pa = pressure,
                          .left_kg =
-                             step_s * (loop->surge_flow_kg_per_s + loop->spray_flow_kg_per_s)};
+                             step_s * (loop->surge_flow_kg_per_s + loop->spray_flow_kg_per_s +
+                                       (here.letdown_kg_per_s - *first_letdown))};
         // Two solves tell how the loop answers, where the answer stands above their errors.
-        if (before && std::abs(now.left_kg - before->left_kg) >=
-                          100.0 * loop_tolerance * knobs.core_flow_kg_per_s * step_s) {
+        if (before && pressure != before->pressure_pa &&
+            std::abs(now.left_kg - before->left_kg) >=
+                100.0 * loop_tolerance * knobs.core_flow_kg_per_s * step_s) {
             memory.held_back_kg_per_pa =
                 std::max(0.0, (before->left_kg - now.left_kg) / (pressure - before->pressure_pa));
         }
@@ -283,29 +434,40 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
         emptied = trial->without_water;
         const SurgeModel surge(mesh, *data, vessel, devices, knobs, *loop,
                                memory.held_back_kg_per_pa / step_s);
-        const std::expected<double, std::string> next = next_pressure(
-            pressure, trial->excess, 0.01 * excess_tolerance,
-            [&](double at) -> std::expected<double, std::string> {
-                return surge.at(at)
-                    .and_then([&](const PressurizerInflow& inflow) {
-                        return try_pressure(*data, vessel, devices, inflow, at, step_s);
-                    })
-                    .transform([](const PressurizerTrial& there) { return there.excess; });
+        const auto answer = [&](const Ending& end) {
+            return surge.at(end).and_then([&](const PressurizerInflow& inflow) {
+                return try_pressure(*data, vessel, devices, inflow, end.pressure_pa, step_s);
             });
+        };
+        const double model_tolerance = 0.01 * excess_tolerance;
+        const std::expected<Ending, std::string> next =
+            holding.active()
+                ? holding.next(here, model_tolerance, answer)
+                : next_pressure(pressure, trial->excess, model_tolerance, [&](double at) {
+                      return answer({.pressure_pa = at, .letdown_kg_per_s = here.letdown_kg_per_s})
+                          .transform([](const PressurizerTrial& there) { return there.excess; });
+                  }).transform([&here](double at) {
+                      return Ending{.pressure_pa = at, .letdown_kg_per_s = here.letdown_kg_per_s};
+                  });
         if (!next) {
             return failed("pressurizer: " + next.error());
         }
-        if (*next == pressure && pressure == th::envelope_min_pressure_pa()) {
+        const bool moves =
+            next->pressure_pa != pressure || next->letdown_kg_per_s != here.letdown_kg_per_s;
+        if (!moves && pressure == th::envelope_min_pressure_pa()) {
             return failed(std::format("pressurizer: no pressure down to {} fills the vessel",
                                       megapascal(pressure)));
         }
-        if (*next == pressure && pressure == th::envelope_max_pressure_pa) {
+        if (!moves && pressure == th::envelope_max_pressure_pa) {
             return failed(std::format("the pressure passes {}, up to which the properties of water "
                                       "are known; the pressurizer holds {:.1f} % water",
                                       megapascal(pressure),
                                       100.0 * trial->water_volume_m3 / data->volume_m3));
         }
-        knobs.system_pressure_pa = *next;
+        knobs.system_pressure_pa = next->pressure_pa;
+        if (holding.active()) {
+            knobs.charging.letdown_kg_per_s = next->letdown_kg_per_s;
+        }
     }
     return failed(std::format("pressurizer: no pressure found after {} solves of the "
                               "loop, the last at {}",

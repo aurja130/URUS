@@ -49,6 +49,14 @@ struct PlantKnobs {
     // Of a plant with charging; unset: the flow of the steady state, and water with its boron.
     std::optional<double> charging_flow_kg_per_s = std::nullopt;
     std::optional<double> charged_boron_ppm = std::nullopt;
+    double auxiliary_spray_part = 0.0; // of the charging flow
+    // At most one is set: a flow, or what the letdown holds. None: as much as comes in.
+    struct Letdown {
+        std::optional<double> flow_kg_per_s = std::nullopt;
+        std::optional<double> pressure_pa = std::nullopt;
+        std::optional<double> water_volume_m3 = std::nullopt; // of the pressurizer
+    };
+    Letdown letdown = {};
     // Per part of KnobSchedules::parts: its component and the value at that time.
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<std::pair<std::size_t, double>> parts = {};
@@ -66,11 +74,13 @@ struct PlantKnobs {
 // Those that `schedules` give at `time_s` >= 0.
 [[nodiscard]] PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s);
 
-// What comes into the loop from outside at a level, and as much that leaves it (TM §17.7).
+// What comes into the plant from outside at a level, and the letdown (TM §17.7).
 struct ChargingLevel {
-    double flow_kg_per_s = 0.0;
+    double flow_kg_per_s = 0.0;      // the charging flow, with what of it is sprayed
     double seal_flow_kg_per_s = 0.0; // into all pumps
-    double heat_loss_w = 0.0;        // carried away by the letdown beyond what comes in
+    double letdown_kg_per_s = 0.0;
+    double auxiliary_spray_kg_per_s = 0.0;
+    double heat_loss_w = 0.0; // carried away by the letdown beyond what comes in
 };
 
 // Boron moving with the water at a level (output contract §5c), ppm but for the last two.

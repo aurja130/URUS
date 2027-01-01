@@ -152,15 +152,21 @@ void set_parts(const LoopMesh& mesh, const PartKnobs& knobs, LoopConditions& con
 }
 
 ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
-                           std::optional<double> flow_kg_per_s) {
+                           const ChargingKnobs& knobs) {
     ChargedWater water;
     if (!network.charging) {
         return water;
     }
     const Charging& charging = *network.charging;
     NTS_ASSERT(mesh.charged.has_value(), "the mesh is that of the network");
+    const double charged = knobs.flow_kg_per_s.value_or(charging.flow_kg_per_s);
+    if (knobs.sprayed_part > 0.0) {
+        NTS_ASSERT(charging.spray_enthalpy_j_per_kg.has_value(), "what is sprayed has an enthalpy");
+        water.sprayed_kg_per_s = charged * knobs.sprayed_part;
+        water.spray_enthalpy_j_per_kg = *charging.spray_enthalpy_j_per_kg;
+    }
     water.enters.push_back({.cell = *mesh.charged,
-                            .flow_kg_per_s = flow_kg_per_s.value_or(charging.flow_kg_per_s),
+                            .flow_kg_per_s = charged - water.sprayed_kg_per_s,
                             .enthalpy_j_per_kg = charging.enthalpy_j_per_kg});
     if (charging.seal_flow_kg_per_s > 0.0) {
         for (const LoopPump& pump : mesh.pumps) {
@@ -171,8 +177,9 @@ ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
         }
     }
     for (const ChargedWater::Entry& entry : water.enters) {
-        water.letdown_kg_per_s += entry.flow_kg_per_s;
+        water.entering_kg_per_s += entry.flow_kg_per_s;
     }
+    water.letdown_kg_per_s = knobs.letdown_kg_per_s.value_or(water.entering_kg_per_s);
     return water;
 }
 

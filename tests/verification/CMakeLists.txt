@@ -36,6 +36,7 @@ add_executable(nts_verification_tests
     point_kinetics_test.cpp
     primary_loop_test.cpp
     secondary_side_test.cpp
+    full_pressurizer_test.cpp
     rocom_test.cpp
     lmw_test.cpp
 )
@@ -58,6 +59,7 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_INFINITE_MEDIUM_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/infinite_medium_kinetics_reference.csv"
     NTS_PRIMARY_LOOP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/primary_loop_reference.csv"
     NTS_SECONDARY_SIDE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/secondary_side_reference.csv"
+    NTS_FULL_PRESSURIZER_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/full_pressurizer_reference.csv"
     NTS_ROCOM_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/rocom_reference.csv"
     NTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     NTS_PYTHON_EXECUTABLE="${NTS_PYTHON_EXECUTABLE}"

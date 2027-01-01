@@ -185,8 +185,12 @@ advance_boron(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSt
             equations.take_from(mesh.boundary, step.spray_leg_flow_kg_per_s[leg],
                                 mesh.spray_legs[leg].cell);
         }
-        const double came_kg_per_s =
-            step.spray_flow_kg_per_s + std::max(0.0, step.surge_flow_kg_per_s);
+        if (step.charged.sprayed_kg_per_s > 0.0) {
+            equations.take(mesh.boundary, step.charged.sprayed_kg_per_s, charged_ppm);
+        }
+        const double came_kg_per_s = step.spray_flow_kg_per_s +
+                                     std::max(0.0, step.surge_flow_kg_per_s) +
+                                     step.charged.sprayed_kg_per_s;
         const double gave_kg_per_s = std::max(0.0, -step.surge_flow_kg_per_s);
         equations.take(mesh.boundary, vessel.start_kg / step_s, start_ppm[mesh.boundary]);
         equations.dilute(mesh.boundary, (vessel.end_kg / step_s) + gave_kg_per_s -
@@ -233,6 +237,7 @@ double boron_received_kg(const LoopMesh& mesh, const LoopStep& step, double step
     for (const ChargedWater::Entry& entry : step.charged.enters) {
         rate += entry.flow_kg_per_s * charged_ppm;
     }
+    rate += step.charged.sprayed_kg_per_s * charged_ppm;
     if (mesh.letdown) {
         rate -= step.charged.letdown_kg_per_s * boron.cell_ppm[*mesh.letdown];
     }

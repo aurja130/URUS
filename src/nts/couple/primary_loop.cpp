@@ -93,8 +93,10 @@ std::optional<kinetics::ChargingLevel> charging_level(const plant::ChargedWater&
         return std::nullopt;
     }
     const double flow = water.enters.front().flow_kg_per_s; // the charging flow, then seal water
-    return kinetics::ChargingLevel{.flow_kg_per_s = flow,
-                                   .seal_flow_kg_per_s = water.letdown_kg_per_s - flow,
+    return kinetics::ChargingLevel{.flow_kg_per_s = flow + water.sprayed_kg_per_s,
+                                   .seal_flow_kg_per_s = water.entering_kg_per_s - flow,
+                                   .letdown_kg_per_s = water.letdown_kg_per_s,
+                                   .auxiliary_spray_kg_per_s = water.sprayed_kg_per_s,
                                    .heat_loss_w = -heat_w};
 }
 
@@ -352,14 +354,19 @@ void LoopInTime::start_step(const kinetics::PlantKnobs& knobs) {
         .pumps = pump_conditions(knobs),
         .core_streams = streams_,
         .spray = {.leg_kg_per_s = 0.0, .reference_flow_kg_per_s = spray_reference_kg_per_s_},
-        .charging_kg_per_s = knobs.charging_flow_kg_per_s};
+        .charging = {.flow_kg_per_s = knobs.charging_flow_kg_per_s,
+                     .sprayed_part = knobs.auxiliary_spray_part,
+                     .letdown_kg_per_s = knobs.letdown.flow_kg_per_s}};
     knobs_.parts = part_knobs(*network_, mesh_, knobs.parts);
     if (committed_.steam_side) {
         knobs_.steam = steam_knobs(*network_, steady_steam_demand_kg_per_s_, knobs);
     }
     charged_boron_ppm_ = knobs.charged_boron_ppm;
-    devices_ = {
-        .heaters = knobs.heaters, .spray = knobs.spray, .relief_valves = knobs.relief_valves};
+    devices_ = {.heaters = knobs.heaters,
+                .spray = knobs.spray,
+                .relief_valves = knobs.relief_valves,
+                .held_pressure_pa = knobs.letdown.pressure_pa,
+                .held_water_volume_m3 = knobs.letdown.water_volume_m3};
 }
 
 std::expected<CoreBoundary, std::string> LoopInTime::advance(const CoreSolve& solve, double step_s,
@@ -459,8 +466,7 @@ double LoopInTime::heat_wanted_w() const {
             ? plant::steam_heat_w(*network_, *committed_.steam_side, *knobs_.steam)
             : knobs_.heat_load_w;
     double wanted_w = removed_w - committed_circuit_heat_w_;
-    const plant::ChargedWater water =
-        plant::charged_water(*network_, mesh_, knobs_.charging_kg_per_s);
+    const plant::ChargedWater water = plant::charged_water(*network_, mesh_, knobs_.charging);
     for (const plant::ChargedWater::Entry& entry : water.enters) {
         wanted_w -= entry.flow_kg_per_s * entry.enthalpy_j_per_kg;
     }
