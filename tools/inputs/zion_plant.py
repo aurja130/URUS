@@ -1147,6 +1147,10 @@ def _pressurizer(spray_from: tuple[str, ...], full_at_k: float | None) -> loop.P
     )
 
 
+def largest_letdown_kg_s() -> float:
+    return _si("largest_letdown") * CHARGED_DENSITY_KG_M3
+
+
 def _charging(leg: str, cold: bool) -> loop.Charging:
     """The flows of the manual, whose gallons are of cold water; the letdown takes the same. The
     letdown warms the charging water, but not that of the auxiliary spray, nor in a `cold` plant
@@ -1159,7 +1163,7 @@ def _charging(leg: str, cold: bool) -> loop.Charging:
         seal_flow_kg_s=_si("seal_flow") * CHARGED_DENSITY_KG_M3,
         seal_temperature_k=_si("seal_temperature"),
         largest_flow_kg_s=_si("largest_charging_flow") * CHARGED_DENSITY_KG_M3,
-        largest_letdown_kg_s=_si("largest_letdown") * CHARGED_DENSITY_KG_M3,
+        largest_letdown_kg_s=largest_letdown_kg_s(),
         auxiliary_spray_temperature_k=_si("cold_charging_temperature"),
     )
 

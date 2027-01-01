@@ -518,19 +518,23 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 | `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `change` | float64 `[n]` | `Pa` | finite; the change of the system pressure against `system_pressure`; the first is 0. Rejected with a pressurizer, which decides the pressure |
 | `schedules/pressurizer/heaters` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a pressurizer (§9a) that has the device, as the next two; from the start on the device is worked by hand and no longer follows the pressure |
-|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of the capacity of proportional and backup heaters together. The first gives the heat loss of the steady state |
+|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of the capacity of proportional and backup heaters together. The first gives the heat loss of the steady state; 0 for a pressurizer full of water, which needs this schedule when it has heaters |
 | `schedules/pressurizer/spray` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of its capacity; the first is 0 |
 | `schedules/pressurizer/relief_valves` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of their capacity, at any pressure; the first is 0 |
 | `schedules/charging/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only for a plant with charging (§9a), as the next one |
-|  | `flow` | float64 `[n]` | `kg s^-1` | finite, ≥ 0: the charging flow; the first is the `flow` of the plant. The seal water stays |
+|  | `flow` | float64 `[n]` | `kg s^-1` | finite, ≥ 0, at most `largest_flow` of the charging where given: the charging flow; the first is the `flow` of the plant. The seal water stays |
+| `schedules/charging/auxiliary_spray` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below; needs a pressurizer and `auxiliary_spray_temperature` of the charging |
+|  | `fraction` | float64 `[n]` | `1` | in [0, 1]: of the charging flow, led into the pressurizer in the place of the loop (TM §17.7); none up to the first time |
 | `schedules/charging/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below |
 |  | `boron` | float64 `[n]` | `ppm` | finite, ≥ 0: of all water that comes in from outside. Up to the first time it has the boron of the steady state. With this schedule the boron moves with the water (TM §17.7); rejected together with `schedules/boron`, which changes it everywhere at once |
+| `schedules/letdown/flow`, `pressure`, `water_volume` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below; only for a plant with charging, the last two with a pressurizer and `largest_letdown` of the charging. The one that began last holds; no two begin at the same time. Until the first begins the letdown is what comes into the loop |
+| the same, in the order of the names | `flow`, `pressure` or `water_volume` | float64 `[n]` | `kg s^-1`, `Pa`, `m^3` | the letdown itself, ≥ 0 and at most `largest_letdown` where given; the pressure, > 0 and below 20 MPa; the water in the pressurizer, > 0 and below its `volume`. The letdown that reaches the last two at the end of each step, between 0 and `largest_letdown` (TM §17.7) |
 | `schedules/valves/<name>`, `heaters/<name>`, `water_sources/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` a valve, a pipe with `heat` or a water source of the plant (§9a) |
 | the same | `opening` of a valve, else `fraction` | float64 `[n]` | `1` | 0 to 1, the first that of the plant; ≥ 0 of the steady heat or flow, the first 1 |
 
-`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for `schedules/charging/boron` and the three of the secondary side), and none is smaller than the one before.
+`<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for those of `schedules/letdown`, `schedules/charging/boron` and `auxiliary_spray`, and the three of the secondary side), and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
 first value up to and at that time and the second one after it. Three points at one time are rejected. A knob without a
 schedule is constant. The boron is given as a change, so that it also applies to the boron a critical boron search finds.
@@ -586,7 +590,8 @@ identical ones in parallel; its data are those of one.
 | | `inlet_flow_area` | float64 | `m^2` | > 0; given exactly with a loss coefficient. The core is the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
 | `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there, taken at most as that of saturated water. The pressure is `system_pressure` (§7) |
 | `pressurizer` | `volume` | float64 | `m^3` | > 0: of water and steam together |
-| | `water_volume` | float64 | `m^3` | > 0, below `volume`: at the steady state |
+| | `water_volume` | float64 | `m^3` | > 0, at most `volume`: at the steady state; equal to it, the pressurizer is full of water |
+| | `water_temperature` | float64 | `K` | given exactly when it is full: liquid water at `system_pressure`; it then has no heat loss, and its heaters are off at the steady state |
 | | `proportional_heaters`, `backup_heaters`, `spray`, `relief_valves`, `safety_valves` | groups | — | optional, below |
 | | `relief_tank` | group | — | optional, only with valves, below |
 
@@ -689,8 +694,11 @@ generator it rises linearly from the tube sheet to the top over the first half o
 | `temperature` | float64 | `K` | liquid water at `system_pressure` (§7) |
 | `seal_flow` | float64 | `kg s^-1` | optional, ≥ 0: into every single pump, one at rest too, constant and on top of `flow` |
 | `seal_temperature` | float64 | `K` | given exactly with `seal_flow`; as `temperature` |
+| `largest_flow` | float64 | `kg s^-1` | optional, > 0, not below `flow`: the most the charging flow may be; without it there is no limit |
+| `largest_letdown` | float64 | `kg s^-1` | optional, > 0: the most the letdown by itself may be |
+| `auxiliary_spray_temperature` | float64 | `K` | optional; as `temperature`: of charging water sprayed into the pressurizer |
 
-The letdown is the sum of all that comes in. The heat this takes out of the loop counts at the steady state too. Without a schedule for its boron the charged water has that of the loop.
+At the steady state, and in a transient without `schedules/letdown`, the letdown is the sum of all that comes into the loop. The heat this takes out of the loop counts at the steady state too. Without a schedule for its boron the charged water has that of the loop.
 
 Rules of the network:
 
@@ -820,7 +828,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`, a flow above the largest, auxiliary spray without a pressurizer or its temperature; `letdown` without a plant with charging, a pressure or water content to hold without a pressurizer or `largest_letdown` or out of range, two tables that begin at once; heaters of a full pressurizer without a schedule; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
@@ -832,7 +840,7 @@ not listed. The rules checked, in this order, all of them on every run:
     kind of a component is unknown. When all of that holds, the rules of the network: a component's own geometry and its ends
     at `/plant/components/<name>`, for a pressurizer the first broken rule of its volumes, set points and relief tank and the first pipe of its spray that is none or comes twice, a connection at `/plant/connections` as `index <n>` with the first rule it breaks (its heights only when the
     geometry of both components is in order), the
-    number of components of a kind at `/plant/components`; and when every connection and end is in order, the paths; last, when nothing else is wrong and `system_pressure` is usable, spray or valves open at that pressure, at the device. A steam generator without a shell beside `/steam_side/`, or with one without it, and a water content not below the volume, at its component; a steam valve's `at` at its dataset. `/charging/`, once the components and connections are read without fault: its members and values, a name that is no pipe of the plant, a temperature that is not that of liquid water at `system_pressure`, skipped when that is unusable, and one of `seal_flow` and `seal_temperature` without the other. That one of its pipes lies on a branch without flow is found when the loop is first solved, as for a pump or a steam generator there. The height
+    number of components of a kind at `/plant/components`; and when every connection and end is in order, the paths; last, when nothing else is wrong and `system_pressure` is usable, spray or valves open at that pressure, at the device. A steam generator without a shell beside `/steam_side/`, or with one without it, and a water content not below the volume, at its component; a steam valve's `at` at its dataset. `/charging/`, once the components and connections are read without fault: its members and values, a name that is no pipe of the plant, a temperature that is not that of liquid water at `system_pressure`, skipped when that is unusable, one of `seal_flow` and `seal_temperature` without the other, and a `flow` above `largest_flow`. A `water_temperature` of the pressurizer that is not that of liquid water at `system_pressure`, or one without a full vessel, or a full vessel without one. That one of its pipes lies on a branch without flow is found when the loop is first solved, as for a pump or a steam generator there. The height
     of the core's outlet is not compared, nor the bypass asked for that walls of the core need, when §6 is unusable.
 
 Entries of item 10 are written `rod bank <b>` before the element entry, an element of
@@ -900,3 +908,4 @@ changes and of the problem input.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): kinds `valve` and `water_source`, pipe `heat`, `pressure` of a pressure boundary, `/heat_connections/`, circuits (§9a); `schedules/valves`, `heaters` and `water_sources` (§9); a plant without a reactor (§9b). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): the secondary side, `shell` of a steam generator and `/steam_side/` (§9a); `schedules/steam_demand`, `steam_valves` and `feedwater_temperature` (§9). A plant without them keeps its meaning and its result bit for bit. |
+| 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `water_temperature` of a pressurizer, whose `water_volume` may now be all of its `volume`; `largest_flow`, `largest_letdown` and `auxiliary_spray_temperature` of the charging (§9a); `schedules/letdown` and `schedules/charging/auxiliary_spray` (§9). A plant without them keeps its meaning. |

@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -412,6 +413,44 @@ TEST(FullPressurizer, StepsOfAnHourAndStepsTakenAgain) {
     EXPECT_EQ(once.vessel.end.pressure_pa, again.vessel.end.pressure_pa);
     EXPECT_EQ(once.loop.charged.letdown_kg_per_s, again.loop.charged.letdown_kg_per_s);
     EXPECT_EQ(once.loop.end.x.enthalpy_j_per_kg, again.loop.end.x.enthalpy_j_per_kg);
+}
+
+// What the letdown is asked to hold may be out of its reach, and the loop may warm or cool: each
+// step still ends, on the value or at the letdown's bound.
+TEST(FullPressurizer, EveryHoldingStepEnds) {
+    const auto pressure = [](double value) {
+        PressurizerKnobs devices;
+        devices.heaters = 0.1;
+        devices.held_pressure_pa = value;
+        return devices;
+    };
+    const auto level = [](double value) {
+        PressurizerKnobs devices;
+        devices.heaters = 0.1;
+        devices.held_water_volume_m3 = value;
+        return devices;
+    };
+    const std::array holdings{pressure(2.5e6), pressure(2.3e6), level(3.99), level(9.5)};
+    for (const double water_m3 : {4.0, 9.9, 10.0}) {
+        const auto temperature_k = water_m3 == 10.0 ? std::optional(490.0) : std::nullopt;
+        const LoopNetwork network = network_with(temperature_k, water_m3);
+        for (const double step_s : {1.0, 10.0, 120.0}) {
+            for (const double load : {0.5, 1.0, 1.5}) {
+                for (std::size_t held = 0; held < holdings.size(); ++held) {
+                    FullRun run(network, cold_core(480.0));
+                    run.devices() = holdings.at(held);
+                    run.knobs().heat_load_w *= load;
+                    for (int n = 0; n < 6; ++n) {
+                        const auto step = run.attempt(step_s);
+                        ASSERT_TRUE(step.has_value())
+                            << step.error() << "; water " << water_m3 << ", step " << step_s
+                            << ", load " << load << ", holding " << held << ", number " << n;
+                        run.advance(step_s);
+                    }
+                }
+            }
+        }
+    }
 }
 
 } // namespace

@@ -171,17 +171,19 @@ public:
 
     [[nodiscard]] bool active() const { return pressure_pa_ || water_m3_; }
 
-    // Whether a step that ends so, its volumes filled within `tolerance`, holds it or is at the
-    // bound that keeps it from doing so.
-    [[nodiscard]] bool met(const Ending& end, const PressurizerTrial& trial,
-                           double tolerance) const {
+    // Whether solve `tried` of a step, its volumes filled within `tolerance`, holds it or is at the
+    // bound that keeps it from doing so. A volume is known no better than `tolerance`, but mostly
+    // one more solve brings it closer: a few are spent on that.
+    [[nodiscard]] bool met(const Ending& end, const PressurizerTrial& trial, double tolerance,
+                           std::size_t tried) const {
         if (!active()) {
             return true;
         }
         // Above 0 more must be let down.
         const double above = pressure_pa_ ? (end.pressure_pa - *pressure_pa_) / *pressure_pa_
                                           : (trial.water_volume_m3 - *water_m3_) / vessel_m3_;
-        const double least = pressure_pa_ ? exact : std::max(exact, tolerance);
+        constexpr std::size_t closer = 6;
+        const double least = pressure_pa_ || tried < closer ? exact : std::max(exact, tolerance);
         return std::abs(above) <= least || (above < 0.0 && end.letdown_kg_per_s <= 0.0) ||
                (above > 0.0 && end.letdown_kg_per_s >= largest_);
     }
@@ -355,12 +357,11 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
     std::size_t iterations = 0;
     std::size_t core_solves = 0;
     struct Solved {
-        double pressure_pa = 0.0;
-        double left_kg = 0.0; // the loop over the step, the letdown as at the first solve
+        Ending end;
+        double left_kg = 0.0; // the loop over the step, by the surge, the spray and the letdown
     };
     std::optional<Solved> before;
-    std::optional<double> first_letdown;
-    bool emptied = false; // at the last pressure
+    bool emptied = false; // at the last pressure, or at any that a letdown was to hold
     const auto failed = [&](const std::string& error) {
         return std::unexpected(explained(*data, vessel, emptied, error));
     };
@@ -390,7 +391,7 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
         const Ending here{.pressure_pa = pressure,
                           .letdown_kg_per_s = loop->charged.letdown_kg_per_s};
         if (std::abs(trial->excess) <= excess_tolerance &&
-            holding.met(here, *trial, excess_tolerance)) {
+            holding.met(here, *trial, excess_tolerance, tried)) {
             if (trial->too_hot) {
                 return failed(std::format("pressurizer: its steam is hotter than {} K, up to which "
                                           "the properties of water are known",
@@ -409,20 +410,23 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
             return PressurizedStep{.loop = std::move(*loop), .vessel = *trial, .pressures = tried};
         }
 
-        first_letdown = first_letdown.value_or(here.letdown_kg_per_s);
-        const Solved now{.pressure_pa = pressure,
+        const Solved now{.end = here,
                          .left_kg =
                              step_s * (loop->surge_flow_kg_per_s + loop->spray_flow_kg_per_s +
-                                       (here.letdown_kg_per_s - *first_letdown))};
-        // Two solves tell how the loop answers, where the answer stands above their errors.
-        if (before && pressure != before->pressure_pa &&
+                                       (holding.active() ? here.letdown_kg_per_s : 0.0))};
+        // Two solves tell how the loop answers to the pressure, where the answer stands above their
+        // errors and above what another letdown changes: the surge makes up for it only nearly.
+        constexpr double letdown_share = 0.1;
+        if (before && pressure != before->end.pressure_pa &&
             std::abs(now.left_kg - before->left_kg) >=
-                100.0 * loop_tolerance * knobs.core_flow_kg_per_s * step_s) {
-            memory.held_back_kg_per_pa =
-                std::max(0.0, (before->left_kg - now.left_kg) / (pressure - before->pressure_pa));
+                std::max(100.0 * loop_tolerance * knobs.core_flow_kg_per_s * step_s,
+                         letdown_share * step_s *
+                             std::abs(here.letdown_kg_per_s - before->end.letdown_kg_per_s))) {
+            memory.held_back_kg_per_pa = std::max(0.0, (before->left_kg - now.left_kg) /
+                                                           (pressure - before->end.pressure_pa));
         }
         before = now;
-        emptied = trial->without_water;
+        emptied = trial->without_water || (emptied && holding.active());
         const SurgeModel surge(mesh, *data, vessel, devices, knobs, *loop,
                                memory.held_back_kg_per_pa / step_s);
         const auto answer = [&](const Ending& end) {
