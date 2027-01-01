@@ -4,7 +4,13 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md). The NRC's site refuses downloads by a program.
+For sub-milestone 5.2, the secondary side of the steam generators (asked for by the Captain, 2027-01-01). The NRC's site refuses downloads by a program, but the text of all three was searched through a web reader the same day; figures and misread digits need the files. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
+
+| Document | For | Read in its text |
+|---|---|---|
+| *Westinghouse Technology Systems Manual*, all sections in one file of 1085 pages (NRC ML20057E160): <https://www.nrc.gov/docs/ML2005/ML20057E160.pdf>. The one to get first: with it no single section is needed any more | 5.2, later 5.3, 5.4, 5.7. §7.1 steam lines and their valves, §7.2 feedwater, §11.1 water level with its figure of the level taps, §11.2 steam dump | Safety valves: five per steam line, set at 1170, 1200, 1210, 1220 and 1230 psig, all 20 together 16,467,380 lb/h, 109 % of full steam flow. Relief valve: one per line, 1125 psig, 10 % of its steam generator's flow at no-load pressure. Feedwater 120 °F from the condenser, 360 °F after the fifth heater, 440 °F after the seventh. Water level 33 % at no load to 44 % at 20 % load, constant above. No weight or thickness of the shell, no water mass |
+| *Surry, steam generator repair program* (NRC ML19093A567), Table 4.2-1: <https://www.nrc.gov/docs/ML1909/ML19093A567.pdf> | 5.2: metal and water of the same type of steam generator as Zion's (51,500 ft², 3388 tubes, 67 ft 8 in) | Shell 2.813 in thick, in §4.2 that of the lower part, which was replaced; water and steam 109,000 lb at full load, 170,000 lb at no load. Its volumes of water and steam, 3581.8 and 1976.7 ft³, differ from Zion's: to be checked on the page |
+| *Turkey Point, safety report, chapter 4* (NRC ML011130297), Table 4.1-4: <https://www.nrc.gov/docs/ML0111/ML011130297.pdf> | 5.2: the upper shell, which Surry's table does not tell apart | Smaller steam generators for the same steam pressure of 1085 psig: shell 3.5 in above, 2.63 in below, outer diameters 166 and 127.5 in |
 
 ## Open questions, no paper known
 
@@ -20,6 +26,7 @@ Nothing to fetch; a paper that answers one is welcome.
 | Document | Result |
 |---|---|
 | Zion UFSAR, volume 5, with chapter 9 (charging, letdown and seal water of Zion itself) | Not in the NRC's database, neither by number nor by name (the Captain, 2026-12-30). A like plant's values are used in 4.7 |
+| The thickness of the upper shell of Zion's own steam generators, and the set pressures of its steam safety valves | Not in volumes 3 and 4 of its safety report (searched 2027-01-01). Zion's system sourcebook (NRC ML17285A023) counts five safety valves and one relief valve per steam line, without set pressures. Like plants stand in, above |
 
 ## Read
 

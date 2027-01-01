@@ -72,7 +72,8 @@ flowchart LR
 | Decide | Proposals 2, 3, 4 and 7 | Their sub-milestones | Open |
 | Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
-| Approve data | Additions to the Zion data set (§8), those marked open once found | Start of the sub-milestone that uses them | Open |
+| Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Open since 2027-01-01 |
+| Approve data | Additions to the Zion data set (§8), those marked open once found. For 5.2 put to the Captain 2027-01-01; she decides once she has the documents | Start of the sub-milestone that uses them | Open |
 | Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
 
 ### 1.4 The cold references: run list, approved 2026-12-31
@@ -160,6 +161,7 @@ Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in th
 ### 5.2 Steam generator secondary side
 
 **Builds.** Per steam generator one volume of water below steam at one pressure, both saturated or the water colder; heat paths from every tube cell, in either direction; feedwater with given temperature; steam to a common line with one demand; steam dump and safety valves; the metal of the shell if a source gives it. The *steam demand* as a knob, in per cent of full steam flow. Feedwater holds the water content on a programme over the load.
+*Decided by the Captain, 2027-01-01:* the valves of the steam side are a component of their own, defined in the plant document as often as needed, each with its data. Zion's plant gets those of the Westinghouse manual's plant: BEAVRS stands at 560 °F at hot zero power, where steam has some 1118 psig, above the 1085 psig Zion's steam side is designed for.
 **Not:** water level and its swell and shrink, circulation within the shell, moisture in the steam.
 **Acceptance.** §5. At steady full power the same primary state as with the heat load of the same size. A step of the demand: pressure falls, primary cools, power rises, without a rod moved. Zion's steam pressure at full load, 4.96 MPa, is listed: the conductance was derived from its steam temperature.
 
@@ -278,6 +280,14 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Steam flow at full load | 441 kg/s | 3.5e6 lb/h | same |
 | Steam pressure at full load | 4.96 MPa | 705 psig | same |
 | Feedwater temperature at full load | 493.5 K | 428.6 °F | same |
+| Steam dump capacity | 176 kg/s per steam generator at 4.96 MPa | 40 % of full steam flow at full-load steam pressure | UFSAR vol. 4, §7.7.1.1.1.6.1 |
+| Steam dump fully open above its set pressure by | 0.69 MPa | 100 psi, after integration | Westinghouse manual §11.2.2.1 |
+| Steam safety valves, each steam line: five, set at | 8.17, 8.38, 8.44, 8.51, 8.58 MPa | 1170, 1200, 1210, 1220, 1230 psig | Westinghouse manual §7.1.3.4, another plant |
+| Their flow, all 20 | 109 % of full steam flow | 16,467,380 lb/h of 15.07e6 | same |
+| Steam relief valve, each steam line: one, set at; flow | 7.86 MPa; 10 % of full steam flow | 1125 psig, at no-load pressure | same, §7.1.3.3 |
+| Shell of the steam generator, lower part | 71.5 mm | 2.813 in | Surry, same type: ML19093A567 Table 4.2-1 |
+| Shell, upper part [OURS] | 93 mm | 3.7 in: Turkey Point's 3.5 in at 166 in, in proportion to the diameter of 175.75 in | ML011130297 Table 4.1-4 |
+| Mass and heat capacity of the shell, each [OURS] | 142 t; 78 MJ/K | from the two thicknesses, the outer diameters, the height and the volume of UFSAR 5.4-2; without separators and tube wrapper | — |
 | **Residual heat removal** | | | |
 | Pumps: number; flow, head each | 2; 0.189 m³/s, 107 m | 3000 gal/min, 350 ft | UFSAR 5.4-20 |
 | Heat exchangers: number; duty each | 2; 8.21 MW | 28.0e6 Btu/h | same |
@@ -294,7 +304,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Pressure with the pressurizer full | 2.31 to 2.86 MPa | 320 to 400 psig | Westinghouse manual §19, excerpt |
 | Startup rate, at Salem 2 | at most 0.4 decades per minute | 0.4 DPM | ML18086A357 p. 73 |
 | Dilution near critical, at Salem 2 | at most 100 pcm/h | same | same |
-| Open: steam dump capacity; largest letdown and auxiliary spray; overlap of the control banks; programme of the coolant temperature; metal of the steam generator shell; laminar heat transfer | | | the documents of §1.3 |
+| Open: largest letdown and auxiliary spray; overlap of the control banks; programme of the coolant temperature; laminar heat transfer | | | the documents of §1.3 |
 
 *A misprint in the source:* UFSAR Table 5.4-2 prints 5.627 × 10⁶ Btu for the heat content of the secondary side at rated load. Its own volumes give 5.2 × 10⁷; the no-load value beside it, 9.628 × 10⁷, agrees with its volumes within 1.2 %. The exponent must be 7. Not used.
 
@@ -319,3 +329,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 |---|---|
 | 2026-12-31 | First draft, after the Captain's decisions of the day (§1.1). |
 | 2026-12-31 | Approved by the Captain with Proposals 1, 5, 6 and the run list of §1.4; she supplied the four documents of §1.3. Trials of §2.2 done; contract of 5.1 frozen. |
+| 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
