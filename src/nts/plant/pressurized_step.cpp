@@ -300,15 +300,6 @@ tank_after(const Pressurizer& data, const PressurizerState& vessel, const Pressu
 
 } // namespace
 
-const Pressurizer* pressurizer_of(const LoopNetwork& network) {
-    for (const Component& component : network.components) {
-        if (const auto* vessel = std::get_if<Pressurizer>(&component.data)) {
-            return vessel;
-        }
-    }
-    return nullptr;
-}
-
 std::vector<double> spray_reference_flow(const LoopNetwork& network, const LoopMesh& mesh,
                                          const LoopUnknowns& steady) {
     const auto count_of = [&network](std::size_t component) {

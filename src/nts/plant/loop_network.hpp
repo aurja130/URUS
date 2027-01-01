@@ -277,6 +277,9 @@ struct LoopNetwork {
         std::nullopt; // set when the steam generators have shells
 };
 
+// The pressurizer of a network, null when its pressure is imposed.
+[[nodiscard]] const Pressurizer* pressurizer_of(const LoopNetwork& network);
+
 // Two heights closer than this are the same height.
 inline constexpr double elevation_tolerance_m = 1.0e-6;
 

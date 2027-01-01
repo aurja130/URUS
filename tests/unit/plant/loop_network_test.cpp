@@ -427,7 +427,10 @@ TEST(LoopNetwork, APressurizerStandsInThePlaceOfThePressureBoundary) {
 // Each rule of a pressurizer broken once gives one fault, at the vessel.
 TEST(LoopNetwork, APressurizersDataAreChecked) {
     const std::vector<std::pair<std::function<void(Pressurizer&)>, std::string>> cases{
-        {[](Pressurizer& v) { v.water_volume_m3 = 10.0; }, "water_volume 10 m^3 is not below"},
+        {[](Pressurizer& v) { v.water_volume_m3 = 10.0; },
+         "a vessel full of water needs water_temperature"},
+        {[](Pressurizer& v) { v.water_volume_m3 = 10.5; }, "is above volume 10 m^3"},
+        {[](Pressurizer& v) { v.water_temperature_k = 400.0; }, "both are saturated"},
         {[](Pressurizer& v) { v.proportional_heaters.full_at_pa = 15.6e6; },
          "proportional_heaters: full_at 15600000 Pa is not below none_at"},
         {[](Pressurizer& v) { v.backup_heaters.full_at_pa = 15.3e6; }, "backup_heaters: full_at"},

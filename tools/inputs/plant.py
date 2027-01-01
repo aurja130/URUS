@@ -224,7 +224,7 @@ class ReliefTank:
 
 @dataclass(frozen=True)
 class Pressurizer:
-    """Water below steam, in the place of the pressure boundary."""
+    """Water below steam, or water alone, in the place of the pressure boundary."""
 
     KIND: ClassVar[str] = "pressurizer"
     volume_m3: float = field(metadata=_stored("volume", "m^3"))
@@ -237,6 +237,10 @@ class Pressurizer:
     relief_valves: Valves | None = field(default=None, metadata=_stored("relief_valves", None))
     safety_valves: Valves | None = field(default=None, metadata=_stored("safety_valves", None))
     relief_tank: ReliefTank | None = field(default=None, metadata=_stored("relief_tank", None))
+    # Of a vessel full of water, and then needed; else water and steam are saturated.
+    water_temperature_k: float | None = field(
+        default=None, metadata=_stored("water_temperature", "K")
+    )
 
 
 @dataclass(frozen=True)
@@ -308,7 +312,8 @@ COMPONENT_KINDS: Final[Mapping[str, type[Component]]] = {
 
 @dataclass(frozen=True)
 class Charging:
-    """Water that comes into the loop from outside, and as much that leaves it (TM 17.7)."""
+    """Water that comes into the loop from outside, and the letdown, at the steady state as much
+    (TM 17.7)."""
 
     into: str = field(metadata=_stored("into", None))  # a pipe, into its last cell
     letdown_from: str = field(metadata=_stored("letdown_from", None))  # a pipe, its first cell
@@ -318,6 +323,17 @@ class Charging:
     seal_flow_kg_s: float | None = field(default=None, metadata=_stored("seal_flow", "kg s^-1"))
     seal_temperature_k: float | None = field(
         default=None, metadata=_stored("seal_temperature", "K")
+    )
+    # Limits of what may be asked for; the second is needed for a letdown that holds something.
+    largest_flow_kg_s: float | None = field(
+        default=None, metadata=_stored("largest_flow", "kg s^-1")
+    )
+    largest_letdown_kg_s: float | None = field(
+        default=None, metadata=_stored("largest_letdown", "kg s^-1")
+    )
+    # Of the charging water that is sprayed into the pressurizer, needed for that.
+    auxiliary_spray_temperature_k: float | None = field(
+        default=None, metadata=_stored("auxiliary_spray_temperature", "K")
     )
 
 

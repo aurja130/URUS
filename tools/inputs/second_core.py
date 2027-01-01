@@ -254,6 +254,10 @@ class TransientCase:
     relief_valves_schedule: pi.KnobTable | None = None
     charging_schedule: pi.KnobTable | None = None  # kg/s, with charging, as the next one
     charged_boron_schedule: pi.KnobTable | None = None  # ppm
+    auxiliary_spray_schedule: pi.KnobTable | None = None  # of the charging flow
+    letdown_schedule: pi.KnobTable | None = None  # kg/s
+    letdown_pressure_schedule: pi.KnobTable | None = None  # Pa, held, as the next one
+    letdown_water_schedule: pi.KnobTable | None = None  # m^3 in the pressurizer
     # With secondary sides; the demand leaves that of the start at `steam_demand_hold_s`.
     steam_demand_schedule: pi.KnobTable | None = None
     steam_demand_hold_s: float | None = None
@@ -714,6 +718,10 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 pressurizer_relief_valves=transient.relief_valves_schedule,
                 charging_flow_kg_s=transient.charging_schedule,
                 charged_boron_ppm=transient.charged_boron_schedule,
+                auxiliary_spray=transient.auxiliary_spray_schedule,
+                letdown_flow_kg_s=transient.letdown_schedule,
+                letdown_pressure_pa=transient.letdown_pressure_schedule,
+                letdown_water_volume_m3=transient.letdown_water_schedule,
                 steam_demand=(
                     None
                     if transient.steam_demand_schedule is None
@@ -740,6 +748,7 @@ def write_case(
     plant_pressurizer: bool = False,
     plant_charging: bool = False,
     plant_secondary: bool = False,
+    plant_full_at_k: float | None = None,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
@@ -783,6 +792,7 @@ def write_case(
                     pressurizer=plant_pressurizer,
                     charging=plant_charging,
                     secondary=plant_secondary,
+                    full_at_k=plant_full_at_k,
                 )
             )
             if plant
@@ -913,6 +923,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("relief-valves", "FRACTION", "relief valves by hand, of their capacity, from 0"),
         ("charging", "KG_S", "charging flow, from that of the plant"),
         ("charged-boron", "PPM", "boron of the charged water, from its first time on"),
+        ("auxiliary-spray", "FRACTION", "part of the charging flow sprayed into the pressurizer"),
+        ("letdown", "KG_S", "letdown by hand, from its first time on"),
+        ("letdown-pressure", "PA", "pressure the letdown holds, from its first time on"),
+        ("letdown-water", "M3", "water volume in the pressurizer it holds, from its first time on"),
         ("steam-demand", "FRACTION", "steam demand, of the full steam flow, from the start's"),
     ):
         parser.add_argument(
@@ -981,6 +995,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="with --plant: charging, seal water and letdown",
     )
     parser.add_argument(
+        "--plant-full-at",
+        type=float,
+        metavar="K",
+        help="with --plant-pressurizer: it is full of water of this temperature",
+    )
+    parser.add_argument(
         "--plant-secondary",
         action="store_true",
         help="with --plant: secondary sides of the steam generators, steam demand",
@@ -1002,6 +1022,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.relief_valves_schedule is not None
         or args.charging_schedule is not None
         or args.charged_boron_schedule is not None
+        or args.auxiliary_spray_schedule is not None
+        or args.letdown_schedule is not None
+        or args.letdown_pressure_schedule is not None
+        or args.letdown_water_schedule is not None
         or args.steam_demand_schedule is not None
         or args.steam_demand_hold is not None
         or args.steam_valve
@@ -1036,6 +1060,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             relief_valves_schedule=args.relief_valves_schedule,
             charging_schedule=args.charging_schedule,
             charged_boron_schedule=args.charged_boron_schedule,
+            auxiliary_spray_schedule=args.auxiliary_spray_schedule,
+            letdown_schedule=args.letdown_schedule,
+            letdown_pressure_schedule=args.letdown_pressure_schedule,
+            letdown_water_schedule=args.letdown_water_schedule,
             steam_demand_schedule=args.steam_demand_schedule,
             steam_demand_hold_s=args.steam_demand_hold,
             steam_valves=dict(args.steam_valve),
@@ -1070,6 +1098,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 plant_pressurizer=args.plant_pressurizer,
                 plant_charging=args.plant_charging,
                 plant_secondary=args.plant_secondary,
+                plant_full_at_k=args.plant_full_at,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )
         )

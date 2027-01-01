@@ -755,6 +755,15 @@ void check_steam_side(const LoopNetwork& network, PlantKind kind,
 
 } // namespace
 
+const Pressurizer* pressurizer_of(const LoopNetwork& network) {
+    for (const Component& component : network.components) {
+        if (const auto* vessel = std::get_if<Pressurizer>(&component.data)) {
+            return vessel;
+        }
+    }
+    return nullptr;
+}
+
 std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind kind) {
     std::vector<NetworkFault> faults;
     const std::vector<char> sound = check_components(network, faults);

@@ -39,6 +39,9 @@ void add_loop(const kinetics::LoopLevel& loop, const std::vector<std::string>& p
     if (loop.pressurizer) {
         columns.emplace_back("pressurizer/water_volume", loop.pressurizer->water_volume_m3);
     }
+    if (loop.charging) {
+        columns.emplace_back("charging/letdown_flow", loop.charging->letdown_kg_per_s);
+    }
     if (loop.boron) {
         columns.emplace_back("boron/charged", loop.boron->charged_ppm);
         columns.emplace_back("boron/core_inlet", loop.boron->core_inlet_ppm);

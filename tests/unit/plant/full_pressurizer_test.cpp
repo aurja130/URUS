@@ -7,6 +7,7 @@
 // that answers in closed form. The vessel alone against the independent reference is
 // tests/verification/full_pressurizer_test.cpp.
 
+#include "nts/plant/loop_boron.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
@@ -108,11 +109,14 @@ public:
             network_, mesh_, loop_, vessel_, knobs_, devices_, step_s,
             [core](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
                 const double ratio = inlet.flow_kg_per_s / core.flow_kg_per_s;
+                const double outlet = inlet.enthalpy_j_per_kg + (core.heat_w / inlet.flow_kg_per_s);
                 return CoreAnswer{.outlet_flow_kg_per_s = inlet.flow_kg_per_s,
-                                  .outlet_enthalpy_j_per_kg =
-                                      inlet.enthalpy_j_per_kg + (core.heat_w / inlet.flow_kg_per_s),
+                                  .outlet_enthalpy_j_per_kg = outlet,
                                   .pressure_drop_pa =
-                                      core.pressure_drop_pa * ratio * std::abs(ratio)};
+                                      core.pressure_drop_pa * ratio * std::abs(ratio),
+                                  .streams = {.inlet_flow_kg_per_s = {inlet.flow_kg_per_s},
+                                              .outlet_flow_kg_per_s = {inlet.flow_kg_per_s},
+                                              .outlet_enthalpy_j_per_kg = {outlet}}};
             },
             memory, accuracy_);
         next_held_back_ = memory.held_back_kg_per_pa;
@@ -360,6 +364,38 @@ TEST(FullPressurizer, AValvePassesWaterWhenTheSteamIsGone) {
     EXPECT_LT(run.vessel().pressure_pa, cold_pa);
     EXPECT_NEAR(water_kg + steam_kg, 120.0, 1e-9);
     expect_balanced(run);
+}
+
+// The boron of what is charged, let down and sprayed, over loop and vessel together.
+TEST(FullPressurizer, TheSprayBringsItsBoronIntoTheVessel) {
+    const LoopNetwork network = network_with(std::nullopt, 6.0);
+    FullRun run(network, cold_core(480.0));
+    run.knobs().charging = {.flow_kg_per_s = 3.0, .sprayed_part = 0.5, .letdown_kg_per_s = 1.0};
+    std::vector<double> ppm(run.mesh().cells.size(), 500.0);
+    constexpr double charged_ppm = 2000.0;
+    for (int n = 0; n < 20; ++n) {
+        const LoopTimeState before = run.loop();
+        const PressurizerState vessel = run.vessel();
+        const PressurizedStep step = run.advance(5.0);
+        const auto after = advance_boron(
+            network, run.mesh(), before, step.loop, 5.0, ppm, charged_ppm,
+            CoreBoron{.held_ppm = {0.0}, .passes = {1.0}}, {},
+            {.start_kg = vessel.water_mass_kg, .end_kg = step.vessel.end.water_mass_kg});
+        ASSERT_TRUE(after.has_value()) << after.error();
+        const auto held = [&](const LoopTimeState& state, const PressurizerState& water,
+                              const std::vector<double>& own) {
+            return loop_boron_kg(run.mesh(), state, own) +
+                   (1.0e-6 * water.water_mass_kg * own[run.mesh().boundary]);
+        };
+        const double change =
+            held(run.loop(), run.vessel(), after->cell_ppm) - held(before, vessel, ppm);
+        const double received =
+            boron_received_kg(run.mesh(), step.loop, 5.0, *after, charged_ppm, true);
+        EXPECT_NEAR(change, received, 1e-9 * held(before, vessel, ppm));
+        ppm = after->cell_ppm;
+    }
+    const double sprayed = 1.5 * 100.0 * (charged_ppm - 500.0) / run.vessel().water_mass_kg;
+    EXPECT_NEAR(ppm[run.mesh().boundary] - 500.0, sprayed, 0.1 * sprayed);
 }
 
 TEST(FullPressurizer, StepsOfAnHourAndStepsTakenAgain) {

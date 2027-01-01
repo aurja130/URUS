@@ -108,16 +108,19 @@ constexpr std::array<std::string_view, 6> dividing_wall_members{"area",
                                                                 "layers",
                                                                 "heat_transfer_coefficient_from",
                                                                 "heat_transfer_coefficient_to"};
-constexpr std::array<std::string_view, 8> pressurizer_members{
-    "volume", "water_volume",  "proportional_heaters", "backup_heaters",
-    "spray",  "relief_valves", "safety_valves",        "relief_tank"};
+constexpr std::array<std::string_view, 9> pressurizer_members{
+    "water_temperature",    "volume",         "water_volume",
+    "proportional_heaters", "backup_heaters", "spray",
+    "relief_valves",        "safety_valves",  "relief_tank"};
 constexpr std::array<std::string_view, 3> device_members{"capacity", "none_at", "full_at"};
 constexpr std::array<std::string_view, 4> spray_members{"capacity", "none_at", "full_at", "from"};
 constexpr std::array<std::string_view, 5> relief_tank_members{
     "volume", "water_volume", "temperature", "pressure", "rupture_pressure"};
 constexpr std::array<std::string_view, 2> connection_members{"from", "to"};
-constexpr std::array<std::string_view, 6> charging_members{
-    "into", "letdown_from", "flow", "temperature", "seal_flow", "seal_temperature"};
+constexpr std::array<std::string_view, 9> charging_members{
+    "into",         "letdown_from",    "flow",
+    "temperature",  "seal_flow",       "seal_temperature",
+    "largest_flow", "largest_letdown", "auxiliary_spray_temperature"};
 
 // The members of one component group, each read into a value of its type. An unusable member is
 // diagnosed and gives a default, which no one uses since the problem is then rejected.
@@ -535,6 +538,9 @@ ComponentData read_pressurizer(Reporter& reporter, const H5::Group& group, const
     plant::Pressurizer vessel;
     vessel.volume_m3 = read.number("volume", unit_cubic_metre, positive_rule);
     vessel.water_volume_m3 = read.number("water_volume", unit_cubic_metre, positive_rule);
+    if (group.nameExists("water_temperature")) {
+        vessel.water_temperature_k = read.number("water_temperature", unit_kelvin, positive_rule);
+    }
     const auto device = [&](const char* name, std::string_view units, plant::PressureRamp& ramp,
                             std::span<const std::string_view> members) {
         ramp = read_device(reporter, group, path, name, units, members, ramp);
@@ -1057,6 +1063,15 @@ void check_operating_pressure(Reporter& reporter, const std::string& root_path,
                                          ramp->none_at_pa, system_pressure_pa));
             }
         }
+        if (vessel->water_temperature_k) {
+            const auto water = th::water_state_pt(system_pressure_pa, *vessel->water_temperature_k);
+            if (!water || water->phase != th::WaterPhase::liquid) {
+                reporter.add(child_location(path, "water_temperature"),
+                             water ? std::format("{} K is above saturation at the system pressure",
+                                                 *vessel->water_temperature_k)
+                                   : water.error().message);
+            }
+        }
     }
 }
 
@@ -1110,6 +1125,22 @@ std::optional<plant::Charging> read_charging(Reporter& reporter, const H5::Group
     } else if (group->nameExists("seal_flow")) {
         charging.seal_flow_kg_per_s = read.number("seal_flow", unit_kg_per_s, non_negative_rule);
         charging.seal_enthalpy_j_per_kg = enthalpy("seal_temperature");
+    }
+    if (group->nameExists("largest_flow")) {
+        charging.largest_flow_kg_per_s = read.number("largest_flow", unit_kg_per_s, positive_rule);
+        if (*charging.largest_flow_kg_per_s > 0.0 &&
+            charging.flow_kg_per_s > *charging.largest_flow_kg_per_s) {
+            reporter.add(child_location(path, "flow"),
+                         std::format("{} kg/s is above largest_flow {} kg/s",
+                                     charging.flow_kg_per_s, *charging.largest_flow_kg_per_s));
+        }
+    }
+    if (group->nameExists("largest_letdown")) {
+        charging.largest_letdown_kg_per_s =
+            read.number("largest_letdown", unit_kg_per_s, positive_rule);
+    }
+    if (group->nameExists("auxiliary_spray_temperature")) {
+        charging.spray_enthalpy_j_per_kg = enthalpy("auxiliary_spray_temperature");
     }
     return charging;
 }

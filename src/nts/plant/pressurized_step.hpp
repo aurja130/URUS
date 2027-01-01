@@ -23,9 +23,6 @@
 
 namespace nts::plant {
 
-// The pressurizer of a network, null when its pressure is imposed.
-[[nodiscard]] const Pressurizer* pressurizer_of(const LoopNetwork& network);
-
 // The flow per spray leg at which it gives its whole part of the spray: that of the steady state
 // `steady`; for a leg without a flow there, the largest one of a running pump. Precondition: a pump
 // runs.

@@ -459,6 +459,12 @@ class Schedules:
     # Of a plant with charging. The water that comes in has the loop's boron up to the first time.
     charging_flow_kg_s: KnobTable | None = None
     charged_boron_ppm: KnobTable | None = None
+    auxiliary_spray: KnobTable | None = None  # of the charging flow, into the pressurizer
+    # The letdown, each from its first time on until another begins: a flow, or the pressure or the
+    # water volume of the pressurizer that it holds. Before that as much as comes in.
+    letdown_flow_kg_s: KnobTable | None = None
+    letdown_pressure_pa: KnobTable | None = None
+    letdown_water_volume_m3: KnobTable | None = None
     # Of the parts of the plant, by name: the opening of a valve, whose first value is that of the
     # plant; the fraction of the steady heat of a pipe and of the steady flow of a water source.
     valves: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
@@ -1242,12 +1248,24 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
     charged = {
         "flow": (schedules.charging_flow_kg_s, "kg s^-1"),
         "boron": (schedules.charged_boron_ppm, "ppm"),
+        "auxiliary_spray": (schedules.auxiliary_spray, "1"),
     }
     if any(table is not None for table, _ in charged.values()):
         charging = root.create_group("charging")
         for name, (table, units) in charged.items():
             if table is not None:
-                _write_knob(charging.create_group(name), table, value_name=name, units=units)
+                value_name = "fraction" if name == "auxiliary_spray" else name
+                _write_knob(charging.create_group(name), table, value_name=value_name, units=units)
+    letdown = {
+        "flow": (schedules.letdown_flow_kg_s, "kg s^-1"),
+        "pressure": (schedules.letdown_pressure_pa, "Pa"),
+        "water_volume": (schedules.letdown_water_volume_m3, "m^3"),
+    }
+    if any(table is not None for table, _ in letdown.values()):
+        group = root.create_group("letdown")
+        for name, (table, units) in letdown.items():
+            if table is not None:
+                _write_knob(group.create_group(name), table, value_name=name, units=units)
 
 
 def _write_knob(group: _Group, table: KnobTable, *, value_name: str, units: str) -> None:
@@ -1631,6 +1649,10 @@ def _read_schedules(group: _Group) -> Schedules:
         pressurizer_relief_valves=by_hand("relief_valves"),
         charging_flow_kg_s=knob("charging/flow", "flow"),
         charged_boron_ppm=knob("charging/boron", "boron"),
+        auxiliary_spray=knob("charging/auxiliary_spray", "fraction"),
+        letdown_flow_kg_s=knob("letdown/flow", "flow"),
+        letdown_pressure_pa=knob("letdown/pressure", "pressure"),
+        letdown_water_volume_m3=knob("letdown/water_volume", "water_volume"),
         valves=by_name("valves", "opening"),
         heaters=by_name("heaters", "fraction"),
         water_sources=by_name("water_sources", "fraction"),

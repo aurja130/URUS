@@ -75,6 +75,10 @@ KNOBS: Final = {
     "pressure": ("Pressure change asked for (MPa)", "change", 1.0e-6),
     "boron": ("Boron change asked for (ppm)", "change", 1.0),
     "charging/flow": ("Charging flow (kg/s)", "flow", 1.0),
+    "charging/auxiliary_spray": ("Auxiliary spray (% of the charging)", "fraction", 100.0),
+    "letdown/flow": ("Letdown asked for (kg/s)", "flow", 1.0),
+    "letdown/pressure": ("Pressure held by the letdown (MPa)", "pressure", 1.0e-6),
+    "letdown/water_volume": ("Water held by the letdown (m³)", "water_volume", 1.0),
     "charging/boron": ("Boron of the charged water (ppm)", "boron", 1.0),
 }
 DEVICES: Final = {"heaters": "heaters", "spray": "spray", "relief_valves": "relief valves"}

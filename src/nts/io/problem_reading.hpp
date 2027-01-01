@@ -450,6 +450,17 @@ void read_charging_schedules(Reporter& reporter, const Document& control, bool t
                              const std::optional<plant::LoopNetwork>& network,
                              KnobSchedules& schedules);
 
+// Check 18 (§9), in problem_transient.cpp: the schedules of the letdown, for a plant with charging.
+void read_letdown_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                            const std::optional<plant::LoopNetwork>& network,
+                            KnobSchedules& schedules);
+
+// The same: a pressurizer that starts full of water has heaters only by a schedule, for at low
+// pressure they would be on.
+void check_heaters_of_full_vessel(Reporter& reporter, const Document& control,
+                                  bool transient_present,
+                                  const std::optional<plant::LoopNetwork>& network);
+
 // Check 18 (§9), in problem_transient.cpp: the schedules of the valves, heated pipes and water
 // sources of `network`, added to `parts`. Without a usable network or a transient nothing is read.
 void read_part_schedules(Reporter& reporter, const Document& control, bool transient_present,
