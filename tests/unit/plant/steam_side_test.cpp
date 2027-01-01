@@ -439,6 +439,8 @@ TEST(SteamSide, AnOpenValveIsPartOfTheSteadyState) {
     EXPECT_NEAR(run.boiler().pressure_pa, pressure, 1e-9 * pressure);
 }
 
+// Not a state of operation: colder feedwater needs more heat, so 0.7 of both settles at some 0.2
+// MPa.
 TEST(SteamSide, LongStepsReachTheSteadyState) {
     const auto after = [](double step_s, int steps) {
         SteamRun run(boiling_network(true));

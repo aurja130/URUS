@@ -187,7 +187,7 @@ Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in th
 | The same: water, mass, energy; flows and heat | 2e-14; 2e-13 | 1e-8; 1e-6 |
 | BEAVRS at full power, every value of the primary loop: steam demand against heat load | 4e-15 | 1e-9 |
 | Mass and energy of the secondary sides per step, step of the demand on BEAVRS | 1e-13 | 1e-9 |
-| Two loops written out against one of count 2, in time | below 1e-9 | 1e-9 |
+| Two loops written out against one of count 2, in time: pressure, mass, heat; flow of a valve with a narrow band | below the tolerance | 1e-9; 1e-8 |
 
 *Steam pressure.* BEAVRS at full power: 6.32 MPa, not Zion's 4.96, because BEAVRS's water enters the core at 558 °F and Zion's at 530 °F; the steam demand is 1.043. With Zion's own power, flow and inlet temperature around the same core: 4.915 MPa, 0.9 % below Zion's 4.96, and a demand of 1.0005. At hot zero power 7.77 MPa, just below the 7.81 at which the steam dump opens.
 
@@ -372,3 +372,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2026-12-31 | Approved by the Captain with Proposals 1, 5, 6 and the run list of §1.4; she supplied the four documents of §1.3. Trials of §2.2 done; contract of 5.1 frozen. |
 | 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
 | 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. The Captain approves the data of 5.2; the relief valve of the steam side is fully open at 1170 psig. Contract of 5.2 frozen (§3). |
+| 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
