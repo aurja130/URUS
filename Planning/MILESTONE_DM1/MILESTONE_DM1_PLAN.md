@@ -1190,7 +1190,8 @@ groundwork) unless named. Sizes marked [INFERENCE] are not measured. Nothing her
 | H11 | The inner corner is treated as one-dimensional, and the four diagonal corners hold barrel that the model's place may not | **2026-12-27:** 0 to 25 % barrel steel by position against 0 (flat) and 17 % (corner) in the models; OpenMC's reflector flux differs by up to 17 % (milestone 2 plan §3 2.8, Bayesian adjustment) | The full-core radial run: data for each reflector position |
 | H12 | Fresh fuel only: no burnup axis | Hot full power is compared at 25 EFPD; bias not yet computed | The `depletion` runs give the bias; a burnup axis is not planned before the simulator is finished |
 | H20 | No neutron source: neither its strength nor its place in BEAVRS is in the library or in our inputs, and a text search of the BEAVRS specification finds no mention of one. Needed for a subcritical core (project plan P15, the Captain, 2026-12-30) | No effect on any run of today, all critical | Found 2026-12-31: places in Zion's safety report, Fig. 4.2-3; strength in Salem 2's startup report, p. 5. Proposed in the milestone 5 plan §1.2 |
-| H21 | The library reaches down to 294 K, but nothing was compared there: no full-core reference below 550 K. Needed for the cold core (P15) | Unknown; largest where cold, rodded and highly borated meet | Two full-core states at 294 K, rods in and out; run list in the milestone 5 plan §1.4, for the Captain's approval |
+| H21 | The library reaches down to 294 K, but nothing was compared there: no full-core reference below 550 K. Needed for the cold core (P15) | Unknown; largest where cold, rodded and highly borated meet | Three full-core cases, two at 294 K and one at 450 K; run list in the milestone 5 plan §1.4, approved 2027-01-01 |
+| H22 | Found 2027-01-01: the library's fuel node 1800 K was added because multipole data showed it was needed, but the production runs took no multipole data. OpenMC mixes the data of 1200 and 2500 K there | From finished sizing runs, k at 1800 K without less with multipole data: A16 +121 ± 27 pcm, A16-B4C +47 ± 21, of a Doppler effect of some 2,500 pcm from 600 K. Only fuel hotter than 1200 K is concerned: no steady state of today below full power, hot rods in transients [INFERENCE] | The runs of this node again with multipole data, or a correction from the finished pairs; the Captain decides |
 
 ### 12.3 Lessons for the campaign itself
 
@@ -1226,6 +1227,7 @@ DM3, a scope proposal (Project plan §4, P12).
 | H13, H14, H17 | — | Before and in the campaign |
 | H19 | — | Eight-group data |
 | H20, H21 | — | Milestone 5 (P15) |
+| H22 | — | **Open:** the Captain decides |
 | H15, H16, H18 | Accepted | Reconsidered |
 
 Order of the work:

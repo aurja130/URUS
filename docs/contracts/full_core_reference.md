@@ -34,6 +34,7 @@ writes it. Terms: `Planning/DBC/DEFINITIONS.md`.
 | Member | Shape | Units | Meaning |
 |---|---|---|---|
 | `description`, `bank_D_steps_withdrawn`, `spacer_grids_over_fuel`, `problems` | attributes | | `problems` lists the failed checks, empty when all pass |
+| `banks_in`, `multipole` | attributes | | The rod banks fully inserted, separated by blanks, all others fully withdrawn; 1 when the uranium took multipole data, else 0. Absent in files written before 2027-01-01 |
 | `state/fuel_temperature`, `state/moderator_temperature`, `state/moderator_density`, `state/boron` | scalar | K, K, g cm^-3, ppm | The branch state |
 | `k_eff` | scalar | 1 | Mean over the runs |
 | `node_power`, `node_fission_rate` | `[19, 17, 17]` | 1 | Density in a heated node over the core average density |
@@ -55,3 +56,4 @@ unequal heights, so a core average weights a layer with its height.
 | Date | Change |
 |---|---|
 | 2026-12-25 | Format version 1, written with DM2.1. |
+| 2027-01-01 | Additive, format version 1 kept: the attributes `banks_in` and `multipole` of a case, for the campaign `reference-cold` (milestone 5 plan §1.4). |

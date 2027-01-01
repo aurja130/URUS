@@ -74,18 +74,23 @@ flowchart LR
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
 | Approve data | Additions to the Zion data set (§8), those marked open once found. Those of 5.2, among them the feedwater at part load, the shell and the steam valves, and those of 5.3 approved by the Captain 2027-01-01 | Start of the sub-milestone that uses them | Open for 5.4 and later |
-| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
+| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list and machine time on banyan, at nice 18, approved by the Captain 2027-01-01 |
 
-### 1.4 The cold references: run list, approved 2026-12-31
+### 1.4 The cold references: run list, approved 2027-01-01
 
-An addition to DM2, with its model, checks and reference file.
+An addition to DM2, with its model, checks and reference file; campaign `reference-cold`. All at 2000 ppm.
 
-| Case | State | Runs |
-|---|---|---|
-| Cold, rods out | Fuel and moderator 294 K, 1.01 g/cm³, 2000 ppm, all banks at 228 steps | 8 |
-| Cold, rods in | The same, all banks at 0 | 8 |
+| Case | State | What it tests | Runs |
+|---|---|---|---|
+| A. Cold, rods out | Fuel and moderator 294 K, 1.01 g/cm³, all banks at 228 steps | The cold library data without rods | 8 |
+| B. Cold, control banks in | The same, banks A to D at 0, shutdown banks at 228 | The same with the rods of the trip's cold shutdown | 8 |
+| C. Halfway, control banks in | 450 K, 0.89 g/cm³, rods as B | Interpolation between the library's states, which the trip needs while it heats and cools | 8 |
 
-The state is a node of the library's grid, so that no interpolation enters; real water at 333 K has 0.984 g/cm³. *Cost:* about 12 hours of banyan if all 16 run side by side with 16 threads each, as the 24 runs of DM2 [INFERENCE: planning rate of DM2 §2; a strongly absorbing core may need more inactive batches]. *Compared:* k and assembly powers, with the limits used for DM2, 150 pcm + 2σ, 2 % rms and 5 % at most + 2σ. A miss is reported and closes nothing: this milestone does not rest on it, since the core is critical only when hot. Closes hole H21.
+Approved in place of the list of 2026-12-31, A and a case with all nine banks in: no state of the trip has those, and nothing was planned between 294 and 550 K. First criticality and full power are covered by DM2 and BEAVRS's measurements. Left out: xenon in the cooling core, which only makes it more subcritical, and burnup.
+
+A and B are at a node of the library's grid, so that no interpolation enters. In C the fuel temperature is no temperature of the neutron data, where OpenMC would mix its neighbours, 294 and 600 K; its uranium takes multipole data instead, in the range of energies they cover; the rods, the steel and the oxygen still mix, a small effect not quantified. *Cost:* about 12 hours of banyan if all 24 run side by side with 16 threads each, as the runs of DM2; more when others share the processors. *Compared:* k and assembly powers, with the limits used for DM2, 150 pcm + 2σ, 2 % rms and 5 % at most + 2σ. A miss is reported and closes nothing: this milestone does not rest on it, since the core is critical only when hot. Closes hole H21.
+
+*State.* Built and reviewed 2027-01-01: one reviewer approved `b1912dd` of the submodule without a blocker; the exported models of DM2's three cases are byte-identical before and after. 24 smoke runs on banyan finished and went through the writer; only their statistics and the drift, which needs two statepoints, failed, as they must at that size. Started 2027-01-01, 14:51 EST, on banyan (`/home/aurja/dm1-cold`, submodule `199f557`, 24 runners × 16 threads, nice 18). That checkout stays as it is until all runs are done.
 
 ## 2. Engineering baseline (all sub-milestones)
 
@@ -418,3 +423,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
 | 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; approved by the Captain the same day. Contract of 5.3 frozen (§3). |
 | 2027-01-01 | 5.3 done (§3, Result). |
+| 2027-01-01 | §1.4: run list of the cold references changed and approved by the Captain: control banks in, cold and halfway to hot, in place of all banks in. |
