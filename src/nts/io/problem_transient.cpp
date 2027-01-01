@@ -53,14 +53,13 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "xenon_samarium",
                                                              "power_control"};
 constexpr std::array<std::string_view, 15> schedules_members{
-    "pumps",        "rod_banks",    "boron",
-    "power",        "heat_load",    "flow",
-    "pressure",     "pressurizer",  "charging",
-    "valves",       "heaters",      "water_sources",
-    "steam_demand", "steam_valves", "feedwater_temperature"};
+    "pumps",   "rod_banks",     "boron",        "power",        "heat_load",
+    "flow",    "pressure",      "pressurizer",  "charging",     "valves",
+    "heaters", "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
 constexpr std::array<std::string_view, 12> plant_schedules{
-    "heat_load", "flow",    "pressure",      "pumps",        "pressurizer",  "charging",
-    "valves",    "heaters", "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
+    "heat_load",     "flow",         "pressure",     "pumps",
+    "pressurizer",   "charging",     "valves",       "heaters",
+    "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
 constexpr std::array<std::string_view, 3> steam_demand_members{"time", "fraction", "hold_until"};
 constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
 constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
@@ -1262,14 +1261,14 @@ std::optional<SteamDemandSchedule> read_steam_demand(Reporter& reporter, const H
                         non_negative_rule) &&
          ok;
     if (ok && times->front() < *hold) {
-        reporter.add(child_location(own_path, "time"),
-                     std::format("the first time {} is before hold_until {}", times->front(),
-                                 *hold));
+        reporter.add(
+            child_location(own_path, "time"),
+            std::format("the first time {} is before hold_until {}", times->front(), *hold));
         ok = false;
     }
-    return ok ? std::optional(SteamDemandSchedule{
-                    .hold_until_s = *hold,
-                    .fraction = KnobTable{.time_s = *times, .value = *values}})
+    return ok ? std::optional(
+                    SteamDemandSchedule{.hold_until_s = *hold,
+                                        .fraction = KnobTable{.time_s = *times, .value = *values}})
               : std::nullopt;
 }
 

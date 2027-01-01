@@ -131,7 +131,7 @@ struct SteamLevel {
     double demand_fraction = 0.0; // of the full steam flow
     double line_pressure_pa = 0.0;
     double feedwater_temperature_k = 0.0;
-    std::vector<Volume> volumes;            // per steam generator of the plant
+    std::vector<Volume> volumes;             // per steam generator of the plant
     std::vector<double> valve_flow_kg_per_s; // per steam valve
     double mass_defect = 0.0;
     double energy_defect = 0.0;

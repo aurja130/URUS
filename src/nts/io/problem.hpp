@@ -192,8 +192,8 @@ struct PartSchedule {
     KnobTable value;
 };
 
-// The steam demand over the full steam flow (§9): that of the steady state up to a time, then linear
-// to the first point of the table, whose first time is not before; equal times are a jump.
+// The steam demand over the full steam flow (§9): that of the steady state up to a time, then
+// linear to the first point of the table, whose first time is not before; equal times are a jump.
 struct SteamDemandSchedule {
     double hold_until_s = 0.0;
     KnobTable fraction;

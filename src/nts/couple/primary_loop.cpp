@@ -440,9 +440,8 @@ void LoopInTime::commit() {
     }
     level_.charging = charging_level(step.charged, step.charging_w);
     level_.parts = parts_level(*network_, mesh_, step.end, step.link_to_w, knobs_.parts);
-    level_.steam = step.steam_side.transform([this](const plant::SteamSideResult& steam) {
-        return steam_level(*network_, steam);
-    });
+    level_.steam = step.steam_side.transform(
+        [this](const plant::SteamSideResult& steam) { return steam_level(*network_, steam); });
     committed_circuit_heat_w_ = step.circuit_heat_w.front();
     committed_ = std::move(step.end);
     if (committed_boron_) {

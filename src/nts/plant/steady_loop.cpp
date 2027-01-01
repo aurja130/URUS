@@ -366,6 +366,7 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     SteadyLoop loop = steady_result(network, *mesh, *now, conditions, *iterations);
     if (!mesh->shells.empty()) {
         std::vector<double> heat_w;
+        heat_w.reserve(mesh->shells.size());
         for (std::size_t shell = 0; shell < mesh->shells.size(); ++shell) {
             heat_w.push_back(now->tube_heat[shell].at(now->x.shell_temperature_k[shell]));
         }

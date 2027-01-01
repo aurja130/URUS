@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -420,19 +421,19 @@ std::optional<plant::Shell> read_shell(Reporter& reporter, const H5::Group& gene
     }
     check_members(reporter, *group, location, shell_members);
     const ComponentReader read(reporter, *group, location);
-    return plant::Shell{
-        .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
-        .full_load_water_volume_m3 =
-            read.number("full_load_water_volume", unit_cubic_metre, positive_rule),
-        .no_load_water_volume_m3 =
-            read.number("no_load_water_volume", unit_cubic_metre, positive_rule),
-        .full_steam_flow_kg_per_s = read.number("full_steam_flow", unit_kg_per_s, positive_rule),
-        .walls = read.walls()};
+    return plant::Shell{.volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+                        .full_load_water_volume_m3 =
+                            read.number("full_load_water_volume", unit_cubic_metre, positive_rule),
+                        .no_load_water_volume_m3 =
+                            read.number("no_load_water_volume", unit_cubic_metre, positive_rule),
+                        .full_steam_flow_kg_per_s =
+                            read.number("full_steam_flow", unit_kg_per_s, positive_rule),
+                        .walls = read.walls()};
 }
 
 ComponentData read_steam_generator(Reporter& reporter, const H5::Group& group,
                                    const std::string& path, const ComponentReader& read) {
-    const plant::SteamGenerator generator{
+    plant::SteamGenerator generator{
         .tube_count = read.integer("tube_count", 1),
         .tube_inner_diameter_m = read.number("tube_inner_diameter", unit_metre, positive_rule),
         .tube_length_m = read.number("tube_length", unit_metre, positive_rule),
@@ -833,9 +834,10 @@ std::vector<double> read_feedwater_series(Reporter& reporter, const H5::Group& g
     }
     const std::vector<std::size_t> shape = dimensions(*dataset);
     if (shape.size() != 1 || shape[0] == 0 || (length && shape[0] != *length)) {
-        reporter.add(location, length ? std::format("shape {} is not [{}], one per steam_demand",
-                                                    join(shape), *length)
-                                      : std::format("shape {} is not [n] with n >= 1", join(shape)));
+        reporter.add(location, length
+                                   ? std::format("shape {} is not [{}], one per steam_demand",
+                                                 join(shape), *length)
+                                   : std::format("shape {} is not [n] with n >= 1", join(shape)));
         return {};
     }
     if (!is_float64(*dataset)) {
@@ -861,17 +863,16 @@ std::vector<double> read_feedwater_series(Reporter& reporter, const H5::Group& g
 plant::Feedwater read_feedwater(Reporter& reporter, const H5::Group& steam_side,
                                 const std::string& side_path) {
     const std::string path = child_location(side_path, "feedwater");
-    const std::optional<H5::Group> group =
-        open_group(reporter, steam_side, side_path, "feedwater");
+    const std::optional<H5::Group> group = open_group(reporter, steam_side, side_path, "feedwater");
     if (!group) {
         return {};
     }
     check_members(reporter, *group, path, feedwater_members);
     const ComponentReader read(reporter, *group, path);
-    plant::Feedwater feedwater{
-        .temperature_k = {},
-        .control_time_s = read.number("control_time", "s", positive_rule),
-        .largest_flow = read.number("largest_flow", unit_dimensionless, positive_rule)};
+    plant::Feedwater feedwater{.temperature_k = {},
+                               .control_time_s = read.number("control_time", "s", positive_rule),
+                               .largest_flow =
+                                   read.number("largest_flow", unit_dimensionless, positive_rule)};
     const std::vector<double> demand = read_feedwater_series(
         reporter, *group, path, "steam_demand", unit_dimensionless, non_negative_rule, {});
     if (demand.empty()) {
@@ -903,9 +904,9 @@ plant::SteamValve read_steam_valve(Reporter& reporter, const H5::Group& group,
         .shut_at_pa = read.number("shut_at", unit_pascal, positive_rule),
         .open_at_pa = read.number("open_at", unit_pascal, positive_rule)};
     if (valve.shut_at_pa > 0.0 && valve.open_at_pa > 0.0 && valve.open_at_pa <= valve.shut_at_pa) {
-        reporter.add(child_location(path, "open_at"),
-                     std::format("{} Pa is not above shut_at {} Pa", valve.open_at_pa,
-                                 valve.shut_at_pa));
+        reporter.add(
+            child_location(path, "open_at"),
+            std::format("{} Pa is not above shut_at {} Pa", valve.open_at_pa, valve.shut_at_pa));
     }
     if (!group.nameExists("at")) {
         return valve;

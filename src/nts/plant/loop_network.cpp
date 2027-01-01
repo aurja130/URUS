@@ -736,7 +736,8 @@ void check_steam_side(const LoopNetwork& network, PlantKind kind,
     }
     for (std::size_t c = 0; c < network.components.size(); ++c) {
         const auto* generator = std::get_if<SteamGenerator>(&network.components[c].data);
-        if (generator != nullptr && generator->shell.has_value() != network.steam_side.has_value()) {
+        if (generator != nullptr &&
+            generator->shell.has_value() != network.steam_side.has_value()) {
             faults.push_back(NetworkFault{
                 .component = c,
                 .connection = std::nullopt,

@@ -199,8 +199,8 @@ struct LoopIterate {
     std::vector<Eigen::Triplet<double>> derivatives;
     LoopResiduals largest;
     double heat_load_w = 0.0;
-    std::vector<TubeHeat> tube_heat;              // per shell of the mesh, as the next one
-    std::optional<SteamStep::Solution> steam;     // over a time step
+    std::vector<TubeHeat> tube_heat;          // per shell of the mesh, as the next one
+    std::optional<SteamStep::Solution> steam; // over a time step
     double pump_power_w = 0.0;
     double spray_kg_per_s = 0.0;            // drawn from the spray legs
     double spray_w = 0.0;                   // the enthalpy it carries
@@ -286,8 +286,8 @@ private:
 
     // Rows: mass per cell, energy per cell, momentum per junction, then what closes the system:
     // the enthalpy into the core or the heat load or the steam of the common line, the temperature
-    // of every shell, and the drive of every pump. Columns: enthalpy and pressure per cell, flow per
-    // junction, secondary temperature, temperature per shell, speed per pump.
+    // of every shell, and the drive of every pump. Columns: enthalpy and pressure per cell, flow
+    // per junction, secondary temperature, temperature per shell, speed per pump.
     [[nodiscard]] std::size_t cells() const { return mesh_->cells.size(); }
     [[nodiscard]] std::size_t junctions() const { return mesh_->junctions.size(); }
     [[nodiscard]] std::size_t size() const { return speed(mesh_->pumps.size()); }

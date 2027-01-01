@@ -57,8 +57,8 @@ double programmed_water_m3(const Shell& shell, double demand) {
 }
 
 double table_value(const std::vector<CurvePoint>& points, double argument) {
-    const auto above = std::ranges::lower_bound(
-        points, argument, {}, [](const CurvePoint& point) { return point[0]; });
+    const auto above = std::ranges::lower_bound(points, argument, {},
+                                                [](const CurvePoint& point) { return point[0]; });
     if (above == points.begin()) {
         return points.front()[1];
     }
@@ -66,8 +66,7 @@ double table_value(const std::vector<CurvePoint>& points, double argument) {
         return points.back()[1];
     }
     const CurvePoint& below = *(above - 1);
-    return below[1] +
-           (((*above)[1] - below[1]) * (argument - below[0]) / ((*above)[0] - below[0]));
+    return below[1] + (((*above)[1] - below[1]) * (argument - below[0]) / ((*above)[0] - below[0]));
 }
 
 // Of water at a temperature, at a pressure or at least that of its saturation.
@@ -82,10 +81,8 @@ double feedwater_enthalpy(double temperature_k, double pressure_pa) {
 // TM (17.18), all equal ones of a valve at one place.
 double valve_flow(const SteamValve& valve, const std::optional<double>& by_hand,
                   double pressure_pa) {
-    const double opening =
-        by_hand.value_or(std::clamp((pressure_pa - valve.shut_at_pa) /
-                                        (valve.open_at_pa - valve.shut_at_pa),
-                                    0.0, 1.0));
+    const double opening = by_hand.value_or(std::clamp(
+        (pressure_pa - valve.shut_at_pa) / (valve.open_at_pa - valve.shut_at_pa), 0.0, 1.0));
     return static_cast<double>(valve.count) * valve.capacity_kg_per_s * opening * pressure_pa /
            valve.capacity_pressure_pa;
 }
@@ -100,8 +97,8 @@ double valves_at(const LoopNetwork& network, const SteamKnobs& knobs,
     double flow = 0.0;
     const std::vector<SteamValve>& valves = data_of(network).valves;
     for (std::size_t v = 0; v < valves.size(); ++v) {
-        const bool here = component ? std::ranges::contains(valves[v].at, *component)
-                                    : valves[v].at.empty();
+        const bool here =
+            component ? std::ranges::contains(valves[v].at, *component) : valves[v].at.empty();
         if (here) {
             flow += count * valve_flow(valves[v], opening_of(knobs, v), pressure_pa);
         }
@@ -121,8 +118,8 @@ std::vector<double> valve_flows(const LoopNetwork& network, const SteamKnobs& kn
             valves[v].at.empty() ? valve_flow(valves[v], by_hand, state.line_pressure_pa) : 0.0;
         for (std::size_t i = 0; i < places.size(); ++i) {
             if (std::ranges::contains(valves[v].at, places[i].component)) {
-                flow += places[i].count *
-                        valve_flow(valves[v], by_hand, state.volumes[i].pressure_pa);
+                flow +=
+                    places[i].count * valve_flow(valves[v], by_hand, state.volumes[i].pressure_pa);
             }
         }
         flows.push_back(flow);
@@ -161,7 +158,7 @@ double root_between(double low, double low_value, double high, double high_value
     int kept = 0; // the end that stayed in the last step: 1 high, -1 low
     for (int step = 0; step < step_limit && high - low > tolerance_k; ++step) {
         double middle = high - (high_value * (high - low) / (high_value - low_value));
-        if (!(middle > low && middle < high)) {
+        if (middle <= low || middle >= high) {
             middle = 0.5 * (low + high);
         }
         if (middle == low || middle == high) {
@@ -188,8 +185,7 @@ double root_between(double low, double low_value, double high, double high_value
 
 // Where `falling` is 0, sought from `start` in growing moves; nullopt beyond the temperatures of
 // steam.
-template <typename Falling>
-std::optional<double> root_from(double start, const Falling& falling) {
+template <typename Falling> std::optional<double> root_from(double start, const Falling& falling) {
     double near = std::clamp(start, coldest_steam_k, hottest_steam_k);
     double near_value = falling(near);
     if (near_value == 0.0) {
@@ -242,13 +238,13 @@ SteamStep::SteamStep(const LoopNetwork& network, const SteamSideState& start, St
     : network_(&network), start_(&start), knobs_(std::move(knobs)), step_s_(step_s) {
     const SteamSideData& data = data_of(network);
     const std::vector<Place> places = shells_of(network);
-    NTS_ASSERT(start.volumes.size() == places.size() && step_s > 0.0 &&
-                   (knobs_.valve_opening.empty() ||
-                    knobs_.valve_opening.size() == data.valves.size()),
-               "a step of the steam side has a start, a length and its knobs");
+    NTS_ASSERT(
+        start.volumes.size() == places.size() && step_s > 0.0 &&
+            (knobs_.valve_opening.empty() || knobs_.valve_opening.size() == data.valves.size()),
+        "a step of the steam side has a start, a length and its knobs");
     const double demand = knobs_.demand_kg_per_s / full_steam_flow_kg_per_s(network);
-    feedwater_temperature_k_ = knobs_.feedwater_temperature_k.value_or(
-        table_value(data.feedwater.temperature_k, demand));
+    feedwater_temperature_k_ =
+        knobs_.feedwater_temperature_k.value_or(table_value(data.feedwater.temperature_k, demand));
     for (std::size_t i = 0; i < places.size(); ++i) {
         const auto& [component, count, shell] = places[i];
         const BoilingVolume& before = start.volumes[i];
@@ -277,8 +273,7 @@ SteamStep::Balance SteamStep::balance(std::size_t shell, double temperature_k,
     const Feedwater& feedwater = data_of(*network_).feedwater;
     const Saturated at = saturated_at(temperature_k);
     const double volume = own.count * own.shell->volume_m3;
-    const double largest =
-        feedwater.largest_flow * own.count * own.shell->full_steam_flow_kg_per_s;
+    const double largest = feedwater.largest_flow * own.count * own.shell->full_steam_flow_kg_per_s;
     // By the water M_w: M = a M_w + steam_only, U = b M_w + energy of steam_only.
     const double steam_only = volume / at.steam_volume_m3_per_kg;
     const double ratio = at.water_volume_m3_per_kg / at.steam_volume_m3_per_kg;
@@ -296,9 +291,9 @@ SteamStep::Balance SteamStep::balance(std::size_t shell, double temperature_k,
     const double gain = step_s_ / feedwater.control_time_s;
     result.water_kg = (before.mass_kg - steam_only + (gain * wanted)) / (a + gain);
     const double correction = (wanted - result.water_kg) / feedwater.control_time_s;
-    const double stored = ((b * result.water_kg) + (steam_only * at.steam_energy_j_per_kg) -
-                           before.energy_j) /
-                          step_s_;
+    const double stored =
+        ((b * result.water_kg) + (steam_only * at.steam_energy_j_per_kg) - before.energy_j) /
+        step_s_;
     result.outflow_kg_per_s = (received + (correction * h_fw) - stored) / (h_g - h_fw);
     result.feedwater_kg_per_s = result.outflow_kg_per_s + correction;
     const double held = std::clamp(result.feedwater_kg_per_s, 0.0, largest);
@@ -379,14 +374,14 @@ SteamStep::solve(std::span<const TubeHeat> tubes) const {
 std::expected<SteamSideResult, std::string> SteamStep::finish(const Solution& solution,
                                                               std::span<const TubeHeat> tubes,
                                                               double heat_scale_w) const {
-    SteamSideResult result{.state = {.volumes = {},
-                                     .line_temperature_k = solution.line_temperature_k,
-                                     .line_pressure_pa =
-                                         saturated_at(solution.line_temperature_k).pressure_pa,
-                                     .demand_kg_per_s = knobs_.demand_kg_per_s},
-                           .flows = {},
-                           .valve_kg_per_s = {},
-                           .feedwater_temperature_k = feedwater_temperature_k_};
+    SteamSideResult result{
+        .state = {.volumes = {},
+                  .line_temperature_k = solution.line_temperature_k,
+                  .line_pressure_pa = saturated_at(solution.line_temperature_k).pressure_pa,
+                  .demand_kg_per_s = knobs_.demand_kg_per_s},
+        .flows = {},
+        .valve_kg_per_s = {},
+        .feedwater_temperature_k = feedwater_temperature_k_};
     double mass_miss = 0.0;
     double energy_miss = 0.0;
     for (std::size_t i = 0; i < volumes_.size(); ++i) {
@@ -402,11 +397,9 @@ std::expected<SteamSideResult, std::string> SteamStep::finish(const Solution& so
             return std::unexpected(std::format("{} has no water left on its secondary side", name));
         }
         if (end.water_volume_m3 >= volume) {
-            return std::unexpected(
-                std::format("{} is full of water on its secondary side", name));
+            return std::unexpected(std::format("{} is full of water on its secondary side", name));
         }
-        const double steam =
-            solution.on_line[i] ? at.outflow_kg_per_s - at.valves_kg_per_s : 0.0;
+        const double steam = solution.on_line[i] ? at.outflow_kg_per_s - at.valves_kg_per_s : 0.0;
         const ShellFlows flows{.steam_kg_per_s = steam,
                                .valves_kg_per_s = at.valves_kg_per_s,
                                .feedwater_kg_per_s = at.feedwater_kg_per_s,
@@ -421,9 +414,10 @@ std::expected<SteamSideResult, std::string> SteamStep::finish(const Solution& so
         }
         const double out = steam + at.valves_kg_per_s;
         mass_miss += end.mass_kg - before.mass_kg - (step_s_ * (at.feedwater_kg_per_s - out));
-        energy_miss += end.energy_j - before.energy_j + metal_j -
-                       (step_s_ * (heat + (at.feedwater_kg_per_s * own.feedwater_enthalpy_j_per_kg) -
-                                   (out * saturated_at(temperature).steam_enthalpy_j_per_kg)));
+        energy_miss +=
+            end.energy_j - before.energy_j + metal_j -
+            (step_s_ * (heat + (at.feedwater_kg_per_s * own.feedwater_enthalpy_j_per_kg) -
+                        (out * saturated_at(temperature).steam_enthalpy_j_per_kg)));
         result.flows.push_back(flows);
         result.state.volumes.push_back(std::move(end));
     }
@@ -433,9 +427,10 @@ std::expected<SteamSideResult, std::string> SteamStep::finish(const Solution& so
     return result;
 }
 
-std::expected<SteamSideResult, std::string>
-steady_steam_side(const LoopNetwork& network, double line_temperature_k,
-                  std::span<const double> temperature_k, std::span<const double> heat_w) {
+std::expected<SteamSideResult, std::string> steady_steam_side(const LoopNetwork& network,
+                                                              double line_temperature_k,
+                                                              std::span<const double> temperature_k,
+                                                              std::span<const double> heat_w) {
     const std::vector<Place> places = shells_of(network);
     NTS_ASSERT(temperature_k.size() == places.size() && heat_w.size() == places.size(),
                "every steam generator has a temperature and its heat");
@@ -464,11 +459,10 @@ steady_steam_side(const LoopNetwork& network, double line_temperature_k,
         double left = -line_valves;
         for (std::size_t i = 0; i < places.size(); ++i) {
             const Saturated at = saturated_at(temperature_k[i]);
-            const double h_fw =
-                feedwater_enthalpy(result.feedwater_temperature_k, at.pressure_pa);
+            const double h_fw = feedwater_enthalpy(result.feedwater_temperature_k, at.pressure_pa);
             const double boiled = heat_w[i] / (at.steam_enthalpy_j_per_kg - h_fw);
-            const double valves = valves_at(network, automatic, places[i].component,
-                                            places[i].count, at.pressure_pa);
+            const double valves =
+                valves_at(network, automatic, places[i].component, places[i].count, at.pressure_pa);
             result.flows.push_back({.steam_kg_per_s = boiled - valves,
                                     .valves_kg_per_s = valves,
                                     .feedwater_kg_per_s = boiled,
@@ -526,9 +520,8 @@ steady_steam_side(const LoopNetwork& network, double line_temperature_k,
 double steam_heat_w(const LoopNetwork& network, const SteamSideState& state,
                     const SteamKnobs& knobs) {
     const SteamSideData& data = data_of(network);
-    const double feedwater_k = knobs.feedwater_temperature_k.value_or(
-        table_value(data.feedwater.temperature_k,
-                    knobs.demand_kg_per_s / full_steam_flow_kg_per_s(network)));
+    const double feedwater_k = knobs.feedwater_temperature_k.value_or(table_value(
+        data.feedwater.temperature_k, knobs.demand_kg_per_s / full_steam_flow_kg_per_s(network)));
     const auto heat_per_kg = [feedwater_k](double temperature_k) {
         const Saturated at = saturated_at(temperature_k);
         return at.steam_enthalpy_j_per_kg - feedwater_enthalpy(feedwater_k, at.pressure_pa);
@@ -539,9 +532,9 @@ double steam_heat_w(const LoopNetwork& network, const SteamSideState& state,
     const std::vector<Place> places = shells_of(network);
     for (std::size_t i = 0; i < places.size(); ++i) {
         const BoilingVolume& volume = state.volumes[i];
-        heat += valves_at(network, knobs, places[i].component, places[i].count,
-                          volume.pressure_pa) *
-                heat_per_kg(volume.temperature_k);
+        heat +=
+            valves_at(network, knobs, places[i].component, places[i].count, volume.pressure_pa) *
+            heat_per_kg(volume.temperature_k);
     }
     return heat;
 }
@@ -558,8 +551,7 @@ double steam_heat_capacity_j_per_k(const LoopNetwork& network, const SteamSideSt
         const double warm = std::min(volume.temperature_k + rise, hottest_steam_k);
         const Saturated at = saturated_at(warm);
         const double ratio = at.water_volume_m3_per_kg / at.steam_volume_m3_per_kg;
-        const double water =
-            (volume.mass_kg - (size / at.steam_volume_m3_per_kg)) / (1.0 - ratio);
+        const double water = (volume.mass_kg - (size / at.steam_volume_m3_per_kg)) / (1.0 - ratio);
         capacity += (boiling_volume(warm, water, size).energy_j - volume.energy_j) / rise;
         std::span<const double> layers = volume.wall_temperature_k;
         for (const th::MetalWall& wall : places[i].shell->walls) {

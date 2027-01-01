@@ -24,8 +24,8 @@ struct BoilingVolume {
     double pressure_pa = 0.0;
     double water_kg = 0.0;
     double water_volume_m3 = 0.0;
-    double mass_kg = 0.0;  // with the steam
-    double energy_j = 0.0; // internal, of both
+    double mass_kg = 0.0;                   // with the steam
+    double energy_j = 0.0;                  // internal, of both
     std::vector<double> wall_temperature_k; // the layers of Shell::walls, one wall after the other
 };
 
@@ -100,8 +100,7 @@ public:
         std::vector<bool> on_line;         // whether it has the temperature of the line
     };
     // The error says that no temperature of steam satisfies the balances.
-    [[nodiscard]] std::expected<Solution, std::string>
-    solve(std::span<const TubeHeat> tubes) const;
+    [[nodiscard]] std::expected<Solution, std::string> solve(std::span<const TubeHeat> tubes) const;
 
     // The steam F_i that a steam generator must give to the line to end at a temperature; below 0
     // it would have to take some.
@@ -134,7 +133,8 @@ private:
     };
     // The balances of a volume that ends at a temperature, in closed form.
     [[nodiscard]] Balance balance(std::size_t shell, double temperature_k, double heat_w) const;
-    [[nodiscard]] double valve_kg_per_s(std::size_t valve, double pressure_pa) const; // of one place
+    [[nodiscard]] double valve_kg_per_s(std::size_t valve,
+                                        double pressure_pa) const; // of one place
 
     const LoopNetwork* network_;
     const SteamSideState* start_;

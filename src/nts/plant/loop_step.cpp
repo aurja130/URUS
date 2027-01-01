@@ -399,6 +399,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
     step.surge_enthalpy_w = surge.enthalpy_w;
     step.circuit_heat_w = now->circuit_heat_w;
     if (now->steam) {
+        NTS_ASSERT(conditions.steam.has_value(), "a solution of the secondary side has its step");
         std::expected<SteamSideResult, std::string> steam = conditions.steam->finish(
             *now->steam, now->tube_heat, conditions.circuits.front().heat_scale_w);
         if (!steam) {

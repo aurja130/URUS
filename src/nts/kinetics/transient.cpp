@@ -117,9 +117,9 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
                       .charged_boron_ppm = charged,
                       .parts = std::move(parts),
                       .steam_demand = demand,
-                      .feedwater_temperature_k =
-                          feedwater && time_s > feedwater->time_s.front() ? by_hand(feedwater)
-                                                                          : std::nullopt,
+                      .feedwater_temperature_k = feedwater && time_s > feedwater->time_s.front()
+                                                     ? by_hand(feedwater)
+                                                     : std::nullopt,
                       .steam_valves = std::move(steam_valves)};
 }
 

@@ -798,9 +798,8 @@ void write_steam(const H5::Group& parent, const plant::LoopNetwork& network,
         const H5::Group own = generators.createGroup(component.name);
         const auto write_own = [&](const std::string& name, std::string_view units,
                                    double Volume::* which) {
-            write(own, name, units, [index, which](const Level& level) {
-                return level.volumes.at(index).*which;
-            });
+            write(own, name, units,
+                  [index, which](const Level& level) { return level.volumes.at(index).*which; });
         };
         write_own("temperature", temperature_units, &Volume::temperature_k);
         write_own("pressure", pressure_units, &Volume::pressure_pa);

@@ -718,6 +718,7 @@ private:
         double by_heat = 0.0;
     };
     [[nodiscard]] SupplySlopes supply_slopes(std::size_t shell) const {
+        NTS_ASSERT(given_.steam.has_value(), "the slopes are those of a time step");
         const SteamStep& steam = *given_.steam;
         const TubeHeat& tubes = out_.tube_heat[shell];
         const double here = x_.shell_temperature_k[shell];
@@ -765,6 +766,8 @@ private:
 
     // TM (17.17). The temperatures satisfy it already; its slopes say how they move.
     void close_steam_line(std::size_t row) {
+        NTS_ASSERT(out_.steam.has_value() && given_.steam.has_value(),
+                   "the line of a time step is solved");
         if (!std::ranges::contains(out_.steam->on_line, true)) {
             derive(row, eq_.secondary(), eq_.core_circuit().heat_scale_w); // nothing flows
             return;
@@ -882,8 +885,8 @@ std::expected<void, std::string> NetworkEquations::set_shells(LoopIterate& at) c
     }
     if (!conditions_->start) {
         for (const TubeHeat& tubes : at.tube_heat) {
-            at.x.shell_temperature_k.push_back(std::min(at.x.secondary_temperature_k,
-                                                        tubes.warm_w / tubes.conductance_w_per_k));
+            at.x.shell_temperature_k.push_back(
+                std::min(at.x.secondary_temperature_k, tubes.warm_w / tubes.conductance_w_per_k));
         }
         return {};
     }

@@ -238,8 +238,8 @@ struct HeatConnection {
 // Lets steam off (TM (17.18)): one at the common line, or one at every steam generator named.
 struct SteamValve {
     std::string name;
-    std::vector<std::size_t> at; // indices into LoopNetwork::components; empty: the common line
-    std::size_t count = 1;       // equal ones at each place
+    std::vector<std::size_t> at;    // indices into LoopNetwork::components; empty: the common line
+    std::size_t count = 1;          // equal ones at each place
     double capacity_kg_per_s = 0.0; // of one, open, at this pressure
     double capacity_pressure_pa = 0.0;
     double shut_at_pa = 0.0;
@@ -265,7 +265,8 @@ struct LoopNetwork {
     std::optional<Charging> charging = std::nullopt;
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<HeatConnection> heat_connections = {};
-    std::optional<SteamSideData> steam_side = std::nullopt; // set when the steam generators have shells
+    std::optional<SteamSideData> steam_side =
+        std::nullopt; // set when the steam generators have shells
 };
 
 // Two heights closer than this are the same height.

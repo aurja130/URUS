@@ -152,7 +152,7 @@ struct LoopMesh {
     std::vector<SprayLeg> spray_legs;   // in the order of Pressurizer::spray_from
     std::optional<std::size_t> charged; // the cell the charging flow enters, and that the letdown
     std::optional<std::size_t> letdown; // leaves; set together
-    std::vector<LoopShell> shells;      // in the order of the components, as SteamSideState::volumes
+    std::vector<LoopShell> shells; // in the order of the components, as SteamSideState::volumes
     [[nodiscard]] bool has_planes() const { return lower_plane || upper_plane; }
     [[nodiscard]] bool has_core() const { return core != nowhere; }
     [[nodiscard]] bool is_boundary(std::size_t cell) const {

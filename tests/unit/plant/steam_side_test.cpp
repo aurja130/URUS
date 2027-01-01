@@ -21,9 +21,9 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "small_plant.hpp"
@@ -38,6 +38,14 @@ using nts::test::small_network;
 constexpr double tolerance = 1.0e-12;
 constexpr double full_flow = 300.0;
 constexpr double shell_volume = 110.0;
+
+// The value of an optional that the test needs.
+template <typename Optional> auto& held(Optional& optional) {
+    if (!optional) {
+        throw std::logic_error("a value the test needs is missing");
+    }
+    return *optional;
+}
 
 SteamSideData small_steam_side() {
     return {.feedwater = {.temperature_k = {{0.0, 320.0}, {0.25, 430.0}, {1.0, 490.0}},
@@ -105,9 +113,11 @@ public:
     }
 
     LoopKnobs& knobs() { return knobs_; }
-    SteamKnobs& steam() { return *knobs_.steam; }
+    SteamKnobs& steam() { return held(knobs_.steam); }
     [[nodiscard]] const SteadyLoop& steady() const { return steady_; }
-    [[nodiscard]] const BoilingVolume& boiler() const { return state_.steam_side->volumes.at(0); }
+    [[nodiscard]] const BoilingVolume& boiler() const {
+        return held(state_.steam_side).volumes.at(0);
+    }
     void set_heat(double heat_w) { heat_w_ = heat_w; }
 
     std::expected<LoopStep, std::string> attempt(double step_s) {
@@ -262,7 +272,7 @@ TEST(SteamSide, TheSteadyPrimarySideIsThatOfTheHeatLoad) {
                     1e-9 * 1.3e6);
     }
     // TM (17.19): the heat makes the steam, and the water follows its programme.
-    const SteamSideResult& steam = *with.steam_side;
+    const SteamSideResult& steam = held(with.steam_side);
     const double demand = steam.state.demand_kg_per_s / full_flow;
     EXPECT_NEAR(steam.flows.front().heat_w, with.heat_load_w, 1e-9 * with.heat_load_w);
     EXPECT_NEAR(steam.state.volumes.front().water_volume_m3, 65.0 - (30.0 * demand), 1e-9);
@@ -288,8 +298,8 @@ TEST(SteamSide, EitherKnobReachesTheSameState) {
     EXPECT_NEAR(demand.boiler().temperature_k, by_load.secondary_temperature_k, 1e-9 * 540.0);
     const SteadyLoop at_once = solve_steady_loop(boiling_network(), core, tolerance).value();
     EXPECT_NEAR(demand.boiler().pressure_pa,
-                at_once.steam_side.value().state.volumes.front().pressure_pa, 1e-8 * 7.0e6);
-    EXPECT_NEAR(at_once.steam_side.value().state.demand_kg_per_s, demand.steam().demand_kg_per_s,
+                held(at_once.steam_side).state.volumes.front().pressure_pa, 1e-8 * 7.0e6);
+    EXPECT_NEAR(held(at_once.steam_side).state.demand_kg_per_s, demand.steam().demand_kg_per_s,
                 1e-8 * full_flow);
 }
 
@@ -312,7 +322,7 @@ TEST(SteamSide, TheSteadyStateStays) {
 TEST(SteamSide, EveryStepBalances) {
     LoopNetwork network = boiling_network(true);
     const double start_pa = SteamRun(network).boiler().pressure_pa;
-    network.steam_side->valves.push_back(boiler_valve(network, start_pa + 1.0e5));
+    held(network.steam_side).valves.push_back(boiler_valve(network, start_pa + 1.0e5));
     SteamRun run(network);
     const double steady = run.steam().demand_kg_per_s;
     double mass = run.boiler().mass_kg;
@@ -321,10 +331,10 @@ TEST(SteamSide, EveryStepBalances) {
     for (const double step : {0.1, 0.1, 1.0, 5.0, 5.0, 20.0, 60.0, 0.5, 0.5, 600.0}) {
         time += step;
         run.steam().demand_kg_per_s = steady * (time < 30.0 ? 0.4 : 1.2);
-        run.steam().feedwater_temperature_k = 480.0 - time * 0.1;
+        run.steam().feedwater_temperature_k = 480.0 - (time * 0.1);
         const LoopStep end = run.advance(step);
         ASSERT_TRUE(end.steam_side.has_value());
-        const ShellFlows& flows = end.steam_side->flows.front();
+        const ShellFlows& flows = held(end.steam_side).flows.front();
         mass += (flows.feedwater_kg_per_s - flows.steam_kg_per_s - flows.valves_kg_per_s) * step;
         EXPECT_NEAR(flows.steam_kg_per_s, run.steam().demand_kg_per_s, 1e-9 * full_flow);
         EXPECT_NEAR(flows.heat_w, end.heat_load_w, 1e-9 * end.heat_load_w);
@@ -378,7 +388,7 @@ TEST(SteamSide, TheShellStoresHeat) {
 TEST(SteamSide, AValveFollowsItsRampOrTheHand) {
     LoopNetwork network = boiling_network();
     const double start_pa = SteamRun(network).boiler().pressure_pa;
-    network.steam_side->valves.push_back(boiler_valve(network, start_pa + 1.0e5));
+    held(network.steam_side).valves.push_back(boiler_valve(network, start_pa + 1.0e5));
     SteamRun run(network);
     run.steam().demand_kg_per_s *= 0.9;
     LoopStep end;
@@ -389,26 +399,28 @@ TEST(SteamSide, AValveFollowsItsRampOrTheHand) {
     const double opening = (pressure - (start_pa + 1.0e5)) / 2.0e5;
     ASSERT_GT(opening, 0.05);
     ASSERT_LT(opening, 0.95);
-    EXPECT_NEAR(end.steam_side->valve_kg_per_s.front(), 2.0 * 40.0 * opening * pressure / 7.0e6,
-                1e-9 * full_flow);
-    EXPECT_EQ(end.steam_side->valve_kg_per_s.front(),
-              end.steam_side->flows.front().valves_kg_per_s);
+    EXPECT_NEAR(held(end.steam_side).valve_kg_per_s.front(),
+                2.0 * 40.0 * opening * pressure / 7.0e6, 1e-9 * full_flow);
+    EXPECT_EQ(held(end.steam_side).valve_kg_per_s.front(),
+              held(end.steam_side).flows.front().valves_kg_per_s);
     run.steam().valve_opening = {1.0};
     end = run.advance(1.0);
-    EXPECT_NEAR(end.steam_side->valve_kg_per_s.front(),
+    EXPECT_NEAR(held(end.steam_side).valve_kg_per_s.front(),
                 2.0 * 40.0 * run.boiler().pressure_pa / 7.0e6, 1e-9 * full_flow);
     run.steam().valve_opening = {0.0};
-    EXPECT_EQ(run.advance(1.0).steam_side->valve_kg_per_s.front(), 0.0);
+    end = run.advance(1.0);
+    EXPECT_EQ(held(end.steam_side).valve_kg_per_s.front(), 0.0);
 }
 
 TEST(SteamSide, AnOpenValveIsPartOfTheSteadyState) {
     LoopNetwork network = boiling_network();
     const SteamRun shut(network);
-    network.steam_side->valves.push_back(boiler_valve(network, shut.boiler().pressure_pa - 1.0e5));
+    held(network.steam_side)
+        .valves.push_back(boiler_valve(network, shut.boiler().pressure_pa - 1.0e5));
     SteamRun run(network);
-    const SteamSideResult& steam = *run.steady().steam_side;
+    const SteamSideResult& steam = held(run.steady().steam_side);
     EXPECT_GT(steam.flows.front().valves_kg_per_s, 1.0);
-    EXPECT_LT(steam.state.demand_kg_per_s, shut.steady().steam_side->state.demand_kg_per_s);
+    EXPECT_LT(steam.state.demand_kg_per_s, held(shut.steady().steam_side).state.demand_kg_per_s);
     const double pressure = run.boiler().pressure_pa;
     for (int n = 0; n < 20; ++n) {
         run.advance(10.0);
@@ -431,8 +443,8 @@ TEST(SteamSide, AStepTakenAgainGivesTheSameNumbers) {
     run.steam().demand_kg_per_s *= 1.3;
     const LoopStep one = run.attempt(2.0).value();
     const LoopStep two = run.attempt(2.0).value();
-    EXPECT_EQ(one.end.steam_side.value().volumes.front().pressure_pa,
-              two.end.steam_side.value().volumes.front().pressure_pa);
+    EXPECT_EQ(held(one.end.steam_side).volumes.front().pressure_pa,
+              held(two.end.steam_side).volumes.front().pressure_pa);
     EXPECT_EQ(one.end.x.enthalpy_j_per_kg, two.end.x.enthalpy_j_per_kg);
 }
 
@@ -454,7 +466,7 @@ TEST(SteamSide, NeedsAShellOnEverySteamGenerator) {
 // More steam than the feedwater can replace, until the boiler is dry.
 TEST(SteamSide, ADryBoilerIsNamed) {
     LoopNetwork network = boiling_network();
-    network.steam_side->feedwater.largest_flow = 0.1;
+    held(network.steam_side).feedwater.largest_flow = 0.1;
     SteamRun run(network);
     std::string error;
     for (int n = 0; n < 200 && error.empty(); ++n) {
