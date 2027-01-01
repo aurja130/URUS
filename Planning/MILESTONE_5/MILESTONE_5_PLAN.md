@@ -329,6 +329,11 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Shell of the steam generator, lower part | 71.5 mm | 2.813 in | Surry, same type: ML19093A567 Table 4.2-1 |
 | Shell, upper part [OURS] | 93 mm | 3.7 in: Turkey Point's 3.5 in at 166 in, in proportion to the diameter of 175.75 in | ML011130297 Table 4.1-4 |
 | Mass and heat capacity of the shell, each [OURS] | 142 t; 78 MJ/K | from the two thicknesses, the outer diameters, the height and the volume of UFSAR 5.4-2; without separators and tube wrapper | — |
+| **Pressurizer full, 5.3: proposed 2027-01-01, not approved yet** | | | |
+| Largest letdown | 7.57 kg/s | 120 gal/min | Zion UFSAR §5.2.5.1: a leak of 10 gal/min is 0.083 of it; Westinghouse manual §19; Byron/Braidwood UFSAR Table 9.3-2 (ML19170A384) |
+| Largest charging, seal water not counted | 6.31 kg/s | 100 gal/min | Zion UFSAR §5.2.5.1: the same leak is 0.100 of it; Byron/Braidwood, same table |
+| Largest auxiliary spray [OURS] | 6.31 kg/s | the whole charging flow, which then no longer enters the loop | no source gives a limit of its own; Salem 2 sprayed 75 and 120 gal/min (ML18086A357 Figs. 6.5.1, 6.5.2) |
+| Temperature of the auxiliary spray [OURS] | 327.6 K | 130 °F, charging water before the regenerative heat exchanger | Westinghouse manual §4.1.3.1 |
 | **Residual heat removal** | | | |
 | Pumps: number; flow, head each | 2; 0.189 m³/s, 107 m | 3000 gal/min, 350 ft | UFSAR 5.4-20 |
 | Heat exchangers: number; duty each | 2; 8.21 MW | 28.0e6 Btu/h | same |
@@ -345,9 +350,11 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Pressure with the pressurizer full | 2.31 to 2.86 MPa | 320 to 400 psig | Westinghouse manual §19, excerpt |
 | Startup rate, at Salem 2 | at most 0.4 decades per minute | 0.4 DPM | ML18086A357 p. 73 |
 | Dilution near critical, at Salem 2 | at most 100 pcm/h | same | same |
-| Open: largest letdown and auxiliary spray; overlap of the control banks; programme of the coolant temperature; laminar heat transfer | | | the documents of §1.3 |
+| Open: overlap of the control banks; programme of the coolant temperature; laminar heat transfer | | | the documents of §1.3 |
 
 *A misprint in the source:* UFSAR Table 5.4-2 prints 5.627 × 10⁶ Btu for the heat content of the secondary side at rated load. Its own volumes give 5.2 × 10⁷; the no-load value beside it, 9.628 × 10⁷, agrees with its volumes within 1.2 %. The exponent must be 7. Not used.
+
+*Another misprint:* the text of Salem 2's report (p. 148) gives 1200 gal/min of auxiliary spray; its two figures say 120, which also fits the rates of pressure fall beside it.
 
 *Derived [OURS]:* water in the four secondary sides 295 t at no load, 162 t at full load; heat capacity at no load 1.60 GJ/K, against 1.11 of the primary water and 0.75 of the metal.
 
@@ -373,3 +380,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
 | 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. The Captain approves the data of 5.2; the relief valve of the steam side is fully open at 1170 psig. Contract of 5.2 frozen (§3). |
 | 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
+| 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; the Captain's approval is open. |
