@@ -38,6 +38,7 @@ add_executable(nts_unit_tests
     nodal/interface_solve_test.cpp
     nodal/nodal_update_test.cpp
     nodal/node_response_test.cpp
+    plant/full_pressurizer_test.cpp
     plant/homologous_curve_test.cpp
     plant/loop_network_test.cpp
     plant/loop_step_test.cpp

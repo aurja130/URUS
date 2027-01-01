@@ -8,6 +8,7 @@
 #include "nts/io/problem_reading.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/steam_side.hpp"
+#include "nts/th/water_properties.hpp"
 
 #include <H5Cpp.h>
 
@@ -17,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <optional>
 #include <set>
 #include <span>
@@ -52,16 +54,26 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 15> schedules_members{
-    "pumps",   "rod_banks",     "boron",        "power",        "heat_load",
-    "flow",    "pressure",      "pressurizer",  "charging",     "valves",
-    "heaters", "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
-constexpr std::array<std::string_view, 12> plant_schedules{
-    "heat_load",     "flow",         "pressure",     "pumps",
+constexpr std::array<std::string_view, 16> schedules_members{
+    "letdown",       "pumps",        "rod_banks",    "boron",
+    "power",         "heat_load",    "flow",         "pressure",
     "pressurizer",   "charging",     "valves",       "heaters",
     "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
+constexpr std::array<std::string_view, 13> plant_schedules{"letdown",
+                                                           "heat_load",
+                                                           "flow",
+                                                           "pressure",
+                                                           "pumps",
+                                                           "pressurizer",
+                                                           "charging",
+                                                           "valves",
+                                                           "heaters",
+                                                           "water_sources",
+                                                           "steam_demand",
+                                                           "steam_valves",
+                                                           "feedwater_temperature"};
 constexpr std::array<std::string_view, 3> steam_demand_members{"time", "fraction", "hold_until"};
-constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
+constexpr std::array<std::string_view, 3> charging_schedules{"flow", "boron", "auxiliary_spray"};
 constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
                                                                 "relief_valves"};
 constexpr std::array<std::string_view, 2> bank_schedule_members{"time", "position"};
@@ -1149,20 +1161,15 @@ void read_pressurizer_schedules(Reporter& reporter, const Document& control, boo
     if (!group) {
         return;
     }
-    const plant::Pressurizer* vessel = nullptr;
-    for (const plant::Component& component : network->components) {
-        vessel = std::holds_alternative<plant::Pressurizer>(component.data)
-                     ? &std::get<plant::Pressurizer>(component.data)
-                     : vessel;
-    }
+    const plant::Pressurizer* vessel = plant::pressurizer_of(*network);
     if (vessel != nullptr && group->nameExists("pressure")) {
         reporter.add(child_location(path, "pressure"),
                      "rejected with a pressurizer, which decides the system pressure");
     }
+    const std::string own_path = child_location(path, "pressurizer");
     if (!group->nameExists("pressurizer")) {
         return;
     }
-    const std::string own_path = child_location(path, "pressurizer");
     if (vessel == nullptr) {
         reporter.add(own_path, "needs a plant with a pressurizer");
         return;
@@ -1189,6 +1196,19 @@ void read_pressurizer_schedules(Reporter& reporter, const Document& control, boo
     read("relief_valves", vessel->relief_valves.capacity, 0.0, schedules.pressurizer_relief_valves);
 }
 
+namespace {
+
+// Every value of a schedule at most the `largest`, which the plant calls `name`.
+void check_largest(Reporter& reporter, const std::string& location, const KnobTable& table,
+                   double largest, std::string_view name) {
+    const double most = std::ranges::max(table.value);
+    if (most > largest) {
+        reporter.add(location, std::format("{} is above the {}, {}", most, name, largest));
+    }
+}
+
+} // namespace
+
 void read_charging_schedules(Reporter& reporter, const Document& control, bool transient_present,
                              const std::optional<plant::LoopNetwork>& network,
                              KnobSchedules& schedules) {
@@ -1214,12 +1234,137 @@ void read_charging_schedules(Reporter& reporter, const Document& control, bool t
     check_members(reporter, *own, own_path, charging_schedules);
     read_knob_schedule(reporter, *own, own_path, "flow", "flow", unit_kg_per_s, non_negative_rule,
                        network->charging->flow_kg_per_s, schedules.charging_flow_kg_per_s);
+    if (const std::optional<double>& largest = network->charging->largest_flow_kg_per_s;
+        largest && schedules.charging_flow_kg_per_s) {
+        check_largest(reporter, child_location(own_path, "flow/flow"),
+                      *schedules.charging_flow_kg_per_s, *largest, "largest_flow of the charging");
+    }
+    read_knob_schedule(reporter, *own, own_path, "auxiliary_spray", "fraction", "1",
+                       zero_to_one_closed_rule, std::nullopt, schedules.auxiliary_spray_part,
+                       /*may_start_later=*/true);
+    if (own->nameExists("auxiliary_spray") && (!network->charging->spray_enthalpy_j_per_kg ||
+                                               plant::pressurizer_of(*network) == nullptr)) {
+        reporter.add(child_location(own_path, "auxiliary_spray"),
+                     "needs a pressurizer and an auxiliary_spray_temperature of the charging");
+    }
     read_knob_schedule(reporter, *own, own_path, "boron", "boron", unit_ppm, non_negative_rule,
                        std::nullopt, schedules.charged_boron_ppm, /*may_start_later=*/true);
     if (own->nameExists("boron") && group->nameExists("boron")) {
         reporter.add(child_location(own_path, "boron"),
                      "rejected with schedules/boron: the boron moves with the water or changes "
                      "everywhere at once, not both");
+    }
+}
+
+namespace {
+
+// Whether the heaters have a schedule, or something in the place of a group above it, which its
+// own reader names.
+bool heaters_are_spoken_for(const H5::Group& root) {
+    Reporter silent("");
+    if (!root.nameExists("schedules")) {
+        return false;
+    }
+    const std::optional<H5::Group> schedules = open_group(silent, root, "", "schedules");
+    if (!schedules) {
+        return true;
+    }
+    if (!schedules->nameExists("pressurizer")) {
+        return false;
+    }
+    const std::optional<H5::Group> devices = open_group(silent, *schedules, "", "pressurizer");
+    return !devices || devices->nameExists("heaters");
+}
+
+} // namespace
+
+void check_heaters_of_full_vessel(Reporter& reporter, const Document& control,
+                                  bool transient_present,
+                                  const std::optional<plant::LoopNetwork>& network) {
+    if (!transient_present || !network) {
+        return;
+    }
+    const plant::Pressurizer* vessel = plant::pressurizer_of(*network);
+    if (vessel != nullptr && vessel->water_temperature_k &&
+        vessel->proportional_heaters.capacity + vessel->backup_heaters.capacity > 0.0 &&
+        !(control.root && heaters_are_spoken_for(*control.root))) {
+        reporter.add(
+            "/control_signals/schedules/pressurizer/heaters",
+            "missing: the pressurizer starts full of water; its heaters would be on at low "
+            "pressure, so a schedule must say what they do");
+    }
+}
+
+void read_letdown_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                            const std::optional<plant::LoopNetwork>& network,
+                            KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group || !group->nameExists("letdown")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "letdown");
+    if (!network->charging) {
+        reporter.add(own_path, "needs a plant with charging");
+        return;
+    }
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "letdown");
+    if (!own) {
+        return;
+    }
+    constexpr std::array<std::string_view, 3> members{"flow", "pressure", "water_volume"};
+    check_members(reporter, *own, own_path, members);
+    const std::optional<double>& largest = network->charging->largest_letdown_kg_per_s;
+    const plant::Pressurizer* vessel = plant::pressurizer_of(*network);
+    read_knob_schedule(reporter, *own, own_path, "flow", "flow", unit_kg_per_s, non_negative_rule,
+                       std::nullopt, schedules.letdown_flow_kg_per_s, /*may_start_later=*/true);
+    if (largest && schedules.letdown_flow_kg_per_s) {
+        check_largest(reporter, child_location(own_path, "flow/flow"),
+                      *schedules.letdown_flow_kg_per_s, *largest,
+                      "largest_letdown of the charging");
+    }
+    const auto read_held = [&](const std::string& name, std::string_view units, double least,
+                               double most, std::optional<KnobTable>& table) {
+        if (!own->nameExists(name)) {
+            return;
+        }
+        if (vessel == nullptr || !largest) {
+            reporter.add(child_location(own_path, name),
+                         "needs a pressurizer and a largest_letdown of the charging");
+            return;
+        }
+        read_knob_schedule(reporter, *own, own_path, name, name, units, positive_rule, std::nullopt,
+                           table, /*may_start_later=*/true);
+        if (table && std::ranges::max(table->value) >= most) {
+            reporter.add(child_location(own_path, name + "/" + name),
+                         std::format("{} is not below {}", std::ranges::max(table->value), most));
+        }
+        if (table && std::ranges::min(table->value) < least) {
+            reporter.add(child_location(own_path, name + "/" + name),
+                         std::format("{} is below {}, down to which the properties of water are "
+                                     "known",
+                                     std::ranges::min(table->value), least));
+        }
+    };
+    read_held("pressure", unit_pascal, th::envelope_min_pressure_pa(), th::envelope_max_pressure_pa,
+              schedules.letdown_pressure_pa);
+    read_held("water_volume", unit_cubic_metre, 0.0, vessel != nullptr ? vessel->volume_m3 : 0.0,
+              schedules.letdown_water_volume_m3);
+    std::vector<double> begins;
+    for (const auto* table : {&schedules.letdown_flow_kg_per_s, &schedules.letdown_pressure_pa,
+                              &schedules.letdown_water_volume_m3}) {
+        if (*table) {
+            begins.push_back((*table)->time_s.front());
+        }
+    }
+    std::ranges::sort(begins);
+    if (std::ranges::adjacent_find(begins) != begins.end()) {
+        reporter.add(own_path, "two of its schedules begin at the same time");
     }
 }
 

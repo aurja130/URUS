@@ -122,6 +122,12 @@ DATA: Final[Mapping[str, Printed]] = {
     ),
     "charging_temperature": Printed(500.0, "degF", "Westinghouse manual (ML11223A214) §4.1"),
     "seal_flow": Printed(5.0, "gal/min", "Westinghouse manual (ML11223A214) §4.1, into each pump"),
+    # Milestone 5 plan §8: the UFSAR gives the largest flows by the ratios of a leak of 10 gal/min.
+    "largest_charging_flow": Printed(100.0, "gal/min", "UFSAR §5.2.5.1, without seal water"),
+    "largest_letdown": Printed(120.0, "gal/min", "UFSAR §5.2.5.1"),
+    "cold_charging_temperature": Printed(
+        130.0, "degF", "Westinghouse manual (ML11223A214) §4.1.3.1, before its heat exchanger"
+    ),
     "seal_temperature": Printed(130.0, "degF", "Westinghouse manual (ML11223A214) §4.1"),
     # Vessel.
     "vessel_diameter": Printed(173.0, "in", "UFSAR Table 5.3-1, ID at shell"),
@@ -1095,14 +1101,16 @@ def _shared_components(
     }
 
 
-def _pressurizer(spray_from: tuple[str, ...]) -> loop.Pressurizer:
-    """The pressurizer with its devices and its relief tank."""
+def _pressurizer(spray_from: tuple[str, ...], full_at_k: float | None) -> loop.Pressurizer:
+    """The pressurizer with its devices and its relief tank, full of water of a temperature or at
+    its level of full power."""
     water = _si("full_power_water_volume")
     safety = DATA["safety_valve_opens"]
     tank = _si("relief_tank_volume")
     return loop.Pressurizer(
         volume_m3=water + _si("full_power_steam_volume"),
-        water_volume_m3=water,
+        water_volume_m3=water if full_at_k is None else water + _si("full_power_steam_volume"),
+        water_temperature_k=full_at_k,
         proportional_heaters=loop.Heaters(
             PROPORTIONAL_HEATERS_W,
             none_at_pa=_si("proportional_heaters_begin"),
@@ -1139,15 +1147,24 @@ def _pressurizer(spray_from: tuple[str, ...]) -> loop.Pressurizer:
     )
 
 
-def _charging(leg: str) -> loop.Charging:
-    """The flows of the manual, whose gallons are of cold water; the letdown takes the same."""
+def largest_letdown_kg_s() -> float:
+    return _si("largest_letdown") * CHARGED_DENSITY_KG_M3
+
+
+def _charging(leg: str, cold: bool) -> loop.Charging:
+    """The flows of the manual, whose gallons are of cold water; the letdown takes the same. The
+    letdown warms the charging water, but not that of the auxiliary spray, nor in a `cold` plant
+    [OURS]: there most of the letdown goes another way."""
     return loop.Charging(
         into=leg,
         letdown_from=leg,
         flow_kg_s=_si("charging_flow") * CHARGED_DENSITY_KG_M3,
-        temperature_k=_si("charging_temperature"),
+        temperature_k=_si("cold_charging_temperature" if cold else "charging_temperature"),
         seal_flow_kg_s=_si("seal_flow") * CHARGED_DENSITY_KG_M3,
         seal_temperature_k=_si("seal_temperature"),
+        largest_flow_kg_s=_si("largest_charging_flow") * CHARGED_DENSITY_KG_M3,
+        largest_letdown_kg_s=largest_letdown_kg_s(),
+        auxiliary_spray_temperature_k=_si("cold_charging_temperature"),
     )
 
 
@@ -1170,14 +1187,17 @@ def plant(
     pressurizer: bool = True,
     charging: bool = True,
     secondary: bool = False,
+    full_at_k: float | None = None,
 ) -> loop.Plant:
     """Zion's loops around a core of `heated_length_m`: four, or with `merged` one that stands for
     four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
     are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
     plant is merged. Without the `pressurizer` the pressure is imposed at the end of the surge
-    line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and as much
-    leaves the start of that leg. With `secondary` the steam generators have a secondary side, and
-    the steam demand takes the place of the heat load."""
+    line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and the
+    letdown leaves the start of that leg, as much unless a schedule says otherwise. With
+    `secondary` the steam generators have a secondary side, and the steam demand takes the place of
+    the heat load. With `full_at_k` the plant is cold, its pressurizer full of water of that
+    temperature."""
     split = sectors and not merged
     spray_from = ("cold_leg",) if merged else tuple(f"cold_leg_{number}" for number in SPRAY_LOOPS)
     end = "pressurizer" if pressurizer else "pressure_boundary"
@@ -1187,7 +1207,7 @@ def plant(
         _sectors(COLD_LEG_DIRECTIONS, "downcomer", mixing_width) if split else None,
         _sectors(HOT_LEG_DIRECTIONS, "hot_leg", mixing_width) if split else None,
         {
-            end: _pressurizer(spray_from)
+            end: _pressurizer(spray_from, full_at_k)
             if pressurizer
             else loop.PressureBoundary(SATURATED_ENTHALPY_J_KG)
         },
@@ -1212,7 +1232,7 @@ def plant(
     return loop.Plant(
         components=components,
         connections=tuple(connections),
-        charging=_charging(charged_leg) if charging else None,
+        charging=_charging(charged_leg, full_at_k is not None) if charging else None,
         steam_side=(
             steam_side(tuple(f"steam_generator{suffix}" for suffix in suffixes))
             if secondary

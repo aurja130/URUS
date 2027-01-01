@@ -104,6 +104,7 @@ public:
             return {};
         }
         const double vented = step->vessel.relief_kg_per_s + step->vessel.safety_kg_per_s;
+        const double vented_w = step->vessel.valve_heat_j / step_s;
         const double mass_before = mass();
         const double energy_before = energy();
         const double loss = vessel_.heat_loss_w;
@@ -112,8 +113,7 @@ public:
         held_back_ = last_held_back_;
         const double scale_w = steady_.state.circuits.front().heat_scale_w;
         const double in_w = core_.heat_w + step->loop.pump_power_w - step->loop.heat_load_w +
-                            step->vessel.heater_w - loss -
-                            (vented * vessel_.steam_enthalpy_j_per_kg);
+                            step->vessel.heater_w - loss - vented_w;
         mass_defect_ = std::max(mass_defect_, std::abs(mass() - mass_before + (vented * step_s)) /
                                                   (core_.flow_kg_per_s * step_s));
         energy_defect_ =
@@ -336,6 +336,25 @@ std::string end_of(VesselRun& run, double load) {
     return "none";
 }
 
+// Water that fills the vessel behind its spray ends no run: the relief valves pass it on.
+TEST(PressurizedStep, TheVesselFillsAndItsValvesPassWater) {
+    VesselRun run;
+    run.knobs().heat_load_w = 0.95 * run.steady_load_w();
+    double water_kg = 0.0;
+    for (int n = 0; n < 1000 && water_kg == 0.0; ++n) {
+        water_kg = run.advance(0.5).vessel.valve_water_kg;
+    }
+    EXPECT_GT(water_kg, 0.0);
+    EXPECT_EQ(run.vessel().steam_mass_kg, 0.0);
+    for (int n = 0; n < 20; ++n) {
+        run.advance(0.5);
+    }
+    EXPECT_GT(run.vessel().pressure_pa, 16.2e6);
+    EXPECT_LT(run.vessel().pressure_pa, 17.75e6);
+    EXPECT_LE(run.mass_defect(), 1e-9);
+    EXPECT_LE(run.energy_defect(), 1e-9);
+}
+
 TEST(PressurizedStep, ARunStopsWhereTheVesselCannotFollow) {
     Pressurizer shut = small_vessel();
     shut.relief_valves.capacity = 0.0;
@@ -345,10 +364,6 @@ TEST(PressurizedStep, ARunStopsWhereTheVesselCannotFollow) {
     VesselRun squeezed(shut);
     const std::string passed = end_of(squeezed, 0.9);
     EXPECT_TRUE(passed.contains("the pressure passes 20.000 MPa")) << passed;
-
-    VesselRun filled; // behind its spray, below the relief valves
-    const std::string full = end_of(filled, 0.97);
-    EXPECT_TRUE(full.contains("the pressurizer is full of water")) << full;
 
     VesselRun drained;
     const std::string empty = end_of(drained, 1.1);

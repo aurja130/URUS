@@ -122,9 +122,15 @@ std::optional<std::string> relief_tank_problem(const Pressurizer& vessel, const 
 
 // The heaters work as the pressure falls, the others as it rises.
 std::optional<std::string> geometry_problem(const Pressurizer& vessel) {
-    if (vessel.water_volume_m3 >= vessel.volume_m3) {
-        return std::format("water_volume {} m^3 is not below volume {} m^3", vessel.water_volume_m3,
+    if (vessel.water_volume_m3 > vessel.volume_m3) {
+        return std::format("water_volume {} m^3 is above volume {} m^3", vessel.water_volume_m3,
                            vessel.volume_m3);
+    }
+    if ((vessel.water_volume_m3 == vessel.volume_m3) != vessel.water_temperature_k.has_value()) {
+        return vessel.water_temperature_k
+                   ? "water_temperature is that of a vessel full of water; with steam in it both "
+                     "are saturated"
+                   : "a vessel full of water needs water_temperature";
     }
     struct Device {
         std::string_view name;
@@ -748,6 +754,15 @@ void check_steam_side(const LoopNetwork& network, PlantKind kind,
 }
 
 } // namespace
+
+const Pressurizer* pressurizer_of(const LoopNetwork& network) {
+    for (const Component& component : network.components) {
+        if (const auto* vessel = std::get_if<Pressurizer>(&component.data)) {
+            return vessel;
+        }
+    }
+    return nullptr;
+}
 
 std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind kind) {
     std::vector<NetworkFault> faults;

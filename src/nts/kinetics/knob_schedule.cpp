@@ -35,6 +35,8 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
           &schedules.flow_fraction, &schedules.pressure_change_pa, &schedules.pressurizer_heaters,
           &schedules.pressurizer_spray, &schedules.pressurizer_relief_valves,
           &schedules.charging_flow_kg_per_s, &schedules.charged_boron_ppm,
+          &schedules.letdown_flow_kg_per_s, &schedules.letdown_pressure_pa,
+          &schedules.letdown_water_volume_m3, &schedules.auxiliary_spray_part,
           &schedules.feedwater_temperature_k}) {
         if (*table) {
             visit(**table);

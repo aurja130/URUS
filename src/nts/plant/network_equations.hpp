@@ -118,8 +118,14 @@ struct SprayDraw {
     }
 };
 
-// Water that enters cells from outside, and as much that leaves the letdown's cell with what it
-// has.
+// What the operator does with the water of the charging over a time step (TM §17.7).
+struct ChargingKnobs {
+    std::optional<double> flow_kg_per_s = std::nullopt;    // >= 0; unset: that of the network
+    double sprayed_part = 0.0;                             // of it, into the pressurizer
+    std::optional<double> letdown_kg_per_s = std::nullopt; // >= 0; unset: what enters the loop
+};
+
+// Water that enters cells from outside, and the letdown, which leaves its cell with what it has.
 struct ChargedWater {
     struct Entry {
         std::size_t cell = 0;
@@ -127,12 +133,14 @@ struct ChargedWater {
         double enthalpy_j_per_kg = 0.0;
     };
     std::vector<Entry> enters;
-    double letdown_kg_per_s = 0.0; // Σ of the flows that enter
+    double entering_kg_per_s = 0.0; // Σ of the flows that enter cells
+    double letdown_kg_per_s = 0.0;
+    double sprayed_kg_per_s = 0.0; // of the charging flow, into the pressurizer and into no cell
+    double spray_enthalpy_j_per_kg = 0.0;
 };
-// That of the network with the charging flow `flow_kg_per_s` >= 0, or its own without one; empty
-// for a network without charging.
+// Empty for a network without charging.
 [[nodiscard]] ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
-                                         std::optional<double> flow_kg_per_s = std::nullopt);
+                                         const ChargingKnobs& knobs = {});
 
 // The given state of a circuit, and what its residuals are measured by.
 struct CircuitConditions {

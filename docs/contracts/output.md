@@ -62,7 +62,7 @@ Columns are separated by tabs, numbers have nine significant digits. The first e
 converged; a run without a transient, or whose steady state fails, leaves the file empty. The names are those of the datasets below
 `/transient/history/` (§5c), with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
 `doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
-`system_pressure`, `secondary_temperature`, `steam/demand_fraction`, `steam/line_pressure`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
+`system_pressure`, `secondary_temperature`, `steam/demand_fraction`, `steam/line_pressure`, `pressurizer/water_volume`, `charging/letdown_flow`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
 has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>`, the column of each rod bank in that dataset, by its name. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
 output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
@@ -270,13 +270,14 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/steam/valves/<name>/flow` | float64 `[S+1]` | `kg s^-1` | through all valves of this name, at all their places |
 | `history/steam/mass_defect`, `energy_defect` | float64 `[S+1]` | `1` | the change of mass and energy of all secondary sides, metal included, over the step less what came in; over the step times the full steam flow, and over the step times the steady heat of the core plus the rated power of the pumps |
 | `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary, or into the pressurizer |
-| `history/pressurizer/water_volume`, `water_mass`, `steam_mass` | float64 `[S+1]` | `m^3`, `kg`, `kg` | content of the pressurizer; this group is present for a plant that has one (TM §17.3) |
-| `history/pressurizer/water_enthalpy`, `steam_enthalpy` | float64 `[S+1]` | `J kg^-1` | of its two regions |
+| `history/pressurizer/water_volume`, `water_mass`, `steam_mass` | float64 `[S+1]` | `m^3`, `kg`, `kg` | content of the pressurizer; this group is present for a plant that has one (TM §17.3). `steam_mass` is 0 while it is full of water |
+| `history/pressurizer/water_enthalpy`, `steam_enthalpy` | float64 `[S+1]` | `J kg^-1` | of its two regions; without steam the latter is that of saturated steam at the pressure |
 | `history/pressurizer/heater_power` | float64 `[S+1]` | `W` | of all heaters; at entry 0 it makes up the heat loss |
-| `history/pressurizer/spray_flow`, `relief_valve_flow`, `safety_valve_flow` | float64 `[S+1]` | `kg s^-1` | out of the cold legs into the steam, and out of the vessel |
+| `history/pressurizer/spray_flow`, `relief_valve_flow`, `safety_valve_flow` | float64 `[S+1]` | `kg s^-1` | out of the cold legs into the steam, and out of the vessel: steam, or water when it is full |
 | `history/pressurizer/volume_defect` | float64 `[S+1]` | `1` | the volumes of water and steam over that of the vessel, less 1 (TM (17.4c)); at most 1e-10 times 1 + the core flow times the step over the vessel's mass |
 | `history/pressurizer/relief_tank/temperature`, `pressure`, `broken` | float64, float64, integer `[S+1]` | `K`, `Pa`, — | of the relief tank, present with one; `broken` 1 once its rupture disks are, after which it keeps its state |
-| `history/charging/flow`, `seal_flow`, `heat_loss` | float64 `[S+1]` | `kg s^-1`, `kg s^-1`, `W` | the charging flow, the seal water of all pumps, and the enthalpy the letdown carries away beyond what comes in; present for a plant with charging (TM §17.7). The letdown is the sum of the two flows |
+| `history/charging/flow`, `seal_flow`, `heat_loss` | float64 `[S+1]` | `kg s^-1`, `kg s^-1`, `W` | the charging flow, the seal water of all pumps, and the enthalpy the letdown carries away beyond what comes into the loop, the auxiliary spray thus not counted; present for a plant with charging (TM §17.7) |
+| `history/charging/letdown_flow`, `auxiliary_spray_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop, and the part of the charging flow that goes into the pressurizer in its place; of the step that ends there |
 | `history/boron/charged` | float64 `[S+1]` | `ppm` | of the water that comes in; this group is present with `schedules/charging/boron`, when the boron moves with the water |
 | `history/boron/core_inlet`, `lowest_inlet`, `highest_inlet` | float64 `[S+1]` | `ppm` | the mean of what enters the core over the flow, and the extremes of the channels |
 | `history/boron/core`, `loop`, `pressurizer` | float64 `[S+1]` | `ppm` | means over the water of core and loop, and the pressurizer's water, the last with one |
@@ -309,7 +310,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `steam/…` | float64 scalar | | with a secondary side the members of `transient/history/steam/` but for the two defects; the demand is the one that takes up the heat load (TM (17.19)) |
 | `charging/flow`, `seal_flow`, `heat_loss` | float64 scalar | `kg s^-1`, `kg s^-1`, `W` | as in `transient/history/charging/`; present for a plant with charging |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `quality`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `1`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; `quality` is the part of the mass that is steam; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
-| `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated (TM §17.3); the heat loss is what its heaters give |
+| `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated, or water alone at its `water_temperature` with `steam_mass` and `heat_loss` 0 (TM §17.3); else the heat loss is what its heaters give |
 | `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
 | `connections/from`, `connections/to` | string `[M]` | — | the ends each connection of the plant document joins, in its order |
 | `connections/flow` | float64 `[M]` | `kg s^-1` | the flow, positive from `from` to `to`, of all parallel ones together |
@@ -549,3 +550,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): heat connections and the histories of the parts of a plant (§5d), a plant without a reactor (§5e). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): `history/steam/` (§5c), `primary_loop/steam/` (§5d) and two columns of the progress file (§2a), present with a secondary side; `secondary_temperature` is then that of the common line. |
+| 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `history/charging/letdown_flow` and `auxiliary_spray_flow` (§5c), a column of the progress file (§2a). |

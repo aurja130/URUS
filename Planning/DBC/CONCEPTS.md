@@ -101,10 +101,12 @@ KnobSchedule -->|boron concentration or injection| BoronKnob["Boron knob"]
 KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
 KnobSchedule -->|steam flow| SteamDemandKnob["Steam demand knob"]
+KnobSchedule -->|letdown, auxiliary spray| ContentKnob["Water content knob"]
 class FlowKnob implemented
 class HeatLoadKnob,SteamDemandKnob implemented
 class RodKnob implemented
 class BoronKnob implemented
+class ContentKnob implemented
 class KnobSchedule implemented
 ```
 
@@ -116,6 +118,7 @@ class KnobSchedule implemented
 | `FlowKnob` | Primary coolant flow as an operator control, given as the speed or the trip of each pump, or as an imposed flow. Without either the pumps hold their speed and the flow follows; a pump may stand still from the start. Changed 2026-12-30; was an imposed constant flow without a knob. | knob, pump speed, pump at rest | implemented |
 | `HeatLoadKnob` | Total heat removed by the steam generator, for a plant without a secondary side. Changed 2027-01-01; was without the condition. | knob, heat load | implemented |
 | `SteamDemandKnob` | The steam flow the turbine asks for, for a plant with a secondary side: the operator's load. The heat taken from the coolant is then a result. Added 2027-01-01. | knob, steam demand, full steam flow | implemented |
+| `ContentKnob` | How much water the plant holds: the letdown by a flow, or as much as keeps a pressure or the water in the pressurizer, and how much of the charging is sprayed into the pressurizer. Added 2027-01-01. | knob, letdown, auxiliary spray | implemented |
 
 ### L2 · Nodal data (`NodalLibrary`)
 ```mermaid
@@ -602,8 +605,8 @@ SystemPressure -.->|fixes pressure| LoopClosure
 Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 AuxiliarySystems["Systems beside the loop"] -->|water, heat, boron| LoopLegs
 class PlantParts,LoopNetwork,LoopClosure,SystemPressure implemented
-class Plena,LoopLegs,Pump,VesselMixing,Pressurizer implemented
-class AuxiliarySystems implemented
+class Plena,LoopLegs,Pump,VesselMixing implemented
+class Pressurizer,AuxiliarySystems implemented
 class SteamGenerator implemented
 ```
 
@@ -617,7 +620,7 @@ class SteamGenerator implemented
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. Changed 2026-12-31: components may form several circuits, joined by heat connections that the plant document lists, and a plant may have no core; was one circuit through the core. | loop component, component end, coolant connection, heat connection, loop network, plant document, circuit | implemented |
 | `LoopClosure` | Making the loop and the core agree inside each coupled pass: the balances of all components and connections are solved together, for whatever network the input describes. Changed 2026-12-29 on the Captain's decision; was "…: the core inlet enthalpy is iterated until the loop returns the same value." Added 2026-12-30: a cell may hold water and steam in equilibrium, moving together; steam alone stops the run. Since 2026-12-31 all circuits together, with a core or without. | loop closure, network solver, enthalpy, quality, circuit | implemented |
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." Since 2026-12-31 every other circuit has a pressure of its own. | system pressure | implemented |
-| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | implemented |
+| `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. It may be full of water, when a little water more or less moves the pressure much. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30; full of water 2027-01-01. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank, full pressurizer, first steam | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
 | `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side; residual heat removal to come. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
 
@@ -653,10 +656,12 @@ classDef implemented fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
 classDef partial fill:#fff3b0,stroke:#b58900,color:#5c4400
 classDef planned stroke-dasharray:6 4
 classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
-Charging["Charging and letdown"] -->|water, heat, boron| LoopLegs["Hot and cold legs"]
+Charging["Charging"] -->|water, heat, boron| LoopLegs["Hot and cold legs"]
+LoopLegs -->|water| Letdown["Letdown"]
+Charging -->|part of its flow| AuxiliarySpray["Auxiliary spray"]
 ResidualHeatRemoval["Residual heat removal"] -->|cooled water| LoopLegs
 SecondarySide["Secondary side"] -->|takes heat, or gives it back| SteamGenerator["Steam generator"]
-class Charging implemented
+class Charging,Letdown,AuxiliarySpray implemented
 class ResidualHeatRemoval planned
 class SecondarySide implemented
 class LoopLegs,SteamGenerator external
@@ -664,7 +669,9 @@ class LoopLegs,SteamGenerator external
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
+| `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. Changed 2027-01-01: the letdown has a node of its own. | charging flow, seal water, charged water, boron | implemented |
+| `Letdown` | Water taken out of the loop: as much as comes in, a flow by hand, or what holds a pressure or a water content, up to its largest. Added 2027-01-01; was part of `Charging` and always as much as comes in. | letdown | implemented |
+| `AuxiliarySpray` | Charging water led into the pressurizer's steam in the place of the loop, colder than the charging and free of the pumps. Added 2027-01-01. | auxiliary spray | implemented |
 | `ResidualHeatRemoval` | Pumps and heat exchangers that move and cool the coolant when the plant is too cold for its steam generators. Added 2026-12-31. | residual heat removal | planned |
 | `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | implemented |
 | `LoopLegs` | Where the water of these systems enters and leaves. | hot leg, cold leg | external |

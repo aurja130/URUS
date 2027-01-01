@@ -5,7 +5,8 @@
 #pragma once
 
 // One time step of the primary loop with its pressurizer: the pressure at which what the loop
-// sends just fills the vessel (TM §17.3). SI units.
+// sends just fills the vessel (TM §17.3), and the letdown that holds what it is to hold (§17.7). SI
+// units.
 
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
@@ -22,9 +23,6 @@
 
 namespace nts::plant {
 
-// The pressurizer of a network, null when its pressure is imposed.
-[[nodiscard]] const Pressurizer* pressurizer_of(const LoopNetwork& network);
-
 // The flow per spray leg at which it gives its whole part of the spray: that of the steady state
 // `steady`; for a leg without a flow there, the largest one of a running pump. Precondition: a pump
 // runs.
@@ -34,7 +32,8 @@ spray_reference_flow(const LoopNetwork& network, const LoopMesh& mesh, const Loo
 // What stays of one solve for the next of the same step, as LoopStepMemory.
 struct PressurizedStepMemory {
     LoopStepMemory loop;
-    std::optional<double> pressure_pa; // where the last solve ended
+    std::optional<double> pressure_pa;                     // where the last solve ended
+    std::optional<double> letdown_kg_per_s = std::nullopt; // the same, where it holds something
     // By how much less water leaves the loop over the step for a higher pressure at its end, kg/Pa;
     // may also be that of the step before.
     double held_back_kg_per_pa = 0.0;
@@ -48,9 +47,10 @@ struct PressurizedStep {
 
 // The loop, the core and the pressurizer from `start` and `vessel` over `step_s`. The pressure,
 // the vessel's water and the spray of `knobs` are set here, the flow of `knobs.spray` per leg from
-// the set points or by hand. `core` is called last with the inlet of the result. `memory` is read
-// and written. The error says what failed: the loop, or the vessel full of water, without water or
-// steam, or beyond the pressures of the water properties.
+// the set points or by hand; so is the letdown where `devices` hold something by it. Precondition:
+// the network then has charging with a largest letdown. `core` is called last with the inlet of the
+// result. `memory` is read and written. The error says what failed: the loop, or the vessel without
+// water or beyond the pressures of the water properties.
 [[nodiscard]] std::expected<PressurizedStep, std::string>
 advance_pressurized_loop(const LoopNetwork& network, const LoopMesh& mesh,
                          const LoopTimeState& start, const PressurizerState& vessel,

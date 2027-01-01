@@ -2860,6 +2860,20 @@ $$
 
 A higher pressure pushes water back into the loop, shrinks the steam and lessens the heating, so (17.4c) has a solution, and one only but for the small jumps where the regions of IAPWS-IF97 meet (1e-4 of the volume, above 16.5 MPa). A leg without a flow at the steady state has the largest one of a running pump for $W_{l,\text{steady}}$. Changed 2026-12-30, when built; was a secant iteration on $p$. After a solve of the loop at $p_k$ its answer is taken as linear, $W_\text{surge}(p)=W_\text{surge}(p_k)-c\,(p-p_k)/\Delta t$ less what more is sprayed, and (17.4c) is solved with it for the next pressure, at most 0.5 MPa away, with the vessel's balances, kinks and all, exact. $c$ comes from the last two solves and is kept from step to step. This ends when the volumes of a true solve fill the vessel within $\varepsilon\,(1+W_\text{core}\Delta t/M)$, $\varepsilon$ the tolerance of the loop and $M$ the vessel's mass, since the error of the loop's mass balance collects in the vessel.
 
+*Without steam* [OURS, 5.3, frozen 2027-01-01; before, a vessel without steam stopped the run]. The vessel may hold water alone. Then one balance takes the place of the two in (17.4a). With $r_s$ and $r_w$ what the valves let off as steam and as water over the step, $r_s+r_w=\Delta t\,W_v$, and all that is in the vessel taken together,
+
+$$
+M'=M_w^{n-1}+M_s^{n-1}+\Delta t\,(W_\text{surge}+W_\text{sp})-r_s,\qquad
+H'=(Mh)_w^{n-1}+(Mh)_s^{n-1}+\Delta t\,(W_\text{surge}h^\text{donor}+W_\text{sp}h_\text{sp}+Q_h-Q_l)+V\Delta p-r_sh_s .
+\tag{17.4e}
+$$
+
+If $H'/M'\le h_f(p)$ the vessel holds water of $h_w^n=H'/M'$ and mass $M'-r_w$, $r_w$ leaving with that enthalpy. Else the *first steam* forms, $M_b=(H'-M'h_f)/(h_g-h_f)$, both regions saturated; the valves take it first and then water. (17.4c) stays the condition for the pressure: for water alone it is $M_w^n=V\rho(p,h_w^n)$, stiff, some $10^{-9}$ of the volume per pascal, and with the first steam soft again. Nothing else tells the two apart, so the pressure passes from one to the other without a jump.
+
+A step takes this way when the vessel holds no steam at its start, or less than $10^{-9}$ of its volume, whose collapse moves the pressure by 1 Pa; or when (17.4a) leaves none: the spray can condense no more than is there, $\Delta t\,W_\text{co}\le M_s$, what is sprayed beyond it joins the water as cold as it is, and $r_s$ is the steam that is left. At the change both ways give the same mass and energy of the water. Steam that is gone at the end has no volume there, $V_s^n=0$: all of $V\Delta p$ is work on the water, and $r_s$ leaves with the enthalpy the steam had, at least $h_g$. $M'$ and $H'$ are without $r_s$, so $M_b$ is what boils after it. A large valve on a nearly full vessel may allow more than one pressure within a long step; the one nearest the start is taken.
+
+Valves pass as many kilograms of water as of steam [OURS]; in truth more, so that the pressure of a full vessel falls too slowly through them. A vessel that is full at the steady state has water of a given temperature, no heat loss, and its heaters off: what the heaters give there would else count as a loss, at any temperature.
+
 *Steam in the loop* [OURS, 2026-12-30]. Saturated water on its way through the surge line boils as the pressure falls further: a few seconds at 0.05 MPa/s put it some 9 kJ/kg above saturation, 1 % of steam. A deep loss of pressure does the same to a hot leg or the upper head. Every cell of the loop therefore may hold water and steam in equilibrium, moving together, as a core channel does (§15.2): $1/\rho=v_f+(v_g-v_f)(h-h_f)/(h_g-h_f)$, $T=T_\text{sat}$. Not right in it: steam would collect as a bubble in the upper head and rise back into the vessel through the surge line, a pump loses head in steam, and steam moves faster than the water beside it. The friction and form losses keep their coefficients, with the density of the mixture. A run with steam outside the core and the surge line says so. Changed the same day (4.6-x1, the Captain); was: in the surge line only, everywhere else steam stopped the run.
 
 *Relief tank.* Mass $M_t$ of water with internal energy $u$ and nitrogen, $N$ in mol, share the volume $V_t$ and the temperature $T_t$:
@@ -2998,6 +3012,20 @@ $$
 
 also at the steady state, where the steam generators then remove less by $W_\text{let}h_\text{let}-\sum W_\text{in}h_\text{in}$. In (17.3) $S_{B,j}=W_\text{in}C_\text{ch}-W_\text{let}C_j$. At the steady state $C_\text{ch}$ is the boron of the loop.
 
+*Letdown by itself, auxiliary spray* [OURS, 5.3, frozen 2027-01-01]. In a transient $W_\text{let}$ need not equal what comes in; the rest stays in the plant, and the pressurizer takes it up. From a time on the operator chooses one of three:
+
+- a flow $W_\text{let}(t)$;
+- a pressure $p_\text{set}(t)$: $W_\text{let}$ is the flow with which the step ends at $p^n=p_\text{set}$;
+- a water volume $V_\text{set}(t)$ of the pressurizer: the flow with which it ends at $V_w^n=V_\text{set}$;
+
+the last two within $0\le W_\text{let}\le W_\text{let,max}$; at a bound the flow stays there and pressure and volume follow. Before that time $W_\text{let}$ is all that comes into the loop. This is a controller without delay; real ones come close, since a full plant answers within seconds and the letdown valve too.
+
+Of the charging flow a part $\varphi_\text{aux}(t)$ goes into the pressurizer as *auxiliary spray*, $W_\text{aux}=\varphi_\text{aux}W_\text{ch}$ with the enthalpy of its own temperature; only the rest enters the loop. It joins the spray of (17.4a), whatever the pumps do, and brings the boron $C_\text{ch}$ into the vessel's water.
+
+*Solution.* The loop is solved with a pressure and a letdown; its answer, linear as in §17.3 with what more is let down leaving the surge one to one, goes with the vessel's exact balances into the next pair: for a pressure, $W_\text{let}$ from (17.4c) at $p_\text{set}$; for a volume, at every $p$ the $W_\text{let}$ that gives $V_\text{set}$, and $p$ from (17.4c); where $W_\text{let}$ would pass a bound, it is that bound and $p$ alone is sought.
+
+More than one $W_\text{let}$ may end the step at $p_\text{set}$. Water that leaves the pressurizer empties it, but cold water that enters boiling water keeps back more steam than it has volume; so at a given pressure what the vessel would hold is largest where nothing surges, $W_\text{surge}=0$. The flow is sought from there upwards to $W_\text{let,max}$, where the water runs out of the pressurizer, and only if none is there, below. If both ends below lie on the same side and nothing above fills the vessel, the letdown stays at a bound: the largest when the pressure would be too high with it, else 0.
+
 *The boron of a step.* The flows of a step depend on the boron only through the core's power, so (17.3) is solved after them, in every coupled pass, one linear equation per cell, implicit and upwind. With (17.1) taken out it reads, for a cell with the mass $M_j$,
 
 $$
@@ -3005,7 +3033,7 @@ $$
 $$
 
 A stream of the core answers linearly, $C_\text{out}=a+b\,C_\text{in}$, from (15.14); the mixing planes share boron as they share enthalpy, (17.3b). The pressurizer's water is one cell of its own: surge and spray bring boron and the outsurge takes it, steam that boils off or condenses carries none,
-$M_w^nC_w^n=M_w^{n-1}C_w^{n-1}+\Delta t\,(\sum_\text{in}WC_\text{up}-W_\text{out}C_w^n)$. Water that enters at an imposed pressure has the boron of the steady state.
+$M_w^nC_w^n=M_w^{n-1}C_w^{n-1}+\Delta t\,(\sum_\text{in}WC_\text{up}-W_\text{out}C_w^n)$, where $W_\text{out}$ holds the water through the valves too. Water that enters at an imposed pressure has the boron of the steady state.
 
 ### 17.8 The network solver
 

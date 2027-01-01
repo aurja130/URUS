@@ -81,8 +81,7 @@ public:
                                          charged_ppm, core, {}, water_);
         ASSERT_TRUE(boron.has_value()) << boron.error();
         const double before = held();
-        const double received =
-            boron_received_kg(mesh_, step, step_s, *boron, charged_ppm, vessel_.has_value());
+        const double received = boron_received_kg(mesh_, step, step_s, *boron, charged_ppm, water_);
         boron_ = *boron;
         state_ = step.end;
         if (vessel_) {
@@ -191,7 +190,7 @@ TEST(LoopBoron, UniformBoronStays) {
     const double load = run.knobs().heat_load_w;
     for (int n = 1; n <= 200; ++n) {
         run.knobs().heat_load_w = load * (1.0 + (0.05 * std::sin(0.1 * n)));
-        run.knobs().charging_kg_per_s = 6.0 + (4.0 * std::cos(0.1 * n));
+        run.knobs().charging.flow_kg_per_s = 6.0 + (4.0 * std::cos(0.1 * n));
         run.advance(n % 3 == 0 ? 2.0 : 0.5, 1000.0);
     }
     for (const double ppm : run.boron().cell_ppm) {

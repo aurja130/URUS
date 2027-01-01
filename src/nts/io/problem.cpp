@@ -2691,6 +2691,11 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                                    input.loop_network, input.control_signals.schedules);
         read_charging_schedules(pump_reporter, control_signals, transient_present,
                                 input.loop_network, input.control_signals.schedules);
+        check_heaters_of_full_vessel(pump_reporter, control_signals, transient_present,
+                                     input.loop_network);
+        read_letdown_schedules(pump_reporter, control_signals, transient_present,
+                               input.loop_network, input.control_signals.schedules);
+
         read_part_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
                             input.control_signals.schedules.parts);
         read_steam_schedules(pump_reporter, control_signals, transient_present, input.loop_network,

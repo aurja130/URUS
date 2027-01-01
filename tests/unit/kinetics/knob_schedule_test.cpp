@@ -6,6 +6,7 @@
 
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/knob_schedule.hpp"
+#include "nts/kinetics/transient.hpp"
 
 #include <gtest/gtest.h>
 
@@ -147,6 +148,33 @@ TEST(TimeGrid, TimesThatAgreeUpToRoundOffAreOneLevel) {
     }
     EXPECT_EQ(knob_value(*grid.schedules.boron_change_ppm, 0.3), 0.0);
     EXPECT_EQ(knob_value(*grid.schedules.boron_change_ppm, 1.0), 9.0);
+}
+
+// The letdown follows the table that began last, whatever its kind; each begins after its first
+// time.
+TEST(PlantKnobsAt, TheLetdownFollowsTheTableThatBeganLast) {
+    KnobSchedules schedules;
+    schedules.letdown_water_volume_m3 = {.time_s = {1.0}, .value = {7.0}};
+    schedules.letdown_pressure_pa = {.time_s = {2.0, 4.0}, .value = {2.0e6, 4.0e6}};
+    schedules.letdown_flow_kg_per_s = {.time_s = {5.0, 7.0, 7.0}, .value = {1.0, 3.0, 6.0}};
+    schedules.auxiliary_spray_part = {.time_s = {3.0}, .value = {0.5}};
+    const auto at = [&schedules](double time_s) { return plant_knobs_at(schedules, time_s); };
+    const auto expect = [&at](double time_s, std::optional<double> flow,
+                              std::optional<double> pressure, std::optional<double> volume) {
+        const PlantKnobs::Letdown letdown = at(time_s).letdown;
+        EXPECT_EQ(letdown.flow_kg_per_s, flow) << time_s;
+        EXPECT_EQ(letdown.pressure_pa, pressure) << time_s;
+        EXPECT_EQ(letdown.water_volume_m3, volume) << time_s;
+    };
+    expect(1.0, {}, {}, {});
+    expect(2.0, {}, {}, 7.0);
+    expect(3.0, {}, 3.0e6, {});
+    expect(5.0, {}, 4.0e6, {});
+    expect(6.0, 2.0, {}, {});
+    expect(7.0, 3.0, {}, {});
+    expect(8.0, 6.0, {}, {});
+    EXPECT_EQ(at(3.0).auxiliary_spray_part, 0.0);
+    EXPECT_EQ(at(4.0).auxiliary_spray_part, 0.5);
 }
 
 } // namespace nts::kinetics

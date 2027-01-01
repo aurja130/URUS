@@ -80,6 +80,7 @@ private:
     void set_channel_inlets(); // of the level, from the boundary
     void set_boron_level();    // of the level, from the committed boron and the knobs
     [[nodiscard]] double charged_ppm() const;
+    [[nodiscard]] plant::VesselWater vessel_water() const; // over the step under way
     // Of the level, from the committed state and the last step.
     void set_pressurizer_level(double heater_w, const plant::PressurizerTrial& trial,
                                double spray_kg_per_s);

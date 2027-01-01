@@ -877,6 +877,45 @@ TEST_F(SecondCoreEndToEnd, TheReactorFollowsTheSteamDemand) {
     }
 }
 
+// A pressurizer full of water: the letdown by hand lets the pressure go up, then holds it, and then
+// the water in the vessel once its steam is there. At last the charging is sprayed into it.
+TEST_F(SecondCoreEndToEnd, AFullPressurizerLivesByItsLetdown) {
+    const RunResult result = solve(
+        "verification_core", "full",
+        "--kernel finite_difference --plant --plant-pressurizer --plant-charging --plant-full-at "
+        "610 --transient-feedback --transient 400 2 --heaters-schedule 0:1 --letdown-schedule "
+        "10:1.4 --letdown-pressure-schedule 20:15.4e6 --letdown-water-schedule 300:11.85 "
+        "--auxiliary-spray-schedule 380:1 --charged-boron-schedule 0:900");
+    ASSERT_EQ(result.status, status_ok) << result.err;
+    const H5::H5File file((root_ / "full.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group history = file.openGroup("transient/history");
+    const auto of = [&history](const char* name) { return doubles(history, name); };
+    const std::vector<double> pressure = of("system_pressure");
+    const std::vector<double> letdown = of("charging/letdown_flow");
+    const std::vector<double> flow = of("charging/flow");
+    const std::vector<double> seal = of("charging/seal_flow");
+    const std::vector<double> spray = of("charging/auxiliary_spray_flow");
+    const std::vector<double> steam = of("pressurizer/steam_mass");
+    EXPECT_EQ(steam.front(), 0.0);
+    EXPECT_EQ(letdown.at(5), flow.at(5) + seal.at(5)); // up to 10 s as much as comes in
+    EXPECT_EQ(letdown.at(6), 1.4);
+    EXPECT_GT(pressure.at(10), pressure.at(5));
+    EXPECT_NEAR(pressure.at(100), 15.4e6, 1e-9 * 15.4e6);
+    const std::vector<double> water = of("pressurizer/water_volume");
+    EXPECT_NEAR(water.at(185), 11.85, 1e-9 * 11.85);
+    EXPECT_EQ(spray.at(189), 0.0);
+    EXPECT_NEAR(spray.back(), flow.back(), 1e-12);
+    for (const double value : letdown) {
+        EXPECT_GE(value, 0.0);
+        EXPECT_LE(value, 5.0);
+    }
+    for (const char* defect : {"loop_energy_defect", "loop_mass_defect", "boron/defect"}) {
+        for (const double value : of(defect)) {
+            EXPECT_LE(std::abs(value), 1e-9) << defect;
+        }
+    }
+}
+
 // A pump trips: the output names both pumps and shows the coastdown.
 TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     const RunResult result =
@@ -936,8 +975,8 @@ TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {
     }
     for (const std::string name :
          {"time", "power", "thermal_power", "heat_load", "core_flow", "core_inlet_enthalpy",
-          "system_pressure", "pressurizer/water_volume", "boron/core_inlet", "pumps/pump_a/flow",
-          "pumps/pump_b/flow"}) {
+          "system_pressure", "pressurizer/water_volume", "charging/letdown_flow",
+          "boron/core_inlet", "pumps/pump_a/flow", "pumps/pump_b/flow"}) {
         const auto found = std::ranges::find(names, name);
         ASSERT_NE(found, names.end()) << name;
         const std::vector<double>& column =

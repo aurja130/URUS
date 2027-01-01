@@ -226,6 +226,13 @@ struct KnobSchedules {
     // steady state. The latter not beside boron_change_ppm.
     std::optional<KnobTable> charging_flow_kg_per_s = std::nullopt;
     std::optional<KnobTable> charged_boron_ppm = std::nullopt;
+    // The letdown, from the first time of a table on and until another begins: a flow, or the
+    // pressure or the water volume of the pressurizer it holds. Before that as much as comes in.
+    std::optional<KnobTable> letdown_flow_kg_per_s = std::nullopt;
+    std::optional<KnobTable> letdown_pressure_pa = std::nullopt;
+    std::optional<KnobTable> letdown_water_volume_m3 = std::nullopt;
+    // Of the charging flow, into the pressurizer; none up to the first time.
+    std::optional<KnobTable> auxiliary_spray_part = std::nullopt;
     // The others hold their speed; beside flow_fraction only pumps outside the core's circuit.
     std::vector<PumpSchedule> pumps;
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out

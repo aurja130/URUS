@@ -123,6 +123,7 @@ class CoreCase:
     plant_pressurizer: bool = True
     plant_charging: bool = True
     plant_secondary: bool = False
+    plant_full_at_k: float | None = None  # a cold plant, its pressurizer full of water
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -429,6 +430,7 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
                 pressurizer=case.plant_pressurizer,
                 charging=case.plant_charging,
                 secondary=case.plant_secondary,
+                full_at_k=case.plant_full_at_k,
             )
         )
     return pi.ProblemInput(

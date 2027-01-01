@@ -62,6 +62,9 @@ CHARGING: Final = loop.Charging(
     temperature_k=520.0,
     seal_flow_kg_s=0.2,
     seal_temperature_k=330.0,
+    largest_flow_kg_s=12.0,
+    largest_letdown_kg_s=5.0,
+    auxiliary_spray_temperature_k=330.0,
 )
 
 # [OURS] A made-up secondary side: each steam generator gives half of some 500 MW.
@@ -136,6 +139,14 @@ def _tube_wall() -> loop.Wall:
     outer = inner + 2.0 * BOILER_TUBE_WALL_M
     metal = tubes * 0.25 * math.pi * (outer**2 - inner**2) * length
     return _wall(metal, tubes * math.pi * inner * length, INCONEL)
+
+
+def _pressurizer(full_at_k: float | None) -> loop.Pressurizer:
+    if full_at_k is None:
+        return PRESSURIZER
+    return replace(
+        PRESSURIZER, water_volume_m3=PRESSURIZER.volume_m3, water_temperature_k=full_at_k
+    )
 
 
 def _shell(metal: bool) -> loop.Shell:
@@ -226,12 +237,14 @@ def plant(
     pressurizer: bool = False,
     charging: bool = False,
     secondary: bool = False,
+    full_at_k: float | None = None,
 ) -> loop.Plant:
     """The two loops around a core of `heated_length_m`, at most 4.4 m. With `sectors` each loop has
     its own half of the downcomer and its own part of the plena, opposite to the other's; `metal`
     gives the hot legs, tubes and downcomer walls, `core_metal` the core's bypass, which it must
-    have; `pressurizer` puts one in the place of the pressure boundary; `charging` lets
-    water in and out; `secondary` gives the steam generators a secondary side."""
+    have; `pressurizer` puts one in the place of the pressure boundary, with `full_at_k`
+    full of water of that temperature; `charging` lets water in and out;
+    `secondary` gives the steam generators a secondary side."""
 
     def shares(part: str) -> loop.Sectors | None:
         if not sectors:
@@ -258,7 +271,9 @@ def plant(
             sectors=shares("hot"),
         ),
         "pressure": (
-            PRESSURIZER if pressurizer else loop.PressureBoundary(SATURATED_ENTHALPY_J_KG)
+            _pressurizer(full_at_k)
+            if pressurizer
+            else loop.PressureBoundary(SATURATED_ENTHALPY_J_KG)
         ),
     }
     connections = loop.chain("=bottom", "core", "=top")

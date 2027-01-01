@@ -33,7 +33,7 @@ struct LoopKnobs {
     // With a pressurizer: the enthalpy of its water, and the spray it takes.
     std::optional<double> vessel_enthalpy_j_per_kg = std::nullopt;
     SprayDraw spray = {};
-    std::optional<double> charging_kg_per_s = std::nullopt; // of the network without one
+    ChargingKnobs charging = {};
     PartKnobs parts = {};
     // With a secondary side, in the place of the heat load.
     std::optional<SteamKnobs> steam = std::nullopt;

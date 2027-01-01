@@ -139,7 +139,8 @@ void set_core_defects(const LoopMesh& mesh, const LoopTimeState& start, const Lo
                       double step_s, LoopStep& step) {
     const CoreAnswer& core = step.core;
     const double mass_in = core.outlet_flow_kg_per_s - step.core_inlet_flow_kg_per_s -
-                           step.surge_flow_kg_per_s - step.spray_flow_kg_per_s;
+                           step.surge_flow_kg_per_s - step.spray_flow_kg_per_s +
+                           (step.charged.entering_kg_per_s - step.charged.letdown_kg_per_s);
     const double energy_in = (core.outlet_flow_kg_per_s * core.outlet_enthalpy_j_per_kg) -
                              (step.core_inlet_flow_kg_per_s * step.core_inlet_enthalpy_j_per_kg) +
                              now.circuit_heat_w.front() - step.heat_load_w - step.surge_enthalpy_w -
@@ -332,7 +333,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                               .core_streams = knobs.core_streams,
                               .metal = {},
                               .spray = knobs.spray,
-                              .charged = charged_water(network, mesh, knobs.charging_kg_per_s)};
+                              .charged = charged_water(network, mesh, knobs.charging)};
     set_parts(mesh, knobs.parts, conditions);
     const auto set_step = [&](double length_s) {
         conditions.start->step_s = length_s;

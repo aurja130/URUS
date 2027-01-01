@@ -77,6 +77,19 @@ TUBES_W_K: Final = 1.19e8  # of the four steam generators
 # Per kelvin of all boiling water: 158 t of water, and steam that forms as its density rises.
 BOILING_HEAT_J_K: Final = 1.2e9
 
+# Drawing the bubble in the cold plant (milestone 5 plan §3 5.3, §5.1).
+COLD_K: Final = 333.0
+COLD_PA: Final = 2.5e6
+COLD_POWER_W: Final = 1.0  # nothing but the pumps and the heaters warms the plant
+MISMATCH_S: Final = (60.0, 120.0)  # the letdown takes 1 kg/s less than comes in
+PRESSURE_PER_KG_PA: Final = 6.4e3  # of a full plant, for water too much
+HEATERS_W: Final = 1.8e6
+ALL_HEATERS_END_H: Final = 5.0
+FEW_HEATERS: Final = 0.08  # from there on: each kilogram of steam drives 66 kg of water out
+NO_LOAD_LEVEL_START_H: Final = 8.0
+WARM_WATER_LOAD: Final = 1.0 + 5.1 * 0.7e6 / PUMP_HEAT_W  # what the pressurizer gives the loop
+BUBBLE_END_H: Final = 9.0
+
 # From zero to full power: pump 1 is started, then load and rods, then boron follows the xenon.
 RISE_START_H: Final = 0.5
 RISE_END_H: Final = 6.5
@@ -274,6 +287,52 @@ def _steam(library: Path, basis: Basis) -> pi.ProblemInput:
     )
 
 
+def _bubble(library: Path, basis: Basis) -> pi.ProblemInput:
+    del basis
+    problem = core.problem(
+        library,
+        replace(
+            _on_plant(),
+            thermal_power_w=COLD_POWER_W,
+            critical_boron=False,
+            boron_ppm=2000.0,
+            equilibrium_poisons=False,
+            inlet_temperature_f=COLD_K * 1.8 - 459.67,
+            plant_full_at_k=COLD_K,
+        ),
+    )
+    state = replace(problem.operating_state.operating_state, system_pressure_pa=COLD_PA)
+    assert problem.plant is not None
+    charging = problem.plant.plant.charging
+    assert charging is not None
+    assert charging.seal_flow_kg_s is not None
+    charged = charging.flow_kg_s
+    comes_in = charged + zion_plant.LOOPS * charging.seal_flow_kg_s
+    few = ALL_HEATERS_END_H * HOUR
+    return _transient(
+        replace(problem, operating_state=pi.OperatingStateDocument(state)),
+        pi.Schedules(
+            # The engine takes the core as critical at the start, and has no neutron source that
+            # would keep a shut core alive: the steam generators take what the pressurizer's hot
+            # water brings into the loop, so that it stays as warm, and the core as it is. The
+            # times of the load lie around the first steam of a run before.
+            heat_load_fraction=pi.KnobTable(
+                (0.0, few, 1.38 * few, 1.42 * few), (1.0, 1.025, 1.003, WARM_WATER_LOAD)
+            ),
+            pressurizer_heaters=pi.KnobTable(
+                (0.0, MISMATCH_S[1], MISMATCH_S[1], few, few), (0.0, 0.0, 1.0, 1.0, FEW_HEATERS)
+            ),
+            charging_flow_kg_s=pi.KnobTable((0.0, few, few), (charged, charged, 0.0)),
+            letdown_flow_kg_s=pi.KnobTable((MISMATCH_S[0],), (comes_in - 1.0,)),
+            letdown_pressure_pa=pi.KnobTable((MISMATCH_S[1],), (COLD_PA,)),
+            letdown_water_volume_m3=pi.KnobTable(
+                (NO_LOAD_LEVEL_START_H * HOUR,), (ZERO_POWER_WATER_M3,)
+            ),
+        ),
+        _times((MISMATCH_S[1], BUBBLE_END_H * HOUR), (5.0, 120.0)),
+    )
+
+
 def _all_pumps(library: Path, basis: Basis) -> pi.ProblemInput:
     del basis
     problem = core.problem(library, _on_plant())
@@ -431,6 +490,7 @@ def _second(
 BEAVRS_RUNS: Final[Mapping[str, Callable[[Path, Basis], pi.ProblemInput]]] = {
     "load": _load,
     "steam": _steam,
+    "bubble": _bubble,
     "all-pumps": _all_pumps,
     "one-pump": _one_pump(zion_plant.MIXING_WIDTH),
     "one-pump-wide": _one_pump(0.5),
@@ -526,6 +586,36 @@ def _steam_rows(name: str, h: History, basis: Basis) -> Rows:
         about(name, "change of the steam temperature at the end (K)",
               float(steam_k[-1] - steam_k[0]),
               float(inlet - (span[-1] - span[0]) / (np.exp(units) - 1.0))),
+    ]  # fmt: skip
+
+
+def _bubble_rows(name: str, h: History, basis: Basis) -> Rows:
+    del basis
+    pressure, steam = h["system_pressure"], h["pressurizer/steam_mass"]
+    start, end = (h.at("system_pressure", time) for time in MISMATCH_S)
+    first = int(np.argmax(steam > 0.0))
+    heat = np.cumsum(h["pressurizer/heater_power"] * np.diff(h.time, prepend=0.0))
+    boiling = (h.time > ALL_HEATERS_END_H * HOUR + 600.0) & (steam > 0.0)
+    boiling &= h.time < NO_LOAD_LEVEL_START_H * HOUR
+    held = boiling & (h["charging/letdown_flow"] < zion_plant.largest_letdown_kg_s())
+    holding = (h.time > MISMATCH_S[1]) & (h.time < NO_LOAD_LEVEL_START_H * HOUR)
+    # Steam of 80 litres a kilogram in the place of water of 835 kg/m3.
+    out = FEW_HEATERS * HEATERS_W / 1.84e6 * 0.0800 * 835.0
+    taken = h["charging/letdown_flow"] - h["charging/flow"] - h["charging/seal_flow"]
+    return [
+        about(name, "rise of the pressure in a minute by 1 kg/s too much (Pa)", end - start,
+              PRESSURE_PER_KG_PA * (MISMATCH_S[1] - MISMATCH_S[0])),
+        Row(name, "first steam, in hours of all heaters",
+            float(heat[first] / HEATERS_W / HOUR) if steam[first] > 0.0 else float("nan"),
+            "5 to 6 h", 5.0, 6.0),
+        about(name, "water driven out by the steam (kg/s)",
+              float(np.mean(taken[held])) if held.any() else float("nan"), out),
+        Row(name, "pressure held from the first long step to the level, largest miss (Pa)",
+            float(np.max(np.abs(pressure[holding] - COLD_PA))),
+            "0", 0.0, 1e-9 * COLD_PA),
+        Row(name, "water held in the pressurizer at the end (m3)",
+            float(h["pressurizer/water_volume"][-1]), f"{ZERO_POWER_WATER_M3:.4g}",
+            (1.0 - 1e-9) * ZERO_POWER_WATER_M3, (1.0 + 1e-9) * ZERO_POWER_WATER_M3),
     ]  # fmt: skip
 
 
@@ -668,6 +758,7 @@ def _second_rows(name: str, h: History, basis: Basis) -> Rows:
 JUDGES: Final[Mapping[str, Callable[[str, History, Basis], Rows]]] = {
     "load": _load_rows,
     "steam": _steam_rows,
+    "bubble": _bubble_rows,
     "all-pumps": _all_pumps_rows,
     "one-pump": _one_pump_rows,
     "one-pump-wide": _one_pump_rows,

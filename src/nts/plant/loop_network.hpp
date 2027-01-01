@@ -166,6 +166,8 @@ struct ReliefTank {
 struct Pressurizer {
     double volume_m3 = 0.0;
     double water_volume_m3 = 0.0; // at the steady state
+    // Set exactly when the water fills the vessel; else both regions are saturated.
+    std::optional<double> water_temperature_k = std::nullopt;
     PressureRamp proportional_heaters{.capacity = 0.0, .none_at_pa = 1.0, .full_at_pa = 0.0};
     PressureRamp backup_heaters{.capacity = 0.0, .none_at_pa = 1.0, .full_at_pa = 0.0};
     // kg/s with all its pumps at their steady flow, in equal parts from the outlets of the pipes
@@ -205,9 +207,10 @@ struct Connection {
     ComponentEnd to;
 };
 
-// Water that comes into the loop from outside, and as much that leaves it (TM §17.7): the charging
-// flow into the last cell of a pipe, seal water into every single pump, the letdown out of the
-// first cell of a pipe. The enthalpies are those at the system pressure of the steady state.
+// Water that comes into the loop from outside, and the letdown that leaves it (TM §17.7): the
+// charging flow into the last cell of a pipe, seal water into every single pump, the letdown out of
+// the first cell of a pipe, at the steady state as much as comes in. The enthalpies are those at
+// the system pressure of the steady state.
 struct Charging {
     std::string into;
     std::string letdown_from;
@@ -215,6 +218,11 @@ struct Charging {
     double enthalpy_j_per_kg = 0.0;
     double seal_flow_kg_per_s = 0.0; // per pump
     double seal_enthalpy_j_per_kg = 0.0;
+    // What the operator may ask for, unset without a limit.
+    std::optional<double> largest_flow_kg_per_s = std::nullopt;
+    std::optional<double> largest_letdown_kg_per_s = std::nullopt; // needed to hold something
+    // Of the charging water that is sprayed into the pressurizer; unset: none can be.
+    std::optional<double> spray_enthalpy_j_per_kg = std::nullopt;
 };
 
 // Conductance that follows the flow through the first pipe (TM §17.10).
@@ -268,6 +276,9 @@ struct LoopNetwork {
     std::optional<SteamSideData> steam_side =
         std::nullopt; // set when the steam generators have shells
 };
+
+// The pressurizer of a network, null when its pressure is imposed.
+[[nodiscard]] const Pressurizer* pressurizer_of(const LoopNetwork& network);
 
 // Two heights closer than this are the same height.
 inline constexpr double elevation_tolerance_m = 1.0e-6;

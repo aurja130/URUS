@@ -180,14 +180,20 @@ advance_boron(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSt
     }
     if (vessel.end_kg > 0.0) {
         // What boils or condenses in the vessel carries none. Its water at the end, and what it
-        // gave to the loop, have its boron at the end; the rest of the weight is what came in.
+        // gave to the loop or through its valves, have its boron at the end; the rest of the weight
+        // is what came in.
         for (std::size_t leg = 0; leg < mesh.spray_legs.size(); ++leg) {
             equations.take_from(mesh.boundary, step.spray_leg_flow_kg_per_s[leg],
                                 mesh.spray_legs[leg].cell);
         }
-        const double came_kg_per_s =
-            step.spray_flow_kg_per_s + std::max(0.0, step.surge_flow_kg_per_s);
-        const double gave_kg_per_s = std::max(0.0, -step.surge_flow_kg_per_s);
+        if (step.charged.sprayed_kg_per_s > 0.0) {
+            equations.take(mesh.boundary, step.charged.sprayed_kg_per_s, charged_ppm);
+        }
+        const double came_kg_per_s = step.spray_flow_kg_per_s +
+                                     std::max(0.0, step.surge_flow_kg_per_s) +
+                                     step.charged.sprayed_kg_per_s;
+        const double gave_kg_per_s =
+            std::max(0.0, -step.surge_flow_kg_per_s) + (vessel.let_off_kg / step_s);
         equations.take(mesh.boundary, vessel.start_kg / step_s, start_ppm[mesh.boundary]);
         equations.dilute(mesh.boundary, (vessel.end_kg / step_s) + gave_kg_per_s -
                                             (vessel.start_kg / step_s) - came_kg_per_s);
@@ -228,15 +234,18 @@ double loop_boron_kg(const LoopMesh& mesh, const LoopTimeState& state,
 }
 
 double boron_received_kg(const LoopMesh& mesh, const LoopStep& step, double step_s,
-                         const LoopBoron& boron, double charged_ppm, bool pressurizer) {
+                         const LoopBoron& boron, double charged_ppm, const VesselWater& vessel) {
     double rate = 0.0;
     for (const ChargedWater::Entry& entry : step.charged.enters) {
         rate += entry.flow_kg_per_s * charged_ppm;
     }
+    rate += step.charged.sprayed_kg_per_s * charged_ppm;
     if (mesh.letdown) {
         rate -= step.charged.letdown_kg_per_s * boron.cell_ppm[*mesh.letdown];
     }
-    if (!pressurizer) {
+    if (vessel.end_kg > 0.0) {
+        rate -= (vessel.let_off_kg / step_s) * boron.cell_ppm[mesh.boundary];
+    } else {
         for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
             const LoopJunction& junction = mesh.junctions[j];
             if (junction.from != mesh.boundary && junction.to != mesh.boundary) {

@@ -395,3 +395,20 @@ def test_the_merged_plant_has_the_secondary_side_of_each_of_its_loops() -> None:
     assert generator.shell.volume_m3 == pytest.approx(166.16, rel=1e-3)
     assert merged.steam_side is not None
     assert merged.steam_side.valves["relief"].at == ("steam_generator",)
+
+
+def test_the_limits_of_zions_water_content_are_the_approved_ones() -> None:
+    hot, cold = zion_plant.plant(3.6576), zion_plant.plant(3.6576, full_at_k=333.0)
+    assert hot.charging is not None
+    assert cold.charging is not None
+    for charging in (hot.charging, cold.charging):
+        assert charging.largest_letdown_kg_s == pytest.approx(7.57, abs=0.005)
+        assert charging.largest_flow_kg_s == pytest.approx(6.31, abs=0.005)
+        assert charging.auxiliary_spray_temperature_k == pytest.approx(327.6, abs=0.05)
+    assert hot.charging.temperature_k == pytest.approx(533.15)
+    assert cold.charging.temperature_k == cold.charging.auxiliary_spray_temperature_k
+    full, level = cold.components["pressurizer"], hot.components["pressurizer"]
+    assert isinstance(full, loop.Pressurizer)
+    assert isinstance(level, loop.Pressurizer)
+    assert full.volume_m3 == full.water_volume_m3 == level.volume_m3 > level.water_volume_m3
+    assert (full.water_temperature_k, level.water_temperature_k) == (333.0, None)

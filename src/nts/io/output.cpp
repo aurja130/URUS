@@ -845,7 +845,7 @@ void write_loop(const H5::H5File& file, const LoopOutput& output) {
         const double flow = loop.charged.enters.front().flow_kg_per_s; // then the seal water
         const H5::Group charging = group.createGroup("charging");
         write_scalar_double(charging, "flow", flow, mass_flow_units);
-        write_scalar_double(charging, "seal_flow", loop.charged.letdown_kg_per_s - flow,
+        write_scalar_double(charging, "seal_flow", loop.charged.entering_kg_per_s - flow,
                             mass_flow_units);
         write_scalar_double(charging, "heat_loss", -loop.charging_w, power_units);
     }
@@ -1184,6 +1184,9 @@ void write_charging_history(const H5::Group& group,
         const H5::Group own = group.createGroup("charging");
         write(own, "flow", mass_flow_units, levels, &Level::flow_kg_per_s);
         write(own, "seal_flow", mass_flow_units, levels, &Level::seal_flow_kg_per_s);
+        write(own, "letdown_flow", mass_flow_units, levels, &Level::letdown_kg_per_s);
+        write(own, "auxiliary_spray_flow", mass_flow_units, levels,
+              &Level::auxiliary_spray_kg_per_s);
         write(own, "heat_loss", power_units, levels, &Level::heat_loss_w);
     }
     if (const auto levels = of_loop(&kinetics::LoopLevel::boron); !levels.empty()) {

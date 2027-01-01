@@ -1742,3 +1742,24 @@ def test_a_plant_with_a_secondary_side_and_its_schedules_round_trip(tmp_path: Pa
     assert read.plant.plant == plant
     assert read.control_signals is not None
     assert read.control_signals.schedules == schedules
+
+
+def test_a_full_pressurizer_and_the_water_content_schedules_round_trip(tmp_path: Path) -> None:
+    plant = second_plant.plant(3.6576, pressurizer=True, charging=True, full_at_k=400.0)
+    schedules = pi.Schedules(
+        pressurizer_heaters=pi.KnobTable((0.0,), (1.0,)),
+        auxiliary_spray=pi.KnobTable((3.0,), (0.5,)),
+        letdown_flow_kg_s=pi.KnobTable((0.0, 1.0), (1.0, 2.0)),
+        letdown_pressure_pa=pi.KnobTable((1.5,), (2.5e6,)),
+        letdown_water_volume_m3=pi.KnobTable((2.0,), (4.0,)),
+    )
+    expected = dataclasses.replace(
+        _minimal_problem(),
+        plant=pi.PlantDocument(plant),
+        control_signals=pi.ControlSignalsDocument(schedules=schedules),
+    )
+    read = _round_trip(tmp_path, expected)
+    assert read.plant is not None
+    assert read.plant.plant == plant
+    assert read.control_signals is not None
+    assert read.control_signals.schedules == schedules
