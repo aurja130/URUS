@@ -988,6 +988,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
+    if args.steam_demand_hold is not None and args.steam_demand_schedule is None:
+        parser.error("--steam-demand-hold requires --steam-demand-schedule")
     if args.transient is None and (
         args.bank_schedule
         or args.boron_schedule is not None

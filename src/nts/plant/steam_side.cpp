@@ -471,7 +471,8 @@ std::expected<SteamSideResult, std::string> steady_steam_side(const LoopNetwork&
         }
         return left;
     };
-    // (17.19): the demand less what is left rises with the demand.
+    // (17.19): the demand less what is left rises with the demand, but under a steep feedwater
+    // table.
     double low = 0.0;
     double high = 1.0;
     while ((high * full) < flows_at(high)) {

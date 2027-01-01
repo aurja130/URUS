@@ -146,7 +146,7 @@ private:
 
 // The steady state at the temperatures a loop was solved with: `line_temperature_k`, and per steam
 // generator its own and the heat it receives there (TM (17.19)). The valves follow the pressure.
-// The error says why there is none: valves that take more steam than boils, no heat.
+// The error says why there is none: valves that take more steam than boils.
 [[nodiscard]] std::expected<SteamSideResult, std::string>
 steady_steam_side(const LoopNetwork& network, double line_temperature_k,
                   std::span<const double> temperature_k, std::span<const double> heat_w);

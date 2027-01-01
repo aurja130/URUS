@@ -3170,7 +3170,7 @@ d\,W_\text{full}+\sum W_v=\sum_i\frac{Q_i}{h_g(T_L)-h_\text{fw}(d)},
 \tag{17.19}
 $$
 
-one root in $d$. With equal loops the primary side is that of (17.7) in every number. The shell's metal has the temperature of the steam.
+one root in $d$ unless the feedwater table is so steep that more demand with warmer feedwater needs less heat; then the engine takes one of them. Zion's table gives one. A valve at a steam generator that would take more than boils there at $T_L$ is refused, though (17.17) would allow that steam generator to stand below the line. With equal loops the primary side is that of (17.7) in every number. The shell's metal has the temperature of the steam.
 
 ## 18. Coupling and calculation control
 

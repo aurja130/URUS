@@ -113,8 +113,6 @@ TEST(TimeGrid, AJumpAtTheStartMarksLevelZeroAndEqualValuesAreNoJump) {
     EXPECT_FALSE(time_grid(one_interval(1.0, 1.0), schedules).levels.front().jump);
 }
 
-// 0.1 + 0.2 is not 0.3 in binary. The two must be one level: a step of 5e-17 s would drown the
-// balance in round-off, and the jump must belong to that level.
 TEST(TimeGrid, TheSteamDemandLeavesItsSteadyValueAtALevel) {
     KnobSchedules schedules;
     schedules.steam_demand = nts::SteamDemandSchedule{
@@ -131,6 +129,8 @@ TEST(TimeGrid, TheSteamDemandLeavesItsSteadyValueAtALevel) {
     EXPECT_TRUE(grid.levels[2].jump);
 }
 
+// 0.1 + 0.2 is not 0.3 in binary. The two must be one level: a step of 5e-17 s would drown the
+// balance in round-off, and the jump must belong to that level.
 TEST(TimeGrid, TimesThatAgreeUpToRoundOffAreOneLevel) {
     constexpr double sum = 0.1 + 0.2;
     ASSERT_NE(sum, 0.3);

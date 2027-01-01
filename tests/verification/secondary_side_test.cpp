@@ -34,6 +34,7 @@ constexpr double full_flow = 441.0;
 constexpr double water_without_load = 99.8;
 constexpr double water_at_full_load = 52.0;
 constexpr double conductance = 29.8e6;
+constexpr double full_heat_w = 8.1e8; // of one steam generator
 
 struct Case {
     std::string name;
@@ -232,7 +233,8 @@ struct Differences {
     double flows = 0.0;    // over the full steam flow
 };
 
-Differences compared(const SteamSideResult& end, std::size_t shell, const Row& row) {
+Differences compared(const SteamSideResult& end, std::size_t shell, const Row& row,
+                     bool line_valve) {
     const auto relative = [&row](double value, const char* name) {
         return std::abs((value / row.at(name)) - 1.0);
     };
@@ -241,11 +243,17 @@ Differences compared(const SteamSideResult& end, std::size_t shell, const Row& r
     };
     const BoilingVolume& volume = end.state.volumes.at(shell);
     const ShellFlows& flows = end.flows.at(shell);
+    double at_line = 0.0;
+    if (line_valve) {
+        at_line = end.valve_kg_per_s.front();
+    }
     return {.pressure = relative(volume.pressure_pa, "pressure_pa"),
             .contents = std::max({relative(volume.water_volume_m3, "water_volume_m3"),
                                   relative(volume.mass_kg, "mass_kg"),
                                   relative(volume.energy_j, "energy_j")}),
             .flows = std::max({of_flow(flows.steam_kg_per_s, "steam_flow_kg_s"),
+                               of_flow(at_line, "line_valve_kg_s"),
+                               std::abs(flows.heat_w - row.at("heat_w")) / full_heat_w,
                                of_flow(flows.valves_kg_per_s, "valve_flow_kg_s"),
                                of_flow(flows.feedwater_kg_per_s, "feedwater_flow_kg_s")})};
 }
@@ -283,7 +291,8 @@ TEST_P(SecondarySide, EveryStepAgreesWithTheReference) {
         for (std::size_t shell = 0; shell < tubes.size(); ++shell) {
             const auto row = rows.find({n, shell + 1});
             if (row != rows.end()) {
-                const Differences own = compared(*end, shell, row->second);
+                const Differences own =
+                    compared(*end, shell, row->second, data.valve && data.valve->at.empty());
                 largest.pressure = std::max(largest.pressure, own.pressure);
                 largest.contents = std::max(largest.contents, own.contents);
                 largest.flows = std::max(largest.flows, own.flows);

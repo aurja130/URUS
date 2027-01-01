@@ -43,19 +43,19 @@ class CoreThermalHydraulics implemented
 class NodalLibrary,Neutronics implemented
 class Results implemented
 class ProblemInput implemented
-class Knobs partial
-class PrimaryLoop partial
+class Knobs implemented
+class PrimaryLoop implemented
 class Coupling implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from the input documents (reactor, operating state, control signals, settings and, for a primary loop, the plant), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-29; was without the plant. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | implemented |
-| `Knobs` | The four controls a student may change: control rod insertion, boron, primary coolant flow and steam generator heat load, each a constant or a schedule in time. | knob, knob schedule | partial |
+| `Knobs` | The controls a student may change: control rod insertion, boron, primary coolant flow, and steam generator heat load or steam demand, each a constant or a schedule in time. | knob, knob schedule | implemented |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | partial |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
@@ -102,7 +102,7 @@ KnobSchedule -->|pump speed| FlowKnob["Flow knob"]
 KnobSchedule -->|total heat removal| HeatLoadKnob["Heat load knob"]
 KnobSchedule -->|steam flow| SteamDemandKnob["Steam demand knob"]
 class FlowKnob implemented
-class HeatLoadKnob,SteamDemandKnob partial
+class HeatLoadKnob,SteamDemandKnob implemented
 class RodKnob implemented
 class BoronKnob implemented
 class KnobSchedule implemented
@@ -114,8 +114,8 @@ class KnobSchedule implemented
 | `RodKnob` | Positions of the rod banks, which become the rodded fraction of every node. | knob, rod bank, rodded fraction | implemented |
 | `BoronKnob` | Boron as an operator control: imposed uniform concentration, or boron injected into the loop and carried with the coolant. The second is worked by the charging flow and the boron of the charged water. Changed 2026-12-30; was "… Injection is the target; uniform concentration comes first." | knob, boron, boron transport, charging flow | implemented |
 | `FlowKnob` | Primary coolant flow as an operator control, given as the speed or the trip of each pump, or as an imposed flow. Without either the pumps hold their speed and the flow follows; a pump may stand still from the start. Changed 2026-12-30; was an imposed constant flow without a knob. | knob, pump speed, pump at rest | implemented |
-| `HeatLoadKnob` | Total heat removed by the steam generator, for a plant without a secondary side. Changed 2027-01-01; was without the condition. | knob, heat load | partial |
-| `SteamDemandKnob` | The steam flow the turbine asks for, for a plant with a secondary side: the operator's load. The heat taken from the coolant is then a result. Added 2027-01-01. | knob, steam demand, full steam flow | partial |
+| `HeatLoadKnob` | Total heat removed by the steam generator, for a plant without a secondary side. Changed 2027-01-01; was without the condition. | knob, heat load | implemented |
+| `SteamDemandKnob` | The steam flow the turbine asks for, for a plant with a secondary side: the operator's load. The heat taken from the coolant is then a result. Added 2027-01-01. | knob, steam demand, full steam flow | implemented |
 
 ### L2 · Nodal data (`NodalLibrary`)
 ```mermaid
@@ -603,15 +603,15 @@ Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 AuxiliarySystems["Systems beside the loop"] -->|water, heat, boron| LoopLegs
 class PlantParts,LoopNetwork,LoopClosure,SystemPressure implemented
 class Plena,LoopLegs,Pump,VesselMixing,Pressurizer implemented
-class AuxiliarySystems partial
-class SteamGenerator partial
+class AuxiliarySystems implemented
+class SteamGenerator implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `Plena` | Lower and upper plenum and the upper head: mixing volumes between the loops and the core channels. Changed 2026-12-29; was without the upper head. | plenum, upper head | implemented |
 | `LoopLegs` | Hot and cold legs: pipes that carry energy and boron with a transport delay. | hot leg, cold leg, transport delay | implemented |
-| `SteamGenerator` | Primary side of the steam generator: tube cells that give their heat to the secondary side, or without one remove the imposed heat load, shared by conductance against a solved secondary temperature. Changed 2027-01-01; was the heat load alone. | steam generator, heat load, secondary temperature, secondary side | partial |
+| `SteamGenerator` | Primary side of the steam generator: tube cells that give their heat to the secondary side, or without one remove the imposed heat load, shared by conductance against a solved secondary temperature. Changed 2027-01-01; was the heat load alone. | steam generator, heat load, secondary temperature, secondary side | implemented |
 | `Pump` | The reactor coolant pump: head and torque from a two-branch homologous curve, and the loop flow that results. | pump, homologous curve, pump speed | implemented |
 | `PlantParts` | The few pieces every component is an arrangement of. A user sees components and chooses among their physics; the balances see only parts. Added 2026-12-31 on the Captain's decision. | part, loop component | implemented |
 | `LoopNetwork` | What the loop is made of and how it hangs together: loop components, each with its own equations and data, joined by the coolant connections that the plant document lists. The heat connection of a steam generator ends at the heat load and is not listed; it is when a secondary side takes that end. The core is one of the components. Its rules are checked before anything is solved: every end connected, heights that meet, a closed path through the core. Added 2026-12-29 on the Captain's decision. Changed 2026-12-31: components may form several circuits, joined by heat connections that the plant document lists, and a plant may have no core; was one circuit through the core. | loop component, component end, coolant connection, heat connection, loop network, plant document, circuit | implemented |
@@ -619,7 +619,7 @@ class SteamGenerator partial
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." Since 2026-12-31 every other circuit has a pressure of its own. | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
-| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown today, residual heat removal and the secondary side to come. Added 2026-12-31. | charging flow, residual heat removal, secondary side | partial |
+| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side; residual heat removal to come. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
 
 #### L3 · Parts (`PlantParts`)
 ```mermaid
@@ -658,7 +658,7 @@ ResidualHeatRemoval["Residual heat removal"] -->|cooled water| LoopLegs
 SecondarySide["Secondary side"] -->|takes heat, or gives it back| SteamGenerator["Steam generator"]
 class Charging implemented
 class ResidualHeatRemoval planned
-class SecondarySide partial
+class SecondarySide implemented
 class LoopLegs,SteamGenerator external
 ```
 
@@ -666,7 +666,7 @@ class LoopLegs,SteamGenerator external
 | --- | --- | --- | --- |
 | `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps, and as much that the letdown takes out: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. | charging flow, seal water, letdown, boron | implemented |
 | `ResidualHeatRemoval` | Pumps and heat exchangers that move and cool the coolant when the plant is too cold for its steam generators. Added 2026-12-31. | residual heat removal | planned |
-| `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | partial |
+| `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | implemented |
 | `LoopLegs` | Where the water of these systems enters and leaves. | hot leg, cold leg | external |
 | `SteamGenerator` | Whose tubes the secondary side surrounds. | steam generator | external |
 
@@ -685,16 +685,16 @@ SteamValve -->|lets steam off| BoilingVolume
 SteamGenerator["Steam generator"] -->|heat, either way| BoilingVolume
 SteamDemandKnob["Steam demand knob"] -->|asks for steam| SteamLine
 SteamDemandKnob -.->|programme| Feedwater
-class BoilingVolume,Feedwater,SteamLine,SteamValve partial
+class BoilingVolume,Feedwater,SteamLine,SteamValve implemented
 class SteamGenerator,SteamDemandKnob external
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `BoilingVolume` | The water and steam of one steam generator, both saturated: what it holds of mass and energy gives the pressure, and the metal of its shell slows it. Added 2027-01-01. | boiling volume, secondary side, wall | partial |
-| `Feedwater` | The water that comes in for the steam that leaves, more or less of it so that the water content follows its programme, as cold as the load makes it. Added 2027-01-01. | feedwater, water content programme | partial |
-| `SteamLine` | Where the steam of all steam generators meets: one pressure, and the demand shared among those that have it. Added 2027-01-01. | common line, steam demand | partial |
-| `SteamValve` | A device that lets steam off by its pressure or by hand, defined as often as a plant needs: steam dump, relief and safety valves. Added 2027-01-01 on the Captain's decision. | steam valve, steam dump, relief valve, safety valve | partial |
+| `BoilingVolume` | The water and steam of one steam generator, both saturated: what it holds of mass and energy gives the pressure, and the metal of its shell slows it. Added 2027-01-01. | boiling volume, secondary side, wall | implemented |
+| `Feedwater` | The water that comes in for the steam that leaves, more or less of it so that the water content follows its programme, as cold as the load makes it. Added 2027-01-01. | feedwater, water content programme | implemented |
+| `SteamLine` | Where the steam of all steam generators meets: one pressure, and the demand shared among those that have it. Added 2027-01-01. | common line, steam demand | implemented |
+| `SteamValve` | A device that lets steam off by its pressure or by hand, defined as often as a plant needs: steam dump, relief and safety valves. Added 2027-01-01 on the Captain's decision. | steam valve, steam dump, relief valve, safety valve | implemented |
 | `SteamGenerator` | Whose tube cells give the heat. | steam generator | external |
 | `SteamDemandKnob` | What the turbine asks for. | steam demand | external |
 

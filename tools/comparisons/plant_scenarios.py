@@ -69,7 +69,7 @@ SECOND_BORON_PPM: Final = 600.0
 ROD_STEP: Final = 170.0  # of bank D, about 100 pcm below step 207
 BORIC_ACID_PPM: Final = zion_plant.BORIC_ACID_TANK_PPM
 
-# Of the steam demand (milestone 5 plan §5.1).
+# Of the steam demand (milestone 5 plan §3 5.2, Result).
 MORE_STEAM: Final = 1.15  # of the full steam flow
 STEAM_STEP_S: Final = 1.0
 STEAM_HEAT_J_KG: Final = 1.84e6  # from feedwater of 493 K to steam of 5.4 to 6.3 MPa

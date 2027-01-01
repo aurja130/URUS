@@ -98,17 +98,25 @@ CoreFunction core_of(const SteadyCore& steady, double heat_w) {
 // The plant at its steady state, taken through time.
 class SteamRun {
 public:
-    explicit SteamRun(LoopNetwork network, SteadyCore core = small_core())
+    explicit SteamRun(LoopNetwork network, SteadyCore core = small_core(),
+                      const std::vector<std::size_t>& at_rest = {})
         : network_(std::move(network)), core_(std::move(core)),
           mesh_(make_loop_mesh(network_).value()),
-          steady_(solve_steady_loop(network_, core_, tolerance).value()), state_(steady_.state),
-          knobs_{.system_pressure_pa = core_.system_pressure_pa,
-                 .heat_load_w = steady_.heat_load_w,
-                 .core_flow_kg_per_s = core_.flow_kg_per_s,
-                 .pumps = pumps_for_core_flow(mesh_)} {
+          steady_(
+              solve_steady_loop(network_, core_, at_rest, core_of(core_, core_.heat_w), tolerance)
+                  .value()),
+          state_(steady_.state), knobs_{.system_pressure_pa = core_.system_pressure_pa,
+                                        .heat_load_w = steady_.heat_load_w,
+                                        .core_flow_kg_per_s = core_.flow_kg_per_s,
+                                        .pumps = pumps_for_core_flow(mesh_)} {
         if (steady_.steam_side) {
             knobs_.steam = SteamKnobs{.demand_kg_per_s = steady_.steam_side->state.demand_kg_per_s,
                                       .valve_opening = {}};
+        }
+        for (std::size_t pump = 0; pump < mesh_.pumps.size(); ++pump) {
+            if (std::ranges::contains(at_rest, mesh_.pumps[pump].component)) {
+                knobs_.pumps[pump] = {.drive = PumpDrive::imposed, .relative_speed = 0.0};
+            }
         }
     }
 
@@ -122,6 +130,9 @@ public:
 
     std::expected<LoopStep, std::string> attempt(double step_s) {
         LoopStepMemory memory;
+        return attempt(step_s, memory);
+    }
+    std::expected<LoopStep, std::string> attempt(double step_s, LoopStepMemory& memory) {
         return advance_loop(network_, mesh_, state_, knobs_, step_s,
                             core_of(core_, heat_w_.value_or(core_.heat_w)), memory, tolerance);
     }
@@ -372,7 +383,7 @@ TEST(SteamSide, TheLoopFollowsTheSteamInFirstOrder) {
                 0.1);
 }
 
-// Without heat from the core and without demand the metal keeps the pressure up.
+// As more steam is drawn the metal keeps the pressure up.
 TEST(SteamSide, TheShellStoresHeat) {
     const auto pressure = [](bool metal) {
         SteamRun run(boiling_network(metal));
@@ -428,24 +439,140 @@ TEST(SteamSide, AnOpenValveIsPartOfTheSteadyState) {
     EXPECT_NEAR(run.boiler().pressure_pa, pressure, 1e-9 * pressure);
 }
 
-TEST(SteamSide, LongStepsReachTheEnd) {
-    SteamRun run(boiling_network(true));
-    run.steam().demand_kg_per_s *= 0.5;
-    run.set_heat(0.5 * small_core().heat_w);
-    for (int n = 0; n < 5; ++n) {
-        run.advance(3600.0);
-    }
-    EXPECT_LE(run.defect(), 1e-9);
+TEST(SteamSide, LongStepsReachTheSteadyState) {
+    const auto after = [](double step_s, int steps) {
+        SteamRun run(boiling_network(true));
+        run.steam().demand_kg_per_s *= 0.7;
+        run.set_heat(0.7 * small_core().heat_w);
+        for (int n = 0; n < steps; ++n) {
+            run.advance(step_s);
+        }
+        EXPECT_LE(run.defect(), 1e-9);
+        return run.boiler().pressure_pa;
+    };
+    const double settled = after(3600.0, 60);
+    EXPECT_NEAR(after(200.0, 1000), settled, 1e-7 * settled);
 }
 
-TEST(SteamSide, AStepTakenAgainGivesTheSameNumbers) {
+// A pass begins where another one, here with a longer step and more steam, left the memory.
+TEST(SteamSide, WhatAnotherPassLeftDoesNotChangeTheStep) {
     SteamRun run(boiling_network(true));
-    run.steam().demand_kg_per_s *= 1.3;
-    const LoopStep one = run.attempt(2.0).value();
-    const LoopStep two = run.attempt(2.0).value();
-    EXPECT_EQ(held(one.end.steam_side).volumes.front().pressure_pa,
-              held(two.end.steam_side).volumes.front().pressure_pa);
-    EXPECT_EQ(one.end.x.enthalpy_j_per_kg, two.end.x.enthalpy_j_per_kg);
+    LoopStepMemory memory;
+    const double steady = run.steam().demand_kg_per_s;
+    run.steam().demand_kg_per_s = 2.0 * steady;
+    ASSERT_TRUE(run.attempt(8.0, memory).has_value());
+    run.steam().demand_kg_per_s = 1.3 * steady;
+    LoopStep later = run.attempt(2.0, memory).value();
+    LoopStep first = run.attempt(2.0).value();
+    const double pressure = held(first.end.steam_side).volumes.front().pressure_pa;
+    EXPECT_NEAR(held(later.end.steam_side).volumes.front().pressure_pa, pressure, 1e-10 * pressure);
+}
+
+// small_network with two loops: as components of their own, or as one of count 2.
+LoopNetwork two_loops(bool written_out) {
+    LoopNetwork network = boiling_network(true);
+    held(network.steam_side).valves.push_back(boiler_valve(network, 5.0e6));
+    const std::vector<std::string> loop = {"hot", "boiler", "suction", "pump", "cold"};
+    for (const std::string& name : loop) {
+        const std::size_t own = index_of(network, name);
+        if (written_out) {
+            Component other = network.components[own];
+            other.name += "_2";
+            network.components.push_back(other);
+        } else {
+            network.components[own].count = 2;
+        }
+    }
+    if (written_out) {
+        nts::test::connect(network, "top", "hot_2.inlet");
+        nts::test::connect(network, "hot_2.outlet", "boiler_2.inlet");
+        nts::test::connect(network, "boiler_2.outlet", "suction_2.inlet");
+        nts::test::connect(network, "suction_2.outlet", "pump_2.inlet");
+        nts::test::connect(network, "pump_2.outlet", "cold_2.inlet");
+        nts::test::connect(network, "cold_2.outlet", "bottom");
+        held(network.steam_side).valves.front().at.push_back(index_of(network, "boiler_2"));
+    }
+    return network;
+}
+SteadyCore core_of_two_loops() {
+    SteadyCore core = small_core();
+    core.flow_kg_per_s *= 2.0;
+    core.heat_w *= 2.0;
+    return core;
+}
+
+TEST(SteamSide, TwoParallelSteamGeneratorsAreTwoWrittenOut) {
+    SteamRun merged(two_loops(false), core_of_two_loops());
+    SteamRun apart(two_loops(true), core_of_two_loops());
+    LoopStep one;
+    LoopStep two;
+    for (int n = 0; n <= 20; ++n) {
+        for (SteamRun* run : {&merged, &apart}) {
+            run->steam().demand_kg_per_s *= n == 0 ? 1.2 : 1.0;
+        }
+        one = merged.advance(5.0);
+        two = apart.advance(5.0);
+    }
+    const SteamSideResult& together = held(one.steam_side);
+    const SteamSideResult& each = held(two.steam_side);
+    ASSERT_EQ(each.flows.size(), 2U);
+    const double pressure = together.state.volumes.front().pressure_pa;
+    EXPECT_NEAR(each.state.volumes[0].pressure_pa, pressure, 1e-9 * pressure);
+    EXPECT_NEAR(each.state.volumes[0].mass_kg + each.state.volumes[1].mass_kg,
+                together.state.volumes.front().mass_kg,
+                1e-9 * together.state.volumes.front().mass_kg);
+    EXPECT_NEAR(each.flows[0].heat_w + each.flows[1].heat_w, together.flows.front().heat_w,
+                1e-9 * together.flows.front().heat_w);
+    EXPECT_GT(together.valve_kg_per_s.front(), 1.0);
+    // The narrow band of the valve makes its flow some 30 times as sensitive as the pressure.
+    EXPECT_NEAR(each.valve_kg_per_s.front(), together.valve_kg_per_s.front(), 1e-8 * full_flow);
+    EXPECT_NEAR(each.feedwater_temperature_k, together.feedwater_temperature_k, 1e-9);
+}
+
+// One pump stands still: water runs backwards through its steam generator, made colder than the
+// steam of the other one by what is charged on its way, so that the steam line shuts it off. The
+// other one makes all the steam, at rest and as the demand changes.
+TEST(SteamSide, ASteamGeneratorWithoutItsPumpIsShutOff) {
+    LoopNetwork network = two_loops(true);
+    held(network.steam_side).valves.clear();
+    network.charging = Charging{
+        .into = "cold_2", .letdown_from = "hot", .flow_kg_per_s = 60.0, .enthalpy_j_per_kg = 2.5e5};
+    SteadyCore core = core_of_two_loops();
+    core.flow_kg_per_s *= 0.6;
+    core.heat_w *= 0.4;
+    SteamRun run(network, core, {index_of(network, "pump_2")});
+    const SteamSideResult start = held(run.steady().steam_side);
+    EXPECT_LT(start.state.volumes[1].temperature_k, start.state.line_temperature_k - 1.0);
+    EXPECT_EQ(start.state.volumes[0].temperature_k, start.state.line_temperature_k);
+    EXPECT_NEAR(start.flows[1].heat_w, 0.0, 1e-9 * core.heat_w);
+    LoopStep end;
+    for (int n = 0; n < 20; ++n) {
+        end = run.advance(5.0);
+    }
+    for (std::size_t n = 0; n < 2; ++n) {
+        EXPECT_NEAR(held(end.steam_side).state.volumes[n].pressure_pa,
+                    start.state.volumes[n].pressure_pa, 1e-9 * start.state.volumes[n].pressure_pa);
+    }
+    // Much less steam: the line's pressure rises, the water that runs backwards gets warmer.
+    run.steam().demand_kg_per_s *= 0.5;
+    for (int n = 0; n < 20; ++n) {
+        end = run.advance(5.0);
+        EXPECT_EQ(held(end.steam_side).flows[1].steam_kg_per_s, 0.0);
+    }
+    EXPECT_GT(held(end.steam_side).state.volumes[1].temperature_k,
+              start.state.volumes[1].temperature_k);
+    EXPECT_NEAR(held(end.steam_side).flows[0].steam_kg_per_s, run.steam().demand_kg_per_s,
+                1e-9 * full_flow);
+    EXPECT_GT(held(end.steam_side).flows[1].heat_w, 0.0);
+    // Much more: until the line is as cold as the other steam generator, which then gives steam.
+    run.steam().demand_kg_per_s *= 6.0;
+    bool joined = false;
+    for (int n = 0; n < 200 && !joined; ++n) {
+        end = run.advance(1.0);
+        joined = held(end.steam_side).flows[1].steam_kg_per_s > 1.0;
+    }
+    EXPECT_TRUE(joined);
+    EXPECT_LE(run.defect(), 1e-9);
 }
 
 TEST(SteamSide, NeedsAShellOnEverySteamGenerator) {

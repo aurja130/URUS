@@ -179,6 +179,32 @@ Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in th
 
 *Tolerances fixed at the freeze:* §5, and: null transient with a secondary side 1e-9; mass and energy of the secondary sides 1e-9 per step over full steam flow and steady heat; the boiling volume against an independent reference (own saturated properties, own solution) 1e-8 in pressure; order 1 ± 0.1 in the step; the same with a valve by hand.
 
+**Result, 2027-01-01. Done.** Zion's plant with its secondary side: `zion_plant.plant(..., secondary=True)`, or `--secondary` of `tools.inputs.beavrs_core`. Without it nothing changed: four problems of the second core, three of them with a plant, bit for bit those of the engine before 5.2.
+
+| Check | Found | Tolerance |
+|---|---|---|
+| Eight transients against the independent reference, pressure | 3e-14 | 1e-8 |
+| The same: water, mass, energy; flows and heat | 2e-14; 2e-13 | 1e-8; 1e-6 |
+| BEAVRS at full power, every value of the primary loop: steam demand against heat load | 4e-15 | 1e-9 |
+| Mass and energy of the secondary sides per step, step of the demand on BEAVRS | 1e-13 | 1e-9 |
+| Two loops written out against one of count 2, in time | below 1e-9 | 1e-9 |
+
+*Steam pressure.* BEAVRS at full power: 6.32 MPa, not Zion's 4.96, because BEAVRS's water enters the core at 558 °F and Zion's at 530 °F; the steam demand is 1.043. With Zion's own power, flow and inlet temperature around the same core: 4.915 MPa, 0.9 % below Zion's 4.96, and a demand of 1.0005. At hot zero power 7.77 MPa, just below the 7.81 at which the steam dump opens.
+
+*A step of the demand* from 1.043 to 1.15 at 1 s, no rod moved (`tools.comparisons.plant_scenarios`, scenario `steam`, 520 steps, all converged, energy of core and loop within 1.2e-10). The estimates were written after a first run had shown the course, so they check the size and explain nothing new:
+
+| Quantity | Computed | Estimate | Accepted |
+|---|---|---|---|
+| Fall of the steam temperature 7 s after the step (K) | 1.70 | 1.47 | 30 % |
+| Heat load at the end over the heat of the steam drawn | 1.002 | 1 | 2 % |
+| Power over the heat load at the end, both over the start's | 0.9999 | 1 | 1 % |
+| Change of the inlet temperature at the end (K) | −7.9 | −9.4 | 30 % |
+| Change of the steam temperature at the end (K) | −9.8 | −10.6 | 30 % |
+
+The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as many iterations of the loop as with a change of the heat load, 5358 against 5312 over the 520 steps; no measurable cost.
+
+*Limits:* one temperature for the tubes' whole outside; a steady state is refused when steam valves take more than boils; a feedwater table much steeper than Zion's may allow more than one steady demand (TM §17.11).
+
 ### 5.3 Water-full pressurizer
 
 **Builds.** A pressurizer without steam, in which the loop's water expands against almost nothing; the first steam when the water reaches saturation, and its collapse; letdown apart from charging, by hand or holding pressure or level; auxiliary spray from the charging.

@@ -502,7 +502,7 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `change` | float64 `[n]` | `ppm` | finite; the change of the boron of every node against the steady state; the first is 0 |
 | `schedules/power` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with `power_control` `boron`, which in turn rejects `schedules/boron` |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the thermal power over that of the steady state; the first is 1 |
-| `schedules/heat_load` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a plant (§9a), as the next two |
+| `schedules/heat_load` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; only with a plant (§9a), as `flow` and `pressure` |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0; the heat load of all steam generators over that of the steady state; the first is 1. Rejected with a secondary side (§9a), whose steam demand decides the heat |
 | `schedules/steam_demand` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below; only with a secondary side (§9a), as the next five rows |
 |  | `fraction` | float64 `[n]` | `1` | finite, ≥ 0: the steam demand over the full steam flow of all steam generators. Without this schedule the demand of the steady state stays |
@@ -638,6 +638,8 @@ The `relief_tank` takes the steam of both kinds of valves:
 | `capacity` | float64 | `kg s^-1` | > 0: of one, open, at the next |
 | `capacity_pressure` | float64 | `Pa` | > 0 |
 | `shut_at`, `open_at` | float64 | `Pa` | > 0, `open_at` the higher: shut up to the one pressure, open from the other on, linear between |
+
+At the steady state the valves follow the pressure that results. A plant whose steam valves would take more than boils there, at the line or at one steam generator, has no steady state for the engine (exit status 5).
 
 **Sectors of a plenum** (TM §17.2a). The optional group `sectors` holds:
 
@@ -818,7 +820,7 @@ not listed. The rules checked, in this order, all of them on every run:
     skipped when the library or an input composition does not resolve.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
-18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`; `pressurizer` without one in the plant or for a device it does not have; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; `pressure` beside one, both skipped when the plant is unusable; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
+18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside
     the boron axis of the set of its own composition, naming the point, the node farthest outside, its boron and the bound. What
