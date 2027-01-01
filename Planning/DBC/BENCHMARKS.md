@@ -181,6 +181,12 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 **Reference:** Steady: `tools/references/primary_loop.py`, the equations of TM §17 by marching and nested roots, its own balances closed to 1e-11. Zion's rated pump speed. In time: loop energy, mass and boron balances; transport delays against pipe volume over flow.
 **Tolerance:** Steady 1e-9 relative; pump speed within 10 % of the rated one. Balances to round-off; delays exact on the transport mesh. Parts (5.1): circulation 1e-8 relative, its exponent 1/3 within 0.05; heat exchanger order 1 ± 0.2, every cell 1e-9 of the largest heat; wall 1e-9.
 
+## Secondary side
+**Concepts:** `SecondarySide`, `BoilingVolume`, `Feedwater`, `SteamLine`, `SteamValve`, `SteamGenerator`
+**Comments:** 2027-01-01, orchestrator: built and run. Eight transients of one and two steam generators with given tubes: a load step, heat running backwards, two unequal steam generators of which one is shut off, both on the line with their valves open, the steam dump by its pressure and by hand, more demand than feedwater; largest difference 3e-14 in pressure. By themselves, `tests/unit/plant/steam_side_test.cpp`: heat into a shut volume, two bodies that come to one temperature, the same steady state by heat load and by steam demand. The reference shares the equations with the engine, so it checks their solution, not the model: no measured steam generator has been compared.
+**Reference:** `tools/references/secondary_side.py`: every quantity an unknown, each branch of feedwater, valves and line tried by itself, its own water and steam of IAPWS-IF97 against the printed tables.
+**Tolerance:** Pressure, water, mass and energy 1e-8 relative, flows 1e-6 of the full steam flow. Heat load and steam demand 1e-9. Energy of the two bodies 1e-10, order 1 ± 0.1 in the step. Balances and rest 1e-9.
+
 ## Startup tests of like plants
 **Concepts:** `PrimaryLoop`, `LoopClosure`, `Pump`, `WaterVolume`, `FlowPath`, `HeatPath`
 **Comments:** 2026-12-30, orchestrator: added on the Captain's question; the first measured check of the loop in motion. Limits fixed before the curves were read and before any run. 2026-12-31, orchestrator: run with `tools/comparisons/plant_tests.py`. Coastdown 6 of 8 within the limit; both misses, 5.9 and 5.8 %, at Salem 2 with two pumps tripped; our flow falls too slowly in every case. Temperature rise 34.8 °F, inside. Zion's own three points, listed, within 5 % of our flow. Results in the milestone 4 plan §3 4.8.
