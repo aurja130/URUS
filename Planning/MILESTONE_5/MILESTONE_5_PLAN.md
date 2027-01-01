@@ -73,7 +73,7 @@ flowchart LR
 | Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
-| Approve data | Additions to the Zion data set (§8), those marked open once found. For 5.2 put to the Captain 2027-01-01; she decides once she has the documents | Start of the sub-milestone that uses them | Open |
+| Approve data | Additions to the Zion data set (§8), those marked open once found. Those of 5.2, among them the feedwater at part load, the shell and the steam valves, approved by the Captain 2027-01-01 | Start of the sub-milestone that uses them | Open for 5.3 and later |
 | Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
 
 ### 1.4 The cold references: run list, approved 2026-12-31
@@ -164,6 +164,20 @@ Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in th
 *Decided by the Captain, 2027-01-01:* the valves of the steam side are a component of their own, defined in the plant document as often as needed, each with its data. Zion's plant gets those of the Westinghouse manual's plant: BEAVRS stands at 560 °F at hot zero power, where steam has some 1118 psig, above the 1085 psig Zion's steam side is designed for.
 **Not:** water level and its swell and shrink, circulation within the shell, moisture in the steam.
 **Acceptance.** §5. At steady full power the same primary state as with the heat load of the same size. A step of the demand: pressure falls, primary cools, power rises, without a rod moved. Zion's steam pressure at full load, 4.96 MPa, is listed: the conductance was derived from its steam temperature.
+
+*Contract, frozen 2027-01-01* (equations: TM §17.11):
+- *Boiling volume.* One per steam generator: water and steam always saturated together. Changed against the text above, "both saturated or the water colder": colder water below hotter steam needs steam from elsewhere, and check valves in the steam lines let none back.
+- *Either all steam generators of a plant have a secondary side or none.* Without it the heat load stays the knob, and every number of milestone 4 and 5.1 stays bit for bit.
+- *Common line* without volume or loss. A steam generator below its pressure is shut off. Heat passes every tube cell in either direction.
+- *Steam valve.* Listed in the plant document by name, at the line or at each of some steam generators: flow when open at a stated pressure, the two pressures between which it opens, a number of equal ones. It may be worked by hand from a stated time on.
+- *Feedwater* follows the programme of the water content with a time constant and a largest flow; its temperature over the steam demand, or by schedule.
+- *Steam demand* as a knob, over the full steam flow. The steady state decides its first value, which nobody knows beforehand: until a stated time it holds, then it goes to the first value of the schedule.
+- *Output.* Steady state and history of every steam generator, the line and every valve; the balances of mass and energy of the secondary sides.
+- *Not here:* what §5.2 leaves out; control of the coolant temperature by the steam dump (5.7).
+
+*Numbers of Zion's plant set here [OURS]:* time constant of the feedwater 120 s, the manual's integral time (§11.1.2.1); largest feedwater flow 1.4 of the full steam flow, the manual's two pumps of 70 % (§7.2.2.2); a safety valve open 3 % above its set pressure, as the pressurizer's; the steam dump opens from the saturation pressure of BEAVRS's hot zero power, 560 °F, as the manual sets it to that of its own 557 °F.
+
+*Tolerances fixed at the freeze:* §5, and: null transient with a secondary side 1e-9; mass and energy of the secondary sides 1e-9 per step over full steam flow and steady heat; the boiling volume against an independent reference (own saturated properties, own solution) 1e-8 in pressure; order 1 ± 0.1 in the step; the same with a valve by hand.
 
 ### 5.3 Water-full pressurizer
 
@@ -275,7 +289,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Quantity | SI value | Printed value | Source |
 |---|---|---|---|
 | **Secondary side, each steam generator** | | | |
-| Water volume, full load; no load | 52.0 m³; 99.8 m³ | 1838; 3524 ft³ | UFSAR 5.4-2 |
+| Water volume, full load; no load; linear between [OURS] | 52.0 m³; 99.8 m³ | 1838; 3524 ft³ | UFSAR 5.4-2 |
 | Steam volume, full load; no load | 114.1 m³; 66.4 m³ | 4030; 2344 ft³ | same |
 | Steam flow at full load | 441 kg/s | 3.5e6 lb/h | same |
 | Steam pressure at full load | 4.96 MPa | 705 psig | same |
@@ -285,7 +299,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Steam dump fully open above its set pressure by | 0.69 MPa | 100 psi, after integration | Westinghouse manual §11.2.2.1 |
 | Steam safety valves, each steam line: five, set at | 8.17, 8.38, 8.44, 8.51, 8.58 MPa | 1170, 1200, 1210, 1220, 1230 psig | Westinghouse manual §7.1.3.4, another plant |
 | Their flow, all 20 | 109 % of full steam flow | 16,467,380 lb/h of 15.07e6 | same |
-| Steam relief valve, each steam line: one, set at; flow | 7.86 MPa; 10 % of full steam flow | 1125 psig, at no-load pressure | same, §7.1.3.3 |
+| Steam relief valve, each steam line: one, set at; fully open at [OURS]; flow | 7.86 MPa; 8.17 MPa; 10 % of full steam flow | 1125 psig; 1170 psig, the first safety valve's; at no-load pressure, 1092 psig | same, §7.1.3.3 |
 | Shell of the steam generator, lower part | 71.5 mm | 2.813 in | Surry, same type: ML19093A567 Table 4.2-1 |
 | Shell, upper part [OURS] | 93 mm | 3.7 in: Turkey Point's 3.5 in at 166 in, in proportion to the diameter of 175.75 in | ML011130297 Table 4.1-4 |
 | Mass and heat capacity of the shell, each [OURS] | 142 t; 78 MJ/K | from the two thicknesses, the outer diameters, the height and the volume of UFSAR 5.4-2; without separators and tube wrapper | — |
@@ -331,4 +345,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2026-12-31 | First draft, after the Captain's decisions of the day (§1.1). |
 | 2026-12-31 | Approved by the Captain with Proposals 1, 5, 6 and the run list of §1.4; she supplied the four documents of §1.3. Trials of §2.2 done; contract of 5.1 frozen. |
 | 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
-| 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. |
+| 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. The Captain approves the data of 5.2; the relief valve of the steam side is fully open at 1170 psig. Contract of 5.2 frozen (§3). |

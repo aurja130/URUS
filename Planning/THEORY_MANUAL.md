@@ -3111,6 +3111,67 @@ with $G$, $r$, $s$ from the layers' temperatures at its start; at steady state $
 **Steady state without a core.** From rest, every circuit at the enthalpy of its pressure boundary, the equations of a time step are solved for steps of 1 s, then each twice as long as the last, up to $10^{8}$ s; a step without a solution is halved. Newton's method on the steady equations then starts from the last state. So a circuit driven by weight alone finds its direction from its own heat.
 Residuals: a circuit's flow is measured by the rated flow of its pumps or by its water sources; without either by $W=\left(\rho\,|\partial\rho/\partial h|\,gHQ/R\right)^{1/3}$, with H the difference of its heights, R the sum of the losses of its pipes, $\Delta p=RW^2/\rho$, and Q its heat: the largest of its heaters, the rated power of its pumps, 10 K over its heat paths and 1 kW.
 
+### 17.11 Secondary side of the steam generators [OURS, 5.2, frozen 2027-01-01]
+
+Neither PARCS nor SIMULATE-5 has a steam generator; the equations are the lumped balances of one boiling volume, written out so that they can be verified term by term.
+
+**One boiling volume per steam generator.** The shell of steam generator i, volume $V$, holds the mass $M$ and the internal energy $U$ of water and steam in equilibrium: both saturated at one temperature $T_i$, with $p_i=p_\text{sat}(T_i)$. With $M_w$ the mass of the water and the saturated properties $v$, $u$, $h$ at $T_i$ (f water, g steam)
+
+$$
+M=M_w+\frac{V-M_wv_f}{v_g},\qquad U=M_wu_f+\frac{V-M_wv_f}{v_g}\,u_g .
+\tag{17.14}
+$$
+
+The volume does not change, so the balances over a step, implicit Euler, are those of mass and internal energy with flows that carry enthalpy:
+
+$$
+\frac{M^n-M^{n-1}}{\Delta t}=W_\text{fw}-W-W_v,\qquad
+\frac{U^n-U^{n-1}}{\Delta t}=W_\text{fw}h_\text{fw}-\left(W+W_v\right)h_g+\sum_cU\!A_c\left(T_c-T_i\right)+Q_\text{shell},
+\tag{17.15}
+$$
+
+with $W$ the steam to the common line, $W_v$ that through valves at the steam generator, and $Q_\text{shell}$ what the metal of the shell gives, (17.2b) with the steam's temperature in the place of the water's. The sum over the tube cells takes the place of (17.7): heat goes either way, cell by cell, and the primary side gets its negative.
+
+Colder water below hotter steam does not occur: steam comes only from the boiling water itself, since a check valve in every steam line lets none back (Westinghouse manual §7.1.3.8), and feedwater is taken as mixed at once.
+
+**Feedwater** holds the water volume on a programme, $V^*=V_0+(V_1-V_0)\min(d,1)$ with the steam demand $d$ over the full steam flow and the volumes $V_0$ without load and $V_1$ at full load:
+
+$$
+W_\text{fw}=\min\left\{\max\left[W+W_v+\frac{V^*/v_f-M_w}{\tau},\,0\right],\,W_\text{max}\right\}.
+\tag{17.16}
+$$
+
+The manual's controller adds the integral of the level error with a time constant of two minutes to the difference of steam and feedwater flow (§11.1.2.1); here $\tau$ is that constant and there is no level. $h_\text{fw}$ is the enthalpy of water at the feedwater temperature, a table over $d$ or a schedule, at the pressure the steam generator has at the start of the step, at least that of saturation.
+
+**Common line.** The line has one pressure and no volume or loss. With $T_L$ its saturation temperature, the steam generators divide into those that give steam and have its pressure, and those below it, shut off by their check valves:
+
+$$
+T_i=T_L,\ W_i\ge0\quad\text{or}\quad T_i<T_L,\ W_i=0;\qquad \sum_iW_i=d\,W_\text{full}+\sum W_{v,L}(p_L).
+\tag{17.17}
+$$
+
+$W_\text{full}$ is the full steam flow of all of them together. Without demand and with the valves of the line shut nothing flows, and the line has the highest pressure.
+
+**Steam valve.** A valve at a steam generator or at the line passes
+
+$$
+W_v=C\,\varphi\,\frac{p}{p_C},\qquad \varphi=\frac{p-p_\text{shut}}{p_\text{open}-p_\text{shut}}\ \text{within 0 and 1, or given by hand},
+\tag{17.18}
+$$
+
+with $C$ its flow when open at the pressure $p_C$: choked steam flows nearly in proportion to the pressure. Steam dump, relief valves and safety valves are such valves with their own numbers.
+
+**Solution.** For given tube temperatures and one temperature $T_i$, (17.14) to (17.16) are linear in $W_i$ within each branch of (17.16): $W_i=F_i(T_i)$ in closed form, falling with $T_i$. So (17.17) is one root: $\sum\max(F_i(T_L),0)$ falls with $T_L$ and the right side rises; a steam generator with $F_i(T_L)<0$ has the temperature where $F_i=0$. It is found anew for every iterate of the network, and the matrix holds $T_L$ and the $T_i$ as unknowns with the slopes of $F_i$, in the place of $T_\text{sec}$. No iteration between the sides remains.
+
+**Steady state.** The operating state imposes what enters the core (§17.8); $T_L$ takes the place of $T_\text{sec}$, and a steam generator that would take up heat at $T_L$ has the temperature at which its cells give as much as they take. The demand is a result,
+
+$$
+d\,W_\text{full}+\sum W_v=\sum_i\frac{Q_i}{h_g(T_L)-h_\text{fw}(d)},
+\tag{17.19}
+$$
+
+one root in $d$. With equal loops the primary side is that of (17.7) in every number. The shell's metal has the temperature of the steam.
+
 ## 18. Coupling and calculation control
 
 ### 18.1 Exchanged fields and mapping [PARCS, S5]
