@@ -21,7 +21,6 @@
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/loop_step.hpp"
-#include "nts/plant/pressurized_step.hpp"
 #include "nts/plant/pressurizer.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/xs/poisons.hpp"
