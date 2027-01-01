@@ -10,6 +10,7 @@
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/mixing_plane.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/metal_wall.hpp"
 
 #include <Eigen/SparseCore>
@@ -49,7 +50,9 @@ struct LoopUnknowns {
     std::vector<double> pressure_pa;
     std::vector<double> flow_kg_per_s;
     std::vector<double> relative_speed; // per pump of the mesh
+    // Of all steam generators; with a secondary side that of the common line, and each has its own.
     double secondary_temperature_k = 0.0;
+    std::vector<double> shell_temperature_k; // per shell of the mesh; set by evaluate()
     // With a mixing plane: what entered each stream of the core in its last solve. No unknown; the
     // shares below the core are those of these flows.
     std::vector<double> core_stream_flow_kg_per_s;
@@ -160,6 +163,8 @@ struct LoopConditions {
     std::vector<double> cell_heat_w = {};          // per cell, of heaters; empty without
     // Per heat link over the step, where it has a wall; empty without such links.
     std::vector<th::DividingExchange> dividing = {};
+    // Over a time step with a secondary side, in the place of the heat load.
+    std::optional<SteamStep> steam = std::nullopt;
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -194,6 +199,8 @@ struct LoopIterate {
     std::vector<Eigen::Triplet<double>> derivatives;
     LoopResiduals largest;
     double heat_load_w = 0.0;
+    std::vector<TubeHeat> tube_heat;          // per shell of the mesh, as the next one
+    std::optional<SteamStep::Solution> steam; // over a time step
     double pump_power_w = 0.0;
     double spray_kg_per_s = 0.0;            // drawn from the spray legs
     double spray_w = 0.0;                   // the enthalpy it carries
@@ -236,7 +243,8 @@ public:
 
     // The equations at `x`. Over a time step the water at the pressure
     // boundary is first set to what enters there, and the secondary temperature to the one that
-    // removes the heat load at these enthalpies. The error names the cell or is the core's.
+    // removes the heat load at these enthalpies; those of a secondary side to what TM (17.17) gives
+    // there. The error names the cell or is the core's.
     [[nodiscard]] std::expected<LoopIterate, std::string>
     evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) const;
 
@@ -277,8 +285,9 @@ private:
     friend class LoopAssembly;
 
     // Rows: mass per cell, energy per cell, momentum per junction, then what closes the system:
-    // the enthalpy into the core or the heat load, and the drive of every pump. Columns: enthalpy
-    // and pressure per cell, flow per junction, secondary temperature, speed per pump.
+    // the enthalpy into the core or the heat load or the steam of the common line, the temperature
+    // of every shell, and the drive of every pump. Columns: enthalpy and pressure per cell, flow
+    // per junction, secondary temperature, temperature per shell, speed per pump.
     [[nodiscard]] std::size_t cells() const { return mesh_->cells.size(); }
     [[nodiscard]] std::size_t junctions() const { return mesh_->junctions.size(); }
     [[nodiscard]] std::size_t size() const { return speed(mesh_->pumps.size()); }
@@ -286,7 +295,10 @@ private:
         return (2 * cells()) + junction;
     }
     [[nodiscard]] std::size_t secondary() const { return (2 * cells()) + junctions(); }
-    [[nodiscard]] std::size_t speed(std::size_t pump) const { return secondary() + 1 + pump; }
+    [[nodiscard]] std::size_t shell(std::size_t index) const { return secondary() + 1 + index; }
+    [[nodiscard]] std::size_t speed(std::size_t pump) const {
+        return shell(mesh_->shells.size()) + pump;
+    }
     // The unit of each unknown, so that all entries of the matrix are of like size.
     [[nodiscard]] double unit(std::size_t column) const;
     [[nodiscard]] double count_of(std::size_t component) const {
@@ -326,6 +338,8 @@ private:
     [[nodiscard]] LoopUnknowns moved(const LoopUnknowns& x, const Eigen::VectorXd& step,
                                      double part) const;
     [[nodiscard]] double secondary_temperature(const std::vector<LoopWater>& water) const;
+    // Sets the temperatures of a secondary side from the water in the tubes.
+    [[nodiscard]] std::expected<void, std::string> set_shells(LoopIterate& at) const;
     [[nodiscard]] std::expected<CoreAnswer, std::string> answer(const CoreInlet& inlet) const;
     // The flow of a stream into the plane.
     [[nodiscard]] double inflow(const MixingPlane& plane, const MixingPlane::Stream& stream,

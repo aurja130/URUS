@@ -183,6 +183,10 @@ private:
             return sheet + (climb * (1.0 - std::abs((2.0 * place) - 1.0)));
         };
         add_cell(c, plenum, generator.inlet_plenum_volume_m3);
+        if (generator.shell) {
+            mesh_.shells.push_back(
+                {.component = c, .first_tube = mesh_.cells.size(), .tubes = cells});
+        }
         for (std::size_t k = 0; k < cells; ++k) {
             add_cell(c, height(middle_of(k, cells)), volume, conductance);
             add_border(height(static_cast<double>(k) / static_cast<double>(cells)),

@@ -254,6 +254,10 @@ class TransientCase:
     relief_valves_schedule: pi.KnobTable | None = None
     charging_schedule: pi.KnobTable | None = None  # kg/s, with charging, as the next one
     charged_boron_schedule: pi.KnobTable | None = None  # ppm
+    # With secondary sides; the demand leaves that of the start at `steam_demand_hold_s`.
+    steam_demand_schedule: pi.KnobTable | None = None
+    steam_demand_hold_s: float | None = None
+    steam_valves: Mapping[str, pi.KnobTable] = field(default_factory=dict[str, pi.KnobTable])
     feedback: bool = False
 
 
@@ -710,6 +714,14 @@ def _as_transient(documents: CaseDocuments, transient: TransientCase) -> CaseDoc
                 pressurizer_relief_valves=transient.relief_valves_schedule,
                 charging_flow_kg_s=transient.charging_schedule,
                 charged_boron_ppm=transient.charged_boron_schedule,
+                steam_demand=(
+                    None
+                    if transient.steam_demand_schedule is None
+                    else pi.SteamDemand(
+                        transient.steam_demand_schedule, transient.steam_demand_hold_s
+                    )
+                ),
+                steam_valves=dict(transient.steam_valves),
             ),
         ),
     )
@@ -727,13 +739,14 @@ def write_case(
     plant_metal: bool = False,
     plant_pressurizer: bool = False,
     plant_charging: bool = False,
+    plant_secondary: bool = False,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`, with sectors, walls, a pressurizer and charging on request, of which
-    `pumps_at_rest` stand still at the start.
+    `second_plant`, with sectors, walls, a pressurizer, charging and secondary sides on request;
+    `pumps_at_rest` of its pumps stand still at the start.
     """
     if case_name not in CASES:
         known = ", ".join(sorted(CASES))
@@ -769,6 +782,7 @@ def write_case(
                     core_metal=plant_metal and not options.no_bypass,
                     pressurizer=plant_pressurizer,
                     charging=plant_charging,
+                    secondary=plant_secondary,
                 )
             )
             if plant
@@ -899,6 +913,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("relief-valves", "FRACTION", "relief valves by hand, of their capacity, from 0"),
         ("charging", "KG_S", "charging flow, from that of the plant"),
         ("charged-boron", "PPM", "boron of the charged water, from its first time on"),
+        ("steam-demand", "FRACTION", "steam demand, of the full steam flow, from the start's"),
     ):
         parser.add_argument(
             f"--{name}-schedule",
@@ -906,6 +921,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             metavar=f"S:{values},...",
             help=f"with --plant: {text}",
         )
+    parser.add_argument(
+        "--steam-demand-hold",
+        type=float,
+        metavar="S",
+        help="with --steam-demand-schedule: until then the demand stays that of the start",
+    )
+    parser.add_argument(
+        "--steam-valve",
+        action="append",
+        default=[],
+        type=_bank_schedule,
+        metavar="NAME=S:OPENING,...",
+        help="with --plant-secondary: a steam valve by hand from its first time on, repeatable",
+    )
     parser.add_argument(
         "--pump-speed",
         action="append",
@@ -951,9 +980,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="with --plant: charging, seal water and letdown",
     )
+    parser.add_argument(
+        "--plant-secondary",
+        action="store_true",
+        help="with --plant: secondary sides of the steam generators, steam demand",
+    )
     args = parser.parse_args(argv)
     if args.target_eigenvalue is not None and not args.critical_boron:
         parser.error("--target-eigenvalue requires --critical-boron")
+    if args.steam_demand_hold is not None and args.steam_demand_schedule is None:
+        parser.error("--steam-demand-hold requires --steam-demand-schedule")
     if args.transient is None and (
         args.bank_schedule
         or args.boron_schedule is not None
@@ -966,6 +1002,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.relief_valves_schedule is not None
         or args.charging_schedule is not None
         or args.charged_boron_schedule is not None
+        or args.steam_demand_schedule is not None
+        or args.steam_demand_hold is not None
+        or args.steam_valve
         or args.pump_speed
         or args.pump_trip
         or args.transient_feedback
@@ -997,6 +1036,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             relief_valves_schedule=args.relief_valves_schedule,
             charging_schedule=args.charging_schedule,
             charged_boron_schedule=args.charged_boron_schedule,
+            steam_demand_schedule=args.steam_demand_schedule,
+            steam_demand_hold_s=args.steam_demand_hold,
+            steam_valves=dict(args.steam_valve),
             feedback=args.transient_feedback,
         )
     options = Overrides(
@@ -1027,6 +1069,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 plant_metal=args.plant_metal,
                 plant_pressurizer=args.plant_pressurizer,
                 plant_charging=args.plant_charging,
+                plant_secondary=args.plant_secondary,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )
         )

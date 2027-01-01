@@ -91,6 +91,21 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
     for (const PartSchedule& part : schedules.parts) {
         parts.emplace_back(part.component, knob_value(part.value, time_s));
     }
+    PlantKnobs::SteamDemand demand;
+    if (schedules.steam_demand && time_s > schedules.steam_demand->hold_until_s) {
+        const double hold = schedules.steam_demand->hold_until_s;
+        const KnobTable& table = schedules.steam_demand->fraction;
+        const double first = table.time_s.front();
+        demand.steady_share = time_s < first ? (first - time_s) / (first - hold) : 0.0;
+        demand.fraction = (1.0 - demand.steady_share) * knob_value(table, std::max(time_s, first));
+    }
+    const std::optional<KnobTable>& feedwater = schedules.feedwater_temperature_k;
+    std::vector<std::pair<std::size_t, double>> steam_valves;
+    for (const SteamValveSchedule& valve : schedules.steam_valves) {
+        if (time_s > valve.opening.time_s.front()) {
+            steam_valves.emplace_back(valve.valve, knob_value(valve.opening, time_s));
+        }
+    }
     return PlantKnobs{.heat_load_fraction = value(schedules.heat_load_fraction, 1.0),
                       .flow_fraction = by_hand(schedules.flow_fraction),
                       .pressure_change_pa = value(schedules.pressure_change_pa, 0.0),
@@ -100,7 +115,12 @@ PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s) {
                       .relief_valves = by_hand(schedules.pressurizer_relief_valves),
                       .charging_flow_kg_per_s = by_hand(schedules.charging_flow_kg_per_s),
                       .charged_boron_ppm = charged,
-                      .parts = std::move(parts)};
+                      .parts = std::move(parts),
+                      .steam_demand = demand,
+                      .feedwater_temperature_k = feedwater && time_s > feedwater->time_s.front()
+                                                     ? by_hand(feedwater)
+                                                     : std::nullopt,
+                      .steam_valves = std::move(steam_valves)};
 }
 
 namespace {

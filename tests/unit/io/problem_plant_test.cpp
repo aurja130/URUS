@@ -961,6 +961,194 @@ TEST_F(PlantTest, ThePressurizersDevicesAreWorkedByHand) {
     EXPECT_TRUE(has_diagnostic(rejected(), at, "needs a plant"));
 }
 
+// A secondary side for the fixture's two boilers.
+FixtureGroup shell() {
+    FixtureGroup group;
+    group.datasets["volume"] = float64_scalar(12.0, "m^3");
+    group.datasets["full_load_water_volume"] = float64_scalar(4.0, "m^3");
+    group.datasets["no_load_water_volume"] = float64_scalar(7.0, "m^3");
+    group.datasets["full_steam_flow"] = float64_scalar(30.0, "kg s^-1");
+    group.groups["walls"].groups["shell"] = wall("stainless_steel");
+    return group;
+}
+
+FixtureGroup steam_valve() {
+    FixtureGroup group;
+    group.datasets["capacity"] = float64_scalar(6.0, "kg s^-1");
+    group.datasets["capacity_pressure"] = float64_scalar(7.0e6, "Pa");
+    group.datasets["shut_at"] = float64_scalar(7.5e6, "Pa");
+    group.datasets["open_at"] = float64_scalar(8.0e6, "Pa");
+    return group;
+}
+
+FixtureGroup steam_side() {
+    FixtureGroup group;
+    FixtureGroup& feedwater = group.groups["feedwater"];
+    feedwater.datasets["steam_demand"] = float64_array({0.0, 1.0}, {2}, "1");
+    feedwater.datasets["temperature"] = float64_array({320.0, 490.0}, {2}, "K");
+    feedwater.datasets["control_time"] = float64_scalar(60.0, "s");
+    feedwater.datasets["largest_flow"] = float64_scalar(1.4, "1");
+    group.groups["valves"].groups["dump"] = steam_valve();
+    group.groups["valves"].groups["relief"] = steam_valve();
+    group.groups["valves"].groups["relief"].datasets["at"] = string_array({"boiler"});
+    group.groups["valves"].groups["relief"].datasets["count"] = integer_scalar(3);
+    return group;
+}
+
+TEST_F(PlantTest, ASecondarySideIsRead) {
+    components()["boiler"].groups["shell"] = shell();
+    problem().groups["plant"].groups["steam_side"] = steam_side();
+    const Problem loaded = accepted();
+    const LoopNetwork network = loaded.input.loop_network.value_or(LoopNetwork{});
+    const nts::plant::Shell read =
+        std::get<nts::plant::SteamGenerator>(named(network, "boiler").data)
+            .shell.value_or(nts::plant::Shell{});
+    EXPECT_EQ(read.volume_m3, 12.0);
+    EXPECT_EQ(read.full_load_water_volume_m3, 4.0);
+    EXPECT_EQ(read.no_load_water_volume_m3, 7.0);
+    EXPECT_EQ(read.full_steam_flow_kg_per_s, 30.0);
+    ASSERT_EQ(read.walls.size(), 1U);
+    EXPECT_EQ(read.walls.front().layers, 12U);
+    const nts::plant::SteamSideData side = network.steam_side.value_or(nts::plant::SteamSideData{});
+    ASSERT_EQ(side.feedwater.temperature_k.size(), 2U);
+    EXPECT_EQ(side.feedwater.temperature_k.back()[1], 490.0);
+    EXPECT_EQ(side.feedwater.control_time_s, 60.0);
+    EXPECT_EQ(side.feedwater.largest_flow, 1.4);
+    ASSERT_EQ(side.valves.size(), 2U);
+    EXPECT_EQ(side.valves[0].name, "dump");
+    EXPECT_TRUE(side.valves[0].at.empty());
+    EXPECT_EQ(side.valves[0].count, 1U);
+    EXPECT_EQ(side.valves[0].shut_at_pa, 7.5e6);
+    EXPECT_EQ(side.valves[1].count, 3U);
+    ASSERT_EQ(side.valves[1].at.size(), 1U);
+    EXPECT_EQ(network.components[side.valves[1].at.front()].name, "boiler");
+}
+
+TEST_F(PlantTest, MistakesOfASecondarySideAreNamed) {
+    FixtureGroup& plant = problem().groups["plant"];
+    const std::string boiler = "/plant/components/boiler";
+    const std::string side = "/plant/steam_side";
+    const auto broken = [&](const std::function<void(FixtureGroup&, FixtureGroup&)>& change,
+                            const std::string& location, const std::string& message) {
+        components()["boiler"].groups["shell"] = shell();
+        plant.groups["steam_side"] = steam_side();
+        change(components()["boiler"], plant.groups["steam_side"]);
+        SCOPED_TRACE(location + message);
+        expect_one(rejected(), location, message);
+    };
+    // Shells and the steam side need each other.
+    broken([](FixtureGroup& b, FixtureGroup&) { b.groups.erase("shell"); }, boiler,
+           "has no shell, but the plant has a steam_side");
+    broken(
+        [](FixtureGroup& b, FixtureGroup&) {
+            b.groups["shell"].datasets["no_load_water_volume"] = float64_scalar(12.0, "m^3");
+        },
+        boiler, "is not below volume 12 m^3");
+    broken([](FixtureGroup& b, FixtureGroup&) { b.groups["shell"].datasets.erase("volume"); },
+           boiler + "/shell/volume", "missing");
+    broken(
+        [](FixtureGroup& b, FixtureGroup&) {
+            b.groups["shell"].datasets["full_steam_flow"] = float64_scalar(0.0, "kg s^-1");
+        },
+        boiler + "/shell/full_steam_flow", "is not finite and positive");
+    broken([](FixtureGroup& b,
+              FixtureGroup&) { b.groups["shell"].datasets["level"] = float64_scalar(1.0, "m"); },
+           boiler + "/shell/level", "not a member");
+
+    const auto feedwater = [&](const std::string& dataset, const FixtureDataset& value,
+                               const std::string& message) {
+        broken([&](FixtureGroup&,
+                   FixtureGroup& s) { s.groups["feedwater"].datasets[dataset] = value; },
+               side + "/feedwater/" + dataset, message);
+    };
+    feedwater("steam_demand", float64_array({0.0, 0.0}, {2}, "1"), "the values do not rise");
+    feedwater("steam_demand", float64_array({-0.1, 1.0}, {2}, "1"), "is not finite and non-neg");
+    feedwater("temperature", float64_array({320.0}, {1}, "K"), "one per steam_demand");
+    feedwater("temperature", float64_array({270.0, 490.0}, {2}, "K"), "is not in [273.16, 638]");
+    feedwater("control_time", float64_scalar(0.0, "s"), "is not finite and positive");
+    feedwater("largest_flow", float64_scalar(-1.0, "1"), "is not finite and positive");
+    broken([](FixtureGroup&, FixtureGroup& s) { s.groups.erase("feedwater"); }, side + "/feedwater",
+           "missing");
+
+    const auto valve = [&](const std::string& dataset, const FixtureDataset& value,
+                           const std::string& message) {
+        broken(
+            [&](FixtureGroup&, FixtureGroup& s) {
+                s.groups["valves"].groups["dump"].datasets[dataset] = value;
+            },
+            side + "/valves/dump/" + dataset, message);
+    };
+    valve("open_at", float64_scalar(7.5e6, "Pa"), "is not above shut_at");
+    valve("capacity", float64_scalar(0.0, "kg s^-1"), "is not finite and positive");
+    valve("capacity_pressure", float64_scalar(0.0, "Pa"), "is not finite and positive");
+    valve("count", integer_scalar(0), "is not at least 1");
+    valve("at", string_array({"hot"}), "hot is not a steam generator of the plant");
+    valve("at", string_array({"boiler", "boiler"}), "boiler is named twice");
+
+    components()["boiler"].groups["shell"] = shell();
+    plant.groups.erase("steam_side");
+    expect_one(rejected(), boiler, "has a shell, but the plant has no steam_side");
+}
+
+TEST_F(PlantTest, TheSteamIsDrawnBySchedule) {
+    add_transient(settings());
+    components()["boiler"].groups["shell"] = shell();
+    problem().groups["plant"].groups["steam_side"] = steam_side();
+    FixtureGroup& schedules = control_signals().groups["schedules"];
+    const auto set = [](FixtureGroup& group, const std::string& member,
+                        const std::vector<double>& values, const std::string& units) {
+        group.datasets["time"] = float64_array({0.5, 1.0}, {2}, "s");
+        group.datasets[member] = float64_array(values, {2}, units);
+    };
+    FixtureGroup& demand = schedules.groups["steam_demand"];
+    set(demand, "fraction", {0.5, 1.2}, "1");
+    demand.datasets["hold_until"] = float64_scalar(0.25, "s");
+    set(schedules.groups["feedwater_temperature"], "temperature", {480.0, 400.0}, "K");
+    set(schedules.groups["steam_valves"].groups["relief"], "opening", {0.0, 1.0}, "1");
+    const Problem loaded = accepted();
+    const nts::KnobSchedules& read = loaded.input.control_signals.schedules;
+    const nts::SteamDemandSchedule own = read.steam_demand.value_or(nts::SteamDemandSchedule{});
+    EXPECT_EQ(own.hold_until_s, 0.25);
+    EXPECT_EQ(own.fraction.time_s, (std::vector<double>{0.5, 1.0}));
+    EXPECT_EQ(own.fraction.value, (std::vector<double>{0.5, 1.2}));
+    EXPECT_EQ(read.feedwater_temperature_k.value_or(nts::KnobTable{}).value,
+              (std::vector<double>{480.0, 400.0}));
+    ASSERT_EQ(read.steam_valves.size(), 1U);
+    EXPECT_EQ(read.steam_valves.front().valve, 1U);
+    EXPECT_EQ(read.steam_valves.front().opening.value, (std::vector<double>{0.0, 1.0}));
+
+    const std::string at = "/control_signals/schedules";
+    demand.datasets["hold_until"] = float64_scalar(0.75, "s");
+    expect_one(rejected(), at + "/steam_demand/time", "before hold_until 0.75");
+    demand.datasets["hold_until"] = float64_scalar(-1.0, "s");
+    expect_one(rejected(), at + "/steam_demand/hold_until", "is not finite and non-negative");
+    demand.datasets.erase("hold_until");
+    set(demand, "fraction", {-0.5, 1.2}, "1");
+    expect_one(rejected(), at + "/steam_demand/fraction", "is not finite and non-negative");
+    set(demand, "fraction", {0.5, 1.2}, "1");
+    set(schedules.groups["steam_valves"].groups["relief"], "opening", {0.0, 1.5}, "1");
+    expect_one(rejected(), at + "/steam_valves/relief/opening", "in [0, 1]");
+    set(schedules.groups["steam_valves"].groups["relief"], "opening", {0.0, 1.0}, "1");
+    set(schedules.groups["steam_valves"].groups["chimney"], "opening", {0.0, 1.0}, "1");
+    expect_one(rejected(), at + "/steam_valves/chimney", "is not a steam valve of the plant");
+    schedules.groups["steam_valves"].groups.erase("chimney");
+    set(schedules.groups["feedwater_temperature"], "temperature", {480.0, 700.0}, "K");
+    expect_one(rejected(), at + "/feedwater_temperature/temperature", "is not in [273.16, 638]");
+    set(schedules.groups["feedwater_temperature"], "temperature", {480.0, 400.0}, "K");
+
+    // The demand decides the heat, and without a secondary side there is nothing to draw from.
+    schedules.groups["heat_load"].datasets["time"] = float64_array({0.0}, {1}, "s");
+    schedules.groups["heat_load"].datasets["fraction"] = float64_array({1.0}, {1}, "1");
+    expect_one(rejected(), at + "/heat_load", "rejected with a secondary side");
+    schedules.groups.erase("heat_load");
+    components()["boiler"].groups.erase("shell");
+    problem().groups["plant"].groups.erase("steam_side");
+    const nts::Diagnostics without = rejected();
+    for (const char* knob : {"/steam_demand", "/steam_valves", "/feedwater_temperature"}) {
+        EXPECT_TRUE(has_diagnostic(without, at + knob, "needs steam generators")) << knob;
+    }
+}
+
 // An unusable description of the core is reported alone: its outlet is then not compared,
 // nor the bypass missed that its walls need.
 TEST_F(PlantTest, AnUnusableCoreDescriptionAddsNoFaultOfThePlant) {

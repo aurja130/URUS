@@ -9,6 +9,7 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -78,6 +79,49 @@ std::optional<kinetics::PartsLevel> parts_level(const plant::LoopNetwork& networ
         level.heat_connection_heat_w[mesh.heat_links[link].connection] += link_to_w[link];
     }
     level.heater_power_w = std::reduce(at.cell_heat_w.begin(), at.cell_heat_w.end());
+    return level;
+}
+
+plant::SteamKnobs steam_knobs(const plant::LoopNetwork& network, double steady_demand_kg_per_s,
+                              const kinetics::PlantKnobs& knobs) {
+    NTS_ASSERT(network.steam_side.has_value(), "the plant has a secondary side");
+    plant::SteamKnobs steam{
+        .demand_kg_per_s = (knobs.steam_demand.steady_share * steady_demand_kg_per_s) +
+                           (knobs.steam_demand.fraction * plant::full_steam_flow_kg_per_s(network)),
+        .feedwater_temperature_k = knobs.feedwater_temperature_k,
+        .valve_opening = {}};
+    if (!knobs.steam_valves.empty()) {
+        steam.valve_opening.resize(network.steam_side->valves.size());
+        for (const auto& [valve, opening] : knobs.steam_valves) {
+            steam.valve_opening[valve] = opening;
+        }
+    }
+    return steam;
+}
+
+kinetics::SteamLevel steam_level(const plant::LoopNetwork& network,
+                                 const plant::SteamSideResult& steam) {
+    kinetics::SteamLevel level{.demand_kg_per_s = steam.state.demand_kg_per_s,
+                               .demand_fraction = steam.state.demand_kg_per_s /
+                                                  plant::full_steam_flow_kg_per_s(network),
+                               .line_pressure_pa = steam.state.line_pressure_pa,
+                               .feedwater_temperature_k = steam.feedwater_temperature_k,
+                               .volumes = {},
+                               .valve_flow_kg_per_s = steam.valve_kg_per_s,
+                               .mass_defect = steam.mass_defect,
+                               .energy_defect = steam.energy_defect};
+    for (std::size_t i = 0; i < steam.flows.size(); ++i) {
+        const plant::BoilingVolume& volume = steam.state.volumes[i];
+        const plant::ShellFlows& flows = steam.flows[i];
+        level.volumes.push_back({.temperature_k = volume.temperature_k,
+                                 .pressure_pa = volume.pressure_pa,
+                                 .water_volume_m3 = volume.water_volume_m3,
+                                 .mass_kg = volume.mass_kg,
+                                 .heat_w = flows.heat_w,
+                                 .steam_flow_kg_per_s = flows.steam_kg_per_s,
+                                 .valve_flow_kg_per_s = flows.valves_kg_per_s,
+                                 .feedwater_flow_kg_per_s = flows.feedwater_kg_per_s});
+    }
     return level;
 }
 

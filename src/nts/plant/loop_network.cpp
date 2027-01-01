@@ -85,6 +85,15 @@ std::optional<std::string> geometry_problem(const SteamGenerator& generator) {
                            "top and back",
                            generator.tube_length_m, climb);
     }
+    if (generator.shell) {
+        const Shell& shell = *generator.shell;
+        const double most =
+            std::max(shell.full_load_water_volume_m3, shell.no_load_water_volume_m3);
+        if (most >= shell.volume_m3) {
+            return std::format("shell: a water volume of {} m^3 is not below volume {} m^3", most,
+                               shell.volume_m3);
+        }
+    }
     return std::nullopt;
 }
 
@@ -716,6 +725,28 @@ void check_spray(const LoopNetwork& network, std::vector<NetworkFault>& faults) 
     }
 }
 
+// Shells for all steam generators together with the steam side, or neither.
+void check_steam_side(const LoopNetwork& network, PlantKind kind,
+                      std::vector<NetworkFault>& faults) {
+    // With a core the missing steam generator is a fault of check_numbers.
+    if (kind == PlantKind::alone && network.steam_side && number_of<SteamGenerator>(network) == 0) {
+        faults.push_back(NetworkFault{.component = std::nullopt,
+                                      .connection = std::nullopt,
+                                      .message = "steam_side without a steam generator"});
+    }
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const auto* generator = std::get_if<SteamGenerator>(&network.components[c].data);
+        if (generator != nullptr &&
+            generator->shell.has_value() != network.steam_side.has_value()) {
+            faults.push_back(NetworkFault{
+                .component = c,
+                .connection = std::nullopt,
+                .message = generator->shell ? "has a shell, but the plant has no steam_side"
+                                            : "has no shell, but the plant has a steam_side"});
+        }
+    }
+}
+
 } // namespace
 
 std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind kind) {
@@ -733,6 +764,7 @@ std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind ki
     check_heat_connections(network, complete && faults.empty(), faults);
     check_sectors(network, faults);
     check_spray(network, faults);
+    check_steam_side(network, kind, faults);
     return faults;
 }
 

@@ -43,7 +43,8 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 | Inertia of water and rotors, coastdown | `LoopClosure`, `Pump` | Momentum per connection, balance of each rotor | No friction torque, since no source gives one; against tests at Salem 2, McGuire and Catawba the flow falls too slowly, by 2.5 to 5.9 % of its start within 10 s |
 | Reversed flow | `LoopClosure` | In every part but the core's channels, for instance through a stopped pump | A run stops when a core channel turns |
 | Thermal expansion | `SystemPressure` | Water leaves or enters by the surge line as densities change; the pressurizer takes it up and the pressure follows | Densities at one system pressure |
-| Heat to the steam generators | `SteamGenerator` | Per tube cell, by its conductance to one secondary temperature; the total is the heat load | Conductance constant with flow and power |
+| Heat to the steam generators | `SteamGenerator` | Per tube cell, by its conductance to one secondary temperature; the total is the heat load. With a secondary side (2027-01-01) to the steam of its own steam generator, in either direction | Conductance constant with flow and power |
+| Boiling around the tubes | `SecondarySide` | One volume of water and steam per steam generator, both saturated, with its shell, feedwater, a common steam line and steam valves | No level, no circulation in the shell, dry steam, no loss in the steam line |
 | Pump heat | `Pump` | The shaft power heats the pump's water | — |
 | Heat stored in metal | `MetalHeat` | Walls in layers, conduction within, a constant heat transfer coefficient to the water | Coefficients of full flow; 1000 W/(m² K) estimated in upper head and surge line |
 | Mixing of the loops at the core | `VesselMixing` | Sectors as wide as each loop's share of the flow, with blurred borders | The mixing width 0.2 is from a 1:5 model of a German vessel (ROCOM), and taken alike above the core, where nothing was measured |
@@ -82,7 +83,7 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 
 ## 2. Secondary loop (scope proposal, P10)
 
-The water and steam that carry the heat from the steam generators to the turbine and come back as feedwater. **Today** it is one number: the *heat load*, a knob, with one secondary temperature that follows from it. A secondary loop would make the heat load a result.
+The water and steam that carry the heat from the steam generators to the turbine and come back as feedwater. **Today** (2027-01-01) a plant may have the steam generators' *secondary side*: per steam generator one *boiling volume* of water and steam with its shell, joined at a *common line*, with *feedwater* on a programme and *steam valves*. The *steam demand* is then the knob and the heat load a result. Without it the heat load stays a knob with one secondary temperature.
 
 | Part | What it adds | Data at hand |
 |---|---|---|

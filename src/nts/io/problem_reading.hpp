@@ -456,6 +456,13 @@ void read_part_schedules(Reporter& reporter, const Document& control, bool trans
                          const std::optional<plant::LoopNetwork>& network,
                          std::vector<PartSchedule>& parts);
 
+// Check 18 (§9), in problem_transient.cpp: the schedules of the secondary side of `network`, and
+// that the heat load is no knob beside one. Without a usable network or a transient nothing is
+// read.
+void read_steam_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                          const std::optional<plant::LoopNetwork>& network,
+                          KnobSchedules& schedules);
+
 // In problem_plant.cpp: the texts of the string list `name` of `group`; nullopt when unusable
 // (diagnosed).
 std::optional<std::vector<std::string>> read_text_list(Reporter& reporter, const H5::Group& group,

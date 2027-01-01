@@ -11,6 +11,7 @@
 #include "nts/plant/loop_step.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/plant_alone.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/metal_wall.hpp"
 
 #include <algorithm>
@@ -362,7 +363,22 @@ std::expected<SteadyLoop, std::string> solve_steady_loop(const LoopNetwork& netw
     if (!iterations) {
         return std::unexpected(iterations.error());
     }
-    return steady_result(network, *mesh, *now, conditions, *iterations);
+    SteadyLoop loop = steady_result(network, *mesh, *now, conditions, *iterations);
+    if (!mesh->shells.empty()) {
+        std::vector<double> heat_w;
+        heat_w.reserve(mesh->shells.size());
+        for (std::size_t shell = 0; shell < mesh->shells.size(); ++shell) {
+            heat_w.push_back(now->tube_heat[shell].at(now->x.shell_temperature_k[shell]));
+        }
+        std::expected<SteamSideResult, std::string> steam = steady_steam_side(
+            network, now->x.secondary_temperature_k, now->x.shell_temperature_k, heat_w);
+        if (!steam) {
+            return std::unexpected(std::move(steam.error()));
+        }
+        loop.state.steam_side = steam->state;
+        loop.steam_side = std::move(*steam);
+    }
+    return loop;
 }
 
 } // namespace nts::plant

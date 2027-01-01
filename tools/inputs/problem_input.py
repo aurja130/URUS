@@ -432,6 +432,15 @@ class PumpSchedule:
 
 
 @dataclass(frozen=True)
+class SteamDemand:
+    """The steam demand over the full steam flow (contract §9): that of the steady state up to
+    `hold_until_s`, then linear to the first point of `fraction`."""
+
+    fraction: KnobTable
+    hold_until_s: float | None = None  # the start when None
+
+
+@dataclass(frozen=True)
 class Schedules:
     """The schedules group of the control signals (contract §9). A None member is not written."""
 
@@ -455,6 +464,10 @@ class Schedules:
     valves: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
     heaters: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
     water_sources: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])
+    # Of a plant with a secondary side, in the place of the heat load.
+    steam_demand: SteamDemand | None = None
+    steam_valves: dict[str, KnobTable] = field(default_factory=dict[str, KnobTable])  # by hand
+    feedwater_temperature_k: KnobTable | None = None
 
 
 @dataclass(frozen=True)
@@ -763,6 +776,13 @@ def _write_plant(root: _Group, plant: loop.Plant) -> None:
         heat = root.create_group("heat_connections")
         for name, connection in plant.heat_connections.items():
             _write_members(heat.create_group(name), connection)
+    if plant.steam_side is not None:
+        steam = root.create_group("steam_side")
+        _write_members(steam.create_group("feedwater"), plant.steam_side.feedwater)
+        if plant.steam_side.valves:
+            valves = steam.create_group("valves")
+            for name, valve in plant.steam_side.valves.items():
+                _write_members(valves.create_group(name), valve)
 
 
 def _write_members(group: _Group, owner: DataclassInstance) -> None:
@@ -1182,6 +1202,7 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
         ("heat_load", schedules.heat_load_fraction, "fraction", "1"),
         ("flow", schedules.flow_fraction, "fraction", "1"),
         ("pressure", schedules.pressure_change_pa, "change", "Pa"),
+        ("feedwater_temperature", schedules.feedwater_temperature_k, "temperature", "K"),
     ):
         if table is not None:
             _write_knob(root.create_group(name), table, value_name=value_name, units=units)
@@ -1189,11 +1210,17 @@ def _write_schedules(root: _Group, schedules: Schedules) -> None:
         ("valves", schedules.valves, "opening"),
         ("heaters", schedules.heaters, "fraction"),
         ("water_sources", schedules.water_sources, "fraction"),
+        ("steam_valves", schedules.steam_valves, "opening"),
     ):
         if tables:
             parts = root.create_group(kind)
             for name, table in tables.items():
                 _write_knob(parts.create_group(name), table, value_name=value_name, units="1")
+    if schedules.steam_demand is not None:
+        demand = root.create_group("steam_demand")
+        _write_knob(demand, schedules.steam_demand.fraction, value_name="fraction", units="1")
+        if schedules.steam_demand.hold_until_s is not None:
+            _put_float(demand, "hold_until", schedules.steam_demand.hold_until_s, units="s")
     if schedules.pumps:
         pumps = root.create_group("pumps")
         for name, pump in schedules.pumps.items():
@@ -1509,6 +1536,17 @@ def _read_plant(root: _Group) -> loop.Plant:
             if "heat_connections" in root
             else {}
         ),
+        steam_side=_read_steam_side(_group(root, "steam_side")) if "steam_side" in root else None,
+    )
+
+
+def _read_steam_side(group: _Group) -> loop.SteamSide:
+    names = sorted(_group(group, "valves").keys()) if "valves" in group else []
+    return loop.SteamSide(
+        feedwater=_read_record(_group(group, "feedwater"), loop.Feedwater),
+        valves={
+            name: _read_record(_group(group, f"valves/{name}"), loop.SteamValve) for name in names
+        },
     )
 
 
@@ -1596,6 +1634,16 @@ def _read_schedules(group: _Group) -> Schedules:
         valves=by_name("valves", "opening"),
         heaters=by_name("heaters", "fraction"),
         water_sources=by_name("water_sources", "fraction"),
+        steam_demand=(
+            SteamDemand(
+                fraction=_read_knob(_group(group, "steam_demand"), "fraction"),
+                hold_until_s=_optional_float(_group(group, "steam_demand"), "hold_until"),
+            )
+            if "steam_demand" in group
+            else None
+        ),
+        steam_valves=by_name("steam_valves", "opening"),
+        feedwater_temperature_k=knob("feedwater_temperature", "temperature"),
     )
 
 

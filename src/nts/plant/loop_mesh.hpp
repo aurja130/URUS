@@ -61,6 +61,13 @@ struct LoopPump {
     std::size_t junction = 0; // at its outlet
 };
 
+// A steam generator with a shell, all parallel ones.
+struct LoopShell {
+    std::size_t component = 0;
+    std::size_t first_tube = 0; // index into LoopMesh::cells
+    std::size_t tubes = 0;      // cells
+};
+
 struct LoopValve {
     std::size_t component = 0;
     std::size_t junction = 0; // at its outlet
@@ -145,6 +152,7 @@ struct LoopMesh {
     std::vector<SprayLeg> spray_legs;   // in the order of Pressurizer::spray_from
     std::optional<std::size_t> charged; // the cell the charging flow enters, and that the letdown
     std::optional<std::size_t> letdown; // leaves; set together
+    std::vector<LoopShell> shells; // in the order of the components, as SteamSideState::volumes
     [[nodiscard]] bool has_planes() const { return lower_plane || upper_plane; }
     [[nodiscard]] bool has_core() const { return core != nowhere; }
     [[nodiscard]] bool is_boundary(std::size_t cell) const {

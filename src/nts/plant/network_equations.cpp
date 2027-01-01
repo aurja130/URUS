@@ -10,6 +10,7 @@
 #include "nts/plant/loop_network.hpp"
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
@@ -199,7 +200,9 @@ public:
         }
         add_charged_water();
         for (std::size_t cell = 0; cell < eq_.cells(); ++cell) {
-            add_secondary_heat(cell);
+            if (mesh_.shells.empty()) {
+                add_secondary_heat(cell);
+            }
             add_storage(cell);
             add_metal(cell);
             add_heaters(cell);
@@ -209,6 +212,9 @@ public:
         }
         for (std::size_t link = 0; link < mesh_.heat_links.size(); ++link) {
             add_heat_link(link);
+        }
+        for (std::size_t shell = 0; shell < mesh_.shells.size(); ++shell) {
+            add_shell_heat(shell);
         }
         close();
         scale();
@@ -452,6 +458,21 @@ private:
         derive(energy_row(cell), eq_.secondary(), conductance);
     }
 
+    // The tubes of one steam generator against its secondary side, TM (17.15), in either direction.
+    void add_shell_heat(std::size_t shell) {
+        const LoopShell& own = mesh_.shells[shell];
+        const double steam_k = x_.shell_temperature_k[shell];
+        for (std::size_t cell = own.first_tube; cell < own.first_tube + own.tubes; ++cell) {
+            const double conductance = mesh_.cells[cell].conductance_w_per_k;
+            const LoopWater& water = out_.water[cell];
+            const double heat = conductance * (water.temperature_k - steam_k);
+            out_.heat_load_w += heat;
+            add(energy_row(cell), -heat);
+            derive(energy_row(cell), enthalpy(cell), -conductance * water.temperature_by_enthalpy);
+            derive(energy_row(cell), eq_.shell(shell), conductance);
+        }
+    }
+
     // What the walls give the water of a cell over a time step, TM (17.2b).
     void add_metal(std::size_t cell) {
         if (given_.metal.empty() || given_.metal[cell].conductance_w_per_k == 0.0) {
@@ -576,7 +597,12 @@ private:
             close_source(source);
         }
         const std::size_t heat_row = eq_.secondary();
-        if (given_.start) {
+        if (!mesh_.shells.empty()) {
+            close_shells();
+        }
+        if (given_.start && out_.steam) {
+            close_steam_line(heat_row);
+        } else if (given_.start) {
             close_heat_load(heat_row);
         } else if (mesh_.has_core()) {
             const double flow = eq_.core_circuit().flow_scale_kg_per_s;
@@ -675,6 +701,95 @@ private:
         }
     }
 
+    // By the tubes' heat to a shell, `per_w` for each watt.
+    void derive_by_tubes(std::size_t row, std::size_t shell, double per_w) {
+        const LoopShell& own = mesh_.shells[shell];
+        for (std::size_t cell = own.first_tube; cell < own.first_tube + own.tubes; ++cell) {
+            derive(row, enthalpy(cell),
+                   per_w * mesh_.cells[cell].conductance_w_per_k *
+                       out_.water[cell].temperature_by_enthalpy);
+        }
+    }
+
+    // The slopes of F_i of TM §17.11 at the shell's temperature: by it, the tubes' heat included,
+    // and by that heat alone.
+    struct SupplySlopes {
+        double by_temperature = 0.0;
+        double by_heat = 0.0;
+    };
+    [[nodiscard]] SupplySlopes supply_slopes(std::size_t shell) const {
+        NTS_ASSERT(given_.steam.has_value(), "the slopes are those of a time step");
+        const SteamStep& steam = *given_.steam;
+        const TubeHeat& tubes = out_.tube_heat[shell];
+        const double here = x_.shell_temperature_k[shell];
+        constexpr double temperature_step = 1.0e-3;
+        constexpr double heat_step = 1.0e6;
+        const double low = std::max(coldest_steam_k, here - temperature_step);
+        const double high = std::min(hottest_steam_k, here + temperature_step);
+        const double heat = tubes.at(here);
+        return {.by_temperature = (steam.supply_kg_per_s(shell, high, tubes.at(high)) -
+                                   steam.supply_kg_per_s(shell, low, tubes.at(low))) /
+                                  (high - low),
+                .by_heat = (steam.supply_kg_per_s(shell, here, heat + heat_step) -
+                            steam.supply_kg_per_s(shell, here, heat)) /
+                           heat_step};
+    }
+
+    // Steam as a residual of energy.
+    static constexpr double heat_of_steam_j_per_kg = 2.0e6;
+
+    // A shell has the temperature of the common line, or by itself the one at which nothing leaves
+    // it for the line; at steady state that of no net heat.
+    void close_shells() {
+        for (std::size_t shell = 0; shell < mesh_.shells.size(); ++shell) {
+            const std::size_t row = eq_.shell(shell);
+            const TubeHeat& tubes = out_.tube_heat[shell];
+            const double here = x_.shell_temperature_k[shell];
+            const bool on_line = out_.steam ? out_.steam->on_line[shell]
+                                            : tubes.at(x_.secondary_temperature_k) > 0.0;
+            if (on_line) {
+                const double conductance = tubes.conductance_w_per_k;
+                add(row, conductance * (x_.secondary_temperature_k - here));
+                derive(row, eq_.secondary(), conductance);
+                derive(row, eq_.shell(shell), -conductance);
+            } else if (out_.steam) {
+                const SupplySlopes slopes = supply_slopes(shell);
+                derive(row, eq_.shell(shell), heat_of_steam_j_per_kg * slopes.by_temperature);
+                derive_by_tubes(row, shell, heat_of_steam_j_per_kg * slopes.by_heat);
+            } else {
+                add(row, tubes.at(here));
+                derive(row, eq_.shell(shell), -tubes.conductance_w_per_k);
+                derive_by_tubes(row, shell, 1.0);
+            }
+        }
+    }
+
+    // TM (17.17). The temperatures satisfy it already; its slopes say how they move.
+    void close_steam_line(std::size_t row) {
+        NTS_ASSERT(out_.steam.has_value() && given_.steam.has_value(),
+                   "the line of a time step is solved");
+        if (!std::ranges::contains(out_.steam->on_line, true)) {
+            derive(row, eq_.secondary(), eq_.core_circuit().heat_scale_w); // nothing flows
+            return;
+        }
+        for (std::size_t shell = 0; shell < mesh_.shells.size(); ++shell) {
+            if (out_.steam->on_line[shell]) {
+                const SupplySlopes slopes = supply_slopes(shell);
+                derive(row, eq_.shell(shell), heat_of_steam_j_per_kg * slopes.by_temperature);
+                derive_by_tubes(row, shell, heat_of_steam_j_per_kg * slopes.by_heat);
+            }
+        }
+        constexpr double temperature_step = 1.0e-3;
+        const double low = x_.secondary_temperature_k - temperature_step;
+        const double high = x_.secondary_temperature_k + temperature_step;
+        if (low > coldest_steam_k && high < hottest_steam_k) {
+            derive(row, eq_.secondary(),
+                   -heat_of_steam_j_per_kg *
+                       (given_.steam->drawn_kg_per_s(high) - given_.steam->drawn_kg_per_s(low)) /
+                       (high - low));
+        }
+    }
+
     void scale() {
         std::vector<double> factors(eq_.size());
         for (std::size_t row = 0; row < eq_.size(); ++row) {
@@ -689,7 +804,7 @@ private:
                 largest = &out_.largest.energy;
             } else if (row < eq_.secondary()) {
                 unit = eq_.circuit_through(row - eq_.flow_of(0)).pressure_scale_pa;
-            } else if (row == eq_.secondary()) {
+            } else if (row < eq_.speed(0)) {
                 unit = eq_.core_circuit().heat_scale_w;
                 largest = &out_.largest.energy;
             } else {
@@ -729,7 +844,7 @@ double NetworkEquations::unit(std::size_t column) const {
     if (column < secondary()) {
         return circuit_through(column - flow_of(0)).flow_scale_kg_per_s;
     }
-    return column == secondary() ? 100.0 : 1.0; // K, and the relative speed
+    return column < speed(0) ? 100.0 : 1.0; // K, and the relative speed
 }
 
 std::string NetworkEquations::name_of(std::size_t cell) const {
@@ -755,6 +870,35 @@ double NetworkEquations::secondary_temperature(const std::vector<LoopWater>& wat
         }
     }
     return secondary_temperature_k(temperature, conductance, conditions_->heat_load_w);
+}
+
+std::expected<void, std::string> NetworkEquations::set_shells(LoopIterate& at) const {
+    at.x.shell_temperature_k.clear();
+    for (const LoopShell& shell : mesh_->shells) {
+        TubeHeat tubes;
+        for (std::size_t cell = shell.first_tube; cell < shell.first_tube + shell.tubes; ++cell) {
+            const double conductance = mesh_->cells[cell].conductance_w_per_k;
+            tubes.conductance_w_per_k += conductance;
+            tubes.warm_w += conductance * at.water[cell].temperature_k;
+        }
+        at.tube_heat.push_back(tubes);
+    }
+    if (!conditions_->start) {
+        for (const TubeHeat& tubes : at.tube_heat) {
+            at.x.shell_temperature_k.push_back(
+                std::min(at.x.secondary_temperature_k, tubes.warm_w / tubes.conductance_w_per_k));
+        }
+        return {};
+    }
+    NTS_ASSERT(conditions_->steam.has_value(), "a step of a plant with shells has its steam side");
+    std::expected<SteamStep::Solution, std::string> steam = conditions_->steam->solve(at.tube_heat);
+    if (!steam) {
+        return std::unexpected(std::move(steam.error()));
+    }
+    at.x.secondary_temperature_k = steam->line_temperature_k;
+    at.x.shell_temperature_k = steam->temperature_k;
+    at.steam = std::move(*steam);
+    return {};
 }
 
 std::expected<CoreAnswer, std::string> NetworkEquations::answer(const CoreInlet& inlet) const {
@@ -1043,7 +1187,11 @@ NetworkEquations::evaluate(LoopUnknowns x, const CoreDerivatives& derivatives) c
         }
         at.water.push_back(*state);
     }
-    if (conditions_->start) {
+    if (!mesh_->shells.empty()) {
+        if (std::expected<void, std::string> set = set_shells(at); !set) {
+            return std::unexpected(std::move(set.error()));
+        }
+    } else if (conditions_->start) {
         at.x.secondary_temperature_k = secondary_temperature(at.water);
     }
     if (!mesh_->has_core()) {

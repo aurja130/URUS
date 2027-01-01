@@ -68,6 +68,8 @@ type Points = list[tuple[float, float]]  # time in s, value
 # Per group of schedules: its title on the page, the dataset of its values, and their factor.
 KNOBS: Final = {
     "heat_load": ("Heat load asked for (% of the start)", "fraction", 100.0),
+    "steam_demand": ("Steam demand asked for (% of the full steam flow)", "fraction", 100.0),
+    "feedwater_temperature": ("Feedwater temperature (K)", "temperature", 1.0),
     "power": ("Power asked for (% of the start)", "fraction", 100.0),
     "flow": ("Core flow asked for (% of the start)", "fraction", 100.0),
     "pressure": ("Pressure change asked for (MPa)", "change", 1.0e-6),
@@ -146,6 +148,12 @@ def read_signals(problem: Path) -> list[Signal]:
         ]
         if devices:
             signals.append(Signal("Pressurizer by hand (% of capacity)", devices))
+        valves = group(f"{root}/steam_valves")
+        if valves is not None:
+            opened = [
+                (name, _knob(cast(h5py.Group, valves[name]), "opening", 100.0)) for name in valves
+            ]
+            signals.append(Signal("Steam valves by hand (% open)", _together(opened)))
     return signals
 
 

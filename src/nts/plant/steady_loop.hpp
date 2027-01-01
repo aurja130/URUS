@@ -11,6 +11,7 @@
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/pressurizer.hpp"
+#include "nts/plant/steam_side.hpp"
 
 #include <cstddef>
 #include <expected>
@@ -62,6 +63,7 @@ struct LoopTimeState {
     std::vector<double> wall_temperature_k; // of all layers, by CellWall::first_layer
     // Per circuit its pressure and scales: those of heat stay the ones of the steady state.
     std::vector<CircuitConditions> circuits;
+    std::optional<SteamSideState> steam_side = std::nullopt;
 };
 
 struct SteadyLoop {
@@ -95,6 +97,7 @@ struct SteadyLoop {
     // The pressurizer that holds the loop's pressure, for a plant that has one. The loop's solve
     // does not need it and leaves it out.
     std::optional<PressurizerState> pressurizer = std::nullopt;
+    std::optional<SteamSideResult> steam_side = std::nullopt; // its state is that of `state`
 };
 
 inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, production

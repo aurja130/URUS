@@ -62,7 +62,7 @@ Columns are separated by tabs, numbers have nine significant digits. The first e
 converged; a run without a transient, or whose steady state fails, leaves the file empty. The names are those of the datasets below
 `/transient/history/` (§5c), with the same meaning and units: `time`, `power`, `axial_offset`, `boron_change`; with `feedback` 1 `thermal_power`,
 `doppler_temperature`, `fuel_centre_temperature`; with a plant `heat_load`, `core_flow`, `core_inlet_enthalpy`, `core_outlet_enthalpy`,
-`system_pressure`, `secondary_temperature`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
+`system_pressure`, `secondary_temperature`, `steam/demand_fraction`, `steam/line_pressure`, `pressurizer/water_volume`, `boron/charged`, `boron/core_inlet`, `boron/core` and `pumps/<name>/flow`, each where §5c
 has it; `xenon_density` with moving xenon; `rod_bank_position/<bank>`, the column of each rod bank in that dataset, by its name. An existing file is replaced. When writing fails later on, the run goes on without it and says so on standard error. It is a view, not a result: the
 output holds every value in full, with the convergence state, and is the same bit for bit with and without it.
 
@@ -262,7 +262,13 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/lowest_inlet_enthalpy`, `history/highest_inlet_enthalpy` | float64 `[S+1]` | `J kg^-1` | of the channels; present when the plenum below the core has sectors |
 | `history/system_pressure` | float64 `[S+1]` | `Pa` | at the pressure boundary, or of the pressurizer |
 | `history/pumps/<name>/relative_speed`, `history/pumps/<name>/flow` | float64 `[S+1]` | `1`, `kg s^-1` | per pump of the plant: its speed over the rated one, and the flow through it, of all it stands for, negative when it runs backwards |
-| `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning |
+| `history/secondary_temperature` | float64 `[S+1]` | `K` | common to all steam generators; 623.15 at a heat load of 0, where it has no meaning. With a secondary side the temperature of the common line, which a steam generator that is shut off does not have |
+| `history/steam/demand`, `demand_fraction` | float64 `[S+1]` | `kg s^-1`, `1` | the steam demand, and over the full steam flow of all steam generators; this group is present for a plant with a secondary side (TM §17.11), all flows at the end of the step |
+| `history/steam/line_pressure`, `feedwater_temperature` | float64 `[S+1]` | `Pa`, `K` | of the common line, and of the feedwater |
+| `history/steam/steam_generators/<name>/temperature`, `pressure`, `water_volume`, `mass` | float64 `[S+1]` | `K`, `Pa`, `m^3`, `kg` | the water and steam in the shells of all steam generators the component stands for, together: the volume of the water, the mass of both |
+| `history/steam/steam_generators/<name>/heat`, `steam_flow`, `valve_flow`, `feedwater_flow` | float64 `[S+1]` | `W`, `kg s^-1` | likewise of all together: heat from the tubes, negative where it runs backwards; steam to the common line; steam through the valves at it; feedwater |
+| `history/steam/valves/<name>/flow` | float64 `[S+1]` | `kg s^-1` | through all valves of this name, at all their places |
+| `history/steam/mass_defect`, `energy_defect` | float64 `[S+1]` | `1` | the change of mass and energy of all secondary sides, metal included, over the step less what came in; over the step times the full steam flow, and over the step times the steady heat of the core plus the rated power of the pumps |
 | `history/surge_flow` | float64 `[S+1]` | `kg s^-1` | out of the loop through the pressure boundary, or into the pressurizer |
 | `history/pressurizer/water_volume`, `water_mass`, `steam_mass` | float64 `[S+1]` | `m^3`, `kg`, `kg` | content of the pressurizer; this group is present for a plant that has one (TM §17.3) |
 | `history/pressurizer/water_enthalpy`, `steam_enthalpy` | float64 `[S+1]` | `J kg^-1` | of its two regions |
@@ -278,7 +284,7 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `history/loop_steam_cells` | integer `[S+1]` | — | cells of the loop with steam in the water, without the core and the branch to the pressurizer or the pressure boundary (TM §17.3) |
 | `history/loop_steam_quality`, `history/loop_steam_component` | float64, string `[S+1]` | `1`, — | the largest part of the mass that is steam in those cells, and the component it is in (the first of equals); 0 and empty without |
 | `history/loop_energy`, `history/loop_mass` | float64 `[S+1]` | `J`, `kg` | enthalpy and mass of the water of the loop outside the core's channels and bypass, against the steady state |
-| `history/metal_energy` | float64 `[S+1]` | `J` | the heat in all walls against the steady state, those at the core's bypass among them; present with walls |
+| `history/metal_energy` | float64 `[S+1]` | `J` | the heat in all walls against the steady state, those at the core's bypass among them, those of a `shell` not; present with walls |
 | `history/loop_energy_defect`, `history/loop_mass_defect` | float64 `[S+1]` | `1` | the change of the two over the step less what the flows, the pumps, the heat load and the change of the pressure account for; over the step times the steady heat of the core plus the rated power of the pumps, and over the step times the core flow |
 | `history/loop_residual` | float64 `[S+1]` | `1` | the largest scaled residual of the loop's equations at the end of the step (tolerance 1e-10) |
 | `history/loop_iterations`, `history/loop_core_solves` | integer `[S+1]` | — | Newton steps of the loop, and solves of the core's channels they took, over all passes of the step |
@@ -299,7 +305,8 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 | `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)), less the `charging/heat_loss` of a plant with charging |
 | `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
 | `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
-| `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators |
+| `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators; with a secondary side the temperature of the common line |
+| `steam/…` | float64 scalar | | with a secondary side the members of `transient/history/steam/` but for the two defects; the demand is the one that takes up the heat load (TM (17.19)) |
 | `charging/flow`, `seal_flow`, `heat_loss` | float64 scalar | `kg s^-1`, `kg s^-1`, `W` | as in `transient/history/charging/`; present for a plant with charging |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `quality`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `1`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; `quality` is the part of the mass that is steam; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
 | `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated (TM §17.3); the heat loss is what its heaters give |
@@ -541,3 +548,4 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `history/charging/`, `history/boron/` and `fields/boron` (§5c), `primary_loop/charging/` (§5d). |
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): heat connections and the histories of the parts of a plant (§5d), a plant without a reactor (§5e). |
+| 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): `history/steam/` (§5c), `primary_loop/steam/` (§5d) and two columns of the progress file (§2a), present with a secondary side; `secondary_temperature` is then that of the common line. |

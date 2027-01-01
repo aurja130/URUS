@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 namespace nts::kinetics {
@@ -33,7 +34,8 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
          {&schedules.boron_change_ppm, &schedules.power_fraction, &schedules.heat_load_fraction,
           &schedules.flow_fraction, &schedules.pressure_change_pa, &schedules.pressurizer_heaters,
           &schedules.pressurizer_spray, &schedules.pressurizer_relief_valves,
-          &schedules.charging_flow_kg_per_s, &schedules.charged_boron_ppm}) {
+          &schedules.charging_flow_kg_per_s, &schedules.charged_boron_ppm,
+          &schedules.feedwater_temperature_k}) {
         if (*table) {
             visit(**table);
         }
@@ -45,6 +47,12 @@ void for_each_table(Schedules& schedules, const Visit& visit) {
     }
     for (auto& part : schedules.parts) {
         visit(part.value);
+    }
+    if (schedules.steam_demand) {
+        visit(schedules.steam_demand->fraction);
+    }
+    for (auto& valve : schedules.steam_valves) {
+        visit(valve.opening);
     }
 }
 
@@ -71,6 +79,9 @@ std::vector<double> required_times(const TransientOptions& options, const KnobSc
         if (pump.trip_time_s && *pump.trip_time_s <= end) {
             times.push_back(*pump.trip_time_s);
         }
+    }
+    if (schedules.steam_demand && schedules.steam_demand->hold_until_s <= end) {
+        times.push_back(schedules.steam_demand->hold_until_s);
     }
     std::ranges::sort(times);
     std::vector<double> distinct;
@@ -127,11 +138,18 @@ TimeGrid time_grid(const TransientOptions& options, const KnobSchedules& schedul
             pump.trip_time_s = on_level(*pump.trip_time_s, required, tolerance);
         }
     }
+    std::optional<SteamDemandSchedule>& demand = grid.schedules.steam_demand;
+    if (demand) {
+        demand->hold_until_s = on_level(demand->hold_until_s, required, tolerance);
+    }
     const auto level_at = [&](double time) {
         TimeLevel level{.time_s = time};
         for_each_table(grid.schedules, [&](const KnobTable& table) {
             level.jump = level.jump || jumps_at(table, time);
         });
+        // From the demand of the steady state to the first one asked for.
+        level.jump = level.jump || (demand && demand->hold_until_s == time &&
+                                    demand->fraction.time_s.front() == time);
         for (std::size_t field = 0; field < options.field_time_s.size(); ++field) {
             if (on_level(options.field_time_s[field], required, tolerance) == time) {
                 level.field = static_cast<std::ptrdiff_t>(field);

@@ -52,6 +52,16 @@ struct PlantKnobs {
     // Per part of KnobSchedules::parts: its component and the value at that time.
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<std::pair<std::size_t, double>> parts = {};
+    // With a secondary side: part of the steady state's demand and of the full steam flow.
+    struct SteamDemand {
+        double steady_share = 1.0;
+        double fraction = 0.0;
+    };
+    SteamDemand steam_demand = {};
+    std::optional<double> feedwater_temperature_k = std::nullopt; // unset: by the demand
+    // The steam valves worked by hand at that time, and their openings.
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<std::pair<std::size_t, double>> steam_valves = {};
 };
 // Those that `schedules` give at `time_s` >= 0.
 [[nodiscard]] PlantKnobs plant_knobs_at(const KnobSchedules& schedules, double time_s);
@@ -105,6 +115,28 @@ struct PartsLevel {
     double heater_power_w = 0.0;                  // into the water of all pipes
 };
 
+// The secondary sides at a level (output contract §5c); flows and heat are those of the step.
+struct SteamLevel {
+    struct Volume { // of one steam generator and its parallel ones
+        double temperature_k = 0.0;
+        double pressure_pa = 0.0;
+        double water_volume_m3 = 0.0;
+        double mass_kg = 0.0;
+        double heat_w = 0.0;
+        double steam_flow_kg_per_s = 0.0;
+        double valve_flow_kg_per_s = 0.0;
+        double feedwater_flow_kg_per_s = 0.0;
+    };
+    double demand_kg_per_s = 0.0;
+    double demand_fraction = 0.0; // of the full steam flow
+    double line_pressure_pa = 0.0;
+    double feedwater_temperature_k = 0.0;
+    std::vector<Volume> volumes;             // per steam generator of the plant
+    std::vector<double> valve_flow_kg_per_s; // per steam valve
+    double mass_defect = 0.0;
+    double energy_defect = 0.0;
+};
+
 // The primary loop at a level of a transient with a plant (output contract §5c).
 struct LoopLevel {
     double heat_load_w = 0.0;
@@ -139,6 +171,7 @@ struct LoopLevel {
     double steam_quality = 0.0;
     std::optional<std::string> steam_component = std::nullopt;
     std::optional<PartsLevel> parts = std::nullopt; // for a plant with such parts
+    std::optional<SteamLevel> steam = std::nullopt; // for one with a secondary side
 };
 
 // The thermal side of a level of a transient with feedback (output contract §5c).

@@ -266,8 +266,8 @@ constexpr std::array<std::string_view, 3> control_signals_members{"rod_bank_posi
 constexpr std::array<std::string_view, 8> rod_bank_members{
     "name",         "assembly_positions", "step_length",        "tip_elevation_at_step_zero",
     "maximum_step", "zone_length",        "rodded_composition", "flux_weighting_factor"};
-constexpr std::array<std::string_view, 4> plant_members{"components", "connections", "charging",
-                                                        "heat_connections"};
+constexpr std::array<std::string_view, 5> plant_members{"components", "connections", "charging",
+                                                        "heat_connections", "steam_side"};
 // The members each document may hold (§2).
 constexpr std::array<std::span<const std::string_view>, input_document_count> document_members{
     reactor_members, operating_state_members, control_signals_members, settings_members,
@@ -2693,6 +2693,8 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
                                 input.loop_network, input.control_signals.schedules);
         read_part_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
                             input.control_signals.schedules.parts);
+        read_steam_schedules(pump_reporter, control_signals, transient_present, input.loop_network,
+                             input.control_signals.schedules);
         reporter.append(pump_reporter.take());
 
         if (reporter.count() > 0) {

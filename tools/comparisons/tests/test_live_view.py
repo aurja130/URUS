@@ -72,6 +72,19 @@ def test_the_signals_are_the_schedules(tmp_path: Path) -> None:
     assert lv.read_signals(tmp_path / "none.h5") == []
 
 
+def test_the_steam_signals_are_the_schedules(tmp_path: Path) -> None:
+    path = tmp_path / lv.PROBLEM_FILE
+    with h5py.File(str(path), "w") as file:
+        root = "control_signals/schedules"
+        file[f"{root}/steam_demand/time"] = [1.0]
+        file[f"{root}/steam_demand/fraction"] = [0.5]
+        file[f"{root}/steam_valves/dump/time"] = [3.0]
+        file[f"{root}/steam_valves/dump/opening"] = [0.25]
+    demand, valves = lv.read_signals(path)
+    assert demand.series == [("", [(1.0, 50.0)])]
+    assert valves.series == [("dump", [(3.0, 25.0)])]
+
+
 def test_the_page_and_its_runs_are_served(tmp_path: Path) -> None:
     _progress(tmp_path / "a" / "load", 2)
     _progress(tmp_path / "b" / "load", 5)

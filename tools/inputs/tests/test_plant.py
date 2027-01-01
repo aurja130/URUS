@@ -12,6 +12,7 @@ import pytest
 from tools.inputs import plant as loop
 from tools.inputs import second_plant, zion_plant
 from tools.references import coolant_channel as water
+from tools.references import secondary_side
 
 # The SI column of plan §8.2, with its printed digits.
 PLAN_SI = {
@@ -338,3 +339,59 @@ def test_the_charging_of_zion_is_the_manuals() -> None:
     merged = zion_plant.plant(3.6576, merged=True).charging
     assert merged is not None and merged.into == "cold_leg"
     assert zion_plant.plant(3.6576, charging=False).charging is None
+
+
+def test_the_secondary_side_is_that_of_the_plan() -> None:
+    plant = zion_plant.plant(3.6576, secondary=True)
+    names = [name for name in plant.components if name.startswith("steam_generator")]
+    assert len(names) == zion_plant.LOOPS
+    generator = plant.components[names[0]]
+    assert isinstance(generator, loop.SteamGenerator)
+    shell = generator.shell
+    assert shell is not None
+    assert shell.volume_m3 == pytest.approx(166.16, rel=1e-3)
+    assert shell.full_load_water_volume_m3 == pytest.approx(52.05, rel=1e-3)
+    assert shell.no_load_water_volume_m3 == pytest.approx(99.79, rel=1e-3)
+    assert shell.full_steam_flow_kg_s == pytest.approx(441.0, rel=1e-3)
+    # Steel of the shell above the tube sheet, plan §8: some 142 t.
+    metal = sum(wall.area_m2 * wall.thickness_m for wall in shell.walls.values())
+    assert 7850.0 * metal == pytest.approx(142e3, rel=0.03)
+    assert plant.steam_side is not None
+    feedwater = plant.steam_side.feedwater
+    assert feedwater.temperature_k == pytest.approx(
+        (322.04, 427.59, 440.93, 472.04, 488.43, 493.48), abs=0.01
+    )
+    assert len(feedwater.steam_demand) == len(feedwater.temperature_k)
+    valves = plant.steam_side.valves
+    full = shell.full_steam_flow_kg_s
+    assert valves["dump"].at is None
+    assert valves["dump"].capacity_kg_s == pytest.approx(0.4 * 4 * full)
+    safety = [valves[f"safety_{n}"] for n in range(1, 6)]
+    assert all(valve.at == tuple(names) for valve in (*safety, valves["relief"]))
+    assert sum(valve.capacity_kg_s for valve in safety) == pytest.approx(1.093 * full, rel=1e-3)
+    opens = [valve.shut_at_pa for valve in (valves["dump"], valves["relief"], *safety)]
+    assert opens == sorted(opens)
+    assert valves["relief"].open_at_pa == valves["safety_1"].shut_at_pa
+
+
+def test_the_feedwater_table_turns_powers_into_steam_demands() -> None:
+    steam = secondary_side.saturated(536.618).steam.enthalpy  # at 705 psig
+    plant = zion_plant.plant(3.6576, secondary=True)
+    assert plant.steam_side is not None
+    feedwater = plant.steam_side.feedwater
+    heat = [steam - water.region1_enthalpy(4.9621e6, kelvin) for kelvin in feedwater.temperature_k]
+    for power, own, demand in zip(
+        (0.0, 0.24, 0.297, 0.665, 0.89, 1.0), heat, feedwater.steam_demand, strict=True
+    ):
+        assert demand == pytest.approx(power * heat[-1] / own, abs=1e-5)
+
+
+def test_the_merged_plant_has_the_secondary_side_of_each_of_its_loops() -> None:
+    merged = zion_plant.plant(3.6576, merged=True, secondary=True)
+    generator = merged.components["steam_generator"]
+    assert isinstance(generator, loop.SteamGenerator)
+    assert generator.count == zion_plant.LOOPS
+    assert generator.shell is not None
+    assert generator.shell.volume_m3 == pytest.approx(166.16, rel=1e-3)
+    assert merged.steam_side is not None
+    assert merged.steam_side.valves["relief"].at == ("steam_generator",)

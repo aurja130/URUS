@@ -7,6 +7,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/io/problem_reading.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/steam_side.hpp"
 
 #include <H5Cpp.h>
 
@@ -51,12 +52,15 @@ constexpr std::array<std::string_view, 23> transient_members{"step_end_time",
                                                              "step_easy_count",
                                                              "xenon_samarium",
                                                              "power_control"};
-constexpr std::array<std::string_view, 12> schedules_members{
-    "pumps",    "rod_banks",   "boron",    "power",  "heat_load", "flow",
-    "pressure", "pressurizer", "charging", "valves", "heaters",   "water_sources"};
-constexpr std::array<std::string_view, 9> plant_schedules{
-    "heat_load", "flow",   "pressure", "pumps",        "pressurizer",
-    "charging",  "valves", "heaters",  "water_sources"};
+constexpr std::array<std::string_view, 15> schedules_members{
+    "pumps",   "rod_banks",     "boron",        "power",        "heat_load",
+    "flow",    "pressure",      "pressurizer",  "charging",     "valves",
+    "heaters", "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
+constexpr std::array<std::string_view, 12> plant_schedules{
+    "heat_load",     "flow",         "pressure",     "pumps",
+    "pressurizer",   "charging",     "valves",       "heaters",
+    "water_sources", "steam_demand", "steam_valves", "feedwater_temperature"};
+constexpr std::array<std::string_view, 3> steam_demand_members{"time", "fraction", "hold_until"};
 constexpr std::array<std::string_view, 2> charging_schedules{"flow", "boron"};
 constexpr std::array<std::string_view, 3> pressurizer_schedules{"heaters", "spray",
                                                                 "relief_valves"};
@@ -1216,6 +1220,116 @@ void read_charging_schedules(Reporter& reporter, const Document& control, bool t
         reporter.add(child_location(own_path, "boron"),
                      "rejected with schedules/boron: the boron moves with the water or changes "
                      "everywhere at once, not both");
+    }
+}
+
+namespace {
+
+bool is_steam_temperature(double value) {
+    return std::isfinite(value) && value >= plant::coldest_steam_k &&
+           value <= plant::hottest_steam_k;
+}
+constexpr FloatRule steam_temperature_rule{.text = "in [273.16, 638]",
+                                           .holds = is_steam_temperature};
+
+// schedules/steam_demand (§9): a series that the steady demand leads up to.
+std::optional<SteamDemandSchedule> read_steam_demand(Reporter& reporter, const H5::Group& schedules,
+                                                     const std::string& path) {
+    const std::string own_path = child_location(path, "steam_demand");
+    const std::optional<H5::Group> group = open_group(reporter, schedules, path, "steam_demand");
+    if (!group) {
+        return std::nullopt;
+    }
+    check_members(reporter, *group, own_path, steam_demand_members);
+    const std::optional<std::vector<double>> times =
+        read_series(reporter, *group, own_path, "time", unit_second, std::nullopt);
+    const std::optional<std::vector<double>> values =
+        times ? read_series(reporter, *group, own_path, "fraction", "1",
+                            std::optional<std::size_t>(times->size()))
+              : std::nullopt;
+    const std::optional<double> hold =
+        group->nameExists("hold_until")
+            ? read_ruled_scalar(reporter, *group, own_path, "hold_until", unit_second,
+                                non_negative_rule)
+            : std::optional(0.0);
+    if (!times || !values || !hold) {
+        return std::nullopt;
+    }
+    bool ok = check_schedule_times(reporter, child_location(own_path, "time"), *times,
+                                   /*may_start_later=*/true);
+    ok = check_elements(reporter, child_location(own_path, "fraction"), *values,
+                        non_negative_rule) &&
+         ok;
+    if (ok && times->front() < *hold) {
+        reporter.add(
+            child_location(own_path, "time"),
+            std::format("the first time {} is before hold_until {}", times->front(), *hold));
+        ok = false;
+    }
+    return ok ? std::optional(
+                    SteamDemandSchedule{.hold_until_s = *hold,
+                                        .fraction = KnobTable{.time_s = *times, .value = *values}})
+              : std::nullopt;
+}
+
+} // namespace
+
+void read_steam_schedules(Reporter& reporter, const Document& control, bool transient_present,
+                          const std::optional<plant::LoopNetwork>& network,
+                          KnobSchedules& schedules) {
+    if (!transient_present || !network || !control.root || !control.root->nameExists("schedules")) {
+        return;
+    }
+    const std::string path = child_location(control.root_path, "schedules");
+    Reporter silent(""); // read_schedules has diagnosed the group itself
+    const std::optional<H5::Group> group =
+        open_group(silent, *control.root, control.root_path, "schedules");
+    if (!group) {
+        return;
+    }
+    if (!network->steam_side) {
+        for (const char* name : {"steam_demand", "steam_valves", "feedwater_temperature"}) {
+            if (group->nameExists(name)) {
+                reporter.add(child_location(path, name),
+                             "needs steam generators with a secondary side");
+            }
+        }
+        return;
+    }
+    if (group->nameExists("heat_load")) {
+        reporter.add(child_location(path, "heat_load"),
+                     "rejected with a secondary side, whose steam_demand decides the heat");
+    }
+    if (group->nameExists("steam_demand")) {
+        schedules.steam_demand = read_steam_demand(reporter, *group, path);
+    }
+    read_knob_schedule(reporter, *group, path, "feedwater_temperature", "temperature", unit_kelvin,
+                       steam_temperature_rule, std::nullopt, schedules.feedwater_temperature_k,
+                       /*may_start_later=*/true);
+    if (!group->nameExists("steam_valves")) {
+        return;
+    }
+    const std::string own_path = child_location(path, "steam_valves");
+    const std::optional<H5::Group> own = open_group(reporter, *group, path, "steam_valves");
+    std::vector<std::string> names;
+    if (!own || !guarded_read(reporter, own_path, [&] { names = member_names(*own); })) {
+        return;
+    }
+    const std::vector<plant::SteamValve>& valves = network->steam_side->valves;
+    for (const std::string& name : names) {
+        const auto found = std::ranges::find(valves, name, &plant::SteamValve::name);
+        if (found == valves.end()) {
+            reporter.add(child_location(own_path, name), "is not a steam valve of the plant");
+            continue;
+        }
+        std::optional<KnobTable> table;
+        read_knob_schedule(reporter, *own, own_path, name, "opening", "1", zero_to_one_closed_rule,
+                           std::nullopt, table, /*may_start_later=*/true);
+        if (table) {
+            schedules.steam_valves.push_back(
+                {.valve = static_cast<std::size_t>(found - valves.begin()),
+                 .opening = std::move(*table)});
+        }
     }
 }
 

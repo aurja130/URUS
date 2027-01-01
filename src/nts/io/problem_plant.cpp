@@ -9,6 +9,7 @@
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem_reading.hpp"
 #include "nts/plant/loop_network.hpp"
+#include "nts/plant/steam_side.hpp"
 #include "nts/th/metal_wall.hpp"
 #include "nts/th/water_properties.hpp"
 
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -66,7 +68,8 @@ constexpr std::array<std::string_view, 6> plenum_members{
 constexpr std::array<std::string_view, 3> sector_members{"component", "direction", "mixing_width"};
 constexpr std::array<std::string_view, 5> wall_members{"area", "thickness", "material", "layers",
                                                        "heat_transfer_coefficient"};
-constexpr std::array<std::string_view, 13> steam_generator_members{"walls",
+constexpr std::array<std::string_view, 14> steam_generator_members{"walls",
+                                                                   "shell",
                                                                    "count",
                                                                    "tube_count",
                                                                    "tube_inner_diameter",
@@ -79,6 +82,13 @@ constexpr std::array<std::string_view, 13> steam_generator_members{"walls",
                                                                    "nozzle_elevation",
                                                                    "tube_sheet_elevation",
                                                                    "tube_top_elevation"};
+constexpr std::array<std::string_view, 5> shell_members{"walls", "volume", "full_load_water_volume",
+                                                        "no_load_water_volume", "full_steam_flow"};
+constexpr std::array<std::string_view, 2> steam_side_members{"feedwater", "valves"};
+constexpr std::array<std::string_view, 4> feedwater_members{"steam_demand", "temperature",
+                                                            "control_time", "largest_flow"};
+constexpr std::array<std::string_view, 6> steam_valve_members{
+    "at", "count", "capacity", "capacity_pressure", "shut_at", "open_at"};
 constexpr std::array<std::string_view, 12> pump_members{
     "walls",       "count",        "elevation",     "volume",  "rated_head", "rated_flow",
     "rated_speed", "rated_torque", "rated_density", "inertia", "head_curve", "torque_curve"};
@@ -399,9 +409,31 @@ ComponentData read_core(Reporter& reporter, const H5::Group& group, const std::s
     return core;
 }
 
-ComponentData read_steam_generator(Reporter& reporter, const std::string& path,
-                                   const ComponentReader& read) {
-    const plant::SteamGenerator generator{
+std::optional<plant::Shell> read_shell(Reporter& reporter, const H5::Group& generator,
+                                       const std::string& path) {
+    if (!generator.nameExists("shell")) {
+        return std::nullopt;
+    }
+    const std::string location = child_location(path, "shell");
+    const std::optional<H5::Group> group = open_group(reporter, generator, path, "shell");
+    if (!group) {
+        return std::nullopt;
+    }
+    check_members(reporter, *group, location, shell_members);
+    const ComponentReader read(reporter, *group, location);
+    return plant::Shell{.volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
+                        .full_load_water_volume_m3 =
+                            read.number("full_load_water_volume", unit_cubic_metre, positive_rule),
+                        .no_load_water_volume_m3 =
+                            read.number("no_load_water_volume", unit_cubic_metre, positive_rule),
+                        .full_steam_flow_kg_per_s =
+                            read.number("full_steam_flow", unit_kg_per_s, positive_rule),
+                        .walls = read.walls()};
+}
+
+ComponentData read_steam_generator(Reporter& reporter, const H5::Group& group,
+                                   const std::string& path, const ComponentReader& read) {
+    plant::SteamGenerator generator{
         .tube_count = read.integer("tube_count", 1),
         .tube_inner_diameter_m = read.number("tube_inner_diameter", unit_metre, positive_rule),
         .tube_length_m = read.number("tube_length", unit_metre, positive_rule),
@@ -414,7 +446,8 @@ ComponentData read_steam_generator(Reporter& reporter, const std::string& path,
         .conductance_w_per_k = read.number("conductance", unit_w_per_k, positive_rule),
         .nozzle_elevation_m = read.number("nozzle_elevation", unit_metre, finite_rule),
         .tube_sheet_elevation_m = read.number("tube_sheet_elevation", unit_metre, finite_rule),
-        .tube_top_elevation_m = read.number("tube_top_elevation", unit_metre, finite_rule)};
+        .tube_top_elevation_m = read.number("tube_top_elevation", unit_metre, finite_rule),
+        .shell = read_shell(reporter, group, path)};
     if (generator.tube_cells % 2 != 0) {
         reporter.add(child_location(path, "tube_cells"),
                      std::format("value {} is not even", generator.tube_cells));
@@ -545,7 +578,7 @@ std::optional<Component> read_component(Reporter& reporter, const H5::Group& gro
         check_members(reporter, group, path, steam_generator_members);
         return Component{.name = name,
                          .count = read.parallel_count(),
-                         .data = read_steam_generator(reporter, path, read),
+                         .data = read_steam_generator(reporter, group, path, read),
                          .walls = read.walls()};
     }
     if (*kind == "pump") {
@@ -781,6 +814,162 @@ read_heat_connections(Reporter& reporter, const H5::Group& root, const std::stri
     return connections;
 }
 
+// A temperature that water to be fed to a steam generator may have.
+bool is_feedwater_temperature(double value) {
+    return std::isfinite(value) && value >= plant::coldest_steam_k &&
+           value <= plant::hottest_steam_k;
+}
+constexpr FloatRule feedwater_temperature_rule{.text = "in [273.16, 638]",
+                                               .holds = is_feedwater_temperature};
+
+// The values `name` of the feedwater, one per steam demand or any number without `length`.
+std::vector<double> read_feedwater_series(Reporter& reporter, const H5::Group& group,
+                                          const std::string& path, const std::string& name,
+                                          std::string_view units, const FloatRule& rule,
+                                          std::optional<std::size_t> length) {
+    const std::string location = child_location(path, name);
+    const std::optional<H5::DataSet> dataset = open_dataset(reporter, group, path, name);
+    if (!dataset) {
+        return {};
+    }
+    const std::vector<std::size_t> shape = dimensions(*dataset);
+    if (shape.size() != 1 || shape[0] == 0 || (length && shape[0] != *length)) {
+        reporter.add(location, length
+                                   ? std::format("shape {} is not [{}], one per steam_demand",
+                                                 join(shape), *length)
+                                   : std::format("shape {} is not [n] with n >= 1", join(shape)));
+        return {};
+    }
+    if (!is_float64(*dataset)) {
+        reporter.add(location, "not a float64 dataset");
+        return {};
+    }
+    std::vector<double> values;
+    if (!check_units(reporter, *dataset, location, units) ||
+        !guarded_read(reporter, location, [&] { values = read_doubles(*dataset); })) {
+        return {};
+    }
+    detail::EntryReporter entries(reporter, location);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (!rule.holds(values[i])) {
+            entries.add([i] { return std::format("index {}", i); },
+                        std::format("value {} is not {}", values[i], rule.text));
+        }
+    }
+    entries.finish();
+    return values;
+}
+
+plant::Feedwater read_feedwater(Reporter& reporter, const H5::Group& steam_side,
+                                const std::string& side_path) {
+    const std::string path = child_location(side_path, "feedwater");
+    const std::optional<H5::Group> group = open_group(reporter, steam_side, side_path, "feedwater");
+    if (!group) {
+        return {};
+    }
+    check_members(reporter, *group, path, feedwater_members);
+    const ComponentReader read(reporter, *group, path);
+    plant::Feedwater feedwater{.temperature_k = {},
+                               .control_time_s = read.number("control_time", "s", positive_rule),
+                               .largest_flow =
+                                   read.number("largest_flow", unit_dimensionless, positive_rule)};
+    const std::vector<double> demand = read_feedwater_series(
+        reporter, *group, path, "steam_demand", unit_dimensionless, non_negative_rule, {});
+    if (demand.empty()) {
+        return feedwater;
+    }
+    if (std::ranges::adjacent_find(demand, std::ranges::greater_equal{}) != demand.end()) {
+        reporter.add(child_location(path, "steam_demand"), "the values do not rise");
+    }
+    const std::vector<double> temperature =
+        read_feedwater_series(reporter, *group, path, "temperature", unit_kelvin,
+                              feedwater_temperature_rule, demand.size());
+    for (std::size_t i = 0; i < temperature.size(); ++i) {
+        feedwater.temperature_k.push_back({demand[i], temperature[i]});
+    }
+    return feedwater;
+}
+
+plant::SteamValve read_steam_valve(Reporter& reporter, const H5::Group& group,
+                                   const std::string& path, const std::string& name,
+                                   const std::optional<std::vector<Component>>& components) {
+    check_members(reporter, group, path, steam_valve_members);
+    const ComponentReader read(reporter, group, path);
+    plant::SteamValve valve{
+        .name = name,
+        .at = {},
+        .count = read.parallel_count(),
+        .capacity_kg_per_s = read.number("capacity", unit_kg_per_s, positive_rule),
+        .capacity_pressure_pa = read.number("capacity_pressure", unit_pascal, positive_rule),
+        .shut_at_pa = read.number("shut_at", unit_pascal, positive_rule),
+        .open_at_pa = read.number("open_at", unit_pascal, positive_rule)};
+    if (valve.shut_at_pa > 0.0 && valve.open_at_pa > 0.0 && valve.open_at_pa <= valve.shut_at_pa) {
+        reporter.add(
+            child_location(path, "open_at"),
+            std::format("{} Pa is not above shut_at {} Pa", valve.open_at_pa, valve.shut_at_pa));
+    }
+    if (!group.nameExists("at")) {
+        return valve;
+    }
+    const std::string location = child_location(path, "at");
+    const std::optional<std::vector<std::string>> names =
+        read_text_list(reporter, group, path, "at");
+    if (!names || !components) {
+        return valve;
+    }
+    if (names->empty()) {
+        reporter.add(location, "names no steam generator");
+    }
+    for (const std::string& text : *names) {
+        const auto found = std::ranges::find(*components, text, &Component::name);
+        const auto index = static_cast<std::size_t>(found - components->begin());
+        if (found == components->end() ||
+            !std::holds_alternative<plant::SteamGenerator>(found->data)) {
+            reporter.add(location, std::format("{} is not a steam generator of the plant", text));
+        } else if (std::ranges::contains(valve.at, index)) {
+            reporter.add(location, std::format("{} is named twice", text));
+        } else {
+            valve.at.push_back(index);
+        }
+    }
+    return valve;
+}
+
+// What the steam generators with shells have together (§9a). Unusable parts are diagnosed.
+std::optional<plant::SteamSideData>
+read_steam_side(Reporter& reporter, const H5::Group& root, const std::string& root_path,
+                const std::optional<std::vector<Component>>& components) {
+    if (!root.nameExists("steam_side")) {
+        return std::nullopt;
+    }
+    const std::string path = child_location(root_path, "steam_side");
+    const std::optional<H5::Group> group = open_group(reporter, root, root_path, "steam_side");
+    if (!group) {
+        return std::nullopt;
+    }
+    check_members(reporter, *group, path, steam_side_members);
+    plant::SteamSideData data{.feedwater = read_feedwater(reporter, *group, path), .valves = {}};
+    if (!group->nameExists("valves")) {
+        return data;
+    }
+    const std::string valves_path = child_location(path, "valves");
+    const std::optional<H5::Group> valves = open_group(reporter, *group, path, "valves");
+    std::vector<std::string> names;
+    if (!valves || !guarded_read(reporter, valves_path, [&] { names = member_names(*valves); })) {
+        return data;
+    }
+    for (const std::string& name : names) {
+        const std::string location = child_location(valves_path, name);
+        if (detail::is_external_link(*valves, name)) {
+            reporter.add(location, std::string(external_link_message));
+        } else if (const std::optional<H5::Group> own =
+                       open_group(reporter, *valves, valves_path, name)) {
+            data.valves.push_back(read_steam_valve(reporter, *own, location, name, components));
+        }
+    }
+    return data;
+}
+
 // The water sources give water of their temperature at the pressure of their circuit, which only a
 // network without a fault has.
 void read_source_temperatures(Reporter& reporter, const H5::Group& root,
@@ -965,6 +1154,8 @@ std::optional<LoopNetwork> read_network(Reporter& reporter, const H5::Group& roo
     std::vector<Connection> connections = read_connections(reporter, root, root_path, components);
     std::vector<plant::HeatConnection> heat_connections =
         read_heat_connections(reporter, root, root_path, components);
+    std::optional<plant::SteamSideData> steam_side =
+        read_steam_side(reporter, root, root_path, components);
     if (!components || reporter.count() > before) {
         return std::nullopt;
     }
@@ -973,7 +1164,8 @@ std::optional<LoopNetwork> read_network(Reporter& reporter, const H5::Group& roo
     LoopNetwork network{.components = std::move(*components),
                         .connections = std::move(connections),
                         .charging = std::move(charging),
-                        .heat_connections = std::move(heat_connections)};
+                        .heat_connections = std::move(heat_connections),
+                        .steam_side = std::move(steam_side)};
     report_faults(reporter, root_path, network, kind);
     if (reporter.count() == before) {
         read_source_temperatures(reporter, root, root_path, network);

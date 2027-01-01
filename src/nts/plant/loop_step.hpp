@@ -11,6 +11,7 @@
 #include "nts/plant/mixing_plane.hpp"
 #include "nts/plant/network_equations.hpp"
 #include "nts/plant/steady_loop.hpp"
+#include "nts/plant/steam_side.hpp"
 
 #include <cstddef>
 #include <expected>
@@ -34,6 +35,8 @@ struct LoopKnobs {
     SprayDraw spray = {};
     std::optional<double> charging_kg_per_s = std::nullopt; // of the network without one
     PartKnobs parts = {};
+    // With a secondary side, in the place of the heat load.
+    std::optional<SteamKnobs> steam = std::nullopt;
 };
 
 // What stays of one solve for the next of the same step: a start nearer to the solution, and the
@@ -75,6 +78,7 @@ struct LoopStep {
     // of the circuit, or for energy the walls between two waters, where it is largest.
     double mass_defect = 0.0;
     double energy_defect = 0.0;
+    std::optional<SteamSideResult> steam_side; // its state is that of `end`
     std::size_t iterations = 0;
     std::size_t core_solves = 0;
     LoopResiduals residuals;

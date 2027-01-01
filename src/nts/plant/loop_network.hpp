@@ -57,6 +57,16 @@ struct Plenum {
     std::optional<Sectors> sectors = std::nullopt;
 };
 
+// The secondary side of one steam generator: water and steam around its tubes (TM §17.11).
+struct Shell {
+    double volume_m3 = 0.0; // of water and steam together
+    // The water content programme, linear in the steam demand between.
+    double full_load_water_volume_m3 = 0.0;
+    double no_load_water_volume_m3 = 0.0;
+    double full_steam_flow_kg_per_s = 0.0;
+    std::vector<th::MetalWall> walls; // touched by its water and steam
+};
+
 // The primary side: inlet plenum, U-tubes in cells, outlet plenum. The height is linear along the
 // first half of the tubes, up, and along the second, down.
 struct SteamGenerator {
@@ -71,6 +81,7 @@ struct SteamGenerator {
     double nozzle_elevation_m = 0.0;     // of the inlet and the outlet
     double tube_sheet_elevation_m = 0.0; // where the tubes begin and end
     double tube_top_elevation_m = 0.0;
+    std::optional<Shell> shell = std::nullopt; // of all steam generators or of none
 };
 
 // One point of a homologous curve.
@@ -224,12 +235,38 @@ struct HeatConnection {
     std::optional<th::DividingWall> wall = std::nullopt; // its near side at `from`, of one pair
 };
 
+// Lets steam off (TM (17.18)): one at the common line, or one at every steam generator named.
+struct SteamValve {
+    std::string name;
+    std::vector<std::size_t> at;    // indices into LoopNetwork::components; empty: the common line
+    std::size_t count = 1;          // equal ones at each place
+    double capacity_kg_per_s = 0.0; // of one, open, at this pressure
+    double capacity_pressure_pa = 0.0;
+    double shut_at_pa = 0.0;
+    double open_at_pa = 0.0;
+};
+
+// The water that replaces the steam, alike for all steam generators (TM (17.16)).
+struct Feedwater {
+    std::vector<CurvePoint> temperature_k; // over the steam demand; constant beyond the ends
+    double control_time_s = 0.0;
+    double largest_flow = 0.0; // over the full steam flow
+};
+
+// What all steam generators with a shell have together.
+struct SteamSideData {
+    Feedwater feedwater;
+    std::vector<SteamValve> valves;
+};
+
 struct LoopNetwork {
     std::vector<Component> components;
     std::vector<Connection> connections;
     std::optional<Charging> charging = std::nullopt;
     // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<HeatConnection> heat_connections = {};
+    std::optional<SteamSideData> steam_side =
+        std::nullopt; // set when the steam generators have shells
 };
 
 // Two heights closer than this are the same height.

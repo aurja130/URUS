@@ -109,6 +109,19 @@ class Plenum:
 
 
 @dataclass(frozen=True)
+class Shell:
+    """The secondary side of one steam generator: water and steam around its tubes (TM 17.11)."""
+
+    volume_m3: float = field(metadata=_stored("volume", "m^3"))  # of water and steam
+    full_load_water_volume_m3: float = field(metadata=_stored("full_load_water_volume", "m^3"))
+    no_load_water_volume_m3: float = field(metadata=_stored("no_load_water_volume", "m^3"))
+    full_steam_flow_kg_s: float = field(metadata=_stored("full_steam_flow", "kg s^-1"))
+    walls: Mapping[str, Wall] = field(
+        default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
+    )
+
+
+@dataclass(frozen=True)
 class SteamGenerator:
     KIND: ClassVar[str] = "steam_generator"
     tube_count: int = field(metadata=_stored("tube_count", None))
@@ -126,6 +139,8 @@ class SteamGenerator:
     walls: Mapping[str, Wall] = field(
         default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
     )
+    # Of all steam generators of a plant, together with its steam side, or of none.
+    shell: Shell | None = field(default=None, metadata=_stored("shell", None))
 
 
 @dataclass(frozen=True)
@@ -262,7 +277,10 @@ type Component = (
     | WaterSource
 )
 # Members that are groups of one record each, by dataset name.
-RECORDS: Final[Mapping[str, type[Heaters | Valves | ReliefTank | Sectors | DividingWall]]] = {
+RECORDS: Final[
+    Mapping[str, type[Heaters | Valves | ReliefTank | Sectors | DividingWall | Shell]]
+] = {
+    "shell": Shell,
     SECTORS: Sectors,
     "proportional_heaters": Heaters,
     "backup_heaters": Heaters,
@@ -320,6 +338,37 @@ class HeatConnection:
 
 
 @dataclass(frozen=True)
+class Feedwater:
+    """The water that replaces the steam, alike for all steam generators (TM 17.11)."""
+
+    steam_demand: tuple[float, ...] = field(metadata=_stored("steam_demand", "1"))  # rising
+    temperature_k: tuple[float, ...] = field(metadata=_stored("temperature", "K"))  # at each
+    control_time_s: float = field(metadata=_stored("control_time", "s"))
+    largest_flow: float = field(metadata=_stored("largest_flow", "1"))  # of the full steam flow
+
+
+@dataclass(frozen=True)
+class SteamValve:
+    """Lets steam off at the common line, or at each steam generator of `at`: shut up to one
+    pressure, open from the other on, and by hand on request (TM 17.11)."""
+
+    capacity_kg_s: float = field(metadata=_stored("capacity", "kg s^-1"))  # of one, open
+    capacity_pressure_pa: float = field(metadata=_stored("capacity_pressure", "Pa"))
+    shut_at_pa: float = field(metadata=_stored("shut_at", "Pa"))
+    open_at_pa: float = field(metadata=_stored("open_at", "Pa"))
+    at: tuple[str, ...] | None = field(default=None, metadata=_stored("at", None))
+    count: int = field(default=1, metadata=_stored("count", None))  # at each place
+
+
+@dataclass(frozen=True)
+class SteamSide:
+    """What the steam generators with shells have together."""
+
+    feedwater: Feedwater
+    valves: Mapping[str, SteamValve] = field(default_factory=dict[str, SteamValve])
+
+
+@dataclass(frozen=True)
 class Plant:
     """Components by name, and connections as (from, to) pairs of ends: `name` for a plenum, a
     pressure boundary or a pressurizer, else `name.inlet`, `name.outlet` or, for a pipe,
@@ -331,6 +380,7 @@ class Plant:
     heat_connections: Mapping[str, HeatConnection] = field(
         default_factory=dict[str, "HeatConnection"]
     )
+    steam_side: SteamSide | None = None
 
 
 def chain(*names: str) -> list[tuple[str, str]]:

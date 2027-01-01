@@ -68,6 +68,8 @@ const PLOTS = [
   ["Core flow, over the start", [["core_flow", "core", over]]],
   ["Flow through the pumps (t/s)", [["pumps/*/flow", null, scaled(1e-3)]]],
   ["Pressure (MPa)", [["system_pressure", "pressurizer", scaled(1e-6)]]],
+  ["Steam pressure (MPa)", [["steam/line_pressure", "steam line", scaled(1e-6)]]],
+  ["Steam demand (% of the full steam flow)", [["steam/demand_fraction", "demand", scaled(100)]]],
   ["Water in the pressurizer (m³)", [["pressurizer/water_volume", "water", plain]]],
   ["Boron (ppm)", [["boron/core_inlet", "core inlet", plain], ["boron/core", "core", plain]]],
   ["Boron against the start (ppm)", [["boron_change", "change", plain]]],

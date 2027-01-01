@@ -14,6 +14,7 @@ of the plant walls of metal, and the pressure boundary is a pressurizer.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Final
 
 from tools.inputs import plant as loop
@@ -63,6 +64,40 @@ CHARGING: Final = loop.Charging(
     seal_temperature_k=330.0,
 )
 
+# [OURS] A made-up secondary side: each steam generator gives half of some 500 MW.
+SHELL: Final = loop.Shell(
+    volume_m3=60.0,
+    full_load_water_volume_m3=22.0,
+    no_load_water_volume_m3=38.0,
+    full_steam_flow_kg_s=140.0,
+)
+STEAM_SIDE: Final = loop.SteamSide(
+    feedwater=loop.Feedwater(
+        steam_demand=(0.0, 0.2, 1.0),
+        temperature_k=(330.0, 430.0, 500.0),
+        control_time_s=60.0,
+        largest_flow=1.3,
+    ),
+    valves={
+        "dump": loop.SteamValve(
+            capacity_kg_s=25.0,
+            capacity_pressure_pa=6.0e6,
+            shut_at_pa=7.8e6,
+            open_at_pa=8.3e6,
+            count=4,
+        ),
+        "relief": loop.SteamValve(
+            capacity_kg_s=15.0,
+            capacity_pressure_pa=8.0e6,
+            shut_at_pa=8.4e6,
+            open_at_pa=8.6e6,
+            at=("boiler_a", "boiler_b"),
+        ),
+    },
+)
+SHELL_WALL_M: Final = 0.08
+SHELL_WALL_AREA_M2: Final = 90.0
+
 HEAD_CURVE: Final = loop.HomologousCurve(
     by_speed=((-1.0, 3.2), (0.0, 1.6), (0.5, 1.35), (1.0, 1.0)),
     by_forward_flow=((0.0, -1.0), (0.5, -0.3), (1.0, 1.0)),
@@ -103,7 +138,12 @@ def _tube_wall() -> loop.Wall:
     return _wall(metal, tubes * math.pi * inner * length, INCONEL)
 
 
-def _loop(name: str, metal: bool) -> dict[str, loop.Component]:
+def _shell(metal: bool) -> loop.Shell:
+    walls = {"shell": _wall(SHELL_WALL_M * SHELL_WALL_AREA_M2, SHELL_WALL_AREA_M2, STAINLESS)}
+    return replace(SHELL, walls=walls) if metal else SHELL
+
+
+def _loop(name: str, metal: bool, secondary: bool) -> dict[str, loop.Component]:
     return {
         f"hot_{name}": loop.Pipe(
             length_m=5.0,
@@ -128,6 +168,7 @@ def _loop(name: str, metal: bool) -> dict[str, loop.Component]:
             tube_sheet_elevation_m=6.0,
             tube_top_elevation_m=12.0,
             walls={"tubes": _tube_wall()} if metal else {},
+            shell=_shell(metal) if secondary else None,
         ),
         f"suction_{name}": loop.Pipe(
             length_m=9.0,
@@ -184,12 +225,13 @@ def plant(
     core_metal: bool = False,
     pressurizer: bool = False,
     charging: bool = False,
+    secondary: bool = False,
 ) -> loop.Plant:
     """The two loops around a core of `heated_length_m`, at most 4.4 m. With `sectors` each loop has
     its own half of the downcomer and its own part of the plena, opposite to the other's; `metal`
     gives the hot legs, tubes and downcomer walls, `core_metal` the core's bypass, which it must
     have; `pressurizer` puts one in the place of the pressure boundary; `charging` lets
-    water in and out."""
+    water in and out; `secondary` gives the steam generators a secondary side."""
 
     def shares(part: str) -> loop.Sectors | None:
         if not sectors:
@@ -227,7 +269,7 @@ def plant(
         components["downcomer"] = _downcomer(metal, 1)
         connections = loop.chain("=annulus", "downcomer", "=bottom") + connections
     for name in COLD_LEG_LENGTH_M:
-        components |= _loop(name, metal)
+        components |= _loop(name, metal, secondary)
         legs = [f"{part}_{name}" for part in ("hot", "boiler", "suction", "pump", "cold")]
         if sectors:
             components[f"downcomer_{name}"] = _downcomer(metal, len(COLD_LEG_LENGTH_M))
@@ -239,4 +281,5 @@ def plant(
         components=components,
         connections=tuple(connections),
         charging=CHARGING if charging else None,
+        steam_side=STEAM_SIDE if secondary else None,
     )
