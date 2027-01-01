@@ -279,10 +279,14 @@ private:
                 return *answer;
             }
         }
-        if (*middle > 0.0 && *most < 0.0) {
+        // At rest the vessel is filled just where nothing surges: a root, and no change of sign.
+        if (std::abs(*middle) <= tolerance) {
+            return still;
+        }
+        if (*middle > 0.0 && *most <= 0.0) {
             return close_in(still, *middle, largest_, *most, tolerance, at);
         }
-        if (still > 0.0 && *none * *middle < 0.0) {
+        if (still > 0.0 && *none * *middle <= 0.0) {
             return close_in(0.0, *none, still, *middle, tolerance, at);
         }
         return *most > 0.0 ? largest_ : 0.0;

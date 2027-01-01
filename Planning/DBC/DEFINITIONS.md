@@ -241,7 +241,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | heat path | A part: heat that passes between two water volumes, or from a source into one. | Milestone 5 plan §2.1, 2026-12-31 |
 | controller | A part that reads the plant and moves one valve, heater, pump or knob. | Milestone 5 plan §2.1, 2026-12-31 |
 | drawing the bubble | Heating the full pressurizer until its water boils and the first steam forms. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
-| auxiliary spray | Part of the charging flow, sprayed into the pressurizer in the place of the loop, for when the pumps stand and drive no spray. | Milestone 5 plan §3 5.3, 2026-12-31; TM §17.7 |
+| auxiliary spray | Part of the charging flow, sprayed into the pressurizer in the place of the loop, for when the pumps stand and drive no spray. Changed 2027-01-01; was "Spray into the pressurizer fed by the charging". | Milestone 5 plan §3 5.3, 2026-12-31; TM §17.7 |
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob. Constant without a schedule, except while the core flow is imposed. Changed 2026-12-30; was "… imposed flow comes first." | O3; TM §17.4; the Captain, 2026-12-30 |

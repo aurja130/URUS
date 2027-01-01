@@ -476,6 +476,31 @@ TEST(FullPressurizer, AHeldPressureIsNotGivenUpWhereALetdownHoldsIt) {
     }
 }
 
+// At rest the vessel is filled exactly where nothing surges. Held from there while the loop cools
+// or warms a little, full or with steam.
+TEST(FullPressurizer, APressureIsHeldFromRest) {
+    for (int tens = 30; tens < 50; ++tens) {
+        const double water_k = 10.0 * tens;
+        for (const double load : {0.5, 0.99, 1.0, 1.5}) {
+            FullRun run(network_with(water_k, vessel_m3));
+            run.devices().held_pressure_pa = cold_pa;
+            run.knobs().heat_load_w *= load;
+            for (int n = 0; n < 3; ++n) {
+                const auto tried = run.attempt(10.0);
+                ASSERT_TRUE(tried.has_value()) << tried.error() << "; " << water_k << " " << load;
+                const PressurizedStep step = run.advance(10.0);
+                EXPECT_NEAR(step.vessel.end.pressure_pa, cold_pa, 1e-9 * cold_pa) << water_k;
+                EXPECT_GT(step.loop.charged.letdown_kg_per_s, 0.0) << water_k;
+                EXPECT_LT(step.loop.charged.letdown_kg_per_s, 5.0) << water_k;
+            }
+        }
+    }
+    FullRun run(network_with(std::nullopt, 5.0));
+    run.devices().held_pressure_pa = cold_pa;
+    run.knobs().heat_load_w *= 0.99;
+    EXPECT_NEAR(run.advance(10.0).vessel.end.pressure_pa, cold_pa, 1e-9 * cold_pa);
+}
+
 // The water through a valve takes its boron along: where all water has the same, it keeps it.
 TEST(FullPressurizer, WaterThroughAValveTakesItsBoronAlong) {
     const LoopNetwork network = network_with(490.0, vessel_m3);
