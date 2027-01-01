@@ -62,7 +62,7 @@ CHARGING: Final = loop.Charging(
     temperature_k=520.0,
     seal_flow_kg_s=0.2,
     seal_temperature_k=330.0,
-    largest_flow_kg_s=4.0,
+    largest_flow_kg_s=12.0,
     largest_letdown_kg_s=5.0,
     auxiliary_spray_temperature_k=330.0,
 )

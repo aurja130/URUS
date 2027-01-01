@@ -27,7 +27,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
-#include <variant>
+#include <utility>
 #include <vector>
 
 #include "small_plant.hpp"
@@ -91,8 +91,9 @@ SteadyCore cold_core(double temperature_k = 333.0) {
 // and vessel together.
 class FullRun {
 public:
-    explicit FullRun(const LoopNetwork& network, const SteadyCore& core = cold_core())
-        : network_(network), core_(core), mesh_(make_loop_mesh(network_).value()),
+    explicit FullRun(LoopNetwork network, SteadyCore core = cold_core())
+        : network_(std::move(network)), core_(std::move(core)),
+          mesh_(make_loop_mesh(network_).value()),
           steady_(solve_steady_loop(network_, core_, 1.0e-12).value()), loop_(steady_.state),
           vessel_(steady_pressurizer(data(), core_.system_pressure_pa, heaters_off()).value()),
           knobs_{.system_pressure_pa = 0.0,

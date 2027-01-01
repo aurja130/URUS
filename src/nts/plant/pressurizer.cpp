@@ -121,6 +121,47 @@ steady_pressurizer(const Pressurizer& vessel, double pressure_pa, const Pressuri
 
 namespace {
 
+// Two arguments with the values of a falling function there, which its root lies between.
+struct Bracket {
+    double low = 0.0;
+    double at_low = 0.0;
+    double high = 0.0;
+    double at_high = 0.0;
+};
+
+// The root of `value` in `bracket`, by the secant that halves the value of an end that stays, until
+// the ends are `width` or neighbouring numbers apart; the upper end, unless one hits it.
+template <typename Value>
+std::expected<double, std::string> falling_root(Bracket bracket, double width, const Value& value) {
+    auto& [low, at_low, high, at_high] = bracket;
+    int kept = 0; // the end that stayed in the last step: 1 high, -1 low
+    for (int n = 0; n < 200 && high - low > width; ++n) {
+        double middle = high - (at_high * (high - low) / (at_high - at_low));
+        if (middle <= low || middle >= high) {
+            middle = 0.5 * (low + high);
+        }
+        if (middle <= low || middle >= high) {
+            break;
+        }
+        const std::expected<double, std::string> here = value(middle);
+        if (!here || *here == 0.0) {
+            return here.transform([middle](double) { return middle; });
+        }
+        if (*here > 0.0) {
+            low = middle;
+            at_low = *here;
+            at_high = kept == 1 ? 0.5 * at_high : at_high;
+            kept = 1;
+        } else {
+            high = middle;
+            at_high = *here;
+            at_low = kept == -1 ? 0.5 * at_low : at_low;
+            kept = -1;
+        }
+    }
+    return high;
+}
+
 // A step that is to end at one pressure.
 class VesselStep {
 public:
@@ -212,46 +253,20 @@ public:
             return at_volume(at).transform(
                 [at](const PressurizerTrial& trial) { return trial.water_volume_m3 - at; });
         };
-        double low = 0.0;
+        constexpr double low = 0.0;
         double high = volume_;
-        std::expected<double, std::string> at_low = miss(low);
+        const std::expected<double, std::string> at_low = miss(low);
         std::expected<double, std::string> at_high = miss(high);
         for (int n = 0; n < 60 && at_high && *at_high > 0.0; ++n) {
             high *= 2.0;
             at_high = miss(high);
         }
-        int kept = 0; // the end that stayed in the last step: 1 high, -1 low
-        for (int n = 0; n < 200 && at_low && at_high && high - low > 1.0e-14 * volume_; ++n) {
-            double middle = high - (*at_high * (high - low) / (*at_high - *at_low));
-            if (middle <= low || middle >= high) {
-                middle = 0.5 * (low + high);
-            }
-            if (middle <= low || middle >= high) {
-                break;
-            }
-            const std::expected<double, std::string> value = miss(middle);
-            if (!value) {
-                return std::unexpected(value.error());
-            }
-            if (*value == 0.0) {
-                return at_volume(middle);
-            }
-            if (*value > 0.0) {
-                low = middle;
-                at_low = *value;
-                at_high = kept == 1 ? 0.5 * *at_high : *at_high;
-                kept = 1;
-            } else {
-                high = middle;
-                at_high = *value;
-                at_low = kept == -1 ? 0.5 * *at_low : *at_low;
-                kept = -1;
-            }
-        }
         if (!at_low || !at_high) {
             return std::unexpected(at_low ? at_high.error() : at_low.error());
         }
-        return at_volume(high);
+        return falling_root({.low = low, .at_low = *at_low, .high = high, .at_high = *at_high},
+                            1.0e-14 * volume_, miss)
+            .and_then([this](double at) { return at_volume(at); });
     }
 
     // TM (17.4e), after the valves have let off `steam_kg` of steam of `steam_enthalpy`.

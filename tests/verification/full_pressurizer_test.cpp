@@ -120,9 +120,11 @@ TEST_P(FullPressurizer, EveryStepAgreesWithTheReference) {
     Pressurizer vessel{.volume_m3 = 10.0, .water_volume_m3 = 5.0, .spray_from = {}};
     vessel.proportional_heaters = {.capacity = 1.8e6, .none_at_pa = 2.0e7, .full_at_pa = 1.9e7};
     const bool ramp = GetParam() == "valve_passes_water";
-    vessel.relief_valves = {.capacity = ramp                                         ? 20.0
-                                        : GetParam() == "valve_takes_the_last_steam" ? 24.0
-                                                                                     : 10.0,
+    double capacity = ramp ? 20.0 : 10.0;
+    if (GetParam() == "valve_takes_the_last_steam") {
+        capacity = 24.0;
+    }
+    vessel.relief_valves = {.capacity = capacity,
                             .none_at_pa = ramp ? 3.0e6 : 1.9e7,
                             .full_at_pa = ramp ? 3.5e6 : 2.0e7};
     PressurizerState state{.pressure_pa = rows.front().at("pressure_pa"),

@@ -221,6 +221,30 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 
 *Tolerances fixed at the freeze:* vessel alone against an independent reference (own properties, own solution) through first steam, collapse, water let off and water added: 1e-8 relative in pressure, mass and energy. With the loop: mass and energy 1e-9 per step through every change; a pressure or volume held to 1e-9 of itself while the letdown is between its bounds; null transient of a full plant 1e-9 in the water's mass and 1e-7 in pressure, which answers a thousandth part of mass with some 6 MPa; order 1 ± 0.1 in the step while heating to first steam.
 
+**Result, 2027-01-01. Done.** Zion's cold plant: `zion_plant.plant(..., full_at_k=333.0)`. Without any of it nothing changed: five transients of the second core, one without a pressurizer and one with the secondary side, bit for bit those of the engine before 5.3.
+
+| Check | Found | Tolerance |
+|---|---|---|
+| The vessel alone in seven cases against the independent reference: pressure, mass, energy | 2e-11 | 1e-8 |
+| Loop and vessel: mass and energy per step through first steam, collapse and a full vessel again | below the tolerance | 1e-9 |
+| Null transient of a full plant; order in the step while heating to first steam | below the tolerance; 1 ± 0.1 | 1e-9 and 1e-7; 1 ± 0.1 |
+| BEAVRS, nine hours: pressure held; water content held | 0; 3e-10 | 1e-9 |
+
+*Drawing the bubble on BEAVRS* (`tools.comparisons.plant_scenarios`, scenario `bubble`: 333 K, 2.5 MPa, all pumps, 1 W, steps of 120 s, 293 steps, all converged, energy of the loop within 1.0e-10). The first two estimates are those of the contract; the third was written before the run:
+
+| Quantity | Computed | Estimate | Accepted |
+|---|---|---|---|
+| Rise of the pressure in a minute by 1 kg/s too much (MPa) | 0.387 | 0.384 | 30 % |
+| First steam, in hours of all heaters | 5.13 | 5 to 6 | 5 to 6 |
+| Water driven out by the steam at 8 % of the heaters (kg/s) | 5.16 | 5.20 | 30 % |
+
+*For the operator of 5.7:* each kilogram of steam at 2.5 MPa drives some 65 kg of water out. The largest letdown, with the charging off, follows 10 % of the heaters at most; with more the pressure rises. From first steam to the no-load water level takes some 1.7 h.
+
+*Limits:*
+- The engine takes the core as critical at the start, and has no neutron source yet. At 2000 ppm warmer water adds reactivity, so a first run ran up in power after eight hours; the scenario keeps the loop at its temperature through the heat load. A core shut down with rods lost its flux after 36 minutes and the run stopped. Both belong to 5.5.
+- A volume held by the letdown is met to 1e-9 in the runs above; in a long step it is known no better than the mass of the loop, and the engine then accepts 1e-10 times the flow through the core over the content of the vessel.
+- Steam squeezed by much water added stays hotter than its saturation, since no heat passes to water or wall; a run stops when it passes 673 K.
+
 ### 5.4 Residual heat removal and low flow
 
 **Builds.** The circuit of Zion: from one hot leg through pumps and heat exchangers to the four cold legs, with a bypass around the exchangers that sets the cooling at constant flow, cooled by water of given temperature. A steady state with all pumps at rest. Heat transfer in slow and laminar flow, joined to Dittus-Boelter without a jump. The bypass of the core may turn (Proposal 4).
@@ -392,3 +416,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. The Captain approves the data of 5.2; the relief valve of the steam side is fully open at 1170 psig. Contract of 5.2 frozen (§3). |
 | 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
 | 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; approved by the Captain the same day. Contract of 5.3 frozen (§3). |
+| 2027-01-01 | 5.3 done (§3, Result). |

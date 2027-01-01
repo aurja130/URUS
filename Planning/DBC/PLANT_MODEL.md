@@ -28,9 +28,9 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 | Upper head | `Plena` | One mixed volume with metal, small flow in from the downcomers and out to the upper plenum | BEMUSE | Openings derived from one printed flow, 22.2 kg/s |
 | Core bypass | `CoolantChannel` | One channel beside the assemblies, with baffle and core barrel | BEAVRS input (5 %); BEMUSE | One path for guide tubes, baffle and nozzle leakage together |
 | Surge line | `LoopLegs` | A pipe with metal on the hot leg of loop 4 | UFSAR; BEMUSE Table A.26; Zion system sourcebook | Its loss; its heights |
-| Pressurizer | `Pressurizer` | Water and steam, each with one temperature, at one pressure; proportional and backup heaters, spray from two cold legs, relief and safety valves, each following the pressure between two set points or worked by hand | UFSAR; volumes, dead band and opening of the safety valves from the Westinghouse manual, §3.2 and §10.2 | Which loops give the spray is a like plant's (SNUPPS); constant heat loss set so that the plant stands still; no heat of the wall |
+| Pressurizer | `Pressurizer` | Water and steam, each with one temperature, at one pressure; proportional and backup heaters, spray from two cold legs, relief and safety valves, each following the pressure between two set points or worked by hand. It may start full of water, and its valves then pass water | UFSAR; volumes, dead band and opening of the safety valves from the Westinghouse manual, §3.2 and §10.2 | Which loops give the spray is a like plant's (SNUPPS); constant heat loss set so that the plant stands still; no heat of the wall |
 | Relief tank | `Pressurizer` | Water and nitrogen at one temperature that condense the steam, until the rupture disks break | UFSAR; nitrogen pressure from the manual | What leaves after the disks break is not followed |
-| Charging, seal water and letdown | `Charging` | Charging flow into the end of the cold leg of loop 3, seal water into every pump, as much out of the start of that leg; flow and boron are knobs | Flows and temperatures from the Westinghouse manual §4.1 | Letdown always equal, so the water level is not controlled; the tanks, heat exchangers and the delay of their pipes left out |
+| Charging, seal water and letdown | `Charging` | Charging flow into the end of the cold leg of loop 3, seal water into every pump, as much out of the start of that leg, unless the letdown follows a schedule or holds the pressure or the water in the pressurizer; part of the charging can be sprayed into the pressurizer. Flows and boron are knobs | Flows and temperatures from the Westinghouse manual §4.1; largest flows from the UFSAR and Byron/Braidwood | The letdown reaches what it holds within the step, without the delay of a controller; the tanks, heat exchangers and the delay of their pipes left out |
 | Pressure boundary | `SystemPressure` | In the place of the pressurizer, by choice: the pressure imposed at the end of the surge line, constant or by a schedule | UFSAR | For tests and comparisons |
 
 ### 1.2 Modelled phenomena
@@ -57,7 +57,7 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 
 | Component | What it would change | When |
 |---|---|---|
-| Control of the pressurizer's level; cut-off of its heaters at low level | Charging that follows the water level | With automatic control, P10 |
+| Charging that follows the water level; cut-off of the heaters at low level | How the level settles; today the letdown can hold it at once | With automatic control, P10 |
 | Integral and rate parts of the pressure controller; valves that close below the pressure they opened at | How the pressure settles after a disturbance | With automatic control, P10 |
 | Heat of the pressurizer's wall | A slower return of the pressure | When a source gives its thickness |
 | Automatic control and reactor trips | The plant acting by itself: rods on coolant temperature, trips on pressure, flow and power | P10 |
@@ -112,12 +112,12 @@ It acts slowly and weakly on the reactor. Its use is to show the plant's efficie
 
 ## 4. From cold shutdown to full power and back (P15, milestone 5)
 
-One run of a day or more through every state of the plant. **Today** a run starts critical, at one pressure, with at least one pump running and steam in the pressurizer. From hot zero power to full power and back it can be run with what is built, if every schedule is written beforehand.
+One run of a day or more through every state of the plant. **Today** a run starts critical, at one pressure, with at least one pump running; its pressurizer may be full of water. From hot zero power to full power and back it can be run with what is built, if every schedule is written beforehand.
 
 | Phase | What happens | Missing in the engine | Missing data |
 |---|---|---|---|
 | Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump; heat transfer in very slow flow | At hand 2026-12-31: places of the sources (Zion), their strength (Salem 2), flow and heat of the residual heat removal (Zion) |
-| Drawing the bubble | Pressurizer full of water; its heaters boil the first steam | A pressurizer without steam, whose pressure follows charging and letdown; letdown that differs from the charging | Procedure and pressures |
+| Drawing the bubble | Pressurizer full of water; its heaters boil the first steam | Nothing since 2027-01-01 | Procedure and pressures at hand |
 | Heating | Pumps heat plant and metal over hours | The water of the steam generators' secondary side, some 300 t, which takes part of the heat; losses that change with the Reynolds number are left out, expected to matter by some per cent | Limits of the heating rate at hand; pump torque in cold water |
 | First criticality | Rods out, boron diluted, the count rate rises | The source, as above; steps that follow a core still below critical | Procedure |
 | Rise to full power | Heat load, rods and boron together, while xenon builds | An operator | Programs of coolant temperature and pressurizer level over the load |
