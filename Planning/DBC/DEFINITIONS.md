@@ -181,6 +181,8 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | generic four-loop plant | The plant whose loop data the BEAVRS runs use, since BEAVRS gives none: Zion, a four-loop Westinghouse plant of 3250 MW, completed from a like plant. | O12; data approved by the Captain, 2026-12-29; milestone 4 plan §8 |
 | surge flow | The coolant that passes between the loop and the pressurizer as the water expands or shrinks; with an imposed pressure, the coolant that leaves or enters at that place. Changed 2026-12-29; was without the pressurizer. | TM §17.3; milestone 4 plan §2.1 |
 | pressurizer | The vessel, partly water and partly steam, joined to one hot leg, that takes up the expansion of the loop's water and holds the pressure: heaters raise it, spray, relief valves and safety valves lower it. | The Captain, 2026-12-29; milestone 4 plan §1.1, Proposal 6 |
+| full pressurizer | A pressurizer without steam, as in a cold plant. Water hardly yields, so the pressure moves by some 6 MPa for a tonne of water more in the plant. | Milestone 5 plan §3 5.3; TM §17.3, 2027-01-01 |
+| first steam | The steam that forms when the water of a full pressurizer reaches saturation; from then on it cushions the pressure. | TM §17.3, 2027-01-01 |
 | relief valve | A valve on the pressurizer, or as a steam valve on a steam generator, that a controller opens at a set pressure, so that the safety valves need not. Zion has two on the pressurizer; its data set has one on each steam generator. | Milestone 4 plan §8.2, 2026-12-30 |
 | safety valve | A valve on the pressurizer, or as a steam valve on a steam generator, that its own spring opens when the pressure passes the design pressure, and closes again somewhat below. Zion has three on the pressurizer; its data set has five on each steam generator. | The Captain, 2026-12-30; milestone 4 plan §8.2 |
 | proportional heaters | The pressurizer's small group of electric heaters, whose power falls steadily as the pressure rises past its set value; it makes up the heat losses. | Milestone 4 plan §8.3, 2026-12-30 |
@@ -191,7 +193,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | charging flow | Water pumped into a cold leg from outside the loop, whose flow and boron the operator chooses. | The Captain, 2026-12-30; TM §17.7 |
 | charged water | All water that comes into the loop from outside: the charging flow and the seal water. It has one boron. | TM §17.7, 2026-12-30 |
 | seal water | A small steady flow of cold water into each pump, which keeps the coolant from its shaft seals. | Milestone 4 plan §8.3; TM §17.7, 2026-12-30 |
-| letdown | The water that leaves the loop for outside, as much as comes in, so that the content does not change. | The Captain, 2026-12-30; TM §17.7 |
+| letdown | The water taken out of the loop to outside: as much as comes in, a flow the operator chooses, or the flow that holds a pressure or the water volume of the pressurizer. Changed 2027-01-01; was always as much as comes in. | The Captain, 2026-12-30; TM §17.7 |
 | set point | The pressure at which a device of the pressurizer starts, and the one at which it gives its full capacity. | Milestone 4 plan §8.2, 2026-12-30 |
 | relief tank | The closed tank, part water and part nitrogen, in which the steam of the relief and safety valves condenses. | The Captain, 2026-12-30; TM §17.3 |
 | rupture disk | A thin plate of the relief tank that breaks at a set pressure and opens the tank to the containment; the run then keeps the tank as it was. | TM §17.3, 2026-12-30 |
@@ -239,7 +241,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | controller | A part that reads the plant and moves one valve, heater, pump or knob. | Milestone 5 plan §2.1, 2026-12-31 |
 | water-full pressurizer | A pressurizer without steam, as in a cold plant: the pressure then follows every kilogram that charging and letdown differ by. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
 | drawing the bubble | Heating the full pressurizer until its water boils and the first steam forms. | Project plan P15; milestone 5 plan §3 5.3, 2026-12-31 |
-| auxiliary spray | Spray into the pressurizer fed by the charging, for when the pumps stand and give none. | Milestone 5 plan §3 5.3, 2026-12-31 |
+| auxiliary spray | Part of the charging flow, sprayed into the pressurizer in the place of the loop, for when the pumps stand and drive no spray. | Milestone 5 plan §3 5.3, 2026-12-31 |
 | pump | The reactor coolant pump, a loop component. Changed 2026-12-29; was "… of the equivalent loop." | TM §17.4 |
 | homologous curve | Pump head and torque as functions of speed and flow ratios, in two branches covering forward and reversed flow. | TM §17.4 |
 | pump speed | The rotational speed of the pump, the meaning of the flow knob. Constant without a schedule, except while the core flow is imposed. Changed 2026-12-30; was "… imposed flow comes first." | O3; TM §17.4; the Captain, 2026-12-30 |

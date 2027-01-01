@@ -73,7 +73,7 @@ flowchart LR
 | Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
-| Approve data | Additions to the Zion data set (§8), those marked open once found. Those of 5.2, among them the feedwater at part load, the shell and the steam valves, approved by the Captain 2027-01-01 | Start of the sub-milestone that uses them | Open for 5.3 and later |
+| Approve data | Additions to the Zion data set (§8), those marked open once found. Those of 5.2, among them the feedwater at part load, the shell and the steam valves, and those of 5.3 approved by the Captain 2027-01-01 | Start of the sub-milestone that uses them | Open for 5.4 and later |
 | Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
 
 ### 1.4 The cold references: run list, approved 2026-12-31
@@ -210,6 +210,17 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 **Builds.** A pressurizer without steam, in which the loop's water expands against almost nothing; the first steam when the water reaches saturation, and its collapse; letdown apart from charging, by hand or holding pressure or level; auxiliary spray from the charging.
 **Acceptance.** §5. *Hand estimates:* a full primary takes 6.4 MPa per tonne of water too much, so 1 kg/s of mismatch is 0.38 MPa per minute; 1800 kW warm the full pressurizer from 333 K to saturation in 5 to 6 h, at 54 °F/h. The 55 °F/h of the UFSAR (§5.3.2.3) are no check of this: they hold for the lowest water level and with a small spray flow.
 
+*Contract, frozen 2027-01-01* (equations: TM §17.3 *Without steam*, §17.7 *Letdown by itself*):
+- *Full vessel.* `water_volume` equal to `volume` starts the plant full, with a water temperature of its own. The first steam, its growth, its collapse and a full vessel again in one run, mass and energy exact through each change.
+- *Letdown* in a transient by hand, holding the pressure, or holding the water volume of the pressurizer, each from a stated time on, one after the other; before that equal to what comes in, as today. Between 0 and the plant's largest.
+- *Auxiliary spray* as a part of the charging flow, colder than it, in the place of the same flow into the loop.
+- *Limits of Zion's plant:* the four values of §8, approved by the Captain 2027-01-01.
+- A plant that starts with steam and uses none of this keeps every number of milestone 4, 5.1 and 5.2, bit for bit, unless a run emptied its steam on the way.
+- *Heaters of a full vessel* follow the pressure like any, so at low pressure they would be on: a transient from a full vessel with heaters must say what they do by a schedule.
+- *Not here:* heat loss that follows the temperature; nitrogen in the vessel; flow of water through the valves by its own law; letdown out of residual heat removal (5.4); the programme of the level over the load and controllers with delay (5.7).
+
+*Tolerances fixed at the freeze:* vessel alone against an independent reference (own properties, own solution) through first steam, collapse, water let off and water added: 1e-8 relative in pressure, mass and energy. With the loop: mass and energy 1e-9 per step through every change; a pressure or volume held to 1e-9 of itself while the letdown is between its bounds; null transient of a full plant 1e-9 in the water's mass and 1e-7 in pressure, which answers a thousandth part of mass with some 6 MPa; order 1 ± 0.1 in the step while heating to first steam.
+
 ### 5.4 Residual heat removal and low flow
 
 **Builds.** The circuit of Zion: from one hot leg through pumps and heat exchangers to the four cold legs, with a bypass around the exchangers that sets the cooling at constant flow, cooled by water of given temperature. A steady state with all pumps at rest. Heat transfer in slow and laminar flow, joined to Dittus-Boelter without a jump. The bypass of the core may turn (Proposal 4).
@@ -329,7 +340,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Shell of the steam generator, lower part | 71.5 mm | 2.813 in | Surry, same type: ML19093A567 Table 4.2-1 |
 | Shell, upper part [OURS] | 93 mm | 3.7 in: Turkey Point's 3.5 in at 166 in, in proportion to the diameter of 175.75 in | ML011130297 Table 4.1-4 |
 | Mass and heat capacity of the shell, each [OURS] | 142 t; 78 MJ/K | from the two thicknesses, the outer diameters, the height and the volume of UFSAR 5.4-2; without separators and tube wrapper | — |
-| **Pressurizer full, 5.3: proposed 2027-01-01, not approved yet** | | | |
+| **Pressurizer full, 5.3: approved by the Captain 2027-01-01** | | | |
 | Largest letdown | 7.57 kg/s | 120 gal/min | Zion UFSAR §5.2.5.1: a leak of 10 gal/min is 0.083 of it; Westinghouse manual §19; Byron/Braidwood UFSAR Table 9.3-2 (ML19170A384) |
 | Largest charging, seal water not counted | 6.31 kg/s | 100 gal/min | Zion UFSAR §5.2.5.1: the same leak is 0.100 of it; Byron/Braidwood, same table |
 | Largest auxiliary spray [OURS] | 6.31 kg/s | the whole charging flow, which then no longer enters the loop | no source gives a limit of its own; Salem 2 sprayed 75 and 120 gal/min (ML18086A357 Figs. 6.5.1, 6.5.2) |
@@ -380,4 +391,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
 | 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. The Captain approves the data of 5.2; the relief valve of the steam side is fully open at 1170 psig. Contract of 5.2 frozen (§3). |
 | 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
-| 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; the Captain's approval is open. |
+| 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; approved by the Captain the same day. Contract of 5.3 frozen (§3). |
