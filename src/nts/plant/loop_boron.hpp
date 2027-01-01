@@ -30,6 +30,7 @@ struct CoreBoron {
 struct VesselWater {
     double start_kg = 0.0;
     double end_kg = 0.0;
+    double let_off_kg = 0.0; // through its valves, as water
 };
 
 struct LoopBoron {
@@ -53,9 +54,10 @@ advance_boron(const LoopNetwork& network, const LoopMesh& mesh, const LoopTimeSt
 [[nodiscard]] double loop_boron_kg(const LoopMesh& mesh, const LoopTimeState& state,
                                    std::span<const double> cell_ppm);
 // What the step brought into loop, core and pressurizer together, less what it took out, kg: the
-// charged water, the letdown, and the surge where the pressure is imposed.
+// charged water, the letdown, the water through the valves, and the surge where the pressure is
+// imposed.
 [[nodiscard]] double boron_received_kg(const LoopMesh& mesh, const LoopStep& step, double step_s,
                                        const LoopBoron& boron, double charged_ppm,
-                                       bool pressurizer);
+                                       const VesselWater& vessel);
 
 } // namespace nts::plant

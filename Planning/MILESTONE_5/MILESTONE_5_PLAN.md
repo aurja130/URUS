@@ -236,13 +236,14 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 |---|---|---|---|
 | Rise of the pressure in a minute by 1 kg/s too much (MPa) | 0.387 | 0.384 | 30 % |
 | First steam, in hours of all heaters | 5.13 | 5 to 6 | 5 to 6 |
-| Water driven out by the steam at 8 % of the heaters (kg/s) | 5.16 | 5.20 | 30 % |
+| Water driven out by the steam at 8 % of the heaters (kg/s) | 5.16 | 5.23 | 30 % |
 
 *For the operator of 5.7:* each kilogram of steam at 2.5 MPa drives some 65 kg of water out. The largest letdown, with the charging off, follows 10 % of the heaters at most; with more the pressure rises. From first steam to the no-load water level takes some 1.7 h.
 
 *Limits:*
-- The engine takes the core as critical at the start, and has no neutron source yet. At 2000 ppm warmer water adds reactivity, so a first run ran up in power after eight hours; the scenario keeps the loop at its temperature through the heat load. A core shut down with rods lost its flux after 36 minutes and the run stopped. Both belong to 5.5.
+- The engine takes the core as critical at the start, and has no neutron source yet. At 2000 ppm warmer water adds reactivity, so a first run ran up in power after eight hours; the scenario keeps the loop at its temperature through the heat load, its times set around the first steam seen in a run before. A core shut down with rods lost its flux after 36 minutes and the run stopped. Both belong to 5.5.
 - A volume held by the letdown is met to 1e-9 in the runs above; in a long step it is known no better than the mass of the loop, and the engine then accepts 1e-10 times the flow through the core over the content of the vessel.
+- The search of a step may try a pressure that would empty the steam and now goes on from there; such a plant of milestone 4 could differ in its last digits. None of the five runs did.
 - Steam squeezed by much water added stays hotter than its saturation, since no heat passes to water or wall; a run stops when it passes 673 K.
 
 ### 5.4 Residual heat removal and low flow

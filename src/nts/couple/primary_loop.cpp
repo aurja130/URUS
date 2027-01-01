@@ -213,17 +213,21 @@ double LoopInTime::charged_ppm() const {
     return charged_boron_ppm_.value_or(steady_boron_ppm_);
 }
 
+plant::VesselWater LoopInTime::vessel_water() const {
+    if (!committed_vessel_ || !last_vessel_) {
+        return {};
+    }
+    return {.start_kg = committed_vessel_->water_mass_kg,
+            .end_kg = last_vessel_->end.water_mass_kg,
+            .let_off_kg = last_vessel_->valve_water_kg};
+}
+
 std::expected<const plant::LoopBoron*, std::string>
 LoopInTime::advance_boron(const plant::CoreBoron& core, double step_s) {
     NTS_ASSERT(committed_boron_ && last_, "the loop has taken a step and carries boron");
-    plant::VesselWater vessel;
-    if (committed_vessel_ && last_vessel_) {
-        vessel = {.start_kg = committed_vessel_->water_mass_kg,
-                  .end_kg = last_vessel_->end.water_mass_kg};
-    }
-    std::expected<plant::LoopBoron, std::string> boron =
-        plant::advance_boron(*network_, mesh_, committed_, *last_, step_s,
-                             committed_boron_->cell_ppm, charged_ppm(), core, streams_, vessel);
+    std::expected<plant::LoopBoron, std::string> boron = plant::advance_boron(
+        *network_, mesh_, committed_, *last_, step_s, committed_boron_->cell_ppm, charged_ppm(),
+        core, streams_, vessel_water());
     if (!boron) {
         return std::unexpected(std::format("primary loop: boron: {}", boron.error()));
     }
@@ -234,7 +238,7 @@ LoopInTime::advance_boron(const plant::CoreBoron& core, double step_s) {
 double LoopInTime::boron_received_kg(double step_s) const {
     NTS_ASSERT(last_boron_ && last_, "the boron of a step is known before what it received");
     return plant::boron_received_kg(mesh_, *last_, step_s, *last_boron_, charged_ppm(),
-                                    committed_vessel_.has_value());
+                                    vessel_water());
 }
 
 double LoopInTime::boron_held_kg() const {
@@ -471,7 +475,11 @@ double LoopInTime::heat_wanted_w() const {
         wanted_w -= entry.flow_kg_per_s * entry.enthalpy_j_per_kg;
     }
     if (mesh_.letdown) {
-        wanted_w += water.letdown_kg_per_s * committed_.x.enthalpy_j_per_kg[*mesh_.letdown];
+        // A letdown that holds something is known only after the step: about that of the last one.
+        const bool holds = devices_.held_pressure_pa || devices_.held_water_volume_m3;
+        const double letdown =
+            holds && level_.charging ? level_.charging->letdown_kg_per_s : water.letdown_kg_per_s;
+        wanted_w += letdown * committed_.x.enthalpy_j_per_kg[*mesh_.letdown];
     }
     return wanted_w;
 }

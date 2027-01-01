@@ -1193,10 +1193,11 @@ def plant(
     four. The losses of the core itself are the engine's (plan, Proposal 8). The heat structures
     are kept unless `metal` is False; the plena's sectors per loop unless `sectors` is False or the
     plant is merged. Without the `pressurizer` the pressure is imposed at the end of the surge
-    line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and as much
-    leaves the start of that leg. With `secondary` the steam generators have a secondary side, and
-    the steam demand takes the place of the heat load. With `full_at_k` the plant is cold, its
-    pressurizer full of water of that temperature."""
+    line. With `charging`, water enters the end of the cold leg of loop 3 and the pumps, and the
+    letdown leaves the start of that leg, as much unless a schedule says otherwise. With
+    `secondary` the steam generators have a secondary side, and the steam demand takes the place of
+    the heat load. With `full_at_k` the plant is cold, its pressurizer full of water of that
+    temperature."""
     split = sectors and not merged
     spray_from = ("cold_leg",) if merged else tuple(f"cold_leg_{number}" for number in SPRAY_LOOPS)
     end = "pressurizer" if pressurizer else "pressure_boundary"

@@ -27,8 +27,9 @@
 namespace nts::plant {
 namespace {
 
-constexpr std::size_t pressure_limit = 30; // tried in one step
-constexpr double largest_move_pa = 0.5e6;  // from one to the next
+constexpr std::size_t pressure_limit = 30;     // tried in one step
+constexpr double largest_move_pa = 0.5e6;      // from one to the next
+constexpr double largest_full_move_pa = 4.0e6; // with no steam at the start: water answers stiffly
 
 // The end of a step as far as it is free: its pressure and the letdown over it.
 struct Ending {
@@ -36,12 +37,13 @@ struct Ending {
     double letdown_kg_per_s = 0.0;
 };
 
-// What the loop sends to the vessel at pressures and letdowns near those it was solved at: the
-// surge falls linearly as the pressure rises, and what is sprayed or let down does not surge.
+// The enthalpy of the auxiliary spray.
 double auxiliary_w(const LoopStep& loop) {
     return loop.charged.sprayed_kg_per_s * loop.charged.spray_enthalpy_j_per_kg;
 }
 
+// What the loop sends to the vessel at pressures and letdowns near those it was solved at: the
+// surge falls linearly as the pressure rises, and what is sprayed or let down does not surge.
 class SurgeModel {
 public:
     SurgeModel(const LoopMesh& mesh, const Pressurizer& vessel, const PressurizerState& start,
@@ -130,13 +132,13 @@ std::expected<double, std::string> close_in(double near, double near_value, doub
 }
 
 // The pressure at which `excess`, a falling function with the value `here` at `from`, is 0 within
-// `tolerance`, or the farthest one a move may reach. Bracketed by growing moves.
+// `tolerance`, or the farthest one a move of `largest_move` may reach. Bracketed by growing moves.
 template <typename Excess>
-std::expected<double, std::string> next_pressure(double from, double here, double tolerance,
-                                                 const Excess& excess) {
+std::expected<double, std::string> next_pressure(double from, double here, double largest_move,
+                                                 double tolerance, const Excess& excess) {
     const double direction = here > 0.0 ? 1.0 : -1.0;
     const double farthest =
-        std::clamp(from + (direction * largest_move_pa), th::envelope_min_pressure_pa(),
+        std::clamp(from + (direction * largest_move), th::envelope_min_pressure_pa(),
                    th::envelope_max_pressure_pa);
     double near = from;
     double near_value = here;
@@ -162,11 +164,14 @@ std::expected<double, std::string> next_pressure(double from, double here, doubl
 class Holding {
 public:
     using Answer = std::function<std::expected<PressurizerTrial, std::string>(const Ending&)>;
+    // The letdown with which nothing surges at a pressure; less lets water into the vessel.
+    using Still = std::function<std::expected<double, std::string>(double)>;
 
     // Nothing, when neither is set in `devices`.
-    Holding(const PressurizerKnobs& devices, double vessel_m3, double largest_kg_per_s)
+    Holding(const PressurizerKnobs& devices, double vessel_m3, double largest_kg_per_s,
+            double move_pa)
         : pressure_pa_(devices.held_pressure_pa), water_m3_(devices.held_water_volume_m3),
-          vessel_m3_(vessel_m3), largest_(largest_kg_per_s) {}
+          vessel_m3_(vessel_m3), largest_(largest_kg_per_s), move_pa_(move_pa) {}
 
     [[nodiscard]] bool active() const { return pressure_pa_ || water_m3_; }
 
@@ -188,12 +193,13 @@ public:
     }
 
     // The end that `vessel` gives, seen from the solved `from`, which fills it to `excess`.
-    [[nodiscard]] std::expected<Ending, std::string>
-    next(const Ending& from, double excess, double tolerance, const Answer& vessel) const {
+    [[nodiscard]] std::expected<Ending, std::string> next(const Ending& from, double excess,
+                                                          double tolerance, const Answer& vessel,
+                                                          const Still& still) const {
         if (!active()) {
             const double letdown = from.letdown_kg_per_s;
             return next_pressure(
-                       from.pressure_pa, excess, tolerance,
+                       from.pressure_pa, excess, move_pa_, tolerance,
                        [&](double pressure) {
                            return vessel({.pressure_pa = pressure, .letdown_kg_per_s = letdown})
                                .transform(
@@ -204,10 +210,11 @@ public:
                 });
         }
         if (pressure_pa_) {
-            const double pressure = std::clamp(*pressure_pa_, from.pressure_pa - largest_move_pa,
-                                               from.pressure_pa + largest_move_pa);
-            const auto letdown = letdown_for(pressure, tolerance, vessel, [](const auto& trial) {
-                return trial.without_water ? -1.0 : trial.excess;
+            const double pressure =
+                std::clamp(*pressure_pa_, from.pressure_pa - move_pa_, from.pressure_pa + move_pa_);
+            const auto letdown = still(pressure).and_then([&](double flow) {
+                return letdown_that_fills(pressure, std::clamp(flow, 0.0, largest_), tolerance,
+                                          vessel);
             });
             if (!letdown || (*letdown > 0.0 && *letdown < largest_)) {
                 return letdown.transform([pressure](double flow) {
@@ -251,6 +258,36 @@ private:
         return close_in(0.0, *none, largest_, *most, tolerance, at);
     }
 
+    // The letdown between its bounds that fills the vessel at `pressure`, or the bound it lies
+    // beyond. Water that leaves the vessel empties it, but cold water that enters boiling water
+    // takes more steam away than it has volume: the excess is largest at `still`, where nothing
+    // surges, and the root is sought from there to the largest letdown, and only then below.
+    [[nodiscard]] std::expected<double, std::string>
+    letdown_that_fills(double pressure, double still, double tolerance,
+                       const Answer& vessel) const {
+        const auto at = [&](double letdown) {
+            return vessel({.pressure_pa = pressure, .letdown_kg_per_s = letdown})
+                .transform([](const PressurizerTrial& trial) {
+                    return trial.without_water ? -1.0 : trial.excess;
+                });
+        };
+        const std::expected<double, std::string> none = at(0.0);
+        const std::expected<double, std::string> middle = at(still);
+        const std::expected<double, std::string> most = at(largest_);
+        for (const auto* answer : {&none, &middle, &most}) {
+            if (!*answer) {
+                return *answer;
+            }
+        }
+        if (*middle > 0.0 && *most < 0.0) {
+            return close_in(still, *middle, largest_, *most, tolerance, at);
+        }
+        if (still > 0.0 && *none * *middle < 0.0) {
+            return close_in(0.0, *none, still, *middle, tolerance, at);
+        }
+        return *most > 0.0 ? largest_ : 0.0;
+    }
+
     // The pressure that fills the vessel with the letdown each pressure asks for.
     template <typename Letdown>
     std::expected<Ending, std::string> pressure_with(double from, double tolerance,
@@ -268,7 +305,7 @@ private:
         }
         const std::expected<double, std::string> pressure =
             std::abs(*here) <= tolerance ? here.transform([from](double) { return from; })
-                                         : next_pressure(from, *here, tolerance, excess);
+                                         : next_pressure(from, *here, move_pa_, tolerance, excess);
         if (!pressure) {
             return std::unexpected(pressure.error());
         }
@@ -281,6 +318,7 @@ private:
     std::optional<double> water_m3_;
     double vessel_m3_;
     double largest_;
+    double move_pa_;
 };
 
 // What an error means for the vessel: at the ends of its range it is the reason of all others.
@@ -293,7 +331,7 @@ std::string explained(const Pressurizer& data, const PressurizerState& start, bo
     if (emptied || filled < end_of_range) {
         return "the pressurizer has no water left: " + error;
     }
-    if (filled > 1.0 - end_of_range) {
+    if (start.steam_mass_kg > 0.0 && filled > 1.0 - end_of_range) {
         return "the pressurizer is full of water: " + error;
     }
     return error;
@@ -419,7 +457,8 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
     knobs.system_pressure_pa = memory.pressure_pa.value_or(vessel.pressure_pa);
     const double largest_letdown =
         network.charging ? network.charging->largest_letdown_kg_per_s.value_or(0.0) : 0.0;
-    const Holding holding(devices, data->volume_m3, largest_letdown);
+    const Holding holding(devices, data->volume_m3, largest_letdown,
+                          vessel.steam_mass_kg > 0.0 ? largest_move_pa : largest_full_move_pa);
     if (holding.active()) {
         NTS_ASSERT(largest_letdown > 0.0, "a letdown that holds something has a largest flow");
         knobs.charging.letdown_kg_per_s =
@@ -485,9 +524,13 @@ std::expected<PressurizedStep, std::string> advance_pressurized_loop(
                 return try_pressure(*data, vessel, devices, inflow, end.pressure_pa, step_s);
             });
         };
+        const auto still = [&surge](double at) {
+            return surge.at({.pressure_pa = at, .letdown_kg_per_s = 0.0})
+                .transform([](const PressurizerInflow& inflow) { return inflow.surge_kg_per_s; });
+        };
         const double model_tolerance = 0.01 * excess_tolerance;
         const std::expected<Ending, std::string> next =
-            holding.next(here, trial->excess, model_tolerance, answer);
+            holding.next(here, trial->excess, model_tolerance, answer, still);
         if (!next) {
             return failed("pressurizer: " + next.error());
         }

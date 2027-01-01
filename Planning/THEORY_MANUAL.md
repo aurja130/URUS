@@ -3024,6 +3024,8 @@ Of the charging flow a part $\varphi_\text{aux}(t)$ goes into the pressurizer as
 
 *Solution.* The loop is solved with a pressure and a letdown; its answer, linear as in §17.3 with what more is let down leaving the surge one to one, goes with the vessel's exact balances into the next pair: for a pressure, $W_\text{let}$ from (17.4c) at $p_\text{set}$; for a volume, at every $p$ the $W_\text{let}$ that gives $V_\text{set}$, and $p$ from (17.4c); where $W_\text{let}$ would pass a bound, it is that bound and $p$ alone is sought.
 
+More than one $W_\text{let}$ may end the step at $p_\text{set}$. Water that leaves the pressurizer empties it, but cold water that enters boiling water keeps back more steam than it has volume; so at a given pressure what the vessel would hold is largest where nothing surges, $W_\text{surge}=0$. The flow is sought from there upwards to $W_\text{let,max}$, where the water runs out of the pressurizer, and only if none is there, below. If both ends below lie on the same side and nothing above fills the vessel, the letdown stays at a bound: the largest when the pressure would be too high with it, else 0.
+
 *The boron of a step.* The flows of a step depend on the boron only through the core's power, so (17.3) is solved after them, in every coupled pass, one linear equation per cell, implicit and upwind. With (17.1) taken out it reads, for a cell with the mass $M_j$,
 
 $$
@@ -3031,7 +3033,7 @@ $$
 $$
 
 A stream of the core answers linearly, $C_\text{out}=a+b\,C_\text{in}$, from (15.14); the mixing planes share boron as they share enthalpy, (17.3b). The pressurizer's water is one cell of its own: surge and spray bring boron and the outsurge takes it, steam that boils off or condenses carries none,
-$M_w^nC_w^n=M_w^{n-1}C_w^{n-1}+\Delta t\,(\sum_\text{in}WC_\text{up}-W_\text{out}C_w^n)$. Water that enters at an imposed pressure has the boron of the steady state.
+$M_w^nC_w^n=M_w^{n-1}C_w^{n-1}+\Delta t\,(\sum_\text{in}WC_\text{up}-W_\text{out}C_w^n)$, where $W_\text{out}$ holds the water through the valves too. Water that enters at an imposed pressure has the boron of the steady state.
 
 ### 17.8 The network solver
 

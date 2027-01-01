@@ -1258,15 +1258,22 @@ void read_charging_schedules(Reporter& reporter, const Document& control, bool t
 
 namespace {
 
-bool has_path(const H5::Group& root, std::initializer_list<const char*> names) {
-    std::string path;
-    for (const char* name : names) {
-        path += path.empty() ? name : std::string("/") + name;
-        if (!root.nameExists(path)) {
-            return false;
-        }
+// Whether the heaters have a schedule, or something in the place of a group above it, which its
+// own reader names.
+bool heaters_are_spoken_for(const H5::Group& root) {
+    Reporter silent("");
+    if (!root.nameExists("schedules")) {
+        return false;
     }
-    return true;
+    const std::optional<H5::Group> schedules = open_group(silent, root, "", "schedules");
+    if (!schedules) {
+        return true;
+    }
+    if (!schedules->nameExists("pressurizer")) {
+        return false;
+    }
+    const std::optional<H5::Group> devices = open_group(silent, *schedules, "", "pressurizer");
+    return !devices || devices->nameExists("heaters");
 }
 
 } // namespace
@@ -1280,14 +1287,13 @@ void check_heaters_of_full_vessel(Reporter& reporter, const Document& control,
     const plant::Pressurizer* vessel = plant::pressurizer_of(*network);
     if (vessel != nullptr && vessel->water_temperature_k &&
         vessel->proportional_heaters.capacity + vessel->backup_heaters.capacity > 0.0 &&
-        !(control.root && has_path(*control.root, {"schedules", "pressurizer", "heaters"}))) {
-        reporter.add("/control_signals/schedules/pressurizer/heaters",
-                     "missing: the pressurizer starts full of water, and its heaters follow the "
-                     "pressure only where there is steam");
+        !(control.root && heaters_are_spoken_for(*control.root))) {
+        reporter.add(
+            "/control_signals/schedules/pressurizer/heaters",
+            "missing: the pressurizer starts full of water; its heaters would be on at low "
+            "pressure, so a schedule must say what they do");
     }
 }
-
-constexpr std::string_view unit_volume = "m^3";
 
 void read_letdown_schedules(Reporter& reporter, const Document& control, bool transient_present,
                             const std::optional<plant::LoopNetwork>& network,
@@ -1322,8 +1328,8 @@ void read_letdown_schedules(Reporter& reporter, const Document& control, bool tr
                       *schedules.letdown_flow_kg_per_s, *largest,
                       "largest_letdown of the charging");
     }
-    const auto read_held = [&](const std::string& name, std::string_view units, double most,
-                               std::optional<KnobTable>& table) {
+    const auto read_held = [&](const std::string& name, std::string_view units, double least,
+                               double most, std::optional<KnobTable>& table) {
         if (!own->nameExists(name)) {
             return;
         }
@@ -1338,9 +1344,16 @@ void read_letdown_schedules(Reporter& reporter, const Document& control, bool tr
             reporter.add(child_location(own_path, name + "/" + name),
                          std::format("{} is not below {}", std::ranges::max(table->value), most));
         }
+        if (table && std::ranges::min(table->value) < least) {
+            reporter.add(child_location(own_path, name + "/" + name),
+                         std::format("{} is below {}, down to which the properties of water are "
+                                     "known",
+                                     std::ranges::min(table->value), least));
+        }
     };
-    read_held("pressure", unit_pascal, th::envelope_max_pressure_pa, schedules.letdown_pressure_pa);
-    read_held("water_volume", unit_volume, vessel != nullptr ? vessel->volume_m3 : 0.0,
+    read_held("pressure", unit_pascal, th::envelope_min_pressure_pa(), th::envelope_max_pressure_pa,
+              schedules.letdown_pressure_pa);
+    read_held("water_volume", unit_cubic_metre, 0.0, vessel != nullptr ? vessel->volume_m3 : 0.0,
               schedules.letdown_water_volume_m3);
     std::vector<double> begins;
     for (const auto* table : {&schedules.letdown_flow_kg_per_s, &schedules.letdown_pressure_pa,

@@ -391,8 +391,9 @@ TEST(FullPressurizer, TheSprayBringsItsBoronIntoTheVessel) {
         };
         const double change =
             held(run.loop(), run.vessel(), after->cell_ppm) - held(before, vessel, ppm);
-        const double received =
-            boron_received_kg(run.mesh(), step.loop, 5.0, *after, charged_ppm, true);
+        const double received = boron_received_kg(
+            run.mesh(), step.loop, 5.0, *after, charged_ppm,
+            {.start_kg = vessel.water_mass_kg, .end_kg = step.vessel.end.water_mass_kg});
         EXPECT_NEAR(change, received, 1e-9 * held(before, vessel, ppm));
         ppm = after->cell_ppm;
     }
@@ -452,6 +453,74 @@ TEST(FullPressurizer, EveryHoldingStepEnds) {
             }
         }
     }
+}
+
+// Boiling water that gets a little cold spray: with no letdown so much cold water would enter that
+// the pressure falls, and a letdown between the bounds still holds it, the surge going out.
+TEST(FullPressurizer, AHeldPressureIsNotGivenUpWhereALetdownHoldsIt) {
+    for (const double step_s : {10.0, 120.0}) {
+        FullRun run(network_with(std::nullopt, 8.0), cold_core());
+        run.devices().heaters = 0.018;
+        run.devices().held_pressure_pa = cold_pa;
+        run.knobs().charging.flow_kg_per_s = 0.3;
+        run.advance(step_s);
+        run.knobs().charging.sprayed_part = 0.02 / 0.3;
+        for (int n = 0; n < 6; ++n) {
+            const PressurizedStep step = run.advance(step_s);
+            EXPECT_NEAR(step.vessel.end.pressure_pa, cold_pa, 1e-9 * cold_pa) << step_s;
+            EXPECT_GT(step.loop.charged.letdown_kg_per_s, 0.3) << step_s;
+            EXPECT_LT(step.loop.charged.letdown_kg_per_s, 5.0) << step_s;
+            EXPECT_LT(step.loop.surge_flow_kg_per_s, 0.0) << step_s;
+        }
+        expect_balanced(run);
+    }
+}
+
+// The water through a valve takes its boron along: where all water has the same, it keeps it.
+TEST(FullPressurizer, WaterThroughAValveTakesItsBoronAlong) {
+    const LoopNetwork network = network_with(490.0, vessel_m3);
+    FullRun run(network);
+    run.devices().relief_valves = 0.1;
+    constexpr double everywhere_ppm = 1000.0;
+    std::vector<double> ppm(run.mesh().cells.size(), everywhere_ppm);
+    double water_kg = 0.0;
+    const double vessel_kg = run.vessel().water_mass_kg;
+    for (int n = 0; n < 60 && water_kg == 0.0; ++n) {
+        const LoopTimeState before = run.loop();
+        const PressurizerState vessel = run.vessel();
+        const PressurizedStep step = run.advance(2.0);
+        if (step.vessel.end.steam_mass_kg > 0.0 || vessel.steam_mass_kg > 0.0) {
+            continue; // steam takes none along
+        }
+        water_kg += step.vessel.valve_water_kg;
+        const VesselWater water{.start_kg = vessel.water_mass_kg,
+                                .end_kg = step.vessel.end.water_mass_kg,
+                                .let_off_kg = step.vessel.valve_water_kg};
+        const auto after =
+            advance_boron(network, run.mesh(), before, step.loop, 2.0, ppm, everywhere_ppm,
+                          CoreBoron{.held_ppm = {0.0}, .passes = {1.0}}, {}, water);
+        ASSERT_TRUE(after.has_value()) << after.error();
+        for (std::size_t cell = 0; cell < ppm.size(); ++cell) {
+            EXPECT_NEAR(after->cell_ppm[cell], everywhere_ppm, 1e-8 * everywhere_ppm) << cell;
+        }
+        // Counted apart: what came in less what left by letdown and valve.
+        const double moved =
+            1.0e-6 * everywhere_ppm *
+            ((2.0 * (step.loop.charged.entering_kg_per_s - step.loop.charged.letdown_kg_per_s)) -
+             step.vessel.valve_water_kg);
+        EXPECT_NEAR(boron_received_kg(run.mesh(), step.loop, 2.0, *after, everywhere_ppm, water),
+                    moved, 1e-9 * std::abs(moved));
+    }
+    EXPECT_GT(water_kg, 1.0e-4 * vessel_kg);
+}
+
+// Hours of a mismatch in one step: the pressure goes far up, in one search.
+TEST(FullPressurizer, AFullVesselFindsAPressureFarAway) {
+    FullRun run(network_with(333.0, vessel_m3));
+    run.knobs().charging.letdown_kg_per_s = 0.0;
+    const PressurizedStep step = run.advance(400.0);
+    EXPECT_GT(step.vessel.end.pressure_pa, 14.0e6);
+    EXPECT_LT(step.vessel.end.pressure_pa, 20.0e6);
 }
 
 } // namespace

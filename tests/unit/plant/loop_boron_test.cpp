@@ -81,8 +81,7 @@ public:
                                          charged_ppm, core, {}, water_);
         ASSERT_TRUE(boron.has_value()) << boron.error();
         const double before = held();
-        const double received =
-            boron_received_kg(mesh_, step, step_s, *boron, charged_ppm, vessel_.has_value());
+        const double received = boron_received_kg(mesh_, step, step_s, *boron, charged_ppm, water_);
         boron_ = *boron;
         state_ = step.end;
         if (vessel_) {

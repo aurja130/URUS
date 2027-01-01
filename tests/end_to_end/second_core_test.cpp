@@ -884,7 +884,7 @@ TEST_F(SecondCoreEndToEnd, AFullPressurizerLivesByItsLetdown) {
         "verification_core", "full",
         "--kernel finite_difference --plant --plant-pressurizer --plant-charging --plant-full-at "
         "610 --transient-feedback --transient 400 2 --heaters-schedule 0:1 --letdown-schedule "
-        "10:1.4 --letdown-pressure-schedule 20:15.4e6 --letdown-water-schedule 300:9.5 "
+        "10:1.4 --letdown-pressure-schedule 20:15.4e6 --letdown-water-schedule 300:11.85 "
         "--auxiliary-spray-schedule 380:1 --charged-boron-schedule 0:900");
     ASSERT_EQ(result.status, status_ok) << result.err;
     const H5::H5File file((root_ / "full.h5").string(), H5F_ACC_RDONLY);
@@ -901,6 +901,8 @@ TEST_F(SecondCoreEndToEnd, AFullPressurizerLivesByItsLetdown) {
     EXPECT_EQ(letdown.at(6), 1.4);
     EXPECT_GT(pressure.at(10), pressure.at(5));
     EXPECT_NEAR(pressure.at(100), 15.4e6, 1e-9 * 15.4e6);
+    const std::vector<double> water = of("pressurizer/water_volume");
+    EXPECT_NEAR(water.at(185), 11.85, 1e-9 * 11.85);
     EXPECT_EQ(spray.at(189), 0.0);
     EXPECT_NEAR(spray.back(), flow.back(), 1e-12);
     for (const double value : letdown) {
@@ -973,8 +975,8 @@ TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {
     }
     for (const std::string name :
          {"time", "power", "thermal_power", "heat_load", "core_flow", "core_inlet_enthalpy",
-          "system_pressure", "pressurizer/water_volume", "boron/core_inlet", "pumps/pump_a/flow",
-          "pumps/pump_b/flow"}) {
+          "system_pressure", "pressurizer/water_volume", "charging/letdown_flow",
+          "boron/core_inlet", "pumps/pump_a/flow", "pumps/pump_b/flow"}) {
         const auto found = std::ranges::find(names, name);
         ASSERT_NE(found, names.end()) << name;
         const std::vector<double>& column =

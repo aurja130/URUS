@@ -314,7 +314,8 @@ def _bubble(library: Path, basis: Basis) -> pi.ProblemInput:
         pi.Schedules(
             # The engine takes the core as critical at the start, and has no neutron source that
             # would keep a shut core alive: the steam generators take what the pressurizer's hot
-            # water brings into the loop, so that it stays as warm, and the core as it is.
+            # water brings into the loop, so that it stays as warm, and the core as it is. The
+            # times of the load lie around the first steam of a run before.
             heat_load_fraction=pi.KnobTable(
                 (0.0, few, 1.38 * few, 1.42 * few), (1.0, 1.025, 1.003, WARM_WATER_LOAD)
             ),
@@ -597,8 +598,9 @@ def _bubble_rows(name: str, h: History, basis: Basis) -> Rows:
     boiling = (h.time > ALL_HEATERS_END_H * HOUR + 600.0) & (steam > 0.0)
     boiling &= h.time < NO_LOAD_LEVEL_START_H * HOUR
     held = boiling & (h["charging/letdown_flow"] < zion_plant.largest_letdown_kg_s())
-    # Steam of 80 litres a kilogram in the place of water of 831 kg/m3.
-    out = FEW_HEATERS * HEATERS_W / 1.84e6 * 0.0800 * 831.0
+    holding = (h.time > MISMATCH_S[1]) & (h.time < NO_LOAD_LEVEL_START_H * HOUR)
+    # Steam of 80 litres a kilogram in the place of water of 835 kg/m3.
+    out = FEW_HEATERS * HEATERS_W / 1.84e6 * 0.0800 * 835.0
     taken = h["charging/letdown_flow"] - h["charging/flow"] - h["charging/seal_flow"]
     return [
         about(name, "rise of the pressure in a minute by 1 kg/s too much (Pa)", end - start,
@@ -608,8 +610,8 @@ def _bubble_rows(name: str, h: History, basis: Basis) -> Rows:
             "5 to 6 h", 5.0, 6.0),
         about(name, "water driven out by the steam (kg/s)",
               float(np.mean(taken[held])) if held.any() else float("nan"), out),
-        Row(name, "pressure held, largest miss (Pa)",
-            float(np.max(np.abs(pressure[held] - COLD_PA))) if held.any() else float("nan"),
+        Row(name, "pressure held from the first long step to the level, largest miss (Pa)",
+            float(np.max(np.abs(pressure[holding] - COLD_PA))),
             "0", 0.0, 1e-9 * COLD_PA),
         Row(name, "water held in the pressurizer at the end (m3)",
             float(h["pressurizer/water_volume"][-1]), f"{ZERO_POWER_WATER_M3:.4g}",

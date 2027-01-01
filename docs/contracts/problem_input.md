@@ -530,7 +530,7 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 | `schedules/charging/boron` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below |
 |  | `boron` | float64 `[n]` | `ppm` | finite, ≥ 0: of all water that comes in from outside. Up to the first time it has the boron of the steady state. With this schedule the boron moves with the water (TM §17.7); rejected together with `schedules/boron`, which changes it everywhere at once |
 | `schedules/letdown/flow`, `pressure`, `water_volume` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below; only for a plant with charging, the last two with a pressurizer and `largest_letdown` of the charging. The one that began last holds; no two begin at the same time. Until the first begins the letdown is what comes into the loop |
-| the same, in the order of the names | `flow`, `pressure` or `water_volume` | float64 `[n]` | `kg s^-1`, `Pa`, `m^3` | the letdown itself, ≥ 0 and at most `largest_letdown` where given; the pressure, > 0 and below 20 MPa; the water in the pressurizer, > 0 and below its `volume`. The letdown that reaches the last two at the end of each step, between 0 and `largest_letdown` (TM §17.7) |
+| the same, in the order of the names | `flow`, `pressure` or `water_volume` | float64 `[n]` | `kg s^-1`, `Pa`, `m^3` | the letdown itself, ≥ 0 and at most `largest_letdown` where given; the pressure, from that of saturation at 273.15 K (§7) and below 20 MPa; the water in the pressurizer, > 0 and below its `volume`. The letdown that reaches the last two at the end of each step, between 0 and `largest_letdown` (TM §17.7) |
 | `schedules/valves/<name>`, `heaters/<name>`, `water_sources/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` a valve, a pipe with `heat` or a water source of the plant (§9a) |
 | the same | `opening` of a valve, else `fraction` | float64 `[n]` | `1` | 0 to 1, the first that of the plant; ≥ 0 of the steady heat or flow, the first 1 |
 
@@ -595,7 +595,7 @@ identical ones in parallel; its data are those of one.
 | | `proportional_heaters`, `backup_heaters`, `spray`, `relief_valves`, `safety_valves` | groups | — | optional, below |
 | | `relief_tank` | group | — | optional, only with valves, below |
 
-**Pressurizer** (TM §17.3). It stands in the place of the pressure boundary: water below steam in one vessel, whose pressure is that of the loop and at the steady state `system_pressure` (§7). Each device is a group:
+**Pressurizer** (TM §17.3). It stands in the place of the pressure boundary: water below steam, or water alone, in one vessel, whose pressure is that of the loop and at the steady state `system_pressure` (§7). Each device is a group:
 
 | Dataset | Type | Units | Rule |
 |---|---|---|---|
@@ -604,7 +604,7 @@ identical ones in parallel; its data are those of one.
 | `full_at` | float64 | `Pa` | > 0: from this pressure on its capacity, linear between; below `none_at` for heaters, above it for spray and valves |
 | `from` | string `[n]`, n ≥ 1 | — | `spray` only: the pipes from whose outlet ends the water comes, each named once, in equal parts. Each gives its part times its flow towards the outlet over that at the steady state, 0 to 1; a pipe without such a flow at the steady state, or with less than a thousandth of it, is compared with the largest flow through a running pump |
 
-At `system_pressure` spray and valves are shut. What the heaters give there is the vessel's heat loss, constant from then on.
+At `system_pressure` spray and valves are shut. What the heaters give there is the vessel's heat loss, constant from then on; a vessel full of water has none and its heaters are off.
 
 The `relief_tank` takes the steam of both kinds of valves:
 

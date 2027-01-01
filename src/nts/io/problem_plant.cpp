@@ -43,7 +43,6 @@ using plant::CurvePoint;
 using plant::HomologousCurve;
 using plant::LoopNetwork;
 
-constexpr std::string_view unit_cubic_metre = "m^3";
 constexpr std::string_view unit_m3_per_s = "m^3 s^-1";
 constexpr std::string_view unit_rad_per_s = "rad s^-1";
 constexpr std::string_view unit_newton_metre = "N m";

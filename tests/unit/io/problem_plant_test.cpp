@@ -928,6 +928,7 @@ TEST_F(PlantTest, ChargingHasSchedules) {
 
 TEST_F(PlantTest, TheWaterContentHasSchedules) {
     add_transient(settings());
+    FixtureGroup boundary = std::move(components()["pressure"]);
     components()["pressure"] = pressurizer();
     FixtureGroup& own = problem().groups["plant"].groups["charging"];
     own = charging();
@@ -969,7 +970,27 @@ TEST_F(PlantTest, TheWaterContentHasSchedules) {
     schedules.groups["letdown"].groups.erase("flow");
     set("letdown", "pressure", "pressure", 0.25, 21.0e6, "Pa");
     expect_one(rejected(), at + "/letdown/pressure/pressure", "is not below 2e+07");
+    set("letdown", "pressure", "pressure", 0.25, 500.0, "Pa");
+    expect_one(rejected(), at + "/letdown/pressure/pressure", "500 is below");
     set("letdown", "pressure", "pressure", 0.25, 15.0e6, "Pa");
+    set("letdown", "water_volume", "water_volume", 0.5, 0.0, "m^3");
+    expect_one(rejected(), at + "/letdown/water_volume/water_volume", "positive");
+    set("letdown", "level", "level", 0.5, 1.0, "m");
+    set("letdown", "water_volume", "water_volume", 0.5, 0.5, "m^3");
+    expect_one(rejected(), at + "/letdown/level", "");
+    schedules.groups["letdown"].groups.erase("level");
+    set("charging", "auxiliary_spray", "fraction", 0.5, 1.1, "1");
+    expect_one(rejected(), at + "/charging/auxiliary_spray/fraction", "in [0, 1]");
+    set("charging", "auxiliary_spray", "fraction", 0.5, 1.0, "1");
+    own.datasets["auxiliary_spray_temperature"] = float64_scalar(700.0, "K");
+    expect_one(rejected(), "/plant/charging/auxiliary_spray_temperature", "");
+    own.datasets["auxiliary_spray_temperature"] = float64_scalar(328.0, "K");
+    components()["pressure"] = std::move(boundary);
+    const nts::Diagnostics without = rejected();
+    EXPECT_TRUE(has_diagnostic(without, at + "/letdown/pressure", "needs a pressurizer"));
+    EXPECT_TRUE(has_diagnostic(without, at + "/letdown/water_volume", "needs a pressurizer"));
+    EXPECT_TRUE(has_diagnostic(without, at + "/charging/auxiliary_spray", "needs a pressurizer"));
+    components()["pressure"] = pressurizer();
     set("letdown", "water_volume", "water_volume", 0.5, 1.0, "m^3");
     expect_one(rejected(), at + "/letdown/water_volume/water_volume", "1 is not below 1");
     set("letdown", "water_volume", "water_volume", 0.5, 0.5, "m^3");
@@ -1008,6 +1029,11 @@ TEST_F(PlantTest, AFullPressurizerNeedsAWordOnItsHeaters) {
     heaters.datasets["time"] = float64_array({0.0}, {1}, "s");
     heaters.datasets["fraction"] = float64_array({1.0}, {1}, "1");
     EXPECT_EQ(vessel_of(accepted()).water_temperature_k, 500.0);
+
+    // What stands in the place of the group is named, and nothing else is lost.
+    control_signals().groups["schedules"].groups.erase("pressurizer");
+    control_signals().groups["schedules"].datasets["pressurizer"] = float64_scalar(1.0, "1");
+    expect_one(rejected(), "/control_signals/schedules/pressurizer", "");
 }
 
 TEST_F(PlantTest, ThePressurizersDevicesAreWorkedByHand) {

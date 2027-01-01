@@ -326,6 +326,7 @@ inline void read_named_choice(Reporter& reporter, const H5::Group& group, const 
 }
 
 inline constexpr std::string_view unit_cm = "cm";
+inline constexpr std::string_view unit_cubic_metre = "m^3";
 inline constexpr std::string_view unit_dimensionless = "1";
 inline constexpr std::string_view unit_watt = "W";
 inline constexpr std::string_view unit_kelvin = "K";
