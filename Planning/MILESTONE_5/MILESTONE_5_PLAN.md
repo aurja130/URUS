@@ -72,7 +72,7 @@ flowchart LR
 | Decide | Proposals 2, 3, 4 and 7 | Their sub-milestones | Open |
 | Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
-| Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Open since 2027-01-01 |
+| Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
 | Approve data | Additions to the Zion data set (§8), those marked open once found. For 5.2 put to the Captain 2027-01-01; she decides once she has the documents | Start of the sub-milestone that uses them | Open |
 | Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time on banyan open |
 
@@ -280,6 +280,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Steam flow at full load | 441 kg/s | 3.5e6 lb/h | same |
 | Steam pressure at full load | 4.96 MPa | 705 psig | same |
 | Feedwater temperature at full load | 493.5 K | 428.6 °F | same |
+| Feedwater temperature at part load [OURS] | 427.6, 440.9, 472.0, 488.4 K at 24, 29.7, 66.5, 89 % power; 322 K at no load; linear between | 320, 344, 400, 429.5 °F, each less 10 °F, by which Zion's is lower at full load; 120 °F | McGuire and Catawba, measured: ML010040120 chapter 5; no load: condensate, Westinghouse manual §7.2.2.1 |
 | Steam dump capacity | 176 kg/s per steam generator at 4.96 MPa | 40 % of full steam flow at full-load steam pressure | UFSAR vol. 4, §7.7.1.1.1.6.1 |
 | Steam dump fully open above its set pressure by | 0.69 MPa | 100 psi, after integration | Westinghouse manual §11.2.2.1 |
 | Steam safety valves, each steam line: five, set at | 8.17, 8.38, 8.44, 8.51, 8.58 MPa | 1170, 1200, 1210, 1220, 1230 psig | Westinghouse manual §7.1.3.4, another plant |
@@ -330,3 +331,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2026-12-31 | First draft, after the Captain's decisions of the day (§1.1). |
 | 2026-12-31 | Approved by the Captain with Proposals 1, 5, 6 and the run list of §1.4; she supplied the four documents of §1.3. Trials of §2.2 done; contract of 5.1 frozen. |
 | 2027-01-01 | 5.2 prepared, not started: steam dump, steam valves and shell found and entered in §8, none approved yet; the steam valves become a component of their own (the Captain). |
+| 2027-01-01 | The three documents for 5.2 read; feedwater temperature at part load added to §8. |

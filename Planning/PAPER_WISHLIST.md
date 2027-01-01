@@ -4,13 +4,7 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-For sub-milestone 5.2, the secondary side of the steam generators (asked for by the Captain, 2027-01-01). The NRC's site refuses downloads by a program, but the text of all three was searched through a web reader the same day; figures and misread digits need the files. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
-
-| Document | For | Read in its text |
-|---|---|---|
-| *Westinghouse Technology Systems Manual*, all sections in one file of 1085 pages (NRC ML20057E160): <https://www.nrc.gov/docs/ML2005/ML20057E160.pdf>. The one to get first: with it no single section is needed any more | 5.2, later 5.3, 5.4, 5.7. §7.1 steam lines and their valves, §7.2 feedwater, §11.1 water level with its figure of the level taps, §11.2 steam dump | Safety valves: five per steam line, set at 1170, 1200, 1210, 1220 and 1230 psig, all 20 together 16,467,380 lb/h, 109 % of full steam flow. Relief valve: one per line, 1125 psig, 10 % of its steam generator's flow at no-load pressure. Feedwater 120 °F from the condenser, 360 °F after the fifth heater, 440 °F after the seventh. Water level 33 % at no load to 44 % at 20 % load, constant above. No weight or thickness of the shell, no water mass |
-| *Surry, steam generator repair program* (NRC ML19093A567), Table 4.2-1: <https://www.nrc.gov/docs/ML1909/ML19093A567.pdf> | 5.2: metal and water of the same type of steam generator as Zion's (51,500 ft², 3388 tubes, 67 ft 8 in) | Shell 2.813 in thick, in §4.2 that of the lower part, which was replaced; water and steam 109,000 lb at full load, 170,000 lb at no load. Its volumes of water and steam, 3581.8 and 1976.7 ft³, differ from Zion's: to be checked on the page |
-| *Turkey Point, safety report, chapter 4* (NRC ML011130297), Table 4.1-4: <https://www.nrc.gov/docs/ML0111/ML011130297.pdf> | 5.2: the upper shell, which Surry's table does not tell apart | Smaller steam generators for the same steam pressure of 1085 psig: shell 3.5 in above, 2.63 in below, outer diameters 166 and 127.5 in |
+Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md). The NRC's site refuses downloads by a program; the text of its documents can be read through a web reader.
 
 ## Open questions, no paper known
 
@@ -32,6 +26,10 @@ Nothing to fetch; a paper that answers one is welcome.
 
 | Paper | Read | What it settled |
 |---|---|---|
+| *Westinghouse Technology Systems Manual*, all sections in one file (NRC ML20057E160, from the Captain), §1.2.7, §3.2, §7.1, §7.2, §11.1, §11.2 | 2027-01-01, in part | Safety valves: five per steam line, set at 1170, 1200, 1210, 1220 and 1230 psig, all 20 together 16,467,380 lb/h, 109 % of full steam flow. Relief valve: one per line, 1125 psig, 10 % of its steam generator's flow at no-load pressure; not how far above 1125 psig it is fully open. Feedwater 120 °F from the condenser, 440 °F at full load. Water level 33 % at no load to 44 % at 20 % load, constant above; heights of the parts of the steam generator (Fig. 11.1-4). Steam pressure falls from 1092 psig at no load to full load (Fig. 1.2-6). No weight or thickness of the shell |
+| *Surry, steam generator repair program* (NRC ML19093A567, from the Captain), Table 4.2-1, answer 8.1, Fig. 2.3-1 | 2027-01-01 | The same type as Zion's: lower shell 2.813 in; water 2153.8 ft³ at full load, 3581.8 at no load, together with the steam 109,000 and 170,000 lb. The volumes of Table 4.2-1 are those at no load (answer 8.1). No dry weight |
+| *Turkey Point, safety report, chapter 4* (NRC ML011130297, from the Captain), Table 4.1-4 | 2027-01-01 | Smaller steam generators for the same 1085 psig: shell 3.5 in above, 2.63 in below, outer diameters 166 and 127.5 in |
+| *McGuire/Catawba RETRAN benchmark analyses* (NRC ML010040120), tables of initial conditions in chapter 5 | 2027-01-01 | Feedwater temperature measured at part load: 320 °F at 24 % power, 344 at 29.7, 400 at 66.5, 429.5 at 89, 438 to 440 at full power. At 24 % power the model feeds 3.1 of 15.1 million lb/h |
 | *Salem 2 startup test report* (NRC ML18086A357, from the Captain), §3.3, §6.0, §6.1 | 2026-12-30 | Measured coastdowns and natural circulation of a four-loop plant of 3411 MW, with three points of Zion's own test: the comparisons of the milestone 4 plan §5.2. Also spray and heater tests of the pressurizer (Figs. 3.4.1, 3.4.2), not used yet |
 | *McGuire/Catawba RETRAN benchmark analyses* (NRC ML010040120, from the Captain), §5.3.1, §5.3.2 | 2026-12-30, in part | Coastdowns with four and three pumps, natural circulation; the authors had to lower the pump's inertia by 10 %. Its other plant transients need a secondary side and automatic control (P10) |
 | *Westinghouse Technology Systems Manual*, §4.1 (NRC ML11223A214, from the Captain) | 2026-12-30 | The data of 4.7: charging heated from 130 to 500 °F by the letdown, which goes from 550 to 290 °F; charging 55, seals 32 of which 20 reach the loop, letdown 75 gal/min; boric acid 4 % by weight, 7000 ppm |
