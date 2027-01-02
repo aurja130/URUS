@@ -766,7 +766,8 @@ TEST_F(PlantTest, AValveMayHoldTheTemperature) {
     schedule.datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
     schedule.datasets["opening"] = float64_array({1.0, 3.0}, {2}, "1");
     const nts::Problem loaded = accepted();
-    const auto& read = std::get<nts::plant::Valve>(named(*loaded.input.loop_network, "valve").data);
+    const LoopNetwork network = loaded.input.loop_network.value_or(LoopNetwork{});
+    const auto& read = std::get<nts::plant::Valve>(named(network, "valve").data);
     EXPECT_TRUE(read.holds_temperature);
     EXPECT_EQ(read.opening, 0.25);
 
