@@ -5,6 +5,7 @@
 #include "nts/couple/primary_loop.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/plant_parts.hpp"
 #include "nts/io/problem.hpp"
@@ -207,7 +208,9 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
       committed_circuit_heat_w_(steady.circuit_heat_w.front()),
       committed_vessel_(steady.pressurizer), boundary_(boundary) {
     for (plant::LoopValve& valve : mesh_.valves) {
-        valve.opening = valve.holds ? steady.holding_opening.value() : valve.opening;
+        if (valve.holds) { // the steady state has found it
+            valve.opening = steady.holding_opening.value_or(valve.opening);
+        }
     }
     level_.heat_load_w = steady.heat_load_w;
     level_.pump_power_w = steady.pump_power_w;

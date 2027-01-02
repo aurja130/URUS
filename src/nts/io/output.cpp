@@ -716,8 +716,9 @@ void write_parts(const H5::Group& group, const LoopOutput& output) {
         }
         if (const auto* valve = std::get_if<plant::Valve>(&component.data)) {
             write_scalar_double(own, "opening",
-                                valve->holds_temperature ? loop.holding_opening.value()
-                                                         : valve->opening,
+                                valve->holds_temperature
+                                    ? loop.holding_opening.value_or(valve->opening)
+                                    : valve->opening,
                                 dimensionless_units);
         }
     }
