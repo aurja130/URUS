@@ -13,6 +13,7 @@
 #include "nts/kinetics/transient.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/three_node.hpp"
+#include "nts/solve/adjoint.hpp"
 #include "nts/solve/steady_state.hpp"
 #include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
@@ -343,9 +344,12 @@ TEST(RodCusping, TheAdjointHasTheSameEigenvalue) {
     Problem problem = rod_core({.tip_cm = 65.0, .column = false});
     problem.input.solver_options.adjoint = true;
     const couple::StatedSteadyState state = solved(problem);
-    ASSERT_TRUE(state.steady.adjoint.has_value());
-    EXPECT_TRUE(state.steady.adjoint->convergence.converged);
-    EXPECT_NEAR(state.steady.adjoint->k_eff, state.steady.k_eff, 1.0e-7);
+    const std::optional<AdjointSolution>& adjoint = state.steady.adjoint;
+    if (!adjoint) {
+        FAIL() << "no adjoint";
+    }
+    EXPECT_TRUE(adjoint->convergence.converged);
+    EXPECT_NEAR(adjoint->k_eff, state.steady.k_eff, 1.0e-7);
 }
 
 // The fine solution has the mean flux of the node once all has converged, and the weights are those
