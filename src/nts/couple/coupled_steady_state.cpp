@@ -14,6 +14,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/nodal_update.hpp"
 #include "nts/nodal/node_response.hpp"
+#include "nts/plant/loop_network.hpp"
 #include "nts/plant/steady_loop.hpp"
 #include "nts/solve/eigenvalue.hpp"
 #include "nts/solve/neighbour_correction.hpp"
@@ -84,8 +85,9 @@ update_boundary(const Problem& problem, const CoreLayout& layout, ThermalHydraul
     double change =
         inlet_change(boundary.stream_inlet_enthalpy_j_per_kg, boundary.inlet_enthalpy_j_per_kg,
                      loop->core_stream_inlet_j_per_kg);
-    if (loop_gives_flow(problem)) {
-        const double flow = core_flow_kg_per_s(*problem.input.loop_network, *loop);
+    const std::optional<plant::LoopNetwork>& network = problem.input.loop_network;
+    if (network && loop_gives_flow(problem)) {
+        const double flow = core_flow_kg_per_s(*network, *loop);
         change = std::max(change, std::abs(flow - boundary.core_flow_kg_per_s) / flow);
         boundary.core_flow_kg_per_s = flow;
         thermal.loop_start = std::move(loop->state.x);

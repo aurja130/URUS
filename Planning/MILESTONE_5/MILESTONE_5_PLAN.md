@@ -519,6 +519,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | 5.2 done (§3, Result). Clarified after the freeze, in text only: more than one steady demand under a steep feedwater table, and steady states refused when steam valves take more than boils (TM §17.11, input contract §9a). |
 | 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; approved by the Captain the same day. Contract of 5.3 frozen (§3). |
 | 2027-01-01 | 5.3 done (§3, Result). |
+| 2027-01-02 | 5.4 done (§3, Results). |
 | 2027-01-01 | §1.4: run list of the cold references changed and approved by the Captain: control banks in, cold and halfway to hot, in place of all banks in. |
 | 2027-01-02 | Cold references done and compared (§1.4, Result): accepted by the Captain with the caveat that the power statistics miss their targets; hole H23 for DM3. Proposal 4 approved. §2.4 corrected: part of the residual heat pumps' flow goes round the core through the loops. |
 | 2027-01-02 | The Captain prefers data of generic Westinghouse parts to Zion's own and to our estimates, and asks for a literature search before 5.4 freezes. Found and read through a web reader, to be downloaded by her: §3 5.4, *Prepared*. |

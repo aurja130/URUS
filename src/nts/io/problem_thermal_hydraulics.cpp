@@ -10,6 +10,7 @@
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/io/problem_reading.hpp"
+#include "nts/th/closures.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/fuel_materials.hpp"
 #include "nts/th/fuel_rod.hpp"

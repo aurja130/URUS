@@ -39,13 +39,13 @@ Coupling -->|converged state| Results["Results"]
 Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class Parallelism,Tooling implemented
-class CoreThermalHydraulics partial
+class CoreThermalHydraulics implemented
 class NodalLibrary,Neutronics implemented
 class Results implemented
 class ProblemInput implemented
 class Knobs implemented
-class PrimaryLoop partial
-class Coupling partial
+class PrimaryLoop implemented
+class Coupling implemented
 ```
 
 | Node | Meaning | Terms | Status |
@@ -54,9 +54,9 @@ class Coupling partial
 | `Knobs` | The controls a student may change: control rod insertion, boron, primary coolant flow, and steam generator heat load or steam demand, each a constant or a schedule in time. | knob, knob schedule | implemented |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
 | `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
-| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | partial |
-| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | partial |
-| `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | partial |
+| `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
+| `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
+| `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
 | `Results` | What a run returns: solution fields, time histories, edits, and the record of convergence, table clamps and balances that every result carries. | run record, convergence state, output | implemented |
 | `Tooling` | The repository's own tools and the development safety nets built into the engine: the pinned toolchain, build presets, local checks, runtime checks and the agents' usage guard. Changed 2026-11-17; was "The repository's own tools: the pinned toolchain, build presets, local checks and the agents' usage guard." | toolchain pin, usage guard, runtime checks | implemented |
 | `Parallelism` | How the engine spreads independent work over the threads of one machine: the thread count of a run, the work blocks a loop is cut into, the thread pool that runs them and the deterministic reductions that combine them, so that every result is bit-for-bit identical for every thread count. | thread, execution layer, thread-count invariance | implemented |
@@ -467,7 +467,7 @@ CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow planned
 class BoronTransport implemented
 class WaterProperties implemented
-class Closures partial
+class Closures implemented
 class FlowDistribution implemented
 class CoolantChannel implemented
 class FuelRod implemented
@@ -480,7 +480,7 @@ class FuelRod implemented
 | `FlowDistribution` | Division of the core flow among the channels so that every channel has the same pressure drop. | flow distribution, pressure drop | implemented |
 | `CrossFlow` | Optional lateral flow between neighbouring assemblies. | cross flow | planned |
 | `WaterProperties` | Water and steam properties from IAPWS-IF97. | IAPWS-IF97 | implemented |
-| `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | partial |
+| `Closures` | The empirical relations the balances need: wall heat transfer, friction and form losses, drift-flux parameters and the departure-from-nucleate-boiling monitor. | closure correlation | implemented |
 | `BoronTransport` | Boron carried with the coolant through the channels, so that a change of inlet boron reaches each node after its transit time. The loop and the pressurizer carry it in the same way. | boron transport, boron | implemented |
 
 #### L3 · Fuel rod (`FuelRod`)
@@ -576,12 +576,12 @@ DnbMonitor["DNB monitor"]
 WallHeatTransfer -->|wall heat flux| DnbMonitor
 class DriftFluxParameters,DnbMonitor planned
 class WallFriction implemented
-class WallHeatTransfer partial
+class WallHeatTransfer implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow, in slow flow that of a rod bundle. Changed 2027-01-02: slow flow added. | heat transfer coefficient, onset of nucleate boiling, out-of-range count | partial |
+| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow, in slow flow that of a rod bundle. Changed 2027-01-02: slow flow added. | heat transfer coefficient, onset of nucleate boiling, out-of-range count | implemented |
 | `WallFriction` | Wall friction and the form losses of grids and nozzles. | pressure drop, form loss, out-of-range count | implemented |
 | `DriftFluxParameters` | The distribution parameter and drift velocity of the drift-flux model; no slip until a correlation valid at PWR pressure is chosen. | drift-flux model | planned |
 | `DnbMonitor` | The ratio of critical to actual heat flux, reported as a margin; it does not change the solution. | DNB ratio | planned |
@@ -609,7 +609,7 @@ AuxiliarySystems["Systems beside the loop"] -->|water, heat, boron| LoopLegs
 class PlantParts,LoopNetwork,LoopClosure,SystemPressure implemented
 class Plena,LoopLegs,Pump,VesselMixing implemented
 class Pressurizer implemented
-class AuxiliarySystems partial
+class AuxiliarySystems implemented
 class SteamGenerator implemented
 ```
 
@@ -625,7 +625,7 @@ class SteamGenerator implemented
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." Since 2026-12-31 every other circuit has a pressure of its own. | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. It may be full of water, when a little water more or less moves the pressure much. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30; full of water 2027-01-01. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank, full pressurizer, first steam | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
-| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side, residual heat removal. Added 2026-12-31. | charging flow, residual heat removal, secondary side | partial |
+| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side, residual heat removal. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
 
 #### L3 · Parts (`PlantParts`)
 ```mermaid
@@ -665,7 +665,7 @@ Charging -->|part of its flow| AuxiliarySpray["Auxiliary spray"]
 ResidualHeatRemoval["Residual heat removal"] -->|cooled water| LoopLegs
 SecondarySide["Secondary side"] -->|takes heat, or gives it back| SteamGenerator["Steam generator"]
 class Charging,Letdown,AuxiliarySpray implemented
-class ResidualHeatRemoval partial
+class ResidualHeatRemoval implemented
 class SecondarySide implemented
 class LoopLegs,SteamGenerator external
 ```
@@ -675,7 +675,7 @@ class LoopLegs,SteamGenerator external
 | `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. Changed 2027-01-01: the letdown has a node of its own. | charging flow, seal water, charged water, boron | implemented |
 | `Letdown` | Water taken out of the loop: as much as comes in, a flow by hand, or what holds a pressure or a water content, up to its largest. Added 2027-01-01; was part of `Charging` and always as much as comes in. | letdown | implemented |
 | `AuxiliarySpray` | Charging water led into the pressurizer's steam in the place of the loop, colder than the charging and free of the pumps. Added 2027-01-01. | auxiliary spray | implemented |
-| `ResidualHeatRemoval` | Two trains of pump, heat exchanger and valves that move and cool the coolant when the plant is too cold for its steam generators. At the steady state their valves find the opening that holds the temperature, also with every coolant pump at rest. Added 2026-12-31. | residual heat removal, train, coolant pump, still exchange | partial |
+| `ResidualHeatRemoval` | Two trains of pump, heat exchanger and valves that move and cool the coolant when the plant is too cold for its steam generators. At the steady state their valves find the opening that holds the temperature, also with every coolant pump at rest. Added 2026-12-31. | residual heat removal, train, coolant pump, still exchange | implemented |
 | `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | implemented |
 | `LoopLegs` | Where the water of these systems enters and leaves. | hot leg, cold leg | external |
 | `SteamGenerator` | Whose tubes the secondary side surrounds. | steam generator | external |
@@ -726,13 +726,13 @@ class TransientStep implemented
 class TimeStepControl,PowerHeld implemented
 class FieldExchange implemented
 class ConvergenceTest implemented
-class SteadyCoupledSolve partial
+class SteadyCoupledSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `FieldExchange` | What the solvers hand each other: node power and the step-mean heat to the fuel and channels; Doppler temperature, moderator density and boron to the cross sections, at reflector nodes from the coolant next to them. Changed 2026-12-06; was "… boron to the cross sections." | field exchange, node power, step-mean heat, heated node, reflector node | implemented |
-| `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | partial |
+| `SteadyCoupledSolve` | Outer iteration to the coupled steady state, with the critical boron search when requested: coupled passes at the nodal-update points of the eigenvalue iteration, each followed by a boron step when the search is on. Changed 2026-12-17; was without the second clause. Changed 2026-12-06; was "Outer iteration to the coupled steady state, with the critical boron search when requested." | Picard iteration, critical boron, coupled pass, thermal-hydraulic failure, boron step | implemented |
 | `TransientStep` | One time step with neutronics, fuel, channels and loop iterated to convergence, then committed. | time step, Picard iteration | implemented |
 | `PowerHeld` | A long transient at a given power: every time level is a steady state with its critical boron, and only xenon, samarium and their parents remember the time before. Added 2026-12-29. | power held by boron, critical boron, moving xenon | implemented |
 | `TimeStepControl` | The size of each step: the schedule's discontinuities, and optional halving when a step does not converge or changes the core power too much, with doubling after easy steps. Changed 2026-12-28; was "… optional halving when a step's error estimate is too large". | time-step control, time step | implemented |
@@ -763,7 +763,7 @@ ScCrossSections --> ScOuter
 ScFinish --> ScLoopInit["Loop initialization"]
 class ScStart,ScOuter,ScPower,ScStop,ScFieldChange,ScFinish,ScThermal,ScBoron,ScCrossSections,ScXenon implemented
 class ScFieldTest implemented
-class ScLoopInit partial
+class ScLoopInit implemented
 class EsNodalUpdate external
 ```
 
@@ -781,7 +781,7 @@ class EsNodalUpdate external
 | `ScBoron` | One step of the critical boron search, when selected: the boron of every node becomes the search's new boron; the range-end stop ends the solve. | critical boron, boron step, range-end stop | implemented |
 | `ScCrossSections` | The cross sections at the new node states, the finite-difference couplings from them with the coupling corrections kept, and the coarse-mesh system reassembled. | cross section, coupling correction, coupled pass | implemented |
 | `ScFinish` | The converged or stopped flux scaled to the core power with the convergence state of the passes and the core energy balance; the adjoint, when asked for, on the final coarse-mesh system. | convergence state, core energy balance, adjoint flux | implemented |
-| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | partial |
+| `ScLoopInit` | The primary loop filled from the converged core pressure drop and outlet state, with the steam-generator heat and pump speed of a steady loop. | loop initialization | implemented |
 
 #### L3 rule · Transient step (`TransientStep`)
 ```mermaid

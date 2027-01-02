@@ -218,8 +218,9 @@ std::expected<LoopIterate, std::string> solve_step(const NetworkEquations& equat
     if (!now) {
         return now;
     }
-    const std::expected<std::size_t, std::string> taken = solve_network(
-        equations, LoopTolerance{tolerance, tolerance}, /*renew_above=*/0.1, derivatives, *now);
+    const std::expected<std::size_t, std::string> taken =
+        solve_network(equations, LoopTolerance{.balances = tolerance, .momentum = tolerance},
+                      /*renew_above=*/0.1, derivatives, *now);
     if (!taken) {
         return std::unexpected(taken.error());
     }
