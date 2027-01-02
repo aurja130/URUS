@@ -37,8 +37,9 @@ from typing import Final, Protocol, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from tools.inputs import beavrs, zion_plant
+from tools.inputs import beavrs, residual_heat, zion_plant
 from tools.inputs import beavrs_lattice as lattice
+from tools.inputs import plant as loop
 from tools.inputs import problem_input as pi
 
 type Position = tuple[int, int]  # (i, j): x and y index of the 17 x 17 map
@@ -67,6 +68,11 @@ BANKS: Final = ("A", "B", "C", "D", "SA", "SB", "SC", "SD", "SE")
 # perimeter is the baffle's outline and the barrel. The guide-tube part of the 5 % is not modelled.
 BARREL_INNER_RADIUS_M: Final = 1.8796
 BAFFLE_WIDTH_M: Final = 0.022225
+# The bypass as a pipe of the plant (milestone 5 plan §3 5.4) takes its 5 % at full power: there the
+# engine finds this pressure between the plena, less the weight of the bypass's water [OURS].
+BYPASS_DROP_PA: Final = 1.1425e5
+BYPASS_DENSITY_KG_M3: Final = 739.9
+CORE_FLOW_KG_S: Final = beavrs.CORE_FLOW_KG_PER_HOUR / beavrs.SECONDS_PER_HOUR
 
 FACES: Final[Mapping[str, Position]] = {"XM": (-1, 0), "XP": (1, 0), "YM": (0, -1), "YP": (0, 1)}
 
@@ -124,6 +130,12 @@ class CoreCase:
     plant_charging: bool = True
     plant_secondary: bool = False
     plant_full_at_k: float | None = None  # a cold plant, its pressurizer full of water
+    # For coolant pumps at rest: the bypass a pipe of the plant, heat transfer in slow flow.
+    plant_low_flow: bool = False
+    plant_trains: Mapping[str, residual_heat.Train] = field(
+        default_factory=dict[str, residual_heat.Train]
+    )
+    pumps_at_rest: tuple[str, ...] = ()
 
 
 POINTS: Final[Mapping[Point, CoreCase]] = {
@@ -379,7 +391,7 @@ def _operating_state(case: CoreCase) -> pi.OperatingState:
             boron_ppm=case.boron_ppm,
             system_pressure_pa=beavrs.SYSTEM_PRESSURE_PSIA * beavrs.PSI_TO_PA,
             inlet_temperature_k=beavrs.fahrenheit_to_kelvin(case.inlet_temperature_f),
-            core_flow_kg_s=beavrs.CORE_FLOW_KG_PER_HOUR / beavrs.SECONDS_PER_HOUR,
+            core_flow_kg_s=CORE_FLOW_KG_S,
         )
     state = pi.OperatingState(
         thermal_power_w=case.thermal_power_w,
@@ -406,6 +418,56 @@ def _poison_option(case: CoreCase) -> pi.PoisonOption:
     return pi.PoisonOption.NONE
 
 
+def _for_low_flow(core: pi.ReactorDocument) -> pi.ReactorDocument:
+    """The core without its own bypass, with the pitch of its rods."""
+    hydraulics = core.thermal_hydraulics
+    assert hydraulics is not None
+    return replace(
+        core,
+        thermal_hydraulics=replace(
+            hydraulics,
+            bypass_fraction=0.0,
+            bypass_flow_area_m2=None,
+            bypass_wetted_perimeter_m=None,
+            assembly_types=tuple(
+                replace(assembly, rod_pitch_m=beavrs.ROD_PITCH_M)
+                for assembly in hydraulics.assembly_types
+            ),
+        ),
+    )
+
+
+def _plant(case: CoreCase, core: pi.ReactorDocument) -> loop.Plant | None:
+    if case.plant is None:
+        return None
+    plant = zion_plant.plant(
+        pi.heated_length_m(core),
+        merged=case.plant == "merged",
+        mixing_width=case.mixing_width,
+        sectors=case.plant_sectors,
+        metal=case.plant_metal,
+        pressurizer=case.plant_pressurizer,
+        charging=case.plant_charging,
+        secondary=case.plant_secondary,
+        full_at_k=case.plant_full_at_k,
+    )
+    hydraulics = core.thermal_hydraulics
+    if case.plant_low_flow:
+        assert hydraulics is not None
+        assert hydraulics.bypass_flow_area_m2 is not None
+        plant = residual_heat.with_bypass_pipe(
+            plant,
+            pi.heated_length_m(core),
+            residual_heat.BypassPipe(
+                flow_kg_s=beavrs.BYPASS_FRACTION * CORE_FLOW_KG_S,
+                flow_area_m2=hydraulics.bypass_flow_area_m2,
+                drop_pa=BYPASS_DROP_PA,
+                density_kg_m3=BYPASS_DENSITY_KG_M3,
+            ),
+        )
+    return residual_heat.with_residual_heat_removal(plant, case.plant_trains)
+
+
 def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
     """The problem input of `case` on `library`. Raises ValueError for an unknown rod bank."""
     unknown = sorted(set(case.bank_steps) - set(BANKS))
@@ -418,27 +480,20 @@ def problem(library: Path, case: CoreCase) -> pi.ProblemInput:
             rod_banks={order.index(name): table for name, table in case.bank_schedules.items()}
         )
     core = reactor(library, case.nodes_per_assembly)
-    plant = None
-    if case.plant is not None:
-        plant = pi.PlantDocument(
-            zion_plant.plant(
-                pi.heated_length_m(core),
-                merged=case.plant == "merged",
-                mixing_width=case.mixing_width,
-                sectors=case.plant_sectors,
-                metal=case.plant_metal,
-                pressurizer=case.plant_pressurizer,
-                charging=case.plant_charging,
-                secondary=case.plant_secondary,
-                full_at_k=case.plant_full_at_k,
-            )
-        )
+    plant = _plant(case, core)
+    state = _operating_state(case)
+    if case.plant_low_flow:
+        core = _for_low_flow(core)
+        assert state.core_flow_kg_s is not None
+        through_core = (1.0 - beavrs.BYPASS_FRACTION) * state.core_flow_kg_s
+        state = replace(state, core_flow_kg_s=through_core)
     return pi.ProblemInput(
         reactor=core,
-        plant=plant,
-        operating_state=pi.OperatingStateDocument(operating_state=_operating_state(case)),
+        plant=None if plant is None else pi.PlantDocument(plant),
+        operating_state=pi.OperatingStateDocument(operating_state=state),
         control_signals=pi.ControlSignalsDocument(
             rod_bank_position=tuple(case.bank_steps.get(name, WITHDRAWN) for name in BANKS),
+            pumps_at_rest=case.pumps_at_rest,
             schedules=schedules,
         ),
         settings=pi.SettingsDocument(

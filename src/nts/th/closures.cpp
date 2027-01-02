@@ -82,6 +82,29 @@ ClosureResult dittus_boelter_coefficient(double reynolds, double prandtl,
                          .out_of_range = reynolds <= dittus_boelter_min_reynolds};
 }
 
+ClosureResult rod_bundle_coefficient(double reynolds, double prandtl,
+                                     double thermal_conductivity_w_per_m_k,
+                                     double hydraulic_diameter_m, double pitch_to_diameter) {
+    NTS_ASSERT(is_finite_positive(reynolds) && is_finite_positive(prandtl) &&
+                   is_finite_positive(thermal_conductivity_w_per_m_k) &&
+                   is_finite_positive(hydraulic_diameter_m),
+               "Reynolds and Prandtl number, conductivity and hydraulic diameter must be positive");
+    NTS_ASSERT(pitch_to_diameter >= rod_bundle_min_pitch_ratio &&
+                   pitch_to_diameter <= rod_bundle_max_pitch_ratio,
+               "the pitch over the diameter of the rods lies outside the fits");
+
+    // TM Eq. (16.1a): Nu = max(A Re^B Pr^0.33, Nu_0).
+    const double conduction =
+        (-5.6605 * pitch_to_diameter * pitch_to_diameter) + (31.061 * pitch_to_diameter) - 24.473;
+    const double fitted = (2.97 - (1.76 * pitch_to_diameter)) *
+                          std::pow(reynolds, (0.56 * pitch_to_diameter) - 0.30) *
+                          std::pow(prandtl, 0.33);
+    const bool outside = reynolds < 250.0 || reynolds > 30000.0 || prandtl < 3.0 || prandtl > 9.0;
+    return ClosureResult{.value = thermal_conductivity_w_per_m_k / hydraulic_diameter_m *
+                                  std::max(fitted, conduction),
+                         .out_of_range = outside && fitted > conduction};
+}
+
 double thom_coefficient(double pressure_pa) {
     NTS_ASSERT(is_finite_positive(pressure_pa), "pressure must be positive and finite");
 
@@ -110,13 +133,23 @@ WallTemperature wall_temperature(const WallConditions& conditions) {
     const double saturation_k = conditions.saturation_temperature_k;
     const double heat_flux = conditions.heat_flux_w_per_m2;
 
-    const ClosureResult convective = dittus_boelter_coefficient(
-        conditions.reynolds, conditions.prandtl, conditions.thermal_conductivity_w_per_m_k,
-        conditions.hydraulic_diameter_m);
+    ClosureResult convective = dittus_boelter_coefficient(conditions.reynolds, conditions.prandtl,
+                                                          conditions.thermal_conductivity_w_per_m_k,
+                                                          conditions.hydraulic_diameter_m);
 
     WallTemperature result;
-    result.convective_coefficient_w_per_m2_k = convective.value;
     result.dittus_boelter_out_of_range = convective.out_of_range;
+    if (conditions.pitch_to_diameter) {
+        const ClosureResult slow = rod_bundle_coefficient(
+            conditions.reynolds, conditions.prandtl, conditions.thermal_conductivity_w_per_m_k,
+            conditions.hydraulic_diameter_m, *conditions.pitch_to_diameter);
+        if (slow.value > convective.value) {
+            convective = slow;
+            result.dittus_boelter_out_of_range = false;
+            result.rod_bundle_out_of_range = slow.out_of_range;
+        }
+    }
+    result.convective_coefficient_w_per_m2_k = convective.value;
     result.wall_temperature_k = bulk_k;
     result.effective_coefficient_w_per_m2_k = convective.value;
     if (heat_flux == 0.0) {

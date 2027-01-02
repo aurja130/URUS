@@ -46,14 +46,6 @@ const TransientOptions& options_of(const Problem& problem) {
     return *problem.input.transient;
 }
 
-// The imposed inlet with the boron of the steady state, which a boron search may have moved.
-CoreBoundary steady_boundary(const Problem& problem, const ThermalHydraulicState& steady) {
-    CoreBoundary boundary = imposed_core_boundary(problem);
-    boundary.inlet_boron_ppm = steady.node_states.front().boron_ppm;
-    boundary.stream_inlet_enthalpy_j_per_kg = steady.stream_inlet_enthalpy_j_per_kg;
-    return boundary;
-}
-
 // Calls `visit` with the description of every stream of the core, the channels and then the bypass,
 // and its state in `flow`, or its states in `start` and `end`.
 template <typename Visit>
@@ -92,7 +84,7 @@ ThermalFeedback::ThermalFeedback(const Problem& problem, const CoreLayout& layou
                                  const ThermalHydraulicState& steady, std::vector<double> power_w,
                                  const Parallelism& parallelism, const plant::SteadyLoop* loop)
     : problem_(&problem), layout_(&layout), parallelism_(&parallelism),
-      boundary_(steady_boundary(problem, steady)),
+      boundary_(steady_core_boundary(problem, steady)),
       start_(thermal_time_state(problem, layout, boundary_, steady)), committed_(steady),
       power_w_(std::move(power_w)), steady_power_w_(sum_of(power_w_)),
       coolant_start_j_(coolant_energy_j(layout, start_)), last_(steady) {

@@ -37,7 +37,9 @@ plant::PartKnobs part_knobs(const plant::LoopNetwork& network, const plant::Loop
         const auto source =
             std::ranges::find(mesh.sources, component, &plant::LoopSource::component);
         if (valve != mesh.valves.end()) {
-            knobs.valve_opening[static_cast<std::size_t>(valve - mesh.valves.begin())] = value;
+            // Of a valve that held the temperature the schedule gives a part of the opening found.
+            knobs.valve_opening[static_cast<std::size_t>(valve - mesh.valves.begin())] =
+                valve->holds ? std::min(1.0, value * valve->opening) : value;
         } else if (source != mesh.sources.end()) {
             knobs.source_fraction[static_cast<std::size_t>(source - mesh.sources.begin())] = value;
         } else {

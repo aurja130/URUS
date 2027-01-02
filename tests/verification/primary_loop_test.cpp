@@ -42,8 +42,9 @@ constexpr double agreement = 1.0e-9; // plan §5, steady loop and four loops as 
 // One case of the reference: object -> member -> values in the order of their index.
 class ReferenceCase {
 public:
-    explicit ReferenceCase(const std::string& name) {
-        std::ifstream file(NTS_PRIMARY_LOOP_REFERENCE);
+    explicit ReferenceCase(const std::string& name,
+                           const std::string& path = NTS_PRIMARY_LOOP_REFERENCE) {
+        std::ifstream file(path);
         std::string line;
         std::getline(file, line);
         EXPECT_EQ(line, "case,object,member,index,value");
@@ -111,6 +112,21 @@ public:
             result.connections.push_back(
                 Connection{.from = find_end(result.components, from[n]).value(),
                            .to = find_end(result.components, to[n]).value()});
+        }
+        for (const std::string& object : objects_) {
+            if (object.starts_with("heat/")) {
+                const auto pipe = [&](const char* member) {
+                    return static_cast<std::size_t>(std::ranges::find(result.components,
+                                                                      texts(object, member).front(),
+                                                                      &Component::name) -
+                                                    result.components.begin());
+                };
+                result.heat_connections.push_back(
+                    HeatConnection{.name = object,
+                                   .from = pipe("from"),
+                                   .to = pipe("to"),
+                                   .conductance_w_per_k = number(object, "conductance")});
+            }
         }
         EXPECT_TRUE(check_network(result).empty());
         return result;
@@ -237,7 +253,22 @@ private:
                         .rated_density_kg_per_m3 = value("rated_density"),
                         .inertia_kg_m2 = value("inertia"),
                         .head = curve(object, "head_curve"),
-                        .torque = curve(object, "torque_curve")};
+                        .torque = curve(object, "torque_curve"),
+                        .drives_core_flow = !has(object, "drives_core_flow") ||
+                                            number(object, "drives_core_flow") != 0.0};
+        }
+        if (kind == "valve") {
+            return Valve{.elevation_m = value("elevation"),
+                         .volume_m3 = value("volume"),
+                         .flow_area_m2 = value("flow_area"),
+                         .loss_coefficient = value("loss_coefficient"),
+                         .opening = value("opening"),
+                         .holds_temperature = has(object, "holds_temperature") &&
+                                              number(object, "holds_temperature") != 0.0};
+        }
+        if (kind == "water_source") {
+            return WaterSource{.flow_kg_per_s = value("flow"),
+                               .enthalpy_j_per_kg = value("enthalpy")};
         }
         if (kind == "core") {
             Core core{.outlet_elevation_m = number("core_state", "heated_length")};
@@ -248,7 +279,11 @@ private:
             return core;
         }
         EXPECT_EQ(kind, "pressure_boundary");
-        return PressureBoundary{.insurge_enthalpy_j_per_kg = value("insurge_enthalpy")};
+        PressureBoundary boundary{.insurge_enthalpy_j_per_kg = value("insurge_enthalpy")};
+        if (has(object, "pressure")) {
+            boundary.pressure_pa = value("pressure");
+        }
+        return boundary;
     }
 
     std::vector<std::string> objects_; // in the order of the file
@@ -336,6 +371,62 @@ INSTANTIATE_TEST_SUITE_P(Cases, PrimaryLoopReference,
                          testing::Values("zion_merged", "unequal_loops", "one_pump_at_rest",
                                          "circulation_2", "circulation_3", "circulation_5",
                                          "sectors_cold_loop", "sectors_pump_at_rest"),
+                         [](const auto& tested) { return std::string(tested.param); });
+
+// TM §17.12: a train of residual heat removal and the core's bypass beside two unequal loops.
+class LowFlowLoopReference : public testing::TestWithParam<const char*> {};
+
+TEST_P(LowFlowLoopReference, SteadyLoop) {
+    const ReferenceCase reference(GetParam(), NTS_LOW_FLOW_LOOP_REFERENCE);
+    const LoopNetwork network = reference.network();
+    const SteadyCore core = reference.core();
+    const auto loop = solve_steady_loop(network, core, reference.pumps_at_rest(network),
+                                        reference.circulating_core(), verification_tolerance);
+    ASSERT_TRUE(loop.has_value()) << loop.error();
+
+    const double last = reference.number("result", "last");
+    const bool runs = reference.has("result", "relative_speed");
+    EXPECT_EQ(loop->holding_opening.has_value(), !runs);
+    expect_close(loop->holding_opening.value_or(loop->secondary_temperature_k), last, last,
+                 "what is found");
+    if (runs) {
+        const double speed = reference.number("result", "relative_speed");
+        expect_close(loop->relative_speed, speed, speed, "speed");
+    }
+    const std::vector<double> flow = reference.numbers("result/connections", "flow");
+    ASSERT_EQ(flow.size(), loop->connection_flow_kg_per_s.size());
+    // Where water stands the exchange of 1e-3 kg/s alone decides the enthalpy: the balances, met to
+    // the tolerance of all heat, leave it open by so much.
+    const double still_enthalpy = verification_tolerance * core.heat_w / 1.0e-3;
+    std::vector<bool> still(network.components.size(), false);
+    for (std::size_t n = 0; n < flow.size(); ++n) {
+        still[network.connections[n].to.component] = std::abs(flow[n]) < 1.0e-2;
+    }
+    std::size_t compared = 0;
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const std::string object = "result/" + network.components[c].name;
+        if (!reference.has(object, "enthalpy")) {
+            continue;
+        }
+        const std::vector<double> enthalpy = reference.numbers(object, "enthalpy");
+        const std::vector<double> pressure = reference.numbers(object, "pressure");
+        ASSERT_EQ(loop->cells[c].size(), enthalpy.size()) << object;
+        for (std::size_t k = 0; k < enthalpy.size(); ++k) {
+            expect_close(loop->cells[c][k].enthalpy_j_per_kg, enthalpy[k],
+                         still[c] ? still_enthalpy / agreement : enthalpy[k], object);
+            expect_close(loop->cells[c][k].pressure_pa, pressure[k], pressure[k], object);
+        }
+        ++compared;
+    }
+    EXPECT_EQ(compared, network.components.size() - 4); // the core, two boundaries, the source
+    for (std::size_t n = 0; n < flow.size(); ++n) {
+        expect_close(loop->connection_flow_kg_per_s[n], flow[n], core.flow_kg_per_s,
+                     std::format("flow {}", n));
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, LowFlowLoopReference,
+                         testing::Values("train_cold", "train_warm", "train_open"),
                          [](const auto& tested) { return std::string(tested.param); });
 
 // The network with every component that stands for n written n times; the surge line stays at the

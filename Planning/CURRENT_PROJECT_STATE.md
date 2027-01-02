@@ -171,8 +171,8 @@ States: open, done (with date), waived (by the Captain, with date).
 | 5 | Decide | P8: the run-time target | Start | Done 2026-12-31 (milestone 5 plan §2.3) |
 | 5 | Obtain | Westinghouse Technology Systems Manual §19.0, §5.1, §8.1, §11.2 | Start of 5.3, 5.4, 5.7, 5.2 | Done 2026-12-31: from the Captain, `Resources/` |
 | 5 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 (wishlist) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
-| 5 | Obtain | Wolf Creek chapter 5, Vogtle chapter 5, TRACE theory manual (wishlist) | Start of 5.4 | Open: found 2027-01-02, to be downloaded by the Captain |
-| 5 | Approve data | Additions to the Zion data set (milestone 5 plan §8) | Start of the sub-milestone that uses them | Those of 5.2 and 5.3 approved 2027-01-01; open for 5.4 and later |
+| 5 | Obtain | Wolf Creek chapter 5, Vogtle chapter 5, TRACE theory manual (wishlist) | Start of 5.4 | Done 2027-01-02: `Resources/`, from the Captain |
+| 5 | Approve data | Additions to the Zion data set (milestone 5 plan §8) | Start of the sub-milestone that uses them | Those of 5.2 and 5.3 approved 2027-01-01, of 5.4 2027-01-02; open for later |
 | 5 | Run | Cold references, 24 runs (milestone 5 plan §1.4) | Any time; wanted before 5.9 | Done 2027-01-01, none failed. Accepted by the Captain 2027-01-02 **with a caveat**: σ of the assembly power 0.94 to 1.41 %, target 0.30 %, so k is confirmed and the powers only loosely. Hole H23, considered in DM3 |
 | 6 | Decide | O13: critical heat flux and drift-flux correlations | Scope 3 | Open |
 | 6 | Obtain | Documents of the chosen correlations | Scope 3 | Open |

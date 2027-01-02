@@ -14,6 +14,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/plant/loop_mesh.hpp"
 #include "nts/plant/mixing_plane.hpp"
+#include "nts/plant/network_equations.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/flow_distribution.hpp"
 #include "nts/th/fuel_rod.hpp"
@@ -102,6 +103,9 @@ struct CoreBoundary {
 // The boundary the operating state imposes: h_in = h(p, T_in), IAPWS-IF97 region 1 (TM §16.1).
 // Precondition: the problem's operating state has core conditions.
 [[nodiscard]] CoreBoundary imposed_core_boundary(const Problem& problem);
+// Whether no coolant pump runs at the steady state, so that the core flow is a result of the loop
+// (TM §17.12) and that of the operating state a first guess.
+[[nodiscard]] bool loop_gives_flow(const Problem& problem);
 
 // The steady thermal-hydraulic state at one set of node powers.
 struct ThermalHydraulicState {
@@ -119,6 +123,9 @@ struct ThermalHydraulicState {
     std::vector<std::vector<double>> ring_temperatures_k;
     // The flow distribution of the channels and the bypass.
     th::FlowDistributionSolution flow;
+    std::vector<th::ChannelHeat> channel_heat; // what `flow` was solved with, per channel
+    // Where the loop gives the core its flow: its last solution, from which the next one starts.
+    std::optional<plant::LoopUnknowns> loop_start;
     // Those of the core boundary.
     double inlet_enthalpy_j_per_kg = 0.0;
     std::vector<double> stream_inlet_enthalpy_j_per_kg;
@@ -149,6 +156,15 @@ struct ThermalHydraulicState {
 solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
                          const CoreBoundary& boundary, std::span<const double> node_power_w,
                          const ThermalHydraulicState* previous, const Parallelism& parallelism);
+
+// What entered the core at `steady`: the imposed boundary with its boron, which a search may have
+// moved, its inlet per stream and, where the loop gives it, its flow.
+[[nodiscard]] CoreBoundary steady_core_boundary(const Problem& problem,
+                                                const ThermalHydraulicState& steady);
+// The steady channels with the heat of `heated` at another boundary.
+[[nodiscard]] std::expected<th::FlowDistributionSolution, std::string>
+core_flow_at(const Problem& problem, const CoreLayout& layout, const ThermalHydraulicState& heated,
+             const CoreBoundary& boundary, const Parallelism& parallelism);
 
 // What the thermal hydraulics of a time step start from (TM §14.5, §15.5).
 struct ThermalTimeState {

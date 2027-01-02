@@ -88,16 +88,19 @@ constexpr std::array<std::string_view, 4> feedwater_members{"steam_demand", "tem
                                                             "control_time", "largest_flow"};
 constexpr std::array<std::string_view, 6> steam_valve_members{
     "at", "count", "capacity", "capacity_pressure", "shut_at", "open_at"};
-constexpr std::array<std::string_view, 12> pump_members{
-    "walls",       "count",        "elevation",     "volume",  "rated_head", "rated_flow",
-    "rated_speed", "rated_torque", "rated_density", "inertia", "head_curve", "torque_curve"};
+constexpr std::array<std::string_view, 13> pump_members{
+    "walls",      "count",        "elevation",       "volume",        "rated_head",
+    "rated_flow", "rated_speed",  "rated_torque",    "rated_density", "inertia",
+    "head_curve", "torque_curve", "drives_core_flow"};
 constexpr std::array<std::string_view, 3> curve_members{"by_speed", "by_forward_flow",
                                                         "by_reversed_flow"};
 constexpr std::array<std::string_view, 3> core_members{"walls", "inlet_loss_coefficient",
                                                        "inlet_flow_area"};
 constexpr std::array<std::string_view, 2> pressure_boundary_members{"insurge_enthalpy", "pressure"};
-constexpr std::array<std::string_view, 7> valve_members{
-    "walls", "count", "elevation", "volume", "flow_area", "loss_coefficient", "opening"};
+constexpr std::array<std::string_view, 8> valve_members{"walls",     "count",
+                                                        "elevation", "volume",
+                                                        "flow_area", "loss_coefficient",
+                                                        "opening",   "holds_temperature"};
 constexpr std::array<std::string_view, 3> water_source_members{"count", "flow", "temperature"};
 constexpr std::array<std::string_view, 7> heat_connection_members{
     "from", "to", "arrangement", "conductance", "reference_flow", "flow_exponent", "wall"};
@@ -156,6 +159,12 @@ public:
             return std::nullopt;
         }
         return number(name, units, rule);
+    }
+
+    [[nodiscard]] bool flag(const std::string& name, bool unset) const {
+        bool value = unset;
+        read_flag(reporter_, group_, path_, name, value);
+        return value;
     }
 
     [[nodiscard]] HomologousCurve curve(const std::string& name) const;
@@ -378,14 +387,15 @@ ComponentData read_pipe(const ComponentReader& read) {
             read.optional_number("side_position", unit_dimensionless, zero_to_one_closed_rule)};
 }
 
-ComponentData read_valve(const ComponentReader& read) {
+plant::Valve read_valve(const ComponentReader& read) {
     return plant::Valve{
         .elevation_m = read.number("elevation", unit_metre, finite_rule),
         .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
         .flow_area_m2 = read.number("flow_area", unit_square_metre, positive_rule),
         .loss_coefficient = read.number("loss_coefficient", unit_dimensionless, positive_rule),
         .opening = read.optional_number("opening", unit_dimensionless, zero_to_one_closed_rule)
-                       .value_or(1.0)};
+                       .value_or(1.0),
+        .holds_temperature = read.flag("holds_temperature", false)};
 }
 
 ComponentData read_plenum(const ComponentReader& read) {
@@ -457,7 +467,7 @@ ComponentData read_steam_generator(Reporter& reporter, const H5::Group& group,
     return generator;
 }
 
-ComponentData read_pump(const ComponentReader& read) {
+plant::Pump read_pump(const ComponentReader& read) {
     return plant::Pump{
         .elevation_m = read.number("elevation", unit_metre, finite_rule),
         .volume_m3 = read.number("volume", unit_cubic_metre, positive_rule),
@@ -468,7 +478,8 @@ ComponentData read_pump(const ComponentReader& read) {
         .rated_density_kg_per_m3 = read.number("rated_density", unit_kg_per_m3, positive_rule),
         .inertia_kg_m2 = read.number("inertia", unit_kg_m2, positive_rule),
         .head = read.curve("head_curve"),
-        .torque = read.curve("torque_curve")};
+        .torque = read.curve("torque_curve"),
+        .drives_core_flow = read.flag("drives_core_flow", true)};
 }
 
 // The device `name` of the pressurizer `group` at `path` with its capacity in `units`; `unset`

@@ -331,6 +331,10 @@ CoreLayout make_core_layout(const Problem& problem) {
             .outlet_loss_coefficient = assembly.outlet_loss_coefficient,
             .friction = friction,
         });
+        if (assembly.rod_pitch_m) {
+            layout.channels.back().rod_pitch_to_diameter =
+                *assembly.rod_pitch_m / (2.0 * assembly.fuel_rod.clad_outer_radius_m);
+        }
         layout.channel_nodes.push_back(std::move(nodes));
     }
 
@@ -579,6 +583,44 @@ CoreBoundary imposed_core_boundary(const Problem& problem) {
                         .inlet_boron_ppm = cc.boron_ppm};
 }
 
+CoreBoundary steady_core_boundary(const Problem& problem, const ThermalHydraulicState& steady) {
+    CoreBoundary boundary = imposed_core_boundary(problem);
+    if (loop_gives_flow(problem)) {
+        boundary.core_flow_kg_per_s = std::accumulate(steady.flow.mass_flow_kg_per_s.begin(),
+                                                      steady.flow.mass_flow_kg_per_s.end(), 0.0) +
+                                      steady.flow.bypass_mass_flow_kg_per_s;
+    }
+    boundary.inlet_boron_ppm = steady.node_states.front().boron_ppm;
+    boundary.stream_inlet_enthalpy_j_per_kg = steady.stream_inlet_enthalpy_j_per_kg;
+    return boundary;
+}
+
+bool loop_gives_flow(const Problem& problem) {
+    if (!problem.input.loop_network) {
+        return false;
+    }
+    const plant::LoopNetwork& network = *problem.input.loop_network;
+    const std::vector<std::size_t> circuit = plant::circuits_of(network);
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const auto* pump = std::get_if<plant::Pump>(&network.components[c].data);
+        if (pump != nullptr && circuit[c] == 0 && pump->drives_core_flow &&
+            !std::ranges::contains(problem.input.control_signals.pumps_at_rest, c)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::expected<th::FlowDistributionSolution, std::string>
+core_flow_at(const Problem& problem, const CoreLayout& layout, const ThermalHydraulicState& heated,
+             const CoreBoundary& boundary, const Parallelism& parallelism) {
+    return th::distribute_flow(core_channels(problem, layout, heated.channel_heat, boundary),
+                               flow_options(problem.input.coupling_options), parallelism)
+        .transform_error([&](const auto& error) {
+            return flow_failure_message(error.message, layout, problem.input.reactor.nx());
+        });
+}
+
 std::expected<ThermalHydraulicState, ThermalHydraulicFailure>
 solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
                          const CoreBoundary& boundary, std::span<const double> node_power_w,
@@ -605,7 +647,7 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
     const std::vector<th::PowerSplit>& splits = cell_heat->splits;
 
     // The flow distribution of the channels and the bypass (TM §15.8, Eq. (15.15)).
-    const th::CoreChannels core =
+    th::CoreChannels core =
         core_channels(problem, layout, std::move(cell_heat->channels), boundary);
     auto flow = th::distribute_flow(core, flow_options(coupling), parallelism);
     if (!flow.has_value()) {
@@ -645,7 +687,11 @@ solve_thermal_hydraulics(const Problem& problem, const CoreLayout& layout,
         }
         solved.push_back(std::move(*rods[h]));
     }
-    return thermal_state(problem, layout, std::move(*flow), solved, node_power_w, boundary);
+    return thermal_state(problem, layout, std::move(*flow), solved, node_power_w, boundary)
+        .transform([&core](ThermalHydraulicState&& state) {
+            state.channel_heat = std::move(core.heat);
+            return std::move(state);
+        });
 }
 
 namespace {

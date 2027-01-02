@@ -107,6 +107,9 @@ struct Pump {
     double inertia_kg_m2 = 0.0;
     HomologousCurve head;   // over the rated head
     HomologousCurve torque; // over the rated torque times density / rated density
+    // Whether it is one of the coolant pumps, which give the core its flow at the steady state. The
+    // others turn at rated speed there (TM §17.12).
+    bool drives_core_flow = true;
 };
 
 // The channels and the bypass of the reactor, whose data the reactor document holds.
@@ -132,6 +135,9 @@ struct Valve {
     double flow_area_m2 = 0.0;
     double loss_coefficient = 0.0; // fully open, > 0
     double opening = 1.0;          // at the steady state, 0 to 1
+    // At the steady state all such valves have the one opening at which the steam generators take
+    // no heat (TM §17.12); `opening`, > 0, is then a first guess.
+    bool holds_temperature = false;
 };
 
 // Water of another system that flows into the inlet of a pipe of an open circuit.

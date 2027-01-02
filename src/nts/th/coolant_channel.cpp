@@ -138,6 +138,7 @@ struct ChannelModel {
     double mass_flux_kg_per_m2_s = 0.0;
     double hydraulic_diameter_m = 0.0;
     FrictionLaw friction;
+    std::optional<double> pitch_to_diameter; // of the rods
 };
 
 // Tallies of the returned cells of one sweep.
@@ -197,6 +198,12 @@ std::optional<ChannelError> check_description(const ChannelDescription& descript
         !finite_positive(law.turbulent_max_reynolds)) {
         return invalid_input("friction law: coefficient, exponent and Reynolds bounds must be "
                              "finite and positive");
+    }
+    if (const std::optional<double>& ratio = description.rod_pitch_to_diameter;
+        ratio && !(*ratio >= rod_bundle_min_pitch_ratio && *ratio <= rod_bundle_max_pitch_ratio)) {
+        return invalid_input(std::format("rod pitch over diameter {:.9g} is outside {} to {}",
+                                         *ratio, rod_bundle_min_pitch_ratio,
+                                         rod_bundle_max_pitch_ratio));
     }
     return std::nullopt;
 }
@@ -283,6 +290,7 @@ std::expected<ChannelModel, ChannelError> build_model(const ChannelDescription& 
                                                       const ChannelBoundary& boundary) {
     const std::size_t cells = description.cell_heights_m.size();
     ChannelModel model;
+    model.pitch_to_diameter = description.rod_pitch_to_diameter;
     model.height_m = description.cell_heights_m;
     model.edge_elevation_m.assign(cells + 1, description.bottom_elevation_m);
     for (std::size_t k = 0; k < cells; ++k) {
@@ -392,7 +400,8 @@ std::expected<ChannelCell, ChannelError> evaluate_cell(const ChannelModel& model
         .reynolds = cell.reynolds,
         .prandtl = state.liquid_prandtl,
         .thermal_conductivity_w_per_m_k = state.liquid_transport.thermal_conductivity_w_per_m_k,
-        .hydraulic_diameter_m = hydraulic_diameter_m});
+        .hydraulic_diameter_m = hydraulic_diameter_m,
+        .pitch_to_diameter = model.pitch_to_diameter});
 
     // TM Eq. (15.9): p_{k−1/2} − p_{k+1/2} = acceleration + gravity + friction + form.
     const double specific_volume = state.specific_volume_m3_per_kg;
@@ -410,6 +419,9 @@ std::expected<ChannelCell, ChannelError> evaluate_cell(const ChannelModel& model
     }
     if (cell.wall.dittus_boelter_out_of_range) {
         ++tally.out_of_range.dittus_boelter;
+    }
+    if (cell.wall.rod_bundle_out_of_range) {
+        ++tally.out_of_range.rod_bundle;
     }
     if (cell.wall.thom_out_of_range) {
         ++tally.out_of_range.thom;

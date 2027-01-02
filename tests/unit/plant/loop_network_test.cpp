@@ -36,6 +36,7 @@ using nts::plant::Pressurizer;
 using nts::plant::Pump;
 using nts::plant::ReliefTank;
 using nts::plant::SteamGenerator;
+using nts::plant::Valve;
 
 Pipe pipe(double length, double from, double to) {
     return Pipe{.length_m = length,
@@ -366,7 +367,34 @@ std::vector<Mistake> mistakes() {
                 connect(n, "top", "vent.inlet");
                 connect(n, "vent.outlet", "bottom");
             },
-            "top", "hot stands for 2 loops")};
+            "top", "hot stands for 2 loops"),
+        {.name = "NoPumpForTheCoreFlow",
+         .make = [](LoopNetwork& n) { data_of<Pump>(n, "pump").drives_core_flow = false; },
+         .component = {},
+         .connection = std::nullopt,
+         .message = "no pump of the core's circuit drives the core flow"},
+        at_component(
+            "AClosedValveHoldsTheTemperature",
+            [](LoopNetwork& n) {
+                n.components.push_back({.name = "valve",
+                                        .count = 2,
+                                        .data = Valve{.elevation_m = 4.0,
+                                                      .volume_m3 = 0.1,
+                                                      .flow_area_m2 = 0.1,
+                                                      .loss_coefficient = 1.0,
+                                                      .opening = 0.0,
+                                                      .holds_temperature = true}});
+                n.components.push_back({.name = "after", .count = 2, .data = pipe(9.0, 4.0, 4.0)});
+                n.components.push_back({.name = "before", .count = 2, .data = pipe(9.0, 4.0, 4.0)});
+                data_of<Pipe>(n, "cold").inlet_elevation_m = 4.0;
+                data_of<Pipe>(n, "suction").side_position = 1.0;
+                data_of<Pipe>(n, "cold").side_position = 0.0;
+                connect(n, "suction.side", "before.inlet");
+                connect(n, "before.outlet", "valve.inlet");
+                connect(n, "valve.outlet", "after.inlet");
+                connect(n, "after.outlet", "cold.side");
+            },
+            "valve", "holds the temperature and is closed")};
 }
 
 // One loop that stands for several may have the plenum to itself.

@@ -70,19 +70,26 @@ double inlet_change(std::span<const double> before, double mean, std::span<const
     return largest;
 }
 
-// TM §17.2a: the loops around the core at `thermal` give each channel its inlet for the next pass.
-// Whether the inlets have settled within `tolerance`.
+// TM §17.2a, §17.12: the loops around the core at `thermal` give each channel its inlet for the
+// next pass, and the core its flow where no coolant pump runs. Whether both have settled within
+// `tolerance`.
 std::expected<bool, ThermalHydraulicFailure>
-update_inlets(const Problem& problem, const CoreLayout& layout,
-              const ThermalHydraulicState& thermal, double tolerance, CoreBoundary& boundary) {
+update_boundary(const Problem& problem, const CoreLayout& layout, ThermalHydraulicState& thermal,
+                double tolerance, CoreBoundary& boundary, const Parallelism& parallelism) {
     std::expected<plant::SteadyLoop, ThermalHydraulicFailure> loop =
-        initialize_loop(problem, layout, thermal);
+        initialize_loop(problem, layout, thermal, parallelism);
     if (!loop) {
         return std::unexpected(std::move(loop.error()));
     }
-    const double change =
+    double change =
         inlet_change(boundary.stream_inlet_enthalpy_j_per_kg, boundary.inlet_enthalpy_j_per_kg,
                      loop->core_stream_inlet_j_per_kg);
+    if (loop_gives_flow(problem)) {
+        const double flow = core_flow_kg_per_s(*problem.input.loop_network, *loop);
+        change = std::max(change, std::abs(flow - boundary.core_flow_kg_per_s) / flow);
+        boundary.core_flow_kg_per_s = flow;
+        thermal.loop_start = std::move(loop->state.x);
+    }
     boundary.stream_inlet_enthalpy_j_per_kg = std::move(loop->core_stream_inlet_j_per_kg);
     return change <= tolerance;
 }
@@ -105,9 +112,10 @@ thermal_pass(const Problem& problem, const CoreLayout& layout, CoreBoundary& bou
         return std::unexpected(std::move(next.error()));
     }
     CoupledPassRecord record = pass_record(previous.node_states, next->node_states, tolerance);
-    if (loop_shapes_inlet(problem)) {
+    if (loop_shapes_inlet(problem) || loop_gives_flow(problem)) {
+        next->loop_start = previous.loop_start;
         const std::expected<bool, ThermalHydraulicFailure> settled =
-            update_inlets(problem, layout, *next, tolerance, boundary);
+            update_boundary(problem, layout, *next, tolerance, boundary, parallelism);
         if (!settled) {
             return std::unexpected(settled.error());
         }

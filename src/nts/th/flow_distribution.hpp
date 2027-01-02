@@ -52,7 +52,8 @@ struct CoreChannels {
 struct FlowDistributionOptions {
     InletFlowSplit split = InletFlowSplit::equal_pressure_drop;
     ChannelOptions channel;
-    // Stop when max_i |ΔW_i| / W_i ≤ flow_tolerance (ε_W of plan §2.1).
+    // Stop when max_i |ΔW_i| / W_i ≤ flow_tolerance (ε_W of plan §2.1), or when the pressure drops
+    // agree to round-off and the steps shrink no more.
     double flow_tolerance = 1e-10;
     int max_iterations = 50;
     // d_i = [Δp_i(W_i (1 + δ)) − Δp_i(W_i)] / (δ W_i).

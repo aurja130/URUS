@@ -297,9 +297,54 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 - *Suction.* From the hot legs of two loops, one per pump, in the later plants; from one in Zion and in the manual's plant.
 - *Flow.* A valve in the bypass around each exchanger holds the return flow constant (Wolf Creek §5.4.7.2), so the shape of the pump's curve hardly matters.
 - *Checks.* Cooldown curves of Wolf Creek (Fig. 5.4-9, 5.4-10) and Vogtle (Fig. 5.4.7-3): calculated by the plants' designers, not measured.
-- *Heat transfer at low flow.* Agreed first, 2027-01-02: Nu = 7.86 of CTF. Found after it: TRACE takes the largest of Kim and Li's laminar value, 7.6 at BEAVRS's ratio of pitch to diameter, and El-Genk's fits to measurements in square bundles of water at Re 250 to 30,000 and Pr 3 to 9 (TRACE theory manual, Eqs. 6-32 to 6-38). Our core at 333 K has Re 1000 to 2300 and Pr 3, inside that range, and there Nu is 20 to 30. With 20 MW the fuel's surface is then some 2 to 3 K above the water, not 9. Proposed: TRACE's choice. **Open:** the Captain decides; at the freeze also whether plants of milestone 4 stay bit-identical with it.
+- *Heat transfer at low flow.* First agreed: Nu = 7.86 of CTF. Found after it: TRACE takes the largest of Kim and Li's laminar value, 7.6 at BEAVRS's ratio of pitch to diameter, and El-Genk's fits to measurements in square bundles of water at Re 250 to 30,000 and Pr 3 to 9 (TRACE theory manual, Eqs. 6-32 to 6-38). Our core at 333 K has Re 1000 to 2300 and Pr 3, inside that range, and there Nu is 20 to 30. With 20 MW the fuel's surface is then some 2 to 3 K above the water, not 9.
 - *Bypass.* The Westinghouse manual §3.1 divides its 6.5 %: guide thimbles 3.85, baffle 1.84, outlet nozzles 0.68, upper head 0.13. Our one channel stands for guide thimbles and baffle together; its loss follows from its flow at full power. No source found for the losses of each path.
 - *Still ours:* the water volume of the circuit, no source found; 5 m³ proposed, 1.4 % of the primary's.
+
+*The Captain, 2027-01-02:* Wolf Creek in the place of Zion for this system; TRACE's heat transfer at low flow. The files are in `Resources/`; the values taken were compared with their pages, all equal.
+
+*Contract, frozen 2027-01-02* (equations: TM §16.3 *Slow flow in a rod bundle*, §17.12):
+- *Circuit.* Two trains, each from the hot leg of a loop of its own through an isolation valve and a pump, then through the exchanger with its valve or past it through the bypass valve, and into two cold legs. As in Wolf Creek's Fig. 5.4-8: hot leg 1 to cold legs 1 and 2, hot leg 4 to cold legs 3 and 4. Cooling water of given flow and temperature in an open circuit per train. All of it from the parts of 5.1, built by the input writer.
+- *Engine.* Pumps beside the coolant pumps; a steady state with every coolant pump at rest, its core flow a result; valves that hold the temperature at the steady state; slow flow in rod bundles.
+- *Bypass* as a pipe beside the core, by choice of the input writer. The assemblies still may not turn.
+- All of it by choice: a plant that uses none keeps every number of milestone 4, 5.1, 5.2 and 5.3 bit for bit. One exception, a fault found while writing this: seal water went into the pumps of every circuit, now only into coolant pumps.
+- *Found while building:* without coolant pumps the bypass, the upper head and the loops stand almost still in some states, and there a steady state needs something that carries heat through still water: cells also exchange 1e-3 kg/s [OURS], about conduction (TM §17.12), only in such plants. The start is found in time with a simple core. Several steady states may exist, such as a loop with cold water standing in it; the run finds the one its start leads to.
+- *Not here:* check valves, so a train with its isolation valve shut may still pass a little water between its two cold legs when the loops differ; the valves that close by pressure; letdown out of the circuit, which leaves the cold leg as before; controllers (5.7); decay heat of a core shut down by rods from the start (5.5).
+
+*Data, each train:*
+
+| Quantity | SI value | Printed | Source |
+|---|---|---|---|
+| Pump: flow; head | 0.2397 m³/s; 106.7 m | 3800 gal/min; 350 ft | Wolf Creek Table 5.4-8 |
+| Pump: curve between no flow and 1.5 of the design flow, over the design head | 1.195, 1.110, 1.051, 1, 0.897, 0.820 at 0, 1/3, 2/3, 1, 4/3, 1.517 | read from the curve, ± 0.01 | Vogtle Fig. 5.4.7-2, minimum curve |
+| Pump: curve elsewhere [OURS] | the coolant pump's | BEMUSE | hardly used |
+| Pump: shaft power; speed | 372.8 kW; 1780 rpm | 500 hp, the motor's rating; 1780 rpm | Wolf Creek Table 5.4-8; NUREG/CR-2792 for McGuire's and Salem's |
+| Pump: inertia [OURS] | 10 kg m² | no source; decides only how it runs down | — |
+| Exchanger: coolant; cooling water; duty | 239.4 kg/s, 333.2 to 321.7 K; 478.8 kg/s, 313.7 to 319.4 K; 11.43 MW | 1.9 × 10⁶ lb/h, 140 to 119.4 °F; 3.8 × 10⁶ lb/h, 105 to 115.2 °F; 39.0 × 10⁶ Btu/h | Wolf Creek Table 5.4-8 |
+| Conductance in 20 cells [OURS] | 1.120 MW/K | the one that gives the duty at these flows and temperatures; 1.075 without the error of the cells | — |
+| Pressure lost at 236 kg/s, 140 °F: pump to exchanger; exchanger; its valve, open; after it, to the cold legs | 7, 20, 36, 84 psi | 156, 149, 129, 93, 75, 2 psig; what the suction line loses cannot be told from its height and counts with the return | Wolf Creek Fig. 5.4-8, notes |
+| Bypass valve, open [OURS] | with the loss of exchanger and valve together | so that either way can carry the whole flow | — |
+| Water volume [OURS] | 2.5 m³ | no source | — |
+
+*Hand estimates, frozen before any run* (30 % unless stated): BEAVRS at 333 K with both trains, coolant pumps at rest: 471 kg/s through the trains; through the vessel, core and bypass together, 320 kg/s without heat, 390 at 8 MW, 490 at 20 MW; the bypass upwards without heat and downwards at 20 MW (direction only, the difference of two nearly equal pressures); largest heat carried from 333.2 K, both trains, 22.9 MW.
+
+*Tolerances fixed at the freeze:* §5, and: heat transfer (16.1a) against its formulas evaluated independently 1e-12; flows of a loop with trains, a bypass pipe and pumps at rest against an independent solution of the same equations 1e-9 over the largest flow; opening found 1e-7 relative; null transient of such a plant over 1,000 steps 1e-7 in flow and temperature rise, because the start is converged only to the tolerance of the coupled fields; bypass at full power 5 % ± 0.25 %; mass and energy per step 1e-9. Design point of the exchanger 1 %, now Wolf Creek's in the place of Zion's.
+
+*Results, 2027-01-02.* BEAVRS at 333.15 K, 2.5 MPa, 2000 ppm, both trains, every coolant pump at rest, the trains at full flow; coupled fields converged (12, 12 and 22 passes), loop balances below 1e-8:
+
+| Quantity | 0 MW | 8 MW | 20 MW | Estimate | |
+|---|---|---|---|---|---|
+| Through the trains (kg/s) | 475 | 480 | 504 | 471 | met |
+| Through the vessel, core and bypass (kg/s) | 313 | 372 | 513 | 320, 390, 490 | met |
+| Bypass (kg/s, upwards positive) | 19 | 14 | 18 | up, –, down | **missed at 20 MW** |
+| Loops, all four together (kg/s) | −161 | −106 | +10 | – | listed |
+| Opening of the exchanger valves | 0.013 | 0.151 | 0.370 | – | listed |
+
+- *The miss.* The estimate took the bypass's water as cold as the inlet whichever way it flows. Water that flows down comes from above the core, as warm as the core's outlet, and loses the weight that drove it down; so the bypass rises gently or stands. With the trains throttled to 272 kg/s it stands still at 20 MW.
+- Bypass pipe at full power: 4.93 % (5 % ± 0.25 %). Exchanger at the design point: within 1 %. Independent solution: three cases within 1e-9; where water stands, its enthalpy within what the balances leave open. Null transient, 1000 steps on the second core: no change at all in flow. Balances per step below 1e-9 through a trip of the train and the start of a coolant pump.
+- *Against Wolf Creek's cooldown curve (listed, not judged).* At its end the curve holds 140 °F with 75.2 × 10⁶ Btu/h = 22.0 MW of decay heat at 20 h; our two trains carry 22.9 MW from that temperature with cooling water 15 °F warmer than the curve's lake. The way there, at most 50 °F/h, needs the cooling rate controlled and a shut core: with 5.7, in the roundtrip (5.9).
+- *Limits.* Cold runs take 25 to 80 s for the steady state. Water much hotter than residual heat removal is made for, with almost no heat (565 K, 0.2 MW on the second core), finds no steady state and says so.
+- Plants that use nothing new: bit-identical with 5.3 at full power on BEAVRS and in three transients of the second core.
 
 ### 5.5 Subcritical core
 
@@ -347,8 +392,8 @@ A tolerance marked (freeze) is fixed at its sub-milestone's freeze, before the e
 | Heat load and steam demand | 5.2 | The same steady state reached by either knob | 1e-9 relative | One set of equations, another unknown given |
 | Full pressurizer | 5.3 | Water added to a closed volume, by its density | 1e-8 relative in pressure | IAPWS-IF97 alone |
 | First steam and its collapse | 5.3 | Total mass, energy and volume through the change | 1e-9 per step; pressure without a jump | No water may appear or vanish |
-| Residual heat exchangers | 5.4 | Design point, UFSAR Table 5.4-20: 8.2 MW each | 1 % | The table's own flows and temperatures agree with it within 0.6 % |
-| Laminar heat transfer | 5.4 | Constant Nusselt number of the chosen source; no jump where it meets Dittus-Boelter | (freeze) | The source is chosen at the freeze |
+| Residual heat exchangers | 5.4 | Design point, Wolf Creek Table 5.4-8: 11.43 MW each (was Zion's, 8.2 MW) | 1 % | The table's own flows and temperatures agree with it within 0.4 % |
+| Heat transfer at low flow | 5.4 | TM (16.1a) evaluated by itself; no jump where its three parts meet | 1e-12 | Algebra |
 | Core with a turned bypass | 5.4 | `primary_loop.py` extended | 1e-9 relative in every flow | As the reversed loop in 4.4 |
 | Subcritical one-node core | 5.5 | Two groups with a source, closed form, k from 0.8 to 0.9999 | 1e-10 relative | Algebra |
 | Subcritical slab | 5.5 | Fine-mesh solution of the source problem | (freeze) | Error of the nodal method |
@@ -421,12 +466,7 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | Largest auxiliary spray [OURS] | 6.31 kg/s | the whole charging flow, which then no longer enters the loop | no source gives a limit of its own; Salem 2 sprayed 75 and 120 gal/min (ML18086A357 Figs. 6.5.1, 6.5.2) |
 | Temperature of the auxiliary spray [OURS] | 327.6 K | 130 °F, charging water before the regenerative heat exchanger | Westinghouse manual §4.1.3.1 |
 | **Residual heat removal** | | | |
-| Pumps: number; flow, head each | 2; 0.189 m³/s, 107 m | 3000 gal/min, 350 ft | UFSAR 5.4-20 |
-| Heat exchangers: number; duty each | 2; 8.21 MW | 28.0e6 Btu/h | same |
-| Coolant: flow, in, out | 233 kg/s, 331.8 K, 323.3 K | 1.85e6 lb/h, 137.5, 122.3 °F | same |
-| Cooling water: flow, in, out | 312 kg/s, 314.9 K, 321.2 K | 2.475e6 lb/h, 107.1, 118.5 °F | same |
-| Conductance each [OURS] | 0.87 MW/K | from the five numbers above, counterflow | — |
-| Cooling water supply | 308 K | 95 °F | same |
+| Pumps, heat exchangers, pressures lost, cooling water | §3 5.4, table of each train | Wolf Creek in the place of Zion (the Captain, 2027-01-02); Zion's 2 × 8.21 MW are no longer used | Wolf Creek Table 5.4-8, Fig. 5.4-8 |
 | Put in service below | 450 K; 3.03 MPa | 350 °F; 425 psig | same; §5.4.7.1 |
 | **Neutron source** | | | |
 | Primary sources | two assemblies, second row from the edge on opposite sides, one place beside the axis | Fig. 4.2-3 | UFSAR |
@@ -471,3 +511,4 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | §1.4: run list of the cold references changed and approved by the Captain: control banks in, cold and halfway to hot, in place of all banks in. |
 | 2027-01-02 | Cold references done and compared (§1.4, Result): accepted by the Captain with the caveat that the power statistics miss their targets; hole H23 for DM3. Proposal 4 approved. §2.4 corrected: part of the residual heat pumps' flow goes round the core through the loops. |
 | 2027-01-02 | The Captain prefers data of generic Westinghouse parts to Zion's own and to our estimates, and asks for a literature search before 5.4 freezes. Found and read through a web reader, to be downloaded by her: §3 5.4, *Prepared*. |
+| 2027-01-02 | The Captain: Wolf Creek's residual heat removal and TRACE's heat transfer at low flow. Sources compared with their pages. Contract of 5.4 frozen (§3). |

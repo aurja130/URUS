@@ -213,8 +213,8 @@ std::expected<SteadyLoop, std::string> solve_steady_alone(const LoopNetwork& net
     if (!now) {
         return std::unexpected(std::move(now.error()));
     }
-    const std::expected<std::size_t, std::string> iterations =
-        solve_network(equations, tolerance, /*renew=*/false, derivatives, *now);
+    const std::expected<std::size_t, std::string> iterations = solve_network(
+        equations, LoopTolerance{tolerance, tolerance}, /*renew_above=*/1.0, derivatives, *now);
     if (!iterations) {
         return std::unexpected(iterations.error());
     }

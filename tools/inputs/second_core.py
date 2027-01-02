@@ -39,7 +39,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from tools.inputs import problem_input as pi
-from tools.inputs import second_plant
+from tools.inputs import residual_heat, second_plant
 
 type Position = tuple[int, int]  # (i, j): x and y index, zero-based (contract §1)
 
@@ -749,12 +749,14 @@ def write_case(
     plant_charging: bool = False,
     plant_secondary: bool = False,
     plant_full_at_k: float | None = None,
+    plant_train: bool = False,
     pumps_at_rest: tuple[str, ...] = (),
 ) -> Path:
     """Write case `case_name` into `output_dir`; return the path of its problem input.
 
     The library path is written resolved (absolute). With `plant` the case has the two loops of
-    `second_plant`, with sectors, walls, a pressurizer, charging and secondary sides on request;
+    `second_plant`, with sectors, walls, a pressurizer, charging, secondary sides and a train of
+    residual heat removal, whose valve holds the temperature, on request;
     `pumps_at_rest` of its pumps stand still at the start.
     """
     if case_name not in CASES:
@@ -799,8 +801,27 @@ def write_case(
             else None
         ),
     )
+    if plant_train and problem.plant is not None:
+        problem = replace(problem, plant=_with_train(problem.plant))
     pi.write_problem_input(problem, problem_path)
     return problem_path
+
+
+def _with_train(document: pi.PlantDocument) -> pi.PlantDocument:
+    """A tenth of Wolf Creek's train, from the hot leg of loop a to both cold legs [OURS]."""
+    opening = 0.3
+    train = residual_heat.Train(
+        "hot_a",
+        ("cold_a", "cold_b"),
+        holds_temperature=True,
+        opening=opening,
+        bypass_opening=residual_heat.bypass_opening(opening),
+        size=0.1,
+    )
+    return replace(
+        document,
+        plant=residual_heat.with_residual_heat_removal(document.plant, {"train": train}),
+    )
 
 
 def _bank_position(text: str) -> tuple[str, float]:
@@ -1001,6 +1022,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="with --plant-pressurizer: it is full of water of this temperature",
     )
     parser.add_argument(
+        "--plant-train",
+        action="store_true",
+        help="with --plant: a train of residual heat removal that holds the temperature",
+    )
+    parser.add_argument(
         "--plant-secondary",
         action="store_true",
         help="with --plant: secondary sides of the steam generators, steam demand",
@@ -1098,6 +1124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 plant_pressurizer=args.plant_pressurizer,
                 plant_charging=args.plant_charging,
                 plant_secondary=args.plant_secondary,
+                plant_train=args.plant_train,
                 plant_full_at_k=args.plant_full_at,
                 pumps_at_rest=tuple(args.pump_at_rest),
             )

@@ -64,6 +64,7 @@ struct LoopTimeState {
     // Per circuit its pressure and scales: those of heat stay the ones of the steady state.
     std::vector<CircuitConditions> circuits;
     std::optional<SteamSideState> steam_side = std::nullopt;
+    double still_exchange_kg_per_s = 0.0; // LoopConditions
 };
 
 struct SteadyLoop {
@@ -74,7 +75,8 @@ struct SteadyLoop {
     std::vector<double> connection_flow_kg_per_s; // of all parallel ones together
     double relative_speed = 0.0;                  // of every running pump of the first circuit
     double secondary_temperature_k = 0.0;
-    double heat_load_w = 0.0;  // of all steam generators
+    std::optional<double> holding_opening = std::nullopt; // of the valves that hold the temperature
+    double heat_load_w = 0.0;                             // of all steam generators
     double pump_power_w = 0.0; // shaft power of all pumps, all of it heat of the coolant
     ChargedWater charged = {};
     double charging_w = 0.0; // the enthalpy the charged water brings less that of the letdown
@@ -108,14 +110,15 @@ inline constexpr double network_tolerance = 1.0e-8; // milestone 4 plan §2.2, p
 solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
                   double tolerance = network_tolerance);
 
-// The same with the pumps `at_rest`, components of the network, standing still. When all do, water
-// circulates by its weight alone: `core` then gives inlet, heat and a first guess of the flow, and
-// `answers` what leaves the core and its pressure drop at any flow. With running pumps `answers` is
-// not used.
+// The same with the pumps `at_rest`, components of the network, standing still. When all those that
+// drive the core flow do, other pumps move the water or its weight alone: `core` then gives inlet,
+// heat and a first guess of the flow, and `answers` what leaves the core and its pressure drop at
+// any flow. With driving pumps `answers` is not used. `before`, the unknowns of a solution with a
+// core not far from this one, spares the search for a start where the loop decides the flow.
 [[nodiscard]] std::expected<SteadyLoop, std::string>
 solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
                   std::span<const std::size_t> at_rest, const CoreFunction& answers,
-                  double tolerance);
+                  double tolerance, const LoopUnknowns* before = nullptr);
 
 // The secondary temperature at which cells of these temperatures and conductances give off
 // `heat_w` > 0 together, none of them taking heat up (TM (17.7)).

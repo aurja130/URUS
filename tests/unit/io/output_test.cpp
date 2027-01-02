@@ -542,6 +542,7 @@ Members contract_members(bool with_adjoint, bool feedback,
         add_member(table, coupled + "/zircaloy_clamped_rings", "dataset", "int64");
         add_member(table, coupled + "/friction_out_of_range", "dataset", "int64");
         add_member(table, coupled + "/dittus_boelter_out_of_range", "dataset", "int64");
+        add_member(table, coupled + "/rod_bundle_out_of_range", "dataset", "int64");
         add_member(table, coupled + "/thom_out_of_range", "dataset", "int64");
         add_member(table, coupled + "/two_phase_cells", "dataset", "int64");
         add_member(table, coupled + "/nucleate_boiling_cells", "dataset", "int64");

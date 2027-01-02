@@ -216,6 +216,56 @@ TEST(WallTemperature, TinyFluxGivesBulkWallAndConvectiveCoefficient) {
 
 // Onset of nucleate boiling.
 
+// TM (16.1a): in slow flow El-Genk's fit, in still water Kim and Li's value, in fast flow (16.1).
+TEST(RodBundle, TheLargestOfTheThreeLawsHolds) {
+    constexpr double ratio = 1.326;
+    WallConditions slow = conditions(1.0e4, high_pressure_pa);
+    slow.pitch_to_diameter = ratio;
+    const double scale = slow.thermal_conductivity_w_per_m_k / slow.hydraulic_diameter_m;
+    const auto fitted = [&](double reynolds, double prandtl) {
+        return scale * (2.97 - (1.76 * ratio)) * std::pow(reynolds, (0.56 * ratio) - 0.30) *
+               std::pow(prandtl, 0.33);
+    };
+    const double still = scale * ((-5.6605 * ratio * ratio) + (31.061 * ratio) - 24.473);
+
+    slow.reynolds = 1500.0;
+    slow.prandtl = 3.0;
+    WallTemperature wall = wall_temperature(slow);
+    expect_relative(wall.convective_coefficient_w_per_m2_k, fitted(1500.0, 3.0),
+                    relative_tolerance);
+    EXPECT_FALSE(wall.dittus_boelter_out_of_range);
+    EXPECT_FALSE(wall.rod_bundle_out_of_range);
+    slow.reynolds = 200.0;
+    EXPECT_TRUE(wall_temperature(slow).rod_bundle_out_of_range);
+    slow.reynolds = 30.0;
+    wall = wall_temperature(slow);
+    expect_relative(wall.convective_coefficient_w_per_m2_k, still, relative_tolerance);
+    EXPECT_FALSE(wall.rod_bundle_out_of_range);
+
+    WallConditions fast = conditions(1.0e4, high_pressure_pa);
+    const WallTemperature alone = wall_temperature(fast);
+    fast.pitch_to_diameter = ratio;
+    EXPECT_EQ(wall_temperature(fast).effective_coefficient_w_per_m2_k,
+              alone.effective_coefficient_w_per_m2_k);
+}
+
+// The coefficient rises without a jump from still water to fast flow.
+TEST(RodBundle, TheLawsMeetWithoutAJump) {
+    WallConditions at = conditions(1.0e4, high_pressure_pa);
+    at.prandtl = 3.0;
+    at.pitch_to_diameter = 1.326;
+    double before = 0.0;
+    constexpr double factor = 1.0001;
+    for (at.reynolds = 1.0; at.reynolds < 1.0e5; at.reynolds *= factor) {
+        const double value = wall_temperature(at).convective_coefficient_w_per_m2_k;
+        EXPECT_GE(value, before);
+        if (before > 0.0) {
+            EXPECT_LT(value / before, factor); // no law rises faster than the flow
+        }
+        before = value;
+    }
+}
+
 TEST(OnsetOfNucleateBoiling, NoSubcoolingGivesHSquaredOverC) {
     const double onset_w_per_m2 =
         onset_of_nucleate_boiling_heat_flux(0.0, reference_h_w_per_m2_k, high_pressure_pa);

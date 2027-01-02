@@ -4,15 +4,7 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Found 2027-01-02 for sub-milestone 5.4 and later. The first three were opened and read in part through a web reader, the last two seen only as excerpts of a search. The NRC's site refuses downloads by a program. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
-
-| Document | Link | For | What it holds |
-|---|---|---|---|
-| *Wolf Creek*, updated safety analysis report, chapter 5 | <https://www.nrc.gov/docs/ML2313/ML23135A170.pdf> | 5.4, first | Four-loop Westinghouse plant, 3579 MW with the heat of its pumps. Table 5.4-8: pumps and heat exchangers of the residual heat removal. Notes to Fig. 5.4-8: pressure, temperature and flow at every point of the circuit. Fig. 5.4-9 and 5.4-10: cooldown curves, calculated |
-| *Vogtle 1 and 2*, updated safety analysis report, chapters 4 (part 2), 5 and 6 (part 1) | <https://www.nrc.gov/docs/ML2110/ML21102A228.pdf> | 5.4 | The like plant to check it by: Tables 5.4.7-1 and -2, pump curve Fig. 5.4.7-2, cooldown curves Fig. 5.4.7-3; the figures are pictures, which the web reader does not show |
-| *TRACE V5.0 Theory Manual* | <https://www.nrc.gov/docs/ML1200/ML120060218.pdf> | 5.4 | Heat transfer in rod bundles at low flow: Kim and Li, El-Genk, pp. 260 to 263 |
-| *Salem 2 startup test report, part 2* | <https://www.nrc.gov/docs/ML2004/ML20040E792.pdf> | 5.7, 5.9 | Measured: boron mixing and cooling in natural circulation, from 555 to 480 °F in 4 h (§2.11) |
-| BNL-NUREG-41512, natural circulation cooldown tests at Diablo Canyon, San Onofre and Palo Verde | <https://inis.iaea.org/records/zs6s7-vcp02/files/20016448.pdf?download=1> | 5.9 | Measured: cooling at 20 and 50 °F/h, boron mixed within two hours |
+Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
 
 Not needed, since TRACE gives its formulas: El-Genk, Su and Guo 1993, Int. J. Heat Mass Transfer 36 (paywalled).
 
@@ -37,6 +29,11 @@ Nothing to fetch; a paper that answers one is welcome.
 
 | Paper | Read | What it settled |
 |---|---|---|
+| *Wolf Creek*, updated safety analysis report, chapter 5 (NRC ML23135A170, from the Captain), Table 5.4-8, Fig. 5.4-8 and 5.4-9 | 2027-01-02, in part | The residual heat removal of our plants: pumps, heat exchangers, pressure, temperature and flow at every point of the circuit. Cooldown curve: 350 °F at 4 h, 225 at 10.4, some 168 at 12.4, 140 at 17.5; decay heat 75.2 × 10⁶ Btu/h at 20 h; calculated, not measured |
+| *Vogtle 1 and 2*, updated safety analysis report, chapter 5 (NRC ML21102A228, from the Captain), Table 5.4.7-2, Fig. 5.4.7-2 and 5.4.7-3 | 2027-01-02, in part | The pump's curve between no flow and 1.5 of its design flow; the like plant to check Wolf Creek by |
+| *TRACE V5.0 Theory Manual* (NRC ML120060218, from the Captain), Eqs. 6-32 to 6-38 | 2027-01-02, in part | Heat transfer in rod bundles at low flow: El-Genk, Kim and Li |
+| *Salem 2 startup test report, part 2* (NRC ML20040E792, from the Captain), §2.11 | obtained 2027-01-02, to be read for 5.7 and 5.9 | Measured: boron mixing and cooling in natural circulation, from 555 to 480 °F in 4 h |
+| BNL-NUREG-41512, natural circulation cooldown tests at Diablo Canyon, San Onofre and Palo Verde (<https://www.osti.gov/servlets/purl/7022428>, from the Captain) | obtained 2027-01-02, to be read for 5.9 | Measured: cooling at 20 and 50 °F/h, boron mixed within two hours |
 | *Westinghouse Technology Systems Manual*, all sections in one file (NRC ML20057E160, from the Captain), §1.2.7, §3.2, §7.1, §7.2, §11.1, §11.2 | 2027-01-01, in part | Safety valves: five per steam line, set at 1170, 1200, 1210, 1220 and 1230 psig, all 20 together 16,467,380 lb/h, 109 % of full steam flow. Relief valve: one per line, 1125 psig, 10 % of its steam generator's flow at no-load pressure; not how far above 1125 psig it is fully open. Feedwater 120 °F from the condenser, 440 °F at full load. Water level 33 % at no load to 44 % at 20 % load, constant above; heights of the parts of the steam generator (Fig. 11.1-4). Steam pressure falls from 1092 psig at no load to full load (Fig. 1.2-6). No weight or thickness of the shell |
 | *Surry, steam generator repair program* (NRC ML19093A567, from the Captain), Table 4.2-1, answer 8.1, Fig. 2.3-1 | 2027-01-01 | The same type as Zion's: lower shell 2.813 in; water 2153.8 ft³ at full load, 3581.8 at no load, together with the steam 109,000 and 170,000 lb. The volumes of Table 4.2-1 are those at no load (answer 8.1). No dry weight |
 | *Turkey Point, safety report, chapter 4* (NRC ML011130297, from the Captain), Table 4.1-4 | 2027-01-01 | Smaller steam generators for the same 1085 psig: shell 3.5 in above, 2.63 in below, outer diameters 166 and 127.5 in |

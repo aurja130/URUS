@@ -170,10 +170,12 @@ ChargedWater charged_water(const LoopNetwork& network, const LoopMesh& mesh,
                             .enthalpy_j_per_kg = charging.enthalpy_j_per_kg});
     if (charging.seal_flow_kg_per_s > 0.0) {
         for (const LoopPump& pump : mesh.pumps) {
-            const auto count = static_cast<double>(network.components[pump.component].count);
-            water.enters.push_back({.cell = mesh.first_cell[pump.component],
-                                    .flow_kg_per_s = count * charging.seal_flow_kg_per_s,
-                                    .enthalpy_j_per_kg = charging.seal_enthalpy_j_per_kg});
+            if (pump.drives_core) {
+                const auto count = static_cast<double>(network.components[pump.component].count);
+                water.enters.push_back({.cell = mesh.first_cell[pump.component],
+                                        .flow_kg_per_s = count * charging.seal_flow_kg_per_s,
+                                        .enthalpy_j_per_kg = charging.seal_enthalpy_j_per_kg});
+            }
         }
     }
     for (const ChargedWater::Entry& entry : water.enters) {
@@ -287,6 +289,37 @@ private:
                 derive(energy_row(cell), enthalpy(donor), sign * flow);
             }
         }
+        if (given_.still_exchange_kg_per_s > 0.0) {
+            add_exchange(j);
+        }
+    }
+
+    // The water two cells trade besides what flows, TM §17.12. A mixing plane stores nothing: what
+    // it trades counts for the part of the first loop beside it.
+    void add_exchange(std::size_t j) {
+        const LoopJunction& junction = mesh_.junctions[j];
+        const auto counts_for = [this](std::size_t cell) {
+            return mesh_.cells[cell].mixing_plane ? mesh_.first_cell[mesh_.cells[cell].component]
+                                                  : cell;
+        };
+        const std::size_t from = counts_for(junction.from);
+        const std::size_t to = counts_for(junction.to);
+        const bool shut = junction.valve && given_.valve_opening[*junction.valve] <= 0.0;
+        if (shut || junction.source || from == to || !has_energy_row(from) || !has_energy_row(to)) {
+            return;
+        }
+        const double flow = x_.flow_kg_per_s[j];
+        const double size = std::hypot(flow, given_.still_exchange_kg_per_s);
+        const double traded = 0.5 * (size - std::abs(flow));
+        const double by_flow = 0.5 * ((flow / size) - (flow >= 0.0 ? 1.0 : -1.0));
+        const double difference =
+            x_.enthalpy_j_per_kg[junction.from] - x_.enthalpy_j_per_kg[junction.to];
+        for (const auto& [cell, sign] : {std::pair{from, -1.0}, std::pair{to, 1.0}}) {
+            add(energy_row(cell), sign * traded * difference);
+            derive(energy_row(cell), eq_.flow_of(j), sign * by_flow * difference);
+            derive(energy_row(cell), enthalpy(junction.from), sign * traded);
+            derive(energy_row(cell), enthalpy(junction.to), -sign * traded);
+        }
     }
 
     // A junction whose flow is given: that of a water source, and none through a closed valve.
@@ -306,12 +339,21 @@ private:
         }
         double valve_loss = 0.0;
         if (junction.valve) {
-            const double opening = given_.valve_opening[*junction.valve];
+            const bool found = given_.unknown == SteadyUnknown::valve_opening &&
+                               mesh_.valves[*junction.valve].holds;
+            const double opening =
+                found ? x_.holding_opening : given_.valve_opening[*junction.valve];
             if (opening <= 0.0) {
                 impose_flow(j, 0.0);
                 return;
             }
             valve_loss = mesh_.valves[*junction.valve].loss / (opening * opening);
+            if (found) {
+                const double flow = x_.flow_kg_per_s[j];
+                derive(momentum_row(j), eq_.secondary(),
+                       2.0 * valve_loss * flow * std::abs(flow) /
+                           (opening * out_.water[junction.from].density_kg_per_m3));
+            }
         }
         const std::size_t row = momentum_row(j);
         const double flow = x_.flow_kg_per_s[j];
@@ -322,10 +364,15 @@ private:
              {std::tuple{junction.from, junction.from_loss + valve_loss, 1.0},
               std::tuple{junction.to, junction.to_loss, -1.0}}) {
             const LoopWater& water = out_.water[cell];
-            const double lost = loss * flow * std::abs(flow) / water.density_kg_per_m3;
+            const double size = given_.still_exchange_kg_per_s > 0.0
+                                    ? std::hypot(flow, given_.still_exchange_kg_per_s)
+                                    : std::abs(flow);
+            const double lost = loss * flow * size / water.density_kg_per_m3;
             const double height = up * eq_.height_to(junction, cell);
             add(row, -lost - (water.density_kg_per_m3 * loop_gravity_m_per_s2 * height));
-            derive(row, eq_.flow_of(j), -2.0 * loss * std::abs(flow) / water.density_kg_per_m3);
+            const double by_flow =
+                given_.still_exchange_kg_per_s > 0.0 ? size + (flow * flow / size) : 2.0 * size;
+            derive(row, eq_.flow_of(j), -loss * by_flow / water.density_kg_per_m3);
             derive(row, enthalpy(cell),
                    ((lost / water.density_kg_per_m3) - (loop_gravity_m_per_s2 * height)) *
                        water.density_by_enthalpy);
@@ -611,14 +658,14 @@ private:
             close_steam_line(heat_row);
         } else if (given_.start) {
             close_heat_load(heat_row);
-        } else if (mesh_.has_core()) {
+        } else if (mesh_.has_core() && given_.unknown != SteadyUnknown::inlet_enthalpy) {
             const double flow = eq_.core_circuit().flow_scale_kg_per_s;
             add(heat_row,
                 flow * (given_.core_inlet_enthalpy_j_per_kg - planes_.into_core.enthalpy_j_per_kg));
             for (const auto& [column, slope] : planes_.into_core.by) {
                 derive(heat_row, column, -flow * slope);
             }
-        } else { // no steam generator either
+        } else { // nothing takes the secondary temperature's place
             derive(heat_row, eq_.secondary(), 1.0);
         }
 
@@ -865,8 +912,7 @@ std::string NetworkEquations::name_of(std::size_t cell) const {
 
 double NetworkEquations::secondary_temperature(const std::vector<LoopWater>& water) const {
     if (conditions_->heat_load_w == 0.0) {
-        constexpr double no_meaning_k = 623.15; // the output contract, §5c
-        return no_meaning_k;
+        return no_heat_secondary_k;
     }
     std::vector<double> temperature;
     std::vector<double> conductance;
@@ -1305,7 +1351,13 @@ LoopUnknowns NetworkEquations::moved(const LoopUnknowns& x, const Eigen::VectorX
     for (std::size_t j = 0; j < junctions(); ++j) {
         next.flow_kg_per_s[j] += part * step[index(flow_of(j))];
     }
-    next.secondary_temperature_k += part * step[index(secondary())];
+    if (conditions_->unknown == SteadyUnknown::valve_opening) {
+        constexpr double least = 0.1; // the loss goes with 1 / opening^2
+        next.holding_opening = std::max(least * x.holding_opening,
+                                        x.holding_opening + (part * step[index(secondary())]));
+    } else {
+        next.secondary_temperature_k += part * step[index(secondary())];
+    }
     for (std::size_t pump = 0; pump < x.relative_speed.size(); ++pump) {
         // The rotor does not turn backwards.
         next.relative_speed[pump] =
@@ -1316,7 +1368,7 @@ LoopUnknowns NetworkEquations::moved(const LoopUnknowns& x, const Eigen::VectorX
 
 std::expected<void, std::string> NetworkEquations::newton_move(LoopIterate& now,
                                                                const CoreDerivatives& derivatives,
-                                                               double tolerance) const {
+                                                               LoopTolerance tolerance) const {
     Eigen::SparseLU<Matrix> factors;
     if (!factorize(now.derivatives, now.residual.size(), factors)) {
         return std::unexpected(std::string(singular));
@@ -1338,7 +1390,7 @@ std::expected<void, std::string> NetworkEquations::newton_move(LoopIterate& now,
         }
         const double wanted = 1.0 - (0.5 * part);
         const Eigen::VectorXd left = factors.solve(-there->residual);
-        if (there->largest.largest() <= tolerance ||
+        if (tolerance.met(there->largest) ||
             there->largest.largest() <= wanted * now.largest.largest() ||
             left.lpNorm<Eigen::Infinity>() <= wanted * length) {
             now = std::move(*there);
@@ -1348,9 +1400,41 @@ std::expected<void, std::string> NetworkEquations::newton_move(LoopIterate& now,
     return std::unexpected(std::move(refused));
 }
 
-std::pair<double, double> NetworkEquations::linear_junction(const LoopJunction& junction,
-                                                            double density, double flow,
-                                                            bool some_run) const {
+std::expected<LoopIterate, std::string>
+NetworkEquations::settling_move(const LoopIterate& now, const CoreDerivatives& derivatives,
+                                double step_s) const {
+    Triplets entries = now.derivatives;
+    const auto hold = [&](std::size_t row, double stored, double row_unit) {
+        entries.emplace_back(static_cast<int>(row), static_cast<int>(row),
+                             -stored / step_s * unit(row) / row_unit);
+    };
+    for (std::size_t cell = 0; cell < cells(); ++cell) {
+        const LoopCell& own = mesh_->cells[cell];
+        if (own.volume_m3 > 0.0 && cell != mesh_->core && !mesh_->is_boundary(cell) &&
+            !own.source && !held_by(cell)) {
+            // The energy row of a cell and its enthalpy.
+            entries.emplace_back(static_cast<int>(cells() + cell), static_cast<int>(cell),
+                                 -now.water[cell].density_kg_per_m3 * own.volume_m3 / step_s *
+                                     unit(cell) / circuit_at(cell).heat_scale_w);
+        }
+    }
+    for (std::size_t j = 0; j < junctions(); ++j) {
+        hold(flow_of(j), mesh_->junctions[j].inertia_per_m, circuit_through(j).pressure_scale_pa);
+    }
+    const std::expected<Eigen::VectorXd, std::string> correction = solve(entries, -now.residual);
+    if (!correction) {
+        return std::unexpected(correction.error());
+    }
+    Eigen::VectorXd step = *correction;
+    for (std::size_t column = 0; column < size(); ++column) {
+        step[index(column)] *= unit(column);
+    }
+    return evaluate(moved(now.x, step, 1.0), derivatives);
+}
+
+NetworkEquations::LinearJunction NetworkEquations::linear_junction(const LoopJunction& junction,
+                                                                   double density, double flow,
+                                                                   Drivers drivers) const {
     // Over the pressure scale, for the flow over the core flow; still times loss / density.
     const double pressure_scale = core_circuit().pressure_scale_pa;
     const double turbulent = flow * core_circuit().flow_scale_kg_per_s / pressure_scale;
@@ -1360,17 +1444,40 @@ std::pair<double, double> NetworkEquations::linear_junction(const LoopJunction& 
         loss += mesh_->valves[*junction.valve].loss * turbulent / (density * opening * opening);
     }
     if (!junction.pump) {
-        return {loss, 0.0};
+        return {.loss = loss};
     }
     const LoopPump& own = mesh_->pumps[*junction.pump];
     const Pump& pump = std::get<Pump>(network_->components[own.component].data);
+    const PumpCondition& condition = conditions_->pumps[*junction.pump];
     const double head = density * loop_gravity_m_per_s2 * pump.rated_head_m;
-    if (!some_run || conditions_->pumps[*junction.pump].drive != PumpDrive::imposed) {
-        return {loss, head / pressure_scale};
+    const bool turns = condition.relative_speed > 0.0;
+    if (drivers == Drivers::all ||
+        (drivers == Drivers::core_flow ? condition.drive == PumpDrive::core_flow : turns)) {
+        return {.loss = loss, .rise_unit = head / pressure_scale};
     }
     const double flow_unit = density * count_of(own.component) * pump.rated_flow_m3_per_s;
+    if (turns) { // beside those driven for the core flow
+        const double rise =
+            plant::evaluate(pump.head, flow / flow_unit, condition.relative_speed).value;
+        return {.loss = loss, .rise = head * rise / pressure_scale};
+    }
     const double locked = std::abs(plant::evaluate(pump.head, 1.0, 0.0).value);
-    return {loss + (head * locked * turbulent / (flow_unit * flow_unit)), 0.0};
+    return {.loss = loss + (head * locked * turbulent / (flow_unit * flow_unit))};
+}
+
+NetworkEquations::Drivers NetworkEquations::drivers() const {
+    Drivers result = Drivers::all;
+    for (std::size_t pump = 0; pump < conditions_->pumps.size(); ++pump) {
+        const PumpCondition& condition = conditions_->pumps[pump];
+        if (condition.drive == PumpDrive::core_flow) {
+            return Drivers::core_flow;
+        }
+        if (condition.relative_speed > 0.0 &&
+            mesh_->circuit_of(mesh_->junctions[mesh_->pumps[pump].junction]) == 0) {
+            result = Drivers::turning;
+        }
+    }
+    return result;
 }
 
 void NetworkEquations::add_linear_balances(double density, double core_pressure_drop_pa,
@@ -1379,9 +1486,7 @@ void NetworkEquations::add_linear_balances(double density, double core_pressure_
                                            Eigen::VectorXd& right) const {
     const double pressure_scale = core_circuit().pressure_scale_pa;
     const std::size_t count = cells() + junctions() + 1;
-    const bool some_run = std::ranges::any_of(conditions_->pumps, [](const PumpCondition& pump) {
-        return pump.drive == PumpDrive::core_flow;
-    });
+    const Drivers driven_by = drivers();
     const auto put = [&entries](std::size_t row, std::size_t column, double value) {
         entries.emplace_back(static_cast<int>(row), static_cast<int>(column), value);
     };
@@ -1395,17 +1500,18 @@ void NetworkEquations::add_linear_balances(double density, double core_pressure_
         }
         put(row, junction.from, 1.0);
         put(row, junction.to, -1.0);
-        const auto [loss, rise_unit] =
-            linear_junction(junction, density, std::abs(x.flow_kg_per_s[j]), some_run);
-        if (rise_unit != 0.0) {
-            put(row, count - 1, rise_unit);
+        const LinearJunction linear =
+            linear_junction(junction, density, std::abs(x.flow_kg_per_s[j]), driven_by);
+        if (linear.rise_unit != 0.0) {
+            put(row, count - 1, linear.rise_unit);
         }
         // A little resistance everywhere: junctions without loss would leave the split open.
-        put(row, row, -(loss + 1.0e-6));
+        put(row, row, -(linear.loss + 1.0e-6));
         right[index(row)] =
-            density * loop_gravity_m_per_s2 *
-            (height_to(junction, junction.from) - height_to(junction, junction.to)) /
-            pressure_scale;
+            (density * loop_gravity_m_per_s2 *
+             (height_to(junction, junction.from) - height_to(junction, junction.to)) /
+             pressure_scale) -
+            linear.rise;
         if (j == mesh_->core_outlet) {
             right[index(row)] += core_pressure_drop_pa / pressure_scale;
         }
@@ -1466,18 +1572,18 @@ std::expected<double, std::string> NetworkEquations::linear_flows(double density
 }
 
 std::expected<std::size_t, std::string> solve_network(const NetworkEquations& equations,
-                                                      double tolerance, bool renew,
+                                                      LoopTolerance tolerance, double renew_above,
                                                       CoreDerivatives& derivatives,
                                                       LoopIterate& now) {
     std::size_t iterations = 0;
     bool fresh = true; // the derivatives are those of the state before the last step
-    while (now.largest.largest() > tolerance) {
+    while (!tolerance.met(now.largest)) {
         const double before = now.largest.largest();
         const std::expected<void, std::string> moved =
             iterations < newton_limit ? equations.newton_move(now, derivatives, tolerance)
                                       : std::unexpected(std::string("the limit is reached"));
-        const bool slow = !moved || now.largest.largest() > 0.1 * before;
-        if (slow && renew && now.largest.largest() > tolerance && iterations < newton_limit &&
+        const bool slow = !moved || now.largest.largest() > renew_above * before;
+        if (slow && renew_above < 1.0 && !tolerance.met(now.largest) && iterations < newton_limit &&
             (moved || !fresh)) {
             const std::expected<CoreDerivatives, std::string> renewed =
                 equations.core_derivatives(now);

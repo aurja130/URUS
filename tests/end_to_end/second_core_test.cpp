@@ -934,6 +934,70 @@ TEST_F(SecondCoreEndToEnd, APumpTripsAndTheOtherRunsOn) {
     EXPECT_EQ(doubles(pumps.openGroup("pump_b"), "flow").size(), 11U);
 }
 
+// Residual heat removal holds the plant while every coolant pump stands (TM §17.12): the state
+// found stays in time, and the balances hold when the train stops or a coolant pump starts.
+TEST_F(SecondCoreEndToEnd, ATrainHoldsThePlantWithoutCoolantPumps) {
+    const std::string options =
+        "--kernel finite_difference --plant --plant-train --pump-at-rest pump_a --pump-at-rest "
+        "pump_b --thermal-power-w 5e6 --transient-feedback --transient ";
+    const auto expect_balances = [](const H5::Group& history) {
+        for (const char* defect : {"loop_energy_defect", "loop_mass_defect"}) {
+            for (const double value : doubles(history, defect)) {
+                EXPECT_LE(std::abs(value), 1e-9) << defect;
+            }
+        }
+    };
+    {
+        const RunResult result = solve("verification_core", "held", options + "1000 1");
+        ASSERT_EQ(result.status, status_ok) << result.err;
+        const H5::H5File file((root_ / "held.h5").string(), H5F_ACC_RDONLY);
+        const H5::Group loop = file.openGroup("primary_loop");
+        EXPECT_EQ(scalar_double(loop, "relative_pump_speed"), 0.0);
+        EXPECT_GT(scalar_double(loop.openGroup("components/train_valve"), "opening"), 0.0);
+        EXPECT_LT(scalar_double(loop.openGroup("components/train_valve"), "opening"), 1.0);
+        const H5::Group history = file.openGroup("transient/history");
+        // What core and pump give leaves through the exchanger.
+        const double heat =
+            doubles(loop.openGroup("heat_connections/train_heat_exchanger"), "heat").front();
+        EXPECT_NEAR(heat, 5.0e6 + scalar_double(loop, "pump_power"), 1e-7 * heat);
+        const std::vector<double> flow = doubles(history, "core_flow");
+        ASSERT_EQ(flow.size(), 1001U);
+        for (const double value : flow) {
+            EXPECT_NEAR(value, flow.front(), 1e-7 * flow.front());
+        }
+        for (const double value : doubles(history.openGroup("components/core"), "temperature")) {
+            EXPECT_NEAR(value, doubles(loop.openGroup("components/core"), "temperature").front(),
+                        1e-7 * 10.0); // of the rise through the core
+        }
+        expect_balances(history);
+    }
+    {
+        const RunResult result =
+            solve("verification_core", "stopped", options + "100 1 --pump-trip train_pump=20");
+        ASSERT_EQ(result.status, status_ok) << result.err;
+        const H5::H5File file((root_ / "stopped.h5").string(), H5F_ACC_RDONLY);
+        const H5::Group history = file.openGroup("transient/history");
+        const std::vector<double> flow = doubles(history.openGroup("pumps/train_pump"), "flow");
+        EXPECT_LT(flow.back(), 0.1 * flow.front());
+        EXPECT_GT(flow.back(), 0.0); // the loops still turn by themselves
+        EXPECT_GT(doubles(history, "core_flow").back(), 0.0);
+        expect_balances(history);
+    }
+    {
+        const RunResult result = solve("verification_core", "started",
+                                       options + "100 1 --pump-speed pump_a=0:0,20:0,60:1");
+        ASSERT_EQ(result.status, status_ok) << result.err;
+        const H5::H5File file((root_ / "started.h5").string(), H5F_ACC_RDONLY);
+        const H5::Group history = file.openGroup("transient/history");
+        // Of its rated speed, since no coolant pump ran.
+        EXPECT_NEAR(doubles(history.openGroup("pumps/pump_a"), "relative_speed").back(), 1.0,
+                    1e-12);
+        EXPECT_GT(doubles(history, "core_flow").back(),
+                  10.0 * doubles(history, "core_flow").front());
+        expect_balances(history);
+    }
+}
+
 // The progress file (output contract §2a): one line per level with the values of the output, which
 // is the same with and without it.
 TEST_F(SecondCoreEndToEnd, TheProgressFileFollowsTheTransient) {

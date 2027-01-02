@@ -734,6 +734,14 @@ TEST_F(PlantTest, APumpMayStandStillAtTheStart) {
     expect_one(rejected(), at, "needs a plant");
 }
 
+// A pump beside the coolant pumps (contract §9a): the plant needs one that drives the core flow.
+TEST_F(PlantTest, APumpMayLeaveTheCoreFlowToOthers) {
+    components().at("pump").datasets["drives_core_flow"] = integer_scalar(2);
+    expect_one(rejected(), "/plant/components/pump/drives_core_flow", "0 or 1");
+    components().at("pump").datasets["drives_core_flow"] = integer_scalar(0);
+    expect_one(rejected(), "/plant/components", "drives the core flow");
+}
+
 FixtureGroup device(double capacity, const std::string& units, double none_at, double full_at) {
     FixtureGroup group;
     group.datasets["capacity"] = float64_scalar(capacity, units);

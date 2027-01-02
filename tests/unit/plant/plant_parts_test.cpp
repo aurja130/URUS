@@ -186,6 +186,27 @@ TEST(PlantParts, AHeatExchangerApproachesTheEffectivenessOfItsTransferUnits) {
     EXPECT_LT(miss[2], 0.01);
 }
 
+// The exchanger of residual heat removal at its design point, Wolf Creek Table 5.4-8 (milestone 5
+// plan §3 5.4): 11.43 MW from 239.4 kg/s at 333.2 K to 478.8 kg/s at 313.7 K, within 1 %.
+TEST(PlantParts, TheResidualHeatExchangerCarriesItsDesignHeat) {
+    constexpr double hot_pressure = 2.0e6;
+    constexpr double cold_pressure = 0.6e6;
+    constexpr std::size_t cells = 20;
+    LoopNetwork network;
+    add_stream(network, "hot", 239.4, 2.5282e5, hot_pressure, cells);
+    add_stream(network, "cold", 478.8, 1.704e5, cold_pressure, cells);
+    network.heat_connections.push_back({.name = "exchanger",
+                                        .from = index_of(network, "hot"),
+                                        .to = index_of(network, "cold"),
+                                        .conductance_w_per_k = 1.120e6});
+    EXPECT_NEAR(loop_water(hot_pressure, 2.5282e5)->temperature_k, 333.15, 0.05);
+    EXPECT_NEAR(loop_water(cold_pressure, 1.704e5)->temperature_k, 313.71, 0.05);
+    const auto loop = plant::solve_steady_alone(network, {}, tight);
+    ASSERT_TRUE(loop.has_value()) << loop.error();
+    const double heat = std::reduce(loop->link_to_w.begin(), loop->link_to_w.end());
+    EXPECT_NEAR(heat, 11.43e6, 0.01 * 11.43e6);
+}
+
 TEST(PlantParts, AWallBetweenWatersConductsAsItsResistancesInSeriesAndStoresTheRest) {
     const th::DividingWall wall{.metal = {.area_m2 = 50.0,
                                           .thickness_m = 0.004,
