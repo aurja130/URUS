@@ -77,8 +77,13 @@ the specification −2.75.
 | Radial slice, other loading (exam) | −40 | 1.22 % | 3.86 % | No |
 | Radial slice, bank D in (exam) | +19 | 1.50 % | 4.63 % | Its runs were not; its edge is the one the reflector-face factors were made for, so only the other loading tests those |
 | Radial slices with C, B, A, SE in as well | within 22 | 0.9 to 1.1 % | 3.5 % | No, with the same edge |
+| 3D, 294 K, 2000 ppm, rods out | −42 | 1.31 % | −3.54 % | No |
+| 3D, 294 K, 2000 ppm, control banks in | −91 | 2.10 % | +4.10 % | No |
+| 3D, 450 K, 2000 ppm, control banks in | −60 | 2.17 % | −5.30 % | No |
 
 The exam rows are those of the exam itself; with the finished library they are −42 and +13 pcm, 1.20 and 1.45 % rms.
+
+The three cold rows (2027-01-02, milestone 5 plan §1.4) carry a caveat: their reference is noisy, σ of the assembly power 0.94, 1.41 and 1.28 % against a target of 0.30. They pass only within limits widened by that noise, 2σ; k is not affected.
 
 ## 2. NEACRP rod ejections
 
@@ -172,6 +177,7 @@ RETRAN, in the report on McGuire, stays within 0.02 to 0.03 in core flow after i
 | Full core against OpenMC, k | 150 pcm + 2σ | The Captain's judgement, 2026-12-28; she holds it to be a wide margin. No published criterion | Before the exam. For the DM2 cores tightened from the proposed 300 after |
 | Full core against OpenMC, assembly power | rms 2 %, largest 5 %, + 2σ | Our estimate of what a nodal method with single-assembly data can do [INFERENCE], fixed by the Captain | Before the exam; proposed before the DM2 results |
 | Statistics of the DM2 reference | Target 0.30 %, reached 0.49 and 0.51 % | Accepted by the Captain, small against 2 and 5 % | **After**, 2026-12-29; it widens those limits by its 2σ |
+| Statistics of the cold references | Target 0.30 %, reached 0.94 to 1.41 % | Accepted by the Captain with the caveat that the powers are then confirmed only loosely; hole H23, considered in DM3 | **After**, 2027-01-02; it widens those limits to about twice their size |
 | NEACRP critical boron | 5 ppm | Other codes against the refined PANTHER solution: KOMODO within 0.8, NODAL3 on its finest mesh within 5 | Before |
 | NEACRP ejected worth | 6 pcm | RESTA-3D within 5.4 of the same solution | Before; **how the worth is read (temperatures settled) was fixed after a first result**. Read with temperatures held the full-power worths miss; the reference's own powers contradict that reading |
 | NEACRP transient numbers | One per case, §2 | The largest deviation, in the 1993 report, of the three 3D nodal codes that gave every case (PANBOX, SIMTRAN, PANTHER on its standard mesh). At full power barely above the rounding of the reference | Before |

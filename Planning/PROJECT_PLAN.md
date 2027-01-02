@@ -343,6 +343,7 @@ the way DM1 made the first one, and shown to improve the comparison with the DM2
    top reflector with the withdrawn rod (H10).
 5. Spacer grids and instrument tubes, if the DM2 grid case and a study show that they matter (H8, H9).
 6. Not proposed: a burnup axis (H12; it belongs to P11).
+7. To be considered (the Captain, 2027-01-02): better power statistics of the cold full-core references (H23).
 
 **Size, to be decided.** (a) Everything again: 16,200 assembly runs, about 11 days on banyan as the
 first time, plus the reflector grid, more if the rodded model is larger; or (b) only what is known to be
@@ -453,7 +454,7 @@ and is not repeated in the tables.
 | Decide | The proposals of the milestone 5 plan §1.2 | Approval; Scope 4, 5 and 7 |
 | Obtain | Westinghouse Technology Systems Manual §5.1, §8.1, §11.2 and §19.0 (free of charge, NRC) | Scopes 2, 3, 4 and 7 |
 | Approve data | Additions to the Zion data set (milestone 5 plan §8) | The scope that uses them |
-| Run | Two full-core references at cold shutdown, 16 runs (milestone 5 plan §1.4) | Close, wanted, not required |
+| Run | Three full-core references, cold and halfway to hot, 24 runs (milestone 5 plan §1.4) | Done 2027-01-01, accepted with a caveat |
 
 ### 5.8 Milestone 6
 

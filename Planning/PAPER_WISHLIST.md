@@ -4,7 +4,17 @@ Asked for by the Captain, 2026-12-29: what to read before building, so that noth
 
 ## Wanted
 
-Nothing at present. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md). The NRC's site refuses downloads by a program; the text of its documents can be read through a web reader.
+Found 2027-01-02 for sub-milestone 5.4 and later. The first three were opened and read in part through a web reader, the last two seen only as excerpts of a search. The NRC's site refuses downloads by a program. What the plant model still lacks: [PLANT_MODEL](DBC/PLANT_MODEL.md).
+
+| Document | Link | For | What it holds |
+|---|---|---|---|
+| *Wolf Creek*, updated safety analysis report, chapter 5 | <https://www.nrc.gov/docs/ML2313/ML23135A170.pdf> | 5.4, first | Four-loop Westinghouse plant, 3579 MW with the heat of its pumps. Table 5.4-8: pumps and heat exchangers of the residual heat removal. Notes to Fig. 5.4-8: pressure, temperature and flow at every point of the circuit. Fig. 5.4-9 and 5.4-10: cooldown curves, calculated |
+| *Vogtle 1 and 2*, updated safety analysis report, chapters 4 (part 2), 5 and 6 (part 1) | <https://www.nrc.gov/docs/ML2110/ML21102A228.pdf> | 5.4 | The like plant to check it by: Tables 5.4.7-1 and -2, pump curve Fig. 5.4.7-2, cooldown curves Fig. 5.4.7-3; the figures are pictures, which the web reader does not show |
+| *TRACE V5.0 Theory Manual* | <https://www.nrc.gov/docs/ML1200/ML120060218.pdf> | 5.4 | Heat transfer in rod bundles at low flow: Kim and Li, El-Genk, pp. 260 to 263 |
+| *Salem 2 startup test report, part 2* | <https://www.nrc.gov/docs/ML2004/ML20040E792.pdf> | 5.7, 5.9 | Measured: boron mixing and cooling in natural circulation, from 555 to 480 °F in 4 h (§2.11) |
+| BNL-NUREG-41512, natural circulation cooldown tests at Diablo Canyon, San Onofre and Palo Verde | <https://inis.iaea.org/records/zs6s7-vcp02/files/20016448.pdf?download=1> | 5.9 | Measured: cooling at 20 and 50 °F/h, boron mixed within two hours |
+
+Not needed, since TRACE gives its formulas: El-Genk, Su and Guo 1993, Int. J. Heat Mass Transfer 36 (paywalled).
 
 ## Open questions, no paper known
 
@@ -21,6 +31,7 @@ Nothing to fetch; a paper that answers one is welcome.
 |---|---|
 | Zion UFSAR, volume 5, with chapter 9 (charging, letdown and seal water of Zion itself) | Not in the NRC's database, neither by number nor by name (the Captain, 2026-12-30). A like plant's values are used in 4.7 |
 | The thickness of the upper shell of Zion's own steam generators, and the set pressures of its steam safety valves | Not in volumes 3 and 4 of its safety report (searched 2027-01-01). Zion's system sourcebook (NRC ML17285A023) counts five safety valves and one relief valve per steam line, without set pressures. Like plants stand in, above |
+| Water volume of the residual heat removal circuit of any Westinghouse plant | Not found 2027-01-02. Small against the primary's 360 m³ |
 
 ## Read
 

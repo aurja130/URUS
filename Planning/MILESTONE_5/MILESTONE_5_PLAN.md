@@ -59,7 +59,7 @@ flowchart LR
 | Proposal 1: the parts. **Approved 2026-12-31** | Five: *water volume*, *flow path*, *wall*, *heat path*, *controller* (§2.1). Every component of milestone 4 becomes a fixed arrangement of them, with its data as today | Add the new components to the present closed list, one by one: less work now, and no plant beyond the ones we foresee | Approval |
 | Proposal 2: the neutron source | Zion's two primary source assemblies at their places (UFSAR Fig. 4.2-3), each with the californium of Salem 2: 7.5 × 10⁸ neutrons per second (startup report p. 5). The secondary sources give nothing in a fresh core, since they must first be activated. Zion's core has BEAVRS's 193 positions, but its burnable absorbers lie elsewhere, so only the places are taken over | A made-up source. The approach to criticality hardly depends on its strength, only the level does | Start of 5.5 |
 | Proposal 3: departure D8, a steady state with an external source | The engine solves the source problem with the true multiplication, k not divided out. PARCS calls such a start possible but gives no equations (manual §2.1); SIMULATE-5's paper has none. Needed because nothing else describes a subcritical core | Start critical, as today: no roundtrip | Start of 5.5 |
-| Proposal 4: the bypass may turn | The core's bypass has no heat. When the last pump stops after shutdown, its water is heavier than the assemblies' and sinks (§2.4). It is allowed to flow downwards; the assemblies still may not. Changes the decision of 2026-12-29, "in the loops, not in the core" | Keep it upward and stop the run there: the trip could end only with a pump running | Start of 5.4 |
+| Proposal 4: the bypass may turn. **Approved 2027-01-02** | The core's bypass has no heat. When the last pump stops after shutdown, its water is heavier than the assemblies' and sinks (§2.4). It is allowed to flow downwards; the assemblies still may not. Changes the decision of 2026-12-29, "in the loops, not in the core" | Keep it upward and stop the run there: the trip could end only with a pump running | Start of 5.4 |
 | Proposal 5: start and end state. **Approved 2026-12-31** | 333 K (140 °F), 2.5 MPa, pressurizer full, pumps at rest, residual heat removal running: inside the 320 to 400 psig of the Westinghouse manual §19 | Colder and without pressure: needs filling and venting, which are left out | Approval |
 | Proposal 6: how long at full power. **Approved 2026-12-31** | Until 48 h after the load began to rise, as the rise of 4.8, so that xenon has built up. The whole trip then lasts about four days (§5.1) | Turn back at once: a shorter run, without the xenon peak after shutdown | Approval |
 | Proposal 7: the operator's rules | A closed list of controllers (§3 5.7) with published set points where they exist. A procedure is an ordered list of phases, each with its set points and the condition that ends it. No programming language in the input | Schedules written beforehand: fails as in C32, where the load left heat over | Start of 5.7 |
@@ -69,12 +69,13 @@ flowchart LR
 | Category | Item | Due | State |
 |---|---|---|---|
 | Decide | Proposals 1, 5 and 6 | Approval | Done 2026-12-31 |
-| Decide | Proposals 2, 3, 4 and 7 | Their sub-milestones | Open |
+| Decide | Proposals 2, 3, 4 and 7 | Their sub-milestones | 4 done 2027-01-02; 2, 3 and 7 open |
 | Obtain | *Westinghouse Technology Systems Manual*, NRC, free of charge: §19.0 Plant Operations (ML11223A342), with the startup from cold shutdown as Appendix 19-1. The most important one | Start of 5.3 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The same, §5.1 Residual Heat Removal (ML11223A219), §8.1 Rod Control (ML11223A252), §11.2 Steam Dump (ML11223A294). The NRC's site refuses downloads by a program | Start of 5.4, 5.7, 5.2 | Done 2026-12-31: `Resources/`, from the Captain |
 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
+| Obtain | Documents for 5.4: Wolf Creek chapter 5, Vogtle chapter 5, the TRACE theory manual ([wishlist](../PAPER_WISHLIST.md)) | Start of 5.4 | Open: found 2027-01-02, to be downloaded by the Captain |
 | Approve data | Additions to the Zion data set (§8), those marked open once found. Those of 5.2, among them the feedwater at part load, the shell and the steam valves, and those of 5.3 approved by the Captain 2027-01-01 | Start of the sub-milestone that uses them | Open for 5.4 and later |
-| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Run list and machine time on banyan, at nice 18, approved by the Captain 2027-01-01 |
+| Run | The cold references (§1.4) | Any time; wanted before 5.9 | Done 2027-01-01, accepted by the Captain 2027-01-02 with a caveat (§1.4, Result) |
 
 ### 1.4 The cold references: run list, approved 2027-01-01
 
@@ -91,6 +92,29 @@ Approved in place of the list of 2026-12-31, A and a case with all nine banks in
 A and B are at a node of the library's grid, so that no interpolation enters. In C the fuel temperature is no temperature of the neutron data, where OpenMC would mix its neighbours, 294 and 600 K; its uranium takes multipole data instead, in the range of energies they cover; the rods, the steel and the oxygen still mix, a small effect not quantified. *Cost:* about 12 hours of banyan if all 24 run side by side with 16 threads each, as the runs of DM2; more when others share the processors. *Compared:* k and assembly powers, with the limits used for DM2, 150 pcm + 2σ, 2 % rms and 5 % at most + 2σ. A miss is reported and closes nothing: this milestone does not rest on it, since the core is critical only when hot. Closes hole H21.
 
 *State.* Built and reviewed 2027-01-01: one reviewer approved `b1912dd` of the submodule without a blocker; the exported models of DM2's three cases are byte-identical before and after. 24 smoke runs on banyan finished and went through the writer; only their statistics and the drift, which needs two statepoints, failed, as they must at that size. Started 2027-01-01, 14:51 EST, on banyan (`/home/aurja/dm1-cold`, submodule `199f557`, 24 runners × 16 threads, nice 18). That checkout stays as it is until all runs are done.
+
+**Result, 2027-01-02. Accepted by the Captain with the caveat below.** All 24 runs done on 2027-01-01 by 21:57 EST, none failed. Reference file `reference_cold.h5`; its checksum in the submodule's `dm1_sizing/README.md`. Source convergence and symmetry pass in every case: entropy drift t −1.40, −1.81, 0.76; axial offset drift t 0.44, 0.89, −0.10; octant symmetry p 0.77, 0.74, 0.25. The σ of k is at most 2.2 pcm (target 5).
+
+*Caveat: the power statistics miss their targets in every case,* so the writer marks all three as failed. The σ of the assembly power is 3 to 5 times its target, and two to three times that of DM2:
+
+| σ, rms (%) | Target | A | B | C |
+|---|---|---|---|---|
+| Assembly power | 0.30 | 0.94 | 1.41 | 1.28 |
+| Node power | 1.0 | 1.21 | 1.71 | 1.46 |
+| Pin power | 3.0 | 4.08 | 5.20 | 3.60 |
+
+The engine against them, final library, 2 × 2 nodes, hybrid kernel, no feedback; every run converged (43 to 46 outer iterations, change of k at most 4.1e-8, of the fission source 4.5e-5, residual 6.3e-7), no table clamped:
+
+| Case | k, OpenMC | Engine − OpenMC (pcm), limit 153 to 154 | Assembly power rms (limit) | Largest (limit) |
+|---|---|---|---|---|
+| A. Cold, rods out | 0.871813 | −42 | 1.31 % (3.89) | −3.54 % (6.74) |
+| B. Cold, control banks in | 0.860757 | −91 | 2.10 % (4.83) | +4.10 % (7.96) |
+| C. 450 K, control banks in | 0.863337 | −60 | 2.17 % (4.56) | −5.30 % (8.25) |
+
+- k is confirmed: its σ is small against the differences.
+- The powers are confirmed only loosely. They pass because 2σ widens the limits to about twice their size; without it the rms of B and C and the largest of C would miss 2 and 5 %. Averaged over the eight octants, which takes out part of the noise, the rms is 1.22, 1.91 and 1.51 % and the largest 3.1 %; this average was not the measure fixed beforehand.
+- The target needs some 380 more runs, 4 to 5 days of banyan [estimate from σ and the time of these runs]. Hole H23, to be considered in DM3.
+- The comparison was made by `build/interim/cold_ref/compare.py`, which git ignores (clean-up list C22).
 
 ## 2. Engineering baseline (all sub-milestones)
 
@@ -133,6 +157,8 @@ On this laptop (i7-1370P) with nothing else running:
 ### 2.4 What moves the water when only residual heat removal runs
 
 Its two pumps give 373 kg/s, 2.2 % of full flow, Reynolds number some 1800 in the core. *Before the trip* there is no decay heat, all water is equally warm, and nothing pulls it down. *After shutdown,* with 20 MW the mean assembly warms its water by 13 K and is lighter by some 115 Pa than a channel without heat; friction and grids take only some 50 Pa. A channel without any heat, the bypass, therefore turns over; an assembly with 0.4 of the mean power still rises, at about half the mean flow [our estimate, equal pressure drops, 2026-12-31]. While one pump runs, as Zion's procedure asks down to 333 K (UFSAR §5.2.2.1.3), friction rules and none of this happens.
+
+*Corrected 2027-01-02:* not all of the residual heat pumps' flow goes through the core, since water also runs through the resting loops beside it. Our lumped estimate, with Zion's losses, locked pumps, the bypass at 5 %, and steam generators that neither heat nor cool: of 372 kg/s the core gets 250 without heat (125 run backwards through the loops), 360 at 8 MW, 470 at 20 MW (95 forwards). With Wolf Creek's larger pumps, 471 kg/s: 320, 390 and 490.
 
 **Result of the trials (2026-12-31, engine of milestone 4, unchanged).**
 - *Cold and slow:* eight steady BEAVRS cores at 333 K, 2.5 MPa and 2000 ppm, 2 × 2 nodes, rods in and out, all converged. Without heat every assembly gets the same flow. With 20 MW at 373 kg/s all assemblies still rise, but the weakest at the edge, at 0.06 and 0.04 of the mean power, get only 14 % (rods out) and 9 % (rods in) of the mean flow, the strongest 1.8 and 2.2 times; with 8 MW 47 %; with one pump running all within 0.3 %. So an assembly comes near to standing still, and with more heat or less flow it may turn. Half and more of the heated cells lie outside the range of friction and heat transfer correlations. The power shape is that of a fission chain; the decay heat after a trip has the flatter shape of the power before it.
@@ -255,6 +281,25 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 
 **Builds.** The circuit of Zion: from one hot leg through pumps and heat exchangers to the four cold legs, with a bypass around the exchangers that sets the cooling at constant flow, cooled by water of given temperature. A steady state with all pumps at rest. Heat transfer in slow and laminar flow, joined to Dittus-Boelter without a jump. The bypass of the core may turn (Proposal 4).
 **Acceptance.** §5. *Hand estimates:* at the design flow of their pumps both exchangers together carry some 0.9 MW per kelvin between coolant and cooling water, 23 MW at 333 K: enough for the decay heat of a day after shutdown, not for a coolant pump on top; so the last pump stops before the end.
+
+*Prepared 2027-01-02, nothing frozen or approved as data yet.* The Captain wants data of generic Westinghouse parts in place of Zion's own and of our estimates. The Westinghouse manual §5.1 describes the circuit but prints no pump, exchanger or loss. Safety reports of later four-loop Westinghouse plants do. Values read through a web reader, to be compared with the pages once the Captain has the files:
+
+| Plant | Pump, each | Conductance printed (MW/K) | Duty, each (MW) | In counterflow, from duty and temperatures (MW/K) [OURS] |
+|---|---|---|---|---|
+| Wolf Creek, Table 5.4-8 | 3800 gal/min, 350 ft | 1.21 | 11.4 | 1.08 |
+| Vogtle, Table 5.4.7-2 | 3000 gal/min, 375 ft | 1.32 | 9.6 | 1.02 |
+| Byron, Table 5.4-8 | 3000 gal/min, 375 ft | 1.14 | 8.4 | 0.94 |
+| Seabrook, Table 5.4-8 | 3000 gal/min, 375 ft | 1.06 | 10.3 | 0.85 |
+| Zion, UFSAR Table 5.4-20 | 3000 gal/min, 350 ft | none | 8.2 | 0.87 |
+
+- *Proposed: Wolf Creek.* The only one found with pressure, temperature and flow at every point of the circuit (notes to Fig. 5.4-8), so its losses need no estimate: at 3800 gal/min and 140 °F the pump raises 149 psi, which is its 350 ft; the exchanger takes 20 psi, the rest the pipes and valves. Its exchanger is rated at the flow of its pump, which Zion's is not. Vogtle checks it.
+- *Conductance.* The printed values are 13 to 29 % above what duty and temperatures give in counterflow; the exchangers have U-tubes, which are less effective [INFERENCE]. Our heat connection is counterflow, so it takes the last column.
+- *Suction.* From the hot legs of two loops, one per pump, in the later plants; from one in Zion and in the manual's plant.
+- *Flow.* A valve in the bypass around each exchanger holds the return flow constant (Wolf Creek §5.4.7.2), so the shape of the pump's curve hardly matters.
+- *Checks.* Cooldown curves of Wolf Creek (Fig. 5.4-9, 5.4-10) and Vogtle (Fig. 5.4.7-3): calculated by the plants' designers, not measured.
+- *Heat transfer at low flow.* Agreed first, 2027-01-02: Nu = 7.86 of CTF. Found after it: TRACE takes the largest of Kim and Li's laminar value, 7.6 at BEAVRS's ratio of pitch to diameter, and El-Genk's fits to measurements in square bundles of water at Re 250 to 30,000 and Pr 3 to 9 (TRACE theory manual, Eqs. 6-32 to 6-38). Our core at 333 K has Re 1000 to 2300 and Pr 3, inside that range, and there Nu is 20 to 30. With 20 MW the fuel's surface is then some 2 to 3 K above the water, not 9. Proposed: TRACE's choice. **Open:** the Captain decides; at the freeze also whether plants of milestone 4 stay bit-identical with it.
+- *Bypass.* The Westinghouse manual §3.1 divides its 6.5 %: guide thimbles 3.85, baffle 1.84, outlet nozzles 0.68, upper head 0.13. Our one channel stands for guide thimbles and baffle together; its loss follows from its flow at full power. No source found for the losses of each path.
+- *Still ours:* the water volume of the circuit, no source found; 5 m³ proposed, 1.4 % of the primary's.
 
 ### 5.5 Subcritical core
 
@@ -424,3 +469,5 @@ As milestone 4 plan §6. The Captain is asked whether to repeat the BEAVRS and N
 | 2027-01-01 | §8: letdown, charging and auxiliary spray for 5.3 found and proposed; approved by the Captain the same day. Contract of 5.3 frozen (§3). |
 | 2027-01-01 | 5.3 done (§3, Result). |
 | 2027-01-01 | §1.4: run list of the cold references changed and approved by the Captain: control banks in, cold and halfway to hot, in place of all banks in. |
+| 2027-01-02 | Cold references done and compared (§1.4, Result): accepted by the Captain with the caveat that the power statistics miss their targets; hole H23 for DM3. Proposal 4 approved. §2.4 corrected: part of the residual heat pumps' flow goes round the core through the loops. |
+| 2027-01-02 | The Captain prefers data of generic Westinghouse parts to Zion's own and to our estimates, and asks for a literature search before 5.4 freezes. Found and read through a web reader, to be downloaded by her: §3 5.4, *Prepared*. |

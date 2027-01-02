@@ -167,12 +167,13 @@ States: open, done (with date), waived (by the Captain, with date).
 | 4 | Obtain | Division of the pressurizer heaters, steady spray, surge line length | Start of 4.6 | Done 2026-12-29, sources and approval in plan §8.3 |
 | 4 | Obtain | The Zion safety report and NUREG/CR-2401 as PDF, to check the values read from extracted text | Close of 4.1 | Done 2026-12-29: downloaded by the Captain; every table used compared with its page, all values equal (milestone 4 plan §1.3) |
 | 5 | Decide | Milestone 5 plan, Proposals 1, 5 and 6 | Approval | Done 2026-12-31: approved |
-| 5 | Decide | Milestone 5 plan, Proposals 2 and 3 (neutron source; departure D8), 4 (bypass may turn), 7 (operator's rules) | Start of 5.5, 5.4, 5.7 | Open |
+| 5 | Decide | Milestone 5 plan, Proposals 2 and 3 (neutron source; departure D8), 4 (bypass may turn), 7 (operator's rules) | Start of 5.5, 5.4, 5.7 | 4 approved 2027-01-02; 2, 3 and 7 open |
 | 5 | Decide | P8: the run-time target | Start | Done 2026-12-31 (milestone 5 plan §2.3) |
 | 5 | Obtain | Westinghouse Technology Systems Manual §19.0, §5.1, §8.1, §11.2 | Start of 5.3, 5.4, 5.7, 5.2 | Done 2026-12-31: from the Captain, `Resources/` |
 | 5 | Obtain | The whole Westinghouse manual, Surry's steam generator repair program, Turkey Point's safety report chapter 4 (wishlist) | Start of 5.2 | Done 2027-01-01: `Resources/`, from the Captain |
+| 5 | Obtain | Wolf Creek chapter 5, Vogtle chapter 5, TRACE theory manual (wishlist) | Start of 5.4 | Open: found 2027-01-02, to be downloaded by the Captain |
 | 5 | Approve data | Additions to the Zion data set (milestone 5 plan §8) | Start of the sub-milestone that uses them | Those of 5.2 and 5.3 approved 2027-01-01; open for 5.4 and later |
-| 5 | Run | Cold references, 16 runs (milestone 5 plan §1.4) | Any time; wanted before 5.9 | Run list approved 2026-12-31; machine time open |
+| 5 | Run | Cold references, 24 runs (milestone 5 plan §1.4) | Any time; wanted before 5.9 | Done 2027-01-01, none failed. Accepted by the Captain 2027-01-02 **with a caveat**: σ of the assembly power 0.94 to 1.41 %, target 0.30 %, so k is confirmed and the powers only loosely. Hole H23, considered in DM3 |
 | 6 | Decide | O13: critical heat flux and drift-flux correlations | Scope 3 | Open |
 | 6 | Obtain | Documents of the chosen correlations | Scope 3 | Open |
 | 6 | Obtain | Published PARCS or SIMULATE steady-state results for BEAVRS (optional) | Close | Open |
