@@ -380,8 +380,8 @@ default. Every member is a scalar dataset.
 | `boron_tolerance` | ε_B of TM §6.3, in ppm | float64 | finite, > 0 | 0.05 | milestone 2 plan §2.1 |
 | `xenon_samarium` | the poison option of TM §10.5 | string | `none`, `equilibrium` (TM Eq. (10.3) at every nodal-update point) or `input` (the input densities of §7) | `none` | — (version 3 behaviour) |
 | `neighbour_correction` | the correction of TM §7.6 | integer | 0 (off) or 1 (on); 1 needs `leakage_coefficient` in the library set of some composition of the map and `/geometry/nodes_per_assembly` ≥ 2 | 1 when the library holds that data for the map, else 0 | milestone 2 plan §3 2.8 |
-| `cusping_correction` | the three-node problem around a rod tip inside a node, TM §8.3 | integer | 0 (off) or 1 (on); 1 needs rod banks, a nodal `kernel` and no `flux_weighting_factor` in a bank | 1 where that is so, else 0 |
-| `cusping_meshes` | N_fine, the meshes of every material in the three-node problem | integer | ≥ 1 | 80 | 80 leave about 1 pcm of a column with one rod; the error falls with the square |
+| `cusping_correction` | the three-node problem around a rod tip inside a node, TM §8.3 | integer | 0 (off) or 1 (on); 1 needs rod banks, a nodal `kernel` and no `flux_weighting_factor` in a bank | 1 where that is so, else 0 | milestone 5 plan §3 5.6 |
+| `cusping_meshes` | N_fine, the meshes of every material in the three-node problem | integer | ≥ 1 | 80 | 80 leave 0.3 pcm in a column with one rod, 40 leave 1.2; the error falls with the square |
 | `neighbour_correction_tolerance` | largest change of a bracket of TM Eq. (7.6) from one update to the next | float64 | 0 < ε < 1 | 1e-5 | 1e-5 of a cross section is about 1 pcm |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
@@ -831,9 +831,9 @@ not listed. The rules checked, in this order, all of them on every run:
     1 without the library's data; 1 for it or `step_control` with the power held; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
-19a. Cusping correction (§8): on by the setting without rod banks, with `finite_difference`, or with a bank that has `flux_weighting_factor`.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
+19a. Cusping correction (§8): on by the setting without rod banks, with `finite_difference`, or with a bank that has `flux_weighting_factor`. Skipped when the rod banks are unusable.
 18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`, a flow above the largest, auxiliary spray without a pressurizer or its temperature; `letdown` without a plant with charging, a pressure or water content to hold without a pressurizer or `largest_letdown` or out of range, two tables that begin at once; heaters of a full pressurizer without a schedule; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
     the first position are skipped for a bank whose `maximum_step` or position is unusable. Without
     `critical_boron_search` and with `allow_table_clamps` 0, each boron change other than 0 that takes a node's stated boron below 0 or outside

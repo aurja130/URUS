@@ -282,7 +282,9 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
     NeighbourCorrection neighbours(options, reactor.node_count());
-    CuspingState cusping{.tips = mesh.parts_of(cross_sections.tips), .shapes = {}, .last = {}};
+    CuspingState cusping{.tips = mesh.parts_of(cross_sections.tips),
+                         .shapes = std::move(start.tip_shapes),
+                         .last = {}};
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.

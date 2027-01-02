@@ -24,8 +24,8 @@ when found; a closed one keeps its row with the date. Holes in the library data 
 
 | ID | Caveat | Size | To close it |
 |---|---|---|---|
-| C10 | A rod tip inside a node is mixed without correction (cusping) | Small at BEAVRS's fully inserted banks (none) and bank D at step 213; on 30 cm layers it raises two NEACRP peaks by 0.3 points | Milestone 5, three-node correction |
-| C11 | Four NEACRP numbers outside their limits, accepted and still misses | A2 and C2 power at 5 s, B2 peak, A2 centre temperature; CODE_COMPARISONS §2 | A converged reference, if one is found; the present one is not |
+| C10 | **Closed 2027-01-02 (5.6).** A rod tip inside a node was mixed without correction (cusping) | Corrected by the three-node problem; on high layers in small cores an error stays (TM §8.3, *What it leaves*) | Done |
+| C11 | Two NEACRP numbers, four before the cusping correction, outside their limits, accepted and still misses | A2 and C2 power at 5 s, still; B2 peak and A2 centre temperature no longer, 2027-01-02; CODE_COMPARISONS §2 | A converged reference, if one is found; the present one is not |
 | C12 | The reflector node at an inner corner of the core is treated as one-dimensional; positions with fuel at a corner only borrow the flat-side data | Inner corner: thermal absorption 13 %, fast current 0.008 of the fast face flux. Corner only: absorption 50 %, but they touch no fuel face | Data for each reflector position from the full-core radial runs, which exist (H11) |
 | C13 | The factors at the reflector are one pair for every state and fuel | Cold cores 0.03 and 0.05 higher at outward corners; 1.6 % fuel at the edge 0.015 and 0.05 higher; no quarter core ran with 2.4 % fuel | Factors by state and fuel in the second library |
 | C14 | The neighbour correction was fitted on radial models: no axial leakage, no burnt fuel | Unknown | The second library; a 3D core not seen before (C2) |

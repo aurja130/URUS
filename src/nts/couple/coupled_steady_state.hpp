@@ -31,6 +31,8 @@ struct CoupledStart {
     std::vector<double> node_power_w;
     ThermalHydraulicState thermal_hydraulics;
     CrossSectionField cross_sections;
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
+    std::vector<TipShape> tip_shapes = {}; // those of cross_sections (TM §8.3)
 };
 
 // Preconditions: the problem passed load_problem with the setting feedback 1.

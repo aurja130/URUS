@@ -91,6 +91,9 @@ Engine: 2 × 2 nodes, layers of at most 10 cm, steps of 5 ms, 2026-12-29, milest
 The four misses, accepted by the Captain 2026-12-29 and still counted as misses: power at 5 s of A2 and C2, peak of B2, centre
 temperature of A2.
 
+The tables are of that run. With the cusping correction (2027-01-02, milestone 5 plan §3 5.6, now the default) 37 of 39 pass: the peak
+of B2 is +0.24 and the centre temperature of A2 +17.8; the power at 5 s of A2, +0.118, and of C2, +0.222, remain misses.
+
 **Critical boron (ppm) and ejected worth (pcm)** against the refined PANTHER solution:
 
 | Case | Boron: reference | urus | Report of 1993 (coarser mesh) | Worth: reference | urus |

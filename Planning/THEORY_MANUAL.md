@@ -1383,7 +1383,7 @@ the P/R face was 6.1 % off at 10, 1.7 % at 20 and 0.45 % at 40 meshes per node, 
 reference that the ANM kernel reproduces (critique `01-neutronics.md`, N-4). As the tip
 reaches a node boundary the interface also switches from this finite-difference current to
 the kernel current of §5, and $\hat D$ steps by that truncation error. $N_\text{fine}$ is
-therefore an input with a required convergence demonstration, default 40 (as built 80 in every material: 1.3 pcm of 5,780 in a rodded column, against 5.1 with 40).
+therefore an input with a required convergence demonstration, default 40 (as built 80 in every material: 0.3 pcm of 2,246 left in a rodded column, against 1.2 with 40).
 
 **Kernel form [DEPARTURE D5].** The step disappears if the three-node problem is solved with
 the kernels of §5 instead of finite differences. Split P at its material boundaries into
@@ -1418,6 +1418,7 @@ the difference is reported.
 - *Factors.* An interface with discontinuity factors, which P has only on its own two faces, takes (5.23) and, with a factor matrix, (5.29); inside P they are 1.
 - *Fixed source.* In time the leakage of every mesh includes what the step adds to it (11.10), the node's value in all meshes.
 - *Corrections on the faces.* $\hat D$ follows from the fine current and the fine mean flux of P in (4.3), not the node's: before the solve has converged the two differ, and a current beside another flux gives a correction that throws the solve off. Converged they are equal.
+- *One set of weights.* After an update every mixed quantity of the node has the new weights, in a time step the velocities and delayed data too. $\tilde D$ of the faces follows with them while $\hat D$ was formed with the old one: a lag of one update, gone once the weights hold.
 - *What is kept.* Of every partly rodded node of the input, per segment and group, the mean flux over that of the node, $r=\bar\phi_\text{seg}/\bar\phi_P$, averaged with the flux over the solve nodes of one assembly node. The weights are $w_{a,g}=\zeta_a r_{a,g}/\sum\zeta r$, the unrodded part counting as one segment with its own $\zeta$. A rod that moves changes $\zeta$ at once and $r$ at the next nodal update; a node the tip has just entered starts with $r=1$. Without the correction $w=\alpha\zeta$ as before.
 - *When.* At every nodal update of a steady solve, after which the cross sections of the partly rodded nodes are mixed again; the solve ends only when no weight changed by more than $10^{-5}$. In a time step that changed the rodded fraction of a node, the nodal update of §11.7 is made whatever its threshold says.
 - *Refused nodes.* If a mesh flux of P is not positive or the fine equations are not met to $10^{-8}$, the node keeps its weights and the two-node currents, is counted, and bars convergence.

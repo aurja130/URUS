@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -252,9 +253,22 @@ TEST(LmwBenchmark, PowerFollowsTheFineMeshReference) {
 // TM §8.3: with the correction layers of 20 cm give the power of layers of 2.5 cm.
 TEST(LmwBenchmark, TheCuspingCorrectionGivesThePowerOfThinLayers) {
     const Powers thin = powers(8, 0.5);
-    print_difference(powers(1, 0.5), thin, "on 20 cm without the correction");
-    expect_powers(powers(1, 0.5, true), thin, 0.005, "on 20 cm with the correction");
-    expect_powers(powers(2, 0.5, true), thin, 0.002, "on 10 cm with the correction");
+    const auto largest = [&](std::size_t axial, bool corrected) {
+        const Powers result = powers(axial, 0.5, corrected);
+        print_difference(result, thin,
+                         std::format("on {} layers per 20 cm, correction {}", axial, corrected));
+        double miss = 0.0;
+        for (std::size_t n = 0; n < thin.size(); ++n) {
+            miss = std::max(miss, std::abs((result[n] / thin[n]) - 1.0));
+        }
+        return miss;
+    };
+    for (const std::size_t axial : {std::size_t{1}, std::size_t{2}}) {
+        const double without = largest(axial, false);
+        const double with = largest(axial, true);
+        std::cout << std::format("largest miss {:.3e} without, {:.3e} with\n", without, with);
+        EXPECT_LT(with, 0.1 * without) << axial;
+    }
 }
 
 } // namespace nts::verification

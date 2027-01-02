@@ -316,8 +316,10 @@ TEST(RodCusping, AColumnAgreesWithTheSplitNode) {
         const double with = eigenvalue({.tip_cm = tip});
         const double without = eigenvalue({.tip_cm = tip, .corrected = false});
         EXPECT_NEAR(with, split, 5.0 * pcm) << tip;
+        std::cout << std::format("tip at {} cm: {:+.2f} pcm\n", tip, (with - split) / pcm);
         largest_without = std::max(largest_without, std::abs(without - split));
     }
+    std::cout << std::format("largest miss without {:.0f} pcm\n", largest_without / pcm);
     EXPECT_GT(largest_without, 500.0 * pcm); // what there is to correct
 }
 
@@ -329,8 +331,9 @@ TEST(RodCusping, SeveralTipsAgreeWithSplitNodes) {
                                          .corrected = false,
                                          .split_at_cm = {tip, tip + length},
                                          .zone_cm = {length, 150.0}});
-        EXPECT_NEAR(eigenvalue({.tip_cm = tip, .zone_cm = {length, 150.0}}), split, 10.0 * pcm)
-            << length;
+        const double with = eigenvalue({.tip_cm = tip, .zone_cm = {length, 150.0}});
+        std::cout << std::format("absorber {} cm: {:+.2f} pcm\n", length, (with - split) / pcm);
+        EXPECT_NEAR(with, split, 5.0 * pcm) << length;
     }
 }
 

@@ -202,7 +202,8 @@ private:
                            .cross_sections = evaluate_cross_sections(
                                problem_, last_.thermal->node_states,
                                problem_.input.control_signals.rod_bank_position,
-                               last_.steady.tip_shapes)};
+                               last_.steady.tip_shapes),
+                           .tip_shapes = last_.steady.tip_shapes};
         for (double& power : start.node_power_w) {
             power *= scale;
         }

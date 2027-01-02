@@ -263,6 +263,7 @@ public:
     [[nodiscard]] std::span<const NodeState> node_states() const { return node_states_; }
     [[nodiscard]] const CmfdSystem& system() const { return system_; }
     [[nodiscard]] std::span<const TipShape> tip_shapes() const { return cusping_.shapes; }
+    [[nodiscard]] bool has_tips() const { return !cusping_.tips.empty(); }
     // No node with a tip was refused by the last nodal update (TM §8.3).
     [[nodiscard]] bool tips_hold() const {
         return cusping_.tips.empty() || cusping_.last.refused_nodes == 0;
@@ -567,9 +568,12 @@ double largest_power_change(std::span<const NodeCrossSections> nodes, const Eige
 
 // The flux of the step. When the cross sections have moved enough since the last nodal update, the
 // coupling corrections are updated from it and the step is solved again until the node powers hold
-// (TM §11.7); a step in which they do not within the limit of updates is not accepted.
+// (TM §11.7); a step in which they do not within the limit of updates is not accepted. An update
+// that weighs a rod tip anew (TM §8.3) changes the velocities and delayed data of its node too:
+// `remake` then makes `step` again from them.
+template <typename Remake>
 StepSolution solve_step(CoreData& core, const StepProblem& step, const TransientOptions& options,
-                        double inverse_k, const Parallelism& parallelism) {
+                        double inverse_k, const Parallelism& parallelism, const Remake& remake) {
     StepSolution solution;
     solution.flux = step.guess;
     const auto solve = [&] {
@@ -582,6 +586,9 @@ StepSolution solve_step(CoreData& core, const StepProblem& step, const Transient
         const Eigen::VectorXd added =
             added_leakage(core.system(), step, solution.flux, solution.defect, parallelism);
         solution.nodal.add(core.update_corrections(solution.flux, added, 1.0 / inverse_k));
+        if (core.has_tips()) {
+            remake();
+        }
         const Eigen::VectorXd before = solution.flux;
         solve();
         solution.nodal.power_change =
@@ -1293,27 +1300,38 @@ private:
 
     // The step at the cross sections `core_` holds.
     StepSolution solve(const StepRule& rule) {
-        step_ = make_step(core_, state_, rule, options_->transform_exponent_limit, inverse_k_,
-                          *parallelism_);
-        return solve_step(core_, step_, *options_, inverse_k_, *parallelism_);
+        const auto make = [&] { step_ = step_problem(rule); };
+        make();
+        return solve_step(core_, step_, *options_, inverse_k_, *parallelism_, make);
+    }
+
+    [[nodiscard]] StepProblem step_problem(const StepRule& rule) const {
+        return make_step(core_, state_, rule, options_->transform_exponent_limit, inverse_k_,
+                         *parallelism_);
     }
 
     // The step with the fission source times the multiplier of the passes, which is moved until the
     // core power is that given in a long step, else within a factor of 2 of it.
     StepSolution solve_near(const StepRule& rule, double given_w, Passes& passes) {
-        step_ = make_step(core_, state_, rule, options_->transform_exponent_limit, inverse_k_,
-                          *parallelism_);
+        step_ = step_problem(rule);
         if (passes.guess.size() > 0) {
             step_.guess = passes.guess;
         }
-        const StepProblem plain = step_;
-        const double known = parallel_sum(plain.right_hand_side);
+        StepProblem plain = step_;
+        const auto remake = [&] {
+            Eigen::VectorXd guess = std::move(plain.guess);
+            plain = step_problem(rule);
+            plain.guess = std::move(guess);
+            step_ = plain;
+            scale_fission(plain, passes.multiplier);
+        };
         constexpr int tries = 8;
         NodalUpdateSummary nodal;
         std::int64_t iterations = 0;
         for (int attempt = 0;; ++attempt) {
             scale_fission(plain, passes.multiplier);
-            StepSolution solution = solve_step(core_, step_, *options_, inverse_k_, *parallelism_);
+            StepSolution solution =
+                solve_step(core_, step_, *options_, inverse_k_, *parallelism_, remake);
             nodal.add(solution.nodal);
             iterations += solution.iterations;
             solution.nodal = nodal;
@@ -1331,7 +1349,8 @@ private:
                 continue;
             }
             const double ratio = found_w / given_w;
-            passes.balance.set(known / fission_sum(solution.flux), ratio, passes.multiplier);
+            passes.balance.set(parallel_sum(plain.right_hand_side) / fission_sum(solution.flux),
+                               ratio, passes.multiplier);
             // With a plant the power decides the temperature of its water, the closer the longer
             // the step.
             const double allowed =
