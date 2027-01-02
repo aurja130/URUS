@@ -589,6 +589,8 @@ Members contract_members(bool with_adjoint, bool feedback,
     add_member(table, "/run_record/options/adjoint", "dataset", "int64");
     add_member(table, "/run_record/options/neighbour_correction", "dataset", "int64");
     add_member(table, "/run_record/options/neighbour_correction_tolerance", "dataset", "float64");
+    add_member(table, "/run_record/options/cusping_correction", "dataset", "int64");
+    add_member(table, "/run_record/options/cusping_meshes", "dataset", "int64");
     add_member(table, "/run_record/options/allow_table_clamps", "dataset", "int64");
     add_member(table, "/run_record/options/feedback", "dataset", "int64");
     add_member(table, "/run_record/options/field_tolerance", "dataset", "float64");

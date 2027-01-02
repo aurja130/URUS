@@ -121,6 +121,24 @@ NodePowers node_powers(const ReactorDescription& reactor,
     return result;
 }
 
+void update_corrections(const ReactorDescription& reactor,
+                        std::span<const NodeCrossSections> cross_sections,
+                        const SolverOptions& options, std::span<const double> flux, double k_eff,
+                        CmfdCoupling& coupling, std::span<NodeKernelHistory> kernel_history,
+                        CuspingState& cusping, const Parallelism& parallelism,
+                        NodalUpdate& update) {
+    if (options.kernel == KernelChoice::finite_difference) {
+        update.coupling_corrections_updated = false;
+        return;
+    }
+    update.record =
+        update_coupling_corrections(reactor, cross_sections, options, flux, k_eff, coupling,
+                                    parallelism, {}, kernel_history, &cusping);
+    if (!cusping.tips.empty()) {
+        update.cusping_update = cusping.last;
+    }
+}
+
 SteadyState finish_steady_state(const NodalMesh& mesh,
                                 std::span<const NodeCrossSections> solve_cross_sections,
                                 const SolverOptions& options, double thermal_power_w,

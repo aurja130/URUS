@@ -1383,7 +1383,7 @@ the P/R face was 6.1 % off at 10, 1.7 % at 20 and 0.45 % at 40 meshes per node, 
 reference that the ANM kernel reproduces (critique `01-neutronics.md`, N-4). As the tip
 reaches a node boundary the interface also switches from this finite-difference current to
 the kernel current of §5, and $\hat D$ steps by that truncation error. $N_\text{fine}$ is
-therefore an input with a required convergence demonstration, default 40.
+therefore an input with a required convergence demonstration, default 40 (as built 80 in every material: 1.3 pcm of 5,780 in a rodded column, against 5.1 with 40).
 
 **Kernel form [DEPARTURE D5].** The step disappears if the three-node problem is solved with
 the kernels of §5 instead of finite differences. Split P at its material boundaries into
@@ -1413,13 +1413,15 @@ the difference is reported.
 
 **As built [OURS, 5.6, frozen 2027-01-02].**
 
-- *Mesh.* $N_\text{fine}$ meshes in every material segment of P, in U and in R, in the place of $N_\text{fine}$ in all of P: the number of meshes then does not jump while a tip moves. A neighbour that is itself partly rodded keeps its own segments; the current through the face between two such nodes is the mean of both problems'. This replaces the five-node problem named above.
+- *Mesh.* $N_\text{fine}$ meshes in every material segment of P, in U and in R, in the place of $N_\text{fine}$ in all of P: the number of meshes then does not jump while a tip moves. A neighbour that is itself partly rodded keeps its own segments; the correction on the face between two such nodes is the mean of both problems'. This replaces the five-node problem named above.
 - *Outer ends.* The fluxes on the outer faces of U and R are the four unknowns that the closure fixes: the banded system of all meshes is solved once for the leakage and once per outer flux, and the averages of U and R give the four. Where U or R is missing, the end of P takes (4.4) and there is no average to meet.
 - *Factors.* An interface with discontinuity factors, which P has only on its own two faces, takes (5.23) and, with a factor matrix, (5.29); inside P they are 1.
 - *Fixed source.* In time the leakage of every mesh includes what the step adds to it (11.10), the node's value in all meshes.
+- *Corrections on the faces.* $\hat D$ follows from the fine current and the fine mean flux of P in (4.3), not the node's: before the solve has converged the two differ, and a current beside another flux gives a correction that throws the solve off. Converged they are equal.
 - *What is kept.* Of every partly rodded node of the input, per segment and group, the mean flux over that of the node, $r=\bar\phi_\text{seg}/\bar\phi_P$, averaged with the flux over the solve nodes of one assembly node. The weights are $w_{a,g}=\zeta_a r_{a,g}/\sum\zeta r$, the unrodded part counting as one segment with its own $\zeta$. A rod that moves changes $\zeta$ at once and $r$ at the next nodal update; a node the tip has just entered starts with $r=1$. Without the correction $w=\alpha\zeta$ as before.
 - *When.* At every nodal update of a steady solve, after which the cross sections of the partly rodded nodes are mixed again; the solve ends only when no weight changed by more than $10^{-5}$. In a time step that changed the rodded fraction of a node, the nodal update of §11.7 is made whatever its threshold says.
 - *Refused nodes.* If a mesh flux of P is not positive or the fine equations are not met to $10^{-8}$, the node keeps its weights and the two-node currents, is counted, and bars convergence.
+- *What it leaves.* Sideways the leakage jumps at the tip, since the rodded part draws more from its neighbours; the quadratic (5.4) does not follow. What is left falls with the height of the nodes and with the size of the core: below 1 pcm on BEAVRS (bank D, 20 cm), 7 of 25 pcm with a rod in every ninth assembly on 20 cm, 1.5 of 13 on 10 cm; but 113 of 278 pcm in the verification core of nine assemblies on 35 cm, and more than without correction in a bare core of that size. A leakage that flows out with the local flux was tried: better in the small cores, worse on BEAVRS (2 pcm) and LMW (1.0 % against 0.2 %), not taken.
 - It needs a nodal kernel: with finite differences on the coarse mesh the nodes are as coarse as the error.
 
 SIMULATE-5 removes the problem at its root: its axial subnodes are materially homogeneous by

@@ -9,6 +9,7 @@
 #include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
 #include "nts/solve/inner_solve.hpp"
 
 #include <Eigen/Core>

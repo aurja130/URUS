@@ -262,8 +262,8 @@ interpolated at the node's state (TM §7.1), for every quantity TM §8.2 names, 
 of the quantity's energy group: Σ_12 takes the fast group's, β_k and λ_k the thermal group's
 (TM §8.2). A composition
 **takes part** in the node when its weight u_g or w_{a,g} is > 0 in either group. A node is
-**partly rodded** when an acting zone has 0 < ζ_a < 1; its result carries the rod cusping
-error, reported in the output (output contract §5a). Σ_f is present at a node only when every
+**partly rodded** when an acting zone has 0 < ζ_a < 1; without the cusping correction (§8)
+its result carries the rod cusping error, reported in the output (output contract §5a). Σ_f is present at a node only when every
 composition taking part has it. A node's clamp on a state axis (TM §7.2) is the first clamp
 among the compositions taking part, in the order unrodded, zone 0, zone 1, …. A node in which
 one composition takes part keeps that composition's interpolated data unchanged, bit for bit.
@@ -381,6 +381,7 @@ default. Every member is a scalar dataset.
 | `xenon_samarium` | the poison option of TM §10.5 | string | `none`, `equilibrium` (TM Eq. (10.3) at every nodal-update point) or `input` (the input densities of §7) | `none` | — (version 3 behaviour) |
 | `neighbour_correction` | the correction of TM §7.6 | integer | 0 (off) or 1 (on); 1 needs `leakage_coefficient` in the library set of some composition of the map and `/geometry/nodes_per_assembly` ≥ 2 | 1 when the library holds that data for the map, else 0 | milestone 2 plan §3 2.8 |
 | `cusping_correction` | the three-node problem around a rod tip inside a node, TM §8.3 | integer | 0 (off) or 1 (on); 1 needs rod banks, a nodal `kernel` and no `flux_weighting_factor` in a bank | 1 where that is so, else 0 |
+| `cusping_meshes` | N_fine, the meshes of every material in the three-node problem | integer | ≥ 1 | 80 | 80 leave about 1 pcm of a column with one rod; the error falls with the square |
 | `neighbour_correction_tolerance` | largest change of a bracket of TM Eq. (7.6) from one update to the next | float64 | 0 < ε < 1 | 1e-5 | 1e-5 of a cross section is about 1 pcm |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the
@@ -830,6 +831,7 @@ not listed. The rules checked, in this order, all of them on every run:
     1 without the library's data; 1 for it or `step_control` with the power held; at `/settings/transient/delayed_fractions`, with `effective`, each
     composition set bound by an input composition that has `beta` > 0 somewhere and lacks `beta_effective`, naming the set. The last is
     skipped when the library or an input composition does not resolve.
+19a. Cusping correction (§8): on by the setting without rod banks, with `finite_difference`, or with a bank that has `flux_weighting_factor`.
 19. Neighbour correction (§8): on, by the setting or by default, without `leakage_coefficient` in any set of the map, or with fewer than
     two nodes per assembly side. Skipped when the library or an input composition does not resolve.
 18. Schedules (§9): `schedules` without a transient; `heat_load`, `flow`, `pressure`, `pumps`, `pressurizer` or `charging` without a plant; `charging` without one in the plant, its boron beside `boron`, a flow above the largest, auxiliary spray without a pressurizer or its temperature; `letdown` without a plant with charging, a pressure or water content to hold without a pressurizer or `largest_letdown` or out of range, two tables that begin at once; heaters of a full pressurizer without a schedule; `pressurizer` without one in the plant or for a device it does not have, `pressure` beside one, both skipped when the plant is unusable; `steam_demand`, `steam_valves` or `feedwater_temperature` without a secondary side, `heat_load` with one, a name that is no steam valve; a pump group whose name is no pump, without either of its two forms or with both, or beside `flow`, or a trip of a pump at rest, all of it skipped when the plant or `pumps_at_rest` is unusable; `pumps_at_rest` without a plant, no list of strings, and, skipped when the plant is unusable, a name that is no pump or comes twice, all pumps; unknown members, a bank index without a bank; lengths, times, values. The bounds and
@@ -912,5 +914,6 @@ changes and of the problem input.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): kinds `valve` and `water_source`, pipe `heat`, `pressure` of a pressure boundary, `/heat_connections/`, circuits (§9a); `schedules/valves`, `heaters` and `water_sources` (§9); a plant without a reactor (§9b). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): the secondary side, `shell` of a steam generator and `/steam_side/` (§9a); `schedules/steam_demand`, `steam_valves` and `feedwater_temperature` (§9). A plant without them keeps its meaning and its result bit for bit. |
+| 2027-01-02 | Format version 3 kept, milestone 5 sub-milestone 5.6 (milestone 5 plan §3 5.6): the settings `cusping_correction` and `cusping_meshes` (§8). Changed: with rod banks, a nodal kernel and no `flux_weighting_factor` the correction is on, so that a core with a tip inside a node gives another k; `cusping_correction` 0 gives the old one. Every other input keeps its result. |
 | 2027-01-02 | Additive, format version 3 kept, milestone 5 sub-milestone 5.4 (milestone 5 plan §3 5.4): `rod_pitch` of an assembly type (§6); `drives_core_flow` of a pump and `holds_temperature` of a valve (§9a); `pumps_at_rest` may name every coolant pump when another pump runs (§7); the schedule of a valve that holds the temperature (§9). A plant without them keeps its meaning. |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `water_temperature` of a pressurizer, whose `water_volume` may now be all of its `volume`; `largest_flow`, `largest_letdown` and `auxiliary_spray_temperature` of the charging (§9a); `schedules/letdown` and `schedules/charging/auxiliary_spray` (§9). A plant without them keeps its meaning. |

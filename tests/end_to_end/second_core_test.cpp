@@ -484,6 +484,42 @@ TEST_F(SecondCoreEndToEnd, VerificationCoreRodBankAtZeroStepsMatchesTheRoddedMap
     expect_same_solution(banked_root, mapped_root);
 }
 
+// The cusping correction (TM §8.3), on by itself when no bank gives weights: no note, the weights
+// it used in the output, and its record; also in time, where a slow rod passes the border of a
+// node.
+TEST_F(SecondCoreEndToEnd, TheCuspingCorrectionWeighsTheTip) {
+    const RunResult run = solve("verification_core_rod_bank", "tip",
+                                "--cusping-correction --bank-position CTR=35 --transient-feedback "
+                                "--transient 20 1 --bank-schedule CTR=0:35,20:45");
+    ASSERT_EQ(run.status, status_ok) << run.err;
+    EXPECT_FALSE(run.out.contains("cusping")) << run.out;
+    const H5::H5File file((root_ / "tip.h5").string(), H5F_ACC_RDONLY);
+    const H5::Group rods = file.openGroup("rods");
+    EXPECT_EQ(scalar_int(rods, "partly_rodded_nodes"), 1);
+    EXPECT_FALSE(rods.nameExists("cusping_note"));
+    const std::vector<double> fraction = doubles(rods, "rodded_fraction");
+    const std::vector<double> weight = doubles(rods, "flux_weight");
+    std::size_t partly = 0;
+    for (std::size_t n = 0; n < fraction.size(); ++n) {
+        if (fraction[n] > 0.0 && fraction[n] < 1.0) {
+            ++partly;
+            for (const std::size_t group : {0U, 1U}) {
+                const double own = weight[(group * fraction.size()) + n];
+                EXPECT_GT(own, 0.0);
+                EXPECT_LT(own, fraction[n]); // the absorber stands in less flux
+            }
+        }
+    }
+    EXPECT_EQ(partly, 1U);
+    const H5::Group record = file.openGroup("run_record");
+    EXPECT_EQ(scalar_int(record.openGroup("options"), "cusping_correction"), 1);
+    const H5::Group convergence = record.openGroup("convergence");
+    EXPECT_GT(scalar_int(convergence, "cusping_updates"), 1);
+    EXPECT_EQ(scalar_int(convergence, "cusping_refused_nodes"), 0);
+    EXPECT_LE(scalar_double(convergence, "cusping_weight_change"), 1.0e-5);
+    EXPECT_LT(scalar_double(convergence, "cusping_flux_miss"), 1.0e-4);
+}
+
 TEST_F(SecondCoreEndToEnd, EigenvalueFallsAsAbsorberIsInsertedAndCuspingNoteFollowsPartlyRodded) {
     // TM §8.2 without the cusping correction of TM §8.3: insertion lowers k monotonically, and
     // the cusping note (output contract §5a) appears exactly when a node is partly rodded. The

@@ -5,14 +5,19 @@
 #include "nts/nodal/three_node.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/xs/cross_section_model.hpp"
 
 #include <Eigen/LU>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <span>
+#include <cstddef>
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace nts {
 namespace {
@@ -32,7 +37,7 @@ struct Mesh {
 
 // The factor matrix of `face` (TM Eq. (5.29)).
 Eigen::Matrix2d factor_matrix(const NodeCrossSections& xs, Face face) {
-    const std::size_t f = static_cast<std::size_t>(face);
+    const auto f = static_cast<std::size_t>(face);
     Eigen::Matrix2d factor;
     factor << xs.discontinuity_factor[f * energy_group_count], 0.0, xs.thermal_factor_from_fast[f],
         xs.discontinuity_factor[(f * energy_group_count) + 1];

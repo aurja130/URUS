@@ -368,6 +368,27 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 *Tolerances fixed at the freeze.* One fine problem against an independent solution (Python, another method): 1e-9 on equal meshes; second order ± 0.2 towards the exact solution. k over the tip's position across one node against the same core with the node split at the tip: within 5 pcm at every position, where volume weighting misses by many times that (shown beside it); no second difference of k that changes sign by more than 1 pcm. In time: a rod drawn slowly through three nodes gives a power whose ripple against the split mesh is below a tenth of that without correction. A tip on a node border: bit-identical with the correction off. *Hand estimate:* volume weighting overstates the absorption of a half-rodded 15 to 30 cm node by some 10 to 30 %, 10 to 100 pcm for one bank.
 *Time:* at most 10 % on a BEAVRS steady state with bank D inside a node.
 
+*Results, 2027-01-02.* Every solve with the correction converged; largest miss of k against the same core with the node split at the tip, over several tip positions (a reference that did not converge is left out):
+
+| Case | Without correction (pcm) | With (pcm) | Expected | |
+|---|---|---|---|---|
+| Rodded column, 35 cm node, five heights | 5,780 | 1.3 | 5 | met |
+| BEAVRS, bank D, eight heights; bank SB, two; 20 cm layers, one state | 14.0 | 0.8 | 5 | met |
+| A rod in every ninth assembly, 20 cm layers | 24.9 | 7.2 | 5 | **missed** |
+| The same, 10 cm layers | 12.7 | 1.5 | 5 | met |
+| Verification core, nine assemblies, 35 cm node | 278 | 113 | 5 | **missed** |
+
+- *The misses.* Sideways the leakage jumps at the tip; PARCS's quadratic does not follow (TM §8.3, *What it leaves*). It shows in small cores on high layers, not in BEAVRS. In a bare core of nine assemblies on 35 cm layers the correction even overshoots, by up to 280 pcm: there, thinner layers. A leakage that flows out with the local flux was tried and not taken: better in those cores, worse on BEAVRS and LMW.
+- *Left out:* BEAVRS with bank D at 205 cm, where the reference with the split node stopped at its iteration limit (exit 3); the unsplit solves converged.
+- *Smoothness, criterion not met as frozen.* It asked for no change of sign of the second difference of k above 1 pcm. The split node itself breaks it: in the column, in steps of 2.5 cm, its second difference goes from +52 to −35 pcm, a true bend. Measured instead, **for the Captain to accept**: the second differences with the correction equal those of the split node within 1 pcm at 27 positions over three and a half nodes; without correction they miss by over 500 at a node border.
+- *In time.* LMW on 20 cm layers against 2.5 cm: power within 0.21 %, without correction 3.45 %: a sixteenth, a tenth was asked, **met**. On 10 cm 0.09 % against 0.94 %, about a tenth. One rod in every ninth assembly drawn 5 cm, power 1.530 on 2.5 cm layers: on 20 cm +0.017 with correction, −0.052 without, a third; on 10 cm −0.008 and +0.041, a fifth: **missed**, by the sideways leakage again.
+- *NEACRP,* six cases on 10 cm layers: 37 of 39 judged numbers within tolerance, before 35. Left: power at 5 s of A2 (+0.118 %, 0.1 allowed) and C2 (+0.222 %, 0.2).
+- *Three-node problem alone:* 1e-9 against the independent solution, second order towards the exact one in four cases.
+- *Time.* BEAVRS at full power with bank D in a node: 9 to 10 % longer, one nodal update more. Critical boron +0.3 ppm.
+- *Bit identity,* against the program before 5.6: a core without banks, tips on node borders steady and with boron moving in time, a tip in a node with weights given by hand steady and moving: every result equal; only the new records, texts and provenance differ.
+- *Together with* xenon and critical boron, and with the plant while the rod moves: converged; the adjoint has the same k.
+- The kernel form (D5) is not needed: neither a step at a node border nor the time shows.
+
 ### 5.7 Operator and long runs
 
 **Builds.** Controllers: mean coolant temperature by steam dump, or cooling rate by residual heat removal; pressurizer level by letdown on the published programme (25 % at 557 °F to 61.5 % at 584.7 °F); pressure of the full system by letdown; boron towards a target by the water charged; rods in sequence with overlap, holding first the startup rate, then the coolant temperature. A procedure of phases. Steps that size themselves by how fast the plant changes, between given limits. A run stored at any step and continued bit for bit.

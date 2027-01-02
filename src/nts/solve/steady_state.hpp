@@ -55,6 +55,14 @@ struct SteadyState {
     std::vector<TipShape> tip_shapes;
 };
 
+// One nodal update of a steady solve with its records, into `update`: the coupling corrections and,
+// where nodes have a rod tip, their shapes (TM §8.3). With finite differences there is none.
+void update_corrections(const ReactorDescription& reactor,
+                        std::span<const NodeCrossSections> cross_sections,
+                        const SolverOptions& options, std::span<const double> flux, double k_eff,
+                        CmfdCoupling& coupling, std::span<NodeKernelHistory> kernel_history,
+                        CuspingState& cusping, const Parallelism& parallelism, NodalUpdate& update);
+
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the
 // shift falls to about 1e-16·k; the shifted right-hand side (1/k − 1/k_s)Fφ then vanishes and
 // the outer iteration cannot move φ. The floor keeps a wide margin above that point.

@@ -178,7 +178,7 @@ node's assembly position.
 | `bank_position` | float64 `[B]` | `1` | s_b, the bank positions in steps (problem input contract §9) |
 | `tip_elevation` | float64 `[B]` | `cm` | z_tip = z_tip(0) + s_b Δz_step, from the `z_minus` face |
 | `rodded_fraction` | float64 `[Z_max][nz][ny][nx]` | `1` | ζ_a, TM Eq. (8.1); 0 at a node without a bank and for a zone the bank does not have; NaN at excluded positions |
-| `flux_weight` | float64 `[Z_max][2][nz][ny][nx]` | `1` | w_{a,g} as applied (problem input contract §6a): 0 for a zone that does not act on the node; 0 and NaN as for `rodded_fraction` |
+| `flux_weight` | float64 `[Z_max][2][nz][ny][nx]` | `1` | w_{a,g} as applied (problem input contract §6a, with the cusping correction TM §8.3): 0 for a zone that does not act on the node; 0 and NaN as for `rodded_fraction` |
 | `partly_rodded_nodes` | integer scalar | — | nodes with an acting zone of 0 < ζ_a < 1 |
 | `cusping_note` | string scalar, present exactly when `partly_rodded_nodes` > 0 and the setting `cusping_correction` is 0 | — | `rod cusping uncorrected: <n> partly rodded nodes mixed with w = alpha zeta and input alpha (TM §8.2); the cusping correction (TM §8.3) is off` |
 
@@ -376,6 +376,10 @@ nodal mesh (problem input contract §3):
 | `neighbour_correction_updates` | integer | — | updates of the neighbour correction done (TM §7.6); present exactly when `neighbour_correction` is 1 |
 | `neighbour_correction_change` | float64 | `1` | the largest change of a bracket of TM Eq. (7.6) in the last update; +∞ when none was done; tested against `neighbour_correction_tolerance`; present as `neighbour_correction_updates` |
 | `neighbour_correction_skipped_nodes` | integer | — | nodes that kept their values at the last update because a flux entry was not positive and finite or a corrected cross section would not have been positive; a solve with any is not converged; present as `neighbour_correction_updates` |
+| `cusping_updates` | integer | — | nodal updates with a partly rodded node (TM §8.3); present, like the next three, exactly when `cusping_correction` is 1 |
+| `cusping_refused_nodes` | integer | — | partly rodded nodes that kept their weights at the last update because the three-node problem had no solution with positive fluxes; a solve with any is not converged |
+| `cusping_weight_change` | float64 | `1` | the largest change of a weight w_{a,g} in the last update; +∞ when none was done; tested against 1e-5 |
+| `cusping_flux_miss` | float64 | `1` | the largest relative difference between the mean flux of a partly rodded solve node in the three-node problem and in the solution, at the last update |
 
 **`adjoint_convergence/`**, present exactly when an adjoint was solved (§4): the datasets of
 `convergence/` for the adjoint solve, with M, F and φ replaced by Mᵀ, Fᵀ and w = Vφ* (so
@@ -470,7 +474,7 @@ members of problem input contract §8.1, defaults included.
 | `adjoint_iteration` | `Wielandt-shifted inverse iteration with the safeguarded shift on the transposed final CMFD system (TM Eqs. (4.12), (9.1), PARCS §9.4)` under the `safeguarded` rule; `Wielandt-shifted inverse iteration on the transposed final CMFD system (TM Eq. (9.1), PARCS §9.4)` under `parcs`; present exactly when an adjoint was solved (§4) |
 | `coupling` | `stated node states` with `feedback` 0; `Picard iteration of node powers and node states (TM §18.2)` with `feedback` 1 |
 | `inlet_flow_split` | the `inlet_flow_split` setting as used, present exactly when `feedback` is 1 |
-| `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, present exactly when the reactor has rod banks |
+| `rod_mixing` | `rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha (TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction`, with the setting `cusping_correction` 1 `rodded and unrodded data mixed per absorber zone with the fluxes of the three-node problem around the tip (TM §8.3, PARCS §9.3)`; present exactly when the reactor has rod banks |
 | `loop_steam` | `steam in the primary loop at <n> of <m> time levels, first at <t> s in <component>, at most <x> of the mass, in <component>: water and steam in equilibrium at one speed (TM §17.3); no bubble collects, no pump loses head and no steam rises through the water`, present exactly when the loop holds steam outside the core and the branch to the pressurizer or the pressure boundary; `urus` prints it too |
 | `boron_search` | `critical boron by the secant step on the latest two (boron, k_eff) pairs, the first step from the worth estimate, limited and kept in the library boron range (TM Eq. (6.1), §6.3)`, present exactly when `critical_boron_search` is 1 |
 | `poisons` | `none`; `equilibrium xenon and samarium (TM Eq. (10.3)) at every nodal-update point, absorption by TM Eq. (10.9)`; or `input xenon and samarium densities, absorption by TM Eq. (10.9)`, after the setting `xenon_samarium` |
@@ -552,5 +556,6 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): heat connections and the histories of the parts of a plant (§5d), a plant without a reactor (§5e). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): `history/steam/` (§5c), `primary_loop/steam/` (§5d) and two columns of the progress file (§2a), present with a secondary side; `secondary_temperature` is then that of the common line. |
+| 2027-01-02 | Additive, format version 3 kept, milestone 5 sub-milestone 5.6 (milestone 5 plan §3 5.6): `options/cusping_correction` and `cusping_meshes`, `convergence/cusping_updates`, `cusping_refused_nodes`, `cusping_weight_change`, `cusping_flux_miss` (§6); `rods/cusping_note` only without the correction (§5a). |
 | 2027-01-02 | Additive, format version 3 kept, milestone 5 sub-milestone 5.4 (milestone 5 plan §3 5.4): `components/<valve>/opening` of the steady loop (§5d), `rod_bundle_out_of_range` (§6). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `history/charging/letdown_flow` and `auxiliary_spray_flow` (§5c), a column of the progress file (§2a). |

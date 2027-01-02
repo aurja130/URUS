@@ -228,6 +228,7 @@ class Overrides:
     # bank name -> step
     bank_positions: Mapping[str, float] = field(default_factory=dict[str, float])
     no_rod_banks: bool = False
+    cusping_correction: bool = False  # in the place of the weights of the banks
     # the poison option; none (the default) is not written
     xenon_samarium: pi.PoisonOption = pi.PoisonOption.NONE
 
@@ -566,6 +567,8 @@ def _with_rod_banks(
     """The documents with the rod `banks`, each at its step (withdrawn by default)."""
     if options.no_rod_banks:
         return documents
+    if options.cusping_correction:
+        banks = tuple(replace(bank, flux_weighting_factor=None) for bank in banks)
     steps = tuple(options.bank_positions.get(bank.name, bank.maximum_step) for bank in banks)
     return replace(
         documents,
@@ -890,6 +893,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--no-rod-banks", action="store_true")
     parser.add_argument(
+        "--cusping-correction",
+        action="store_true",
+        help="the weights of a node with a rod tip from the flux around it",
+    )
+    parser.add_argument(
         "--critical-boron",
         action="store_true",
         help="search the boron that makes k_eff the target; the case's boron is the start",
@@ -1105,6 +1113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         no_bypass=args.no_bypass,
         bank_positions=dict(args.bank_position or ()),
         no_rod_banks=args.no_rod_banks,
+        cusping_correction=args.cusping_correction,
         critical_boron=args.critical_boron,
         target_eigenvalue=args.target_eigenvalue,
         boron_ppm=args.boron,

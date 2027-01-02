@@ -40,7 +40,8 @@ Tooling["Development tooling"]
 Parallelism["Parallel execution"] -.->|runs independent work of| Neutronics
 class Parallelism,Tooling implemented
 class CoreThermalHydraulics implemented
-class NodalLibrary,Neutronics implemented
+class NodalLibrary implemented
+class Neutronics partial
 class Results implemented
 class ProblemInput implemented
 class Knobs implemented
@@ -53,7 +54,7 @@ class Coupling implemented
 | `ProblemInput` | Everything a run is given: the reactor description, the operating state, the knob settings or schedules and the solver options, read from the input documents (reactor, operating state, control signals, settings and, for a primary loop, the plant), in one input file or in document files linked from it, and checked before anything is solved. Changed 2026-12-29; was without the plant. Changed 2026-12-06; was "… four input documents (reactor, initial state, control signals, settings), …". | problem input, reactor description, operating state, solver options, input document | implemented |
 | `Knobs` | The controls a student may change: control rod insertion, boron, primary coolant flow, and steam generator heat load or steam demand, each a constant or a schedule in time. | knob, knob schedule | implemented |
 | `NodalLibrary` | Homogenized cross sections and kinetics data for every composition and branch state, how they are generated with OpenMC, and the full-core reference solutions that check the nodal results. | nodal library, branch state, composition, OpenMC | implemented |
-| `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | implemented |
+| `Neutronics` | Two-group nodal diffusion with eight delayed-neutron precursor groups: eigenvalue and critical boron, transient kinetics, xenon and samarium, decay heat, control rods, edits and pin powers. | two-group nodal diffusion, delayed-neutron precursor, eigenvalue | partial |
 | `CoreThermalHydraulics` | Fuel rod conduction and one coolant channel per assembly on the neutronic axial mesh, giving the Doppler temperature, moderator density and boron of every node. | fuel rod, coolant channel, Doppler temperature, moderator density | implemented |
 | `PrimaryLoop` | The closed coolant path outside the core: plena, hot and cold legs, steam generator primary side and pump. It sets the core inlet temperature, flow and boron. Solved with the core at steady state (2026-12-29) and in time (2026-12-30). | primary loop, heat load | implemented |
 | `Coupling` | The fixed-point iteration that brings neutronics, core thermal-hydraulics and loop to one consistent state, at steady state and in every time step, and the choice of the time steps. | Picard iteration, time step | implemented |
@@ -206,7 +207,8 @@ class PinPower planned
 class DecayHeat implemented
 class EigenvalueSolve,NeighbourCorrection implemented
 class Kinetics,AdjointEdits implemented
-class NodalKernels,CmfdSolve,CriticalBoron,CrossSectionModel,ControlRods implemented
+class NodalKernels,CmfdSolve,CriticalBoron,CrossSectionModel implemented
+class ControlRods partial
 class XenonSamarium implemented
 ```
 
@@ -214,7 +216,7 @@ class XenonSamarium implemented
 | --- | --- | --- | --- |
 | `CrossSectionModel` | The cross sections of every node at its state: multilinear interpolation in the library table, rodded mixing and the xenon and samarium absorption. A state outside the table is clamped and counted. The node states are the stated ones, or in a coupled steady state those of the last coupled pass, whose clamps are counted whether or not the input allows clamps (added 2026-12-06). | cross section, multilinear interpolation, table clamp, node state | implemented |
 | `NeighbourCorrection` | The change of an assembly's cross sections because it stands among unlike neighbours: with its own net leakage, and with a flux that rises towards absorbers on one side. The library data hold for an assembly among its like. | neighbour correction | implemented |
-| `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | implemented |
+| `ControlRods` | Rod banks inside the core: where the tips are, how a partly rodded node is homogenized, and the correction that removes rod cusping. | rod bank, rodded fraction, rod cusping | partial |
 | `CmfdSolve` | The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels, and the linear solver of its inner iterations. Changed 2026-11-29; was "The global coarse-mesh finite-difference problem over all nodes, made exact by the coupling corrections from the nodal kernels." | CMFD, coupling correction, inner iteration | implemented |
 | `NodalKernels` | Two-node problems across every interface that give the accurate face currents, and from them the coupling corrections. | nodal kernel, transverse leakage, coupling correction | implemented |
 | `EigenvalueSolve` | The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system, with nodal updates of the coupling corrections between outer iterations when a nodal kernel is chosen; in a coupled steady state, with every kernel, a coupled pass at each nodal-update point; with the critical boron search, with every kernel, a boron step at each nodal-update point. Changed 2026-12-17; was without the boron step. Changed 2026-12-06; was "… when a nodal kernel is chosen." Changed 2026-11-27; was "The steady-state eigenvalue and fundamental-mode flux, by shifted inverse iteration on the coarse-mesh system." | eigenvalue, Wielandt shift, nodal update, coupled pass, boron step | implemented |
@@ -370,15 +372,15 @@ classDef external fill:#eeeeee,stroke:#9e9e9e,stroke-dasharray:1 3,color:#616161
 RodBanks["Rod banks"] -->|tip positions, absorber zones| RoddedMixing["Rodded mixing"]
 RodBanks -->|tip positions| CuspingCorrection["Cusping correction"]
 CuspingCorrection -->|flux weights| RoddedMixing
-class CuspingCorrection planned
+class CuspingCorrection partial
 class RodBanks,RoddedMixing implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
 | `RodBanks` | Banks of rods moving in steps, each rod a stack of absorber zones, giving the rodded fraction of every node. | rod bank, rodded fraction | implemented |
-| `RoddedMixing` | Cross sections of a partly rodded node as a mix of its rodded and unrodded compositions, weighted by volume and by the axial flux in each part. | rodded fraction, flux weight | implemented |
-| `CuspingCorrection` | The three-node axial problem around a tip that gives the flux weights and the face currents of a partly rodded node. Fine-mesh finite differences first; the kernel form is adopted only after it passes its tests. | rod cusping, three-node problem | planned |
+| `RoddedMixing` | Cross sections of a partly rodded node as a mix of its rodded and unrodded compositions, weighted by volume and by the axial flux in each part, which the cusping correction finds or the input gives. | rodded fraction, flux weight | implemented |
+| `CuspingCorrection` | The three-node axial problem around a tip, on a fine mesh, that gives the flux weights and the face currents of a partly rodded node. Changed 2027-01-02: the kernel form is not needed. | rod cusping, three-node problem, tip shape, cusping correction | partial |
 
 #### L3 · Nodal kernels (`NodalKernels`)
 ```mermaid

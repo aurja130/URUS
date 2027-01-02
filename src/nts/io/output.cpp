@@ -73,6 +73,9 @@ constexpr std::string_view number_density_units = "cm^-3";
 constexpr std::string_view rod_mixing_method =
     "rodded and unrodded data mixed per absorber zone with w = alpha zeta and constant input alpha "
     "(TM Eqs. (8.1)-(8.2), PARCS Eq. (9.4)); no cusping correction";
+constexpr std::string_view corrected_rod_mixing_method =
+    "rodded and unrodded data mixed per absorber zone with the fluxes of the three-node problem "
+    "around the tip (TM §8.3, PARCS §9.3)";
 
 // Output contract §6, methods/.
 // TM Eqs. (4.8)-(4.12) with the safeguarded rule; (4.8)-(4.9) with the parcs rule.
@@ -1680,7 +1683,9 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
     }
     write_methods(group, record, nodes_per_assembly);
     if (rods) {
-        write_scalar_string(group.openGroup("methods"), "rod_mixing", rod_mixing_method);
+        write_scalar_string(group.openGroup("methods"), "rod_mixing",
+                            rods->cusping_corrected ? corrected_rod_mixing_method
+                                                    : rod_mixing_method);
     }
     if (transient) {
         write_transient_convergence(group, *transient,

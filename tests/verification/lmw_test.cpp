@@ -14,8 +14,8 @@
 // assemblies, so that the first assembly of each direction is half as wide. Rod group 1 leaves
 // from 100 cm to the top of the fuel at 180 cm from 0 to 26.67 s; rod group 2 goes from 180 to 60
 // cm from 7.5 to 47.5 s (Risø-R-496 prints "7.5 < t < 7.5"; its Fig. B.7 and Bandini give the end).
-// The cusping of a node with a rod tip is not corrected (Proposal 2 of the plan), nor is it in
-// Bandini's solutions; layers of 2.5 cm make it small.
+// The cusping of a node with a rod tip is not corrected in Bandini's solutions, nor in the runs
+// beside them; layers of 2.5 cm make it small.
 
 #include "nts/common/parallel.hpp"
 #include "nts/io/nodal_library.hpp"
@@ -175,8 +175,10 @@ constexpr std::array<NodalSolution, 3> bandini{
     NodalSolution{.axial = 2, .power = {1.125, 1.336, 1.694, 1.356, 0.8014, 0.4983, 0.3826}},
     NodalSolution{.axial = 4, .power = {1.127, 1.339, 1.705, 1.366, 0.8059, 0.5008, 0.3844}}};
 
-Powers powers(std::size_t axial, double step_s) {
-    const Transient transient = run(lmw(axial, step_s), Parallelism(NTS_TEST_THREADS));
+Powers powers(std::size_t axial, double step_s, bool corrected = false) {
+    Problem problem = lmw(axial, step_s);
+    problem.input.solver_options.cusping_correction = corrected;
+    const Transient transient = run(problem, Parallelism(NTS_TEST_THREADS));
     EXPECT_TRUE(transient.converged);
     Powers result{};
     for (std::size_t n = 0; n < result.size(); ++n) {
@@ -245,6 +247,14 @@ TEST(LmwBenchmark, PowerFollowsTheFineMeshReference) {
     print_difference(result, quandry, "converged, against QUANDRY");
     expect_powers(powers(16, 0.5), result, 0.005, "layers halved");
     expect_powers(powers(8, 0.25), result, 0.005, "steps halved");
+}
+
+// TM §8.3: with the correction layers of 20 cm give the power of layers of 2.5 cm.
+TEST(LmwBenchmark, TheCuspingCorrectionGivesThePowerOfThinLayers) {
+    const Powers thin = powers(8, 0.5);
+    print_difference(powers(1, 0.5), thin, "on 20 cm without the correction");
+    expect_powers(powers(1, 0.5, true), thin, 0.005, "on 20 cm with the correction");
+    expect_powers(powers(2, 0.5, true), thin, 0.002, "on 10 cm with the correction");
 }
 
 } // namespace nts::verification

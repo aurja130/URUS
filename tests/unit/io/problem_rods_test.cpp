@@ -40,6 +40,7 @@ using nts::test::float64_scalar;
 using nts::test::has_diagnostic;
 using nts::test::has_entry_diagnostic;
 using nts::test::has_location;
+using nts::test::integer_scalar;
 using nts::test::make_valid_v2_fixture;
 using nts::test::ProblemTest;
 using nts::test::string_array;
@@ -299,6 +300,37 @@ TEST_F(RodTest, RejectsAFluxWeightingFactorOfTheWrongShape) {
 
     expect_at(rejected(), "/reactor/rod_banks/0/flux_weighting_factor",
               "shape [1, 1] is not [1][2]");
+}
+
+// The cusping correction (contract §8): on by itself with banks, a nodal kernel and no factors.
+TEST_F(RodTest, TheCuspingCorrectionIsOnWhereItCanBe) {
+    reactor().groups["rod_banks"].groups["0"] = aic_bank();
+    control_signals().datasets["rod_bank_position"] = float64_array({10.0}, {1}, "1");
+    settings().datasets["kernel"] = string_scalar("hybrid");
+    EXPECT_TRUE(accepted().input.solver_options.cusping_correction);
+    settings().datasets["cusping_correction"] = integer_scalar(0);
+    EXPECT_FALSE(accepted().input.solver_options.cusping_correction);
+
+    const std::string at = "/settings/cusping_correction";
+    settings().datasets["cusping_correction"] = integer_scalar(1);
+    settings().datasets["cusping_meshes"] = integer_scalar(20);
+    EXPECT_EQ(accepted().input.solver_options.cusping_meshes, 20);
+    settings().datasets["cusping_meshes"] = integer_scalar(0);
+    EXPECT_FALSE(rejected().empty());
+    settings().datasets.erase("cusping_meshes");
+    settings().datasets["kernel"] = string_scalar("finite_difference");
+    expect_at(rejected(), at, "needs a nodal kernel");
+    settings().datasets["kernel"] = string_scalar("hybrid");
+    FixtureDataset& factor =
+        reactor().groups["rod_banks"].groups["0"].datasets["flux_weighting_factor"];
+    factor = float64_array({1.0, 1.0}, {1, 2}, "1");
+    expect_at(rejected(), at, "a correction by hand");
+    settings().datasets.erase("cusping_correction");
+    EXPECT_FALSE(accepted().input.solver_options.cusping_correction);
+    reactor().groups.erase("rod_banks");
+    control_signals().datasets.erase("rod_bank_position");
+    settings().datasets["cusping_correction"] = integer_scalar(1);
+    expect_at(rejected(), at, "needs rod banks");
 }
 
 TEST_F(RodTest, RejectsFluxWeightingFactorsOutsideZeroToOne) {

@@ -120,6 +120,10 @@ def cases() -> dict[str, Case]:
     }
 
 
+def solved(matrix: Array, right: Array) -> Array:
+    return np.asarray(np.linalg.solve(matrix, right), dtype=np.float64)
+
+
 def removal_matrix(material: Material, eigenvalue: float) -> Array:
     fast, thermal = (value / eigenvalue for value in material.nu_fission)
     return np.array(
@@ -229,7 +233,7 @@ def fine(case: Case, meshes: int) -> Solution:
         matrix[rows, current(face)] = -sign * (
             np.diag(1.0 / np.array(albedo)) + factor_matrix(factor) @ half(piece)
         )
-    found = np.linalg.solve(matrix, right)
+    found = solved(matrix, right)
     inside = [mesh for mesh in range(count) if parts[mesh][0].node == 1]
     means = [
         np.mean([found[flux(mesh)] for mesh in inside if parts[mesh][0].number == m], axis=0)
@@ -296,13 +300,16 @@ def wave(piece: Piece, eigenvalue: float) -> Wave:
         ]
     )
     # -D phi'' + A phi = source, power by power from the highest.
-    second = np.linalg.solve(removal, source[2])
-    first = np.linalg.solve(removal, source[1])
-    zeroth = np.linalg.solve(removal, source[0] + 2.0 * diffusion * second)
+    second = solved(removal, source[2])
+    first = solved(removal, source[1])
+    zeroth = solved(removal, source[0] + 2.0 * diffusion * second)
     squares, vectors = np.linalg.eig(removal / diffusion[:, None])
     assert np.allclose(np.imag(squares), 0.0)
     return Wave(
-        piece, np.array([zeroth, first, second]), np.real(vectors), squares.astype(np.complex128)
+        piece,
+        np.array([zeroth, first, second], dtype=np.float64),
+        np.real(vectors),
+        squares.astype(np.complex128),
     )
 
 
@@ -361,7 +368,7 @@ def exact(case: Case) -> Solution:
         over = np.diag(1.0 / np.array(albedo))
         matrix[rows, at(w)] = factor @ basis - sign * over @ current_basis
         right[rows] = sign * over @ current - factor @ flux
-    found = np.linalg.solve(matrix, right)
+    found = solved(matrix, right)
     inside = [w for w in range(len(waves)) if waves[w].piece.node == 1]
 
     def current_at(w: int, side: float) -> Array:

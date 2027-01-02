@@ -61,7 +61,7 @@ Since 2026-12-07 the rod-bank bit-identity checks run on the verification core i
 
 ## Rod cusping
 **Concepts:** `ControlRods`, `CuspingCorrection`, `RoddedMixing`
-**Comments:** 2026-11-16, orchestrator: the two tests that decide whether the kernel form of the three-node problem replaces fine-mesh finite differences (D5, TM §8.3). Not run. 2026-12-29, orchestrator: BEAVRS bank worths run (milestone 2 plan 2.8), fully inserted, so without cusping: −14 to +48 pcm, all seven +68 pcm.
+**Comments:** 2026-11-16, orchestrator: the two tests that decide whether the kernel form of the three-node problem replaces fine-mesh finite differences (D5, TM §8.3). Not run. 2026-12-29, orchestrator: BEAVRS bank worths run (milestone 2 plan 2.8), fully inserted, so without cusping: −14 to +48 pcm, all seven +68 pcm. 2027-01-02, orchestrator: the fine-mesh correction built and run in 5.6 (milestone 5 plan §3 5.6, results there; `tools/comparisons/rod_cusping.py`). Against the node split at the tip, BEAVRS at ten positions of banks D and SB: within 0.8 pcm, without correction up to 14; an eleventh left out, its reference did not converge. The kernel form (D5) is not needed. In very small cores on high layers the correction leaves much of the error, or overshoots: TM §8.3.
 **Reference:** Verification: k against tip position across one node, compared with a run whose node is split at the tip. Validation: BEAVRS rod bank worths (BEAVRS §3.2; NUREG §3.3.1).
 **Tolerance:** k smooth in tip position (no change of sign of the second difference beyond the iteration tolerance) and equal to the split-node run within the eigenvalue tolerance. Bank worths: 15 % or 100 pcm each, the larger, 10 % in total, at the falling boron (milestone 2 plan §5).
 
@@ -141,7 +141,7 @@ Since 2026-12-07 these tests are physics tests and run in the physics suite; the
 
 ## NEACRP transient benchmark
 **Concepts:** `Kinetics`, `ControlRods`, `TransientStep`
-**Comments:** 2026-11-16, orchestrator: PARCS §10.2.1 uses NEACRP case C1. 2026-12-29, orchestrator: all six cases run (milestone 3 plan 3.8), 35 of 39 judged numbers within tolerance, the four others accepted by the Captain as recorded misses; beside other codes in `Planning/CODE_COMPARISONS.md` §2.
+**Comments:** 2026-11-16, orchestrator: PARCS §10.2.1 uses NEACRP case C1. 2026-12-29, orchestrator: all six cases run (milestone 3 plan 3.8), 35 of 39 judged numbers within tolerance, the four others accepted by the Captain as recorded misses; 2027-01-02, orchestrator: run again with the cusping correction (5.6), 37 of 39 within tolerance: the centre temperature of A2 and the peak of B2 now are, the power at 5 s of A2 (+0.118, 0.1 allowed) and C2 (+0.222, 0.2) still not; beside other codes in `Planning/CODE_COMPARISONS.md` §2.
 **Reference:** NEACRP-L-335 and NEA/NSC/DOC(93)25, obtained 2026-12-27, complete; for critical boron and worth the refined PANTHER solution as quoted by Cui 2025.
 **Tolerance:** Set 2026-12-29 from the published spread of nodal solutions, case by case: milestone 3 plan §5.
 

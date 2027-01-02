@@ -8,6 +8,7 @@
 // linear in the boron, a problem on them at the verification tolerances, and its run.
 
 #include "nts/common/parallel.hpp"
+#include "nts/couple/stated_steady_state.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/kinetics/transient.hpp"
@@ -155,10 +156,12 @@ inline TransientOptions& options_of(Problem& problem) {
 inline Transient run(const Problem& problem,
                      const Parallelism& parallelism = Parallelism::serial()) {
     const std::vector<NodeState>& states = problem.input.operating_state.node_states;
-    const CrossSectionField field = evaluate_cross_sections(problem, states);
     const SteadyState steady =
-        solve_steady_state(problem.input.reactor, field.nodes, problem.input.solver_options,
-                           thermal_power_w, parallelism);
+        problem.input.solver_options.cusping_correction
+            ? couple::solve_stated_with_updates(problem, parallelism).steady
+            : solve_steady_state(problem.input.reactor,
+                                 evaluate_cross_sections(problem, states).nodes,
+                                 problem.input.solver_options, thermal_power_w, parallelism);
     if (!steady.convergence.converged) {
         throw std::runtime_error("the steady state did not converge");
     }

@@ -7,6 +7,7 @@
 #include "nts/common/invariant.hpp"
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <array>

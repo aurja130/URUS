@@ -284,15 +284,15 @@ struct SolverOptions {
     double inner_reduction = 0.01;                                          // TM §4.5
     std::int64_t inner_iteration_limit = 5; // PARCS §10.1.7 (3 or 5 for irregular cases)
     std::int64_t outer_iteration_limit = 1000;
-    std::int64_t nodal_update_period = 5; // TM §6.1
-    double coupling_relaxation = 1.0;     // TM §6.2
-    bool adjoint = false;
+    std::int64_t nodal_update_period = 5;           // TM §6.1
+    std::int64_t cusping_meshes = 80;               // TM §8.3, N_fine of every material
+    double coupling_relaxation = 1.0;               // TM §6.2
+    double neighbour_correction_tolerance = 1.0e-5; // TM §7.6
     // TM §7.6; on when the library holds its data for the map, unless the settings say otherwise.
     bool neighbour_correction = false;
-    double neighbour_correction_tolerance = 1.0e-5;
     // TM §8.3; on where the input allows it, unless the settings say otherwise.
     bool cusping_correction = false;
-    std::int64_t cusping_meshes = 80; // N_fine, of every material
+    bool adjoint = false;
 };
 
 // The coupling options (§8): the feedback switch and the coupled solve's tolerances and

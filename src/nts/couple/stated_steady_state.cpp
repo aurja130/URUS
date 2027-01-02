@@ -157,16 +157,8 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
     // first; a range-end stop then keeps the densities with the rest of the previous state.
     const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
         NodalUpdate update;
-        if (options.kernel == KernelChoice::finite_difference) {
-            update.coupling_corrections_updated = false;
-        } else {
-            update.record =
-                update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
-                                            coupling, parallelism, {}, kernel_history, &cusping);
-            if (!cusping.tips.empty()) {
-                update.cusping_update = cusping.last;
-            }
-        }
+        update_corrections(mesh.solve(), solve_nodes, options, flux, k_eff, coupling,
+                           kernel_history, cusping, parallelism, update);
         // TM §7.6, before the boron step: a search must not stop at a range end for a k that the
         // correction is still moving.
         update.neighbour_update = neighbours.propose(mesh, cross_sections.nodes, flux, k_eff);

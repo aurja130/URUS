@@ -304,16 +304,8 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     // step follows the thermal hydraulics (TM §6.3). The field test follows the pass.
     const NodalUpdateHook hook = [&](std::span<const double> flux, double k_eff, bool tests_held) {
         NodalUpdate update;
-        if (options.kernel == KernelChoice::finite_difference) {
-            update.coupling_corrections_updated = false;
-        } else {
-            update.record =
-                update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
-                                            coupling, parallelism, {}, kernel_history, &cusping);
-            if (!cusping.tips.empty()) {
-                update.cusping_update = cusping.last;
-            }
-        }
+        update_corrections(mesh.solve(), solve_nodes, options, flux, k_eff, coupling,
+                           kernel_history, cusping, parallelism, update);
         // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed. The
         // powers are summed over the solve nodes of each coarse node (§3).
         NodePowers powers =

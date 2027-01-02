@@ -18,6 +18,7 @@
 #include "nts/solve/neighbour_correction.hpp"
 #include "nts/solve/nodal_mesh.hpp"
 #include "nts/solve/steady_state.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 #include "nts/xs/poisons.hpp"
 

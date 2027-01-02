@@ -12,6 +12,7 @@
 #include "nts/nodal/interface_solve.hpp"
 #include "nts/nodal/node_response.hpp"
 #include "nts/nodal/three_node.hpp"
+#include "nts/xs/control_rods.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <Eigen/Core>
@@ -24,6 +25,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nts {
@@ -438,9 +440,9 @@ public:
     // D̂ of the two faces along z of every solved node.
     void replace(Candidates& candidates) const {
         for (std::size_t t = 0; t < solutions_.size(); ++t) {
-            if (solutions_[t]) {
-                set(candidates, t, false);
-                set(candidates, t, true);
+            if (const ThreeNodeSolution* solved = solution_of(t)) {
+                set(candidates, t, *solved, false);
+                set(candidates, t, *solved, true);
             }
         }
     }
@@ -455,7 +457,8 @@ public:
             while (end < cusping_.tips.size() && cusping_.tips[end].tip == &tip) {
                 ++end;
             }
-            TipShape old{.node = tip.node};
+            TipShape old;
+            old.node = tip.node;
             old.zones.assign(tip.zone_count, {1.0, 1.0});
             const auto kept =
                 std::ranges::lower_bound(cusping_.shapes, tip.node, {}, &TipShape::node);
@@ -522,11 +525,17 @@ private:
         return problem;
     }
 
-    // D̂ of one face of tip `t`, TM Eqs. (4.3) and (5.26), with the fine mean flux of its node: that
-    // belongs to the currents before the solve has converged, and is the node's after.
-    [[nodiscard]] double correction(std::size_t t, bool plus, std::size_t slot,
+    // Null where the tip has none.
+    [[nodiscard]] const ThreeNodeSolution* solution_of(std::size_t t) const {
+        const std::optional<ThreeNodeSolution>& solution = solutions_[t];
+        return solution ? &*solution : nullptr;
+    }
+
+    // D̂ of one face from the solution of its tip, TM Eqs. (4.3) and (5.26), with the fine mean flux
+    // of its node: that belongs to the currents before the solve has converged, and is the node's
+    // after.
+    [[nodiscard]] double correction(const ThreeNodeSolution& solved, bool plus, std::size_t slot,
                                     std::int64_t neighbour, Eigen::Index group) const {
-        const ThreeNodeSolution& solved = *solutions_[t];
         const double current = (plus ? solved.current_above : solved.current_below)[group];
         const double own = solved.average_flux[group];
         if (neighbour < 0) {
@@ -539,7 +548,7 @@ private:
     }
 
     // The candidates of one face of tip `t`; between two nodes with tips the mean of both.
-    void set(Candidates& candidates, std::size_t t, bool plus) const {
+    void set(Candidates& candidates, std::size_t t, const ThreeNodeSolution& own, bool plus) const {
         const std::size_t node = cusping_.tips[t].node;
         const Face face = plus ? Face::z_plus : Face::z_minus;
         const Face opposite = plus ? Face::z_minus : Face::z_plus;
@@ -547,13 +556,15 @@ private:
             coupling_.faces[node][static_cast<std::size_t>(face)].neighbour;
         const auto beside =
             neighbour < 0 ? tip_at_.end() : tip_at_.find(static_cast<std::size_t>(neighbour));
+        const ThreeNodeSolution* other =
+            beside == tip_at_.end() ? nullptr : solution_of(beside->second);
         for (std::size_t g = 0; g < energy_group_count; ++g) {
             const auto i = static_cast<Eigen::Index>(g);
             const std::size_t slot = face_slot(node, face, g);
-            double value = correction(t, plus, slot, neighbour, i);
-            if (beside != tip_at_.end() && solutions_[beside->second]) {
-                value = 0.5 * (value + correction(beside->second, !plus, slot,
-                                                  static_cast<std::int64_t>(node), i));
+            double value = correction(own, plus, slot, neighbour, i);
+            if (other != nullptr) {
+                value = 0.5 * (value +
+                               correction(*other, !plus, slot, static_cast<std::int64_t>(node), i));
             }
             candidates.value[slot] = value;
             candidates.set[slot] = 1;
@@ -574,10 +585,11 @@ private:
         std::vector<double> height(tip.zone_count + 1, 0.0); // the last: outside the zones
         Eigen::Vector2d whole = Eigen::Vector2d::Zero();
         for (std::size_t t = begin; t < end; ++t) {
-            if (!solutions_[t]) {
+            const ThreeNodeSolution* found = solution_of(t);
+            if (found == nullptr) {
                 return std::nullopt;
             }
-            const ThreeNodeSolution& solved = *solutions_[t];
+            const ThreeNodeSolution& solved = *found;
             whole += solved.average_flux;
             const Eigen::Vector2d node = average_flux_of(flux_, cusping_.tips[t].node);
             flux_miss = std::max(

@@ -45,18 +45,18 @@ struct RodSegment {
 
 // The mean flux of the materials of a partly rodded node, each over that of the node (TM §8.3).
 struct TipShape {
-    std::size_t node = 0;                                           // node index
-    std::array<double, energy_group_count> unrodded{1.0, 1.0};      // outside every acting zone
-    std::vector<std::array<double, energy_group_count>> zones = {}; // every zone of the bank
+    std::size_t node = 0;                                      // node index
+    std::array<double, energy_group_count> unrodded{1.0, 1.0}; // outside every acting zone
+    std::vector<std::array<double, energy_group_count>> zones; // every zone of the bank
 };
 
 // The bank at one node's assembly position and its zones there.
 struct NodeRods {
-    std::size_t node = 0;                  // node index (problem input contract §3 order)
-    std::size_t bank = 0;                  // index into the rod banks
-    std::vector<ZoneWeight> zones;         // every zone of the bank, in zone order
-    bool partly_rodded = false;            // an acting zone with 0 < ζ_a < 1
-    std::vector<RodSegment> segments = {}; // when partly rodded: from the bottom up
+    std::size_t node = 0;             // node index (problem input contract §3 order)
+    std::size_t bank = 0;             // index into the rod banks
+    std::vector<ZoneWeight> zones;    // every zone of the bank, in zone order
+    bool partly_rodded = false;       // an acting zone with 0 < ζ_a < 1
+    std::vector<RodSegment> segments; // when partly rodded: from the bottom up
 };
 
 struct RodWeights {

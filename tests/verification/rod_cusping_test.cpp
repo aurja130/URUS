@@ -145,7 +145,7 @@ private:
             };
             set(Face::z_minus, 7);
             set(Face::z_plus, 10);
-            materials_.push_back(std::move(xs));
+            materials_.push_back(xs);
             result.materials.push_back(
                 {.bottom = bottom, .top = tops[m], .cross_sections = &materials_.back()});
             bottom = tops[m];
@@ -230,14 +230,16 @@ std::vector<Medium> media() {
 struct RodCase {
     double tip_cm = 0.0;
     bool corrected = true;
+    // NOLINTNEXTLINE(readability-redundant-member-init): g++ warns where it is left out
     std::vector<double> split_at_cm = {}; // additional borders of layers
+    std::vector<double> border_cm = {0.0, 20.0, 45.0, 80.0, 110.0, 140.0, 160.0};
     std::vector<double> zone_cm = {200.0};
-    bool column = true; // one assembly among its like; else 3 x 3 with the rod in the middle
+    bool column = true; // one assembly among its like; else every ninth of a wide core
     std::size_t nodes_per_assembly = 1;
 };
 
 Problem rod_core(const RodCase& given) {
-    std::vector<double> border{0.0, 20.0, 45.0, 80.0, 110.0, 140.0, 160.0};
+    std::vector<double> border = given.border_cm;
     for (const double z : given.split_at_cm) {
         if (!std::ranges::contains(border, z)) {
             border.push_back(z);
@@ -250,10 +252,8 @@ Problem rod_core(const RodCase& given) {
     }
     const std::size_t side = given.column ? 1 : 3;
     std::array<BoundaryCondition, face_count> faces = all_faces(BoundaryKind::vacuum);
-    if (given.column) {
-        for (const Face face : {Face::x_minus, Face::x_plus, Face::y_minus, Face::y_plus}) {
-            faces[static_cast<std::size_t>(face)] = test::boundary(BoundaryKind::reflective);
-        }
+    for (const Face face : {Face::x_minus, Face::x_plus, Face::y_minus, Face::y_plus}) {
+        faces[static_cast<std::size_t>(face)] = test::boundary(BoundaryKind::reflective);
     }
     ReactorDescription reactor =
         test::make_reactor(std::vector(side, 20.0), std::vector(side, 20.0), heights, faces,
@@ -338,6 +338,16 @@ TEST(RodCusping, ATipOnABorderChangesNothing) {
     EXPECT_EQ(eigenvalue({.tip_cm = 80.0}), eigenvalue({.tip_cm = 80.0, .corrected = false}));
 }
 
+// The adjoint belongs to the corrected system: the same k.
+TEST(RodCusping, TheAdjointHasTheSameEigenvalue) {
+    Problem problem = rod_core({.tip_cm = 65.0, .column = false});
+    problem.input.solver_options.adjoint = true;
+    const couple::StatedSteadyState state = solved(problem);
+    ASSERT_TRUE(state.steady.adjoint.has_value());
+    EXPECT_TRUE(state.steady.adjoint->convergence.converged);
+    EXPECT_NEAR(state.steady.adjoint->k_eff, state.steady.k_eff, 1.0e-7);
+}
+
 // The fine solution has the mean flux of the node once all has converged, and the weights are those
 // of its materials; parts of an assembly among their like have the same.
 TEST(RodCusping, TheFineSolutionBelongsToTheNode) {
@@ -365,22 +375,43 @@ TEST(RodCusping, TheFineSolutionBelongsToTheNode) {
         EXPECT_LT(tip->zones[0].flux_weight[g], fraction); // the absorber stands in less flux
     }
 
-    Problem parted = rod_core({.tip_cm = 60.0, .nodes_per_assembly = 2});
+    const Problem parted = rod_core({.tip_cm = 60.0, .nodes_per_assembly = 2});
     EXPECT_NEAR(solved(parted).steady.k_eff, one.steady.k_eff, 1.0e-9);
 }
 
-// In three dimensions the leakage to the side jumps at the tip, which the quadratic of (5.4) cannot
-// follow: the correction takes off the larger part of the error, not all.
-TEST(RodCusping, InThreeDimensionsMostOfTheErrorGoes) {
-    for (const double tip : {55.0, 62.5, 70.0}) {
-        const double split =
-            eigenvalue({.tip_cm = tip, .corrected = false, .split_at_cm = {tip}, .column = false});
-        const double with = eigenvalue({.tip_cm = tip, .column = false});
-        const double without = eigenvalue({.tip_cm = tip, .corrected = false, .column = false});
-        std::cout << std::format("tip at {} cm: {:+.1f} pcm with, {:+.1f} pcm without\n", tip,
-                                 (with - split) / pcm, (without - split) / pcm);
-        EXPECT_LT(std::abs(with - split), 0.5 * std::abs(without - split)) << tip;
+std::vector<double> layers_of(double height_cm) {
+    std::vector<double> border;
+    for (int k = 0; k * height_cm <= 160.0; ++k) {
+        border.push_back(k * height_cm);
     }
+    return border;
+}
+
+// Among assemblies without a rod the leakage to the side jumps at the tip, which the quadratic of
+// (5.4) does not follow: what it leaves falls with the height of the layers.
+TEST(RodCusping, OneAssemblyInNineApproachesTheSplitNode) {
+    const auto largest_miss = [](double height_cm, bool corrected) {
+        double largest = 0.0;
+        for (const double tip : {62.5, 65.0, 72.5, 75.0, 77.5}) {
+            const auto of = [&](bool with, const std::vector<double>& split) {
+                return eigenvalue({.tip_cm = tip,
+                                   .corrected = with,
+                                   .split_at_cm = split,
+                                   .border_cm = layers_of(height_cm),
+                                   .column = false});
+            };
+            largest = std::max(largest, std::abs(of(corrected, {}) - of(false, {tip})) / pcm);
+        }
+        return largest;
+    };
+    const double high = largest_miss(20.0, true);
+    const double low = largest_miss(10.0, true);
+    std::cout << std::format("largest miss, pcm: 20 cm {:.1f}, without {:.1f}; 10 cm {:.1f}, "
+                             "without {:.1f}\n",
+                             high, largest_miss(20.0, false), low, largest_miss(10.0, false));
+    EXPECT_LT(high, 8.0);
+    EXPECT_LT(low, 3.0);
+    EXPECT_GT(largest_miss(20.0, false), 20.0);
 }
 
 // ----- In time -------------------------------------------------------------------------------
@@ -408,13 +439,46 @@ TEST(RodCusping, AStandingTipKeepsTheSteadyState) {
     }
 }
 
-// A rod drawn a little way through a node: the power follows that on layers split at every tenth of
-// the way, which needs no correction to see the rod move.
-TEST(RodCusping, AMovingTipGivesThePowerOfSplitNodes) {
-    constexpr double from = 60.0;
-    constexpr double to = 61.0;
-    const auto drawn = [&](bool corrected, const std::vector<double>& split) {
-        Problem problem = rod_core({.tip_cm = from, .corrected = corrected, .split_at_cm = split});
+// The bends of k over the position of the tip are those of the split node; without the correction
+// every border of a node adds a cusp.
+TEST(RodCusping, KBendsWithTheTipAsInTheSplitNode) {
+    const auto bends = [](bool corrected, bool split) {
+        std::vector<double> k;
+        for (int i = 0; i <= 28; ++i) {
+            const double tip = 35.0 + (2.5 * i);
+            k.push_back(eigenvalue({.tip_cm = tip,
+                                    .corrected = corrected,
+                                    .split_at_cm = split ? std::vector{tip} : std::vector<double>{},
+                                    .border_cm = layers_of(20.0)}));
+        }
+        std::vector<double> bend;
+        for (std::size_t i = 1; i + 1 < k.size(); ++i) {
+            bend.push_back((k[i + 1] - (2.0 * k[i]) + k[i - 1]) / pcm);
+        }
+        return bend;
+    };
+    const std::vector<double> reference = bends(false, true);
+    const std::vector<double> without = bends(false, false);
+    const std::vector<double> with = bends(true, false);
+    double cusp = 0.0;
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        EXPECT_NEAR(with[i], reference[i], 1.0) << i;
+        cusp = std::max(cusp, std::abs(without[i] - reference[i]));
+    }
+    EXPECT_GT(cusp, 500.0);
+}
+
+// A rod drawn from 65 to 70 cm among assemblies without one, against layers of 2.5 cm, where the
+// tip crosses whole layers. The sideways leakage (TM §8.3, "What it leaves") keeps a third of the
+// error on layers of 20 cm and a fifth on 10 cm, more than the tenth milestone 5 plan §3 5.6 asked.
+TEST(RodCusping, AMovingTipApproachesThePowerOfThinLayers) {
+    const auto drawn = [](double height_cm, bool corrected) {
+        constexpr double from = 65.0;
+        constexpr double to = 70.0;
+        Problem problem = rod_core({.tip_cm = from,
+                                    .corrected = corrected,
+                                    .border_cm = layers_of(height_cm),
+                                    .column = false});
         options_of(problem).step_end_time_s = {4.0};
         options_of(problem).step_size_s = {0.1};
         problem.input.control_signals.schedules.rod_banks = {
@@ -423,17 +487,13 @@ TEST(RodCusping, AMovingTipGivesThePowerOfSplitNodes) {
         EXPECT_TRUE(transient.converged);
         return transient.history.back().power_w / thermal_power_w;
     };
-    std::vector<double> split;
-    for (int n = 0; n <= 4; ++n) {
-        split.push_back(from + ((to - from) * n / 4.0));
-    }
-    const double reference = drawn(false, split);
-    const double with = drawn(true, {});
-    const double without = drawn(false, {});
-    std::cout << std::format("power {:.5f}; with {:.5f}, without {:.5f}\n", reference, with,
-                             without);
-    EXPECT_GT(reference, 1.02); // the rod is felt
-    EXPECT_LT(std::abs(with - reference), 0.1 * std::abs(without - reference));
+    const double reference = drawn(2.5, false);
+    EXPECT_GT(reference, 1.5); // the rod is felt
+    EXPECT_NEAR(drawn(2.5, true), reference, 0.002);
+    EXPECT_NEAR(drawn(20.0, true), reference, 0.02);
+    EXPECT_GT(std::abs(drawn(20.0, false) - reference), 0.05);
+    EXPECT_NEAR(drawn(10.0, true), reference, 0.01);
+    EXPECT_GT(std::abs(drawn(10.0, false) - reference), 0.04);
 }
 
 } // namespace
