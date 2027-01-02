@@ -330,20 +330,21 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 
 *Tolerances fixed at the freeze:* §5, and: heat transfer (16.1a) against its formulas evaluated independently 1e-12; flows of a loop with trains, a bypass pipe and pumps at rest against an independent solution of the same equations 1e-9 over the largest flow; opening found 1e-7 relative; null transient of such a plant over 1,000 steps 1e-7 in flow and temperature rise, because the start is converged only to the tolerance of the coupled fields; bypass at full power 5 % ± 0.25 %; mass and energy per step 1e-9. Design point of the exchanger 1 %, now Wolf Creek's in the place of Zion's.
 
-*Results, 2027-01-02.* BEAVRS at 333.15 K, 2.5 MPa, 2000 ppm, both trains, every coolant pump at rest, the trains at full flow; coupled fields converged (12, 12 and 22 passes), loop balances below 1e-8:
+*Results, 2027-01-02.* BEAVRS at 333.15 K, 2.5 MPa, 2000 ppm, both trains, every coolant pump at rest, the trains at full flow; coupled fields converged (12, 12 and 20 passes), loop balances below 1e-8:
 
 | Quantity | 0 MW | 8 MW | 20 MW | Estimate | |
 |---|---|---|---|---|---|
-| Through the trains (kg/s) | 475 | 480 | 504 | 471 | met |
-| Through the vessel, core and bypass (kg/s) | 313 | 372 | 513 | 320, 390, 490 | met |
-| Bypass (kg/s, upwards positive) | 19 | 14 | 18 | up, –, down | **missed at 20 MW** |
-| Loops, all four together (kg/s) | −161 | −106 | +10 | – | listed |
-| Opening of the exchanger valves | 0.013 | 0.151 | 0.370 | – | listed |
+| Through the trains (kg/s) | 475 | 473 | 472 | 471 | met |
+| Through the vessel, core and bypass (kg/s) | 313 | 370 | 493 | 320, 390, 490 | met |
+| Bypass (kg/s, upwards positive) | 19 | 13 | 16 | up, –, down | **missed at 20 MW** |
+| Loops, all four together (kg/s) | −162 | −104 | +22 | – | listed |
+| Opening of the exchanger valves | 0.013 | 0.147 | 0.315 | – | listed |
 
 - *The miss.* The estimate took the bypass's water as cold as the inlet whichever way it flows. Water that flows down comes from above the core, as warm as the core's outlet, and loses the weight that drove it down; so the bypass rises gently or stands. With the trains throttled to 272 kg/s it stands still at 20 MW.
 - Bypass pipe at full power: 4.93 % (5 % ± 0.25 %). Exchanger at the design point: within 1 %. Independent solution: three cases within 1e-9; where water stands, its enthalpy within what the balances leave open. Null transient, 1000 steps on the second core: no change at all in flow. Balances per step below 1e-9 through a trip of the train and the start of a coolant pump.
 - *Against Wolf Creek's cooldown curve (listed, not judged).* At its end the curve holds 140 °F with 75.2 × 10⁶ Btu/h = 22.0 MW of decay heat at 20 h; our two trains carry 22.9 MW from that temperature with cooling water 15 °F warmer than the curve's lake. The way there, at most 50 °F/h, needs the cooling rate controlled and a shut core: with 5.7, in the roundtrip (5.9).
 - *Limits.* Cold runs take 25 to 80 s for the steady state. Water much hotter than residual heat removal is made for, with almost no heat (565 K, 0.2 MW on the second core), finds no steady state and says so.
+- Repeated by `python3 -m tools.comparisons.cold_plant`.
 - Plants that use nothing new: bit-identical with 5.3 at full power on BEAVRS and in three transients of the second core.
 
 ### 5.5 Subcritical core
@@ -392,7 +393,7 @@ A tolerance marked (freeze) is fixed at its sub-milestone's freeze, before the e
 | Heat load and steam demand | 5.2 | The same steady state reached by either knob | 1e-9 relative | One set of equations, another unknown given |
 | Full pressurizer | 5.3 | Water added to a closed volume, by its density | 1e-8 relative in pressure | IAPWS-IF97 alone |
 | First steam and its collapse | 5.3 | Total mass, energy and volume through the change | 1e-9 per step; pressure without a jump | No water may appear or vanish |
-| Residual heat exchangers | 5.4 | Design point, Wolf Creek Table 5.4-8: 11.43 MW each (was Zion's, 8.2 MW) | 1 % | The table's own flows and temperatures agree with it within 0.4 % |
+| Residual heat exchangers | 5.4 | Design point, Wolf Creek Table 5.4-8: 11.43 MW each (was Zion's, 8.2 MW) | 1 % | The table's own flows and temperatures agree with it within 0.9 % |
 | Heat transfer at low flow | 5.4 | TM (16.1a) evaluated by itself; no jump where its three parts meet | 1e-12 | Algebra |
 | Core with a turned bypass | 5.4 | `primary_loop.py` extended | 1e-9 relative in every flow | As the reversed loop in 4.4 |
 | Subcritical one-node core | 5.5 | Two groups with a source, closed form, k from 0.8 to 0.9999 | 1e-10 relative | Algebra |

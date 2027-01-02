@@ -996,6 +996,9 @@ TEST_F(SecondCoreEndToEnd, ATrainHoldsThePlantWithoutCoolantPumps) {
                   10.0 * doubles(history, "core_flow").front());
         expect_balances(history);
     }
+    const RunResult imposed =
+        solve("verification_core", "imposed", options + "5 1 --flow-schedule 0:1,5:1");
+    expect_no_output(imposed, "imposed.h5", "needs a coolant pump that runs at the start");
 }
 
 // The progress file (output contract §2a): one line per level with the values of the output, which

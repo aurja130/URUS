@@ -37,6 +37,7 @@ using nts::plant::Pump;
 using nts::plant::ReliefTank;
 using nts::plant::SteamGenerator;
 using nts::plant::Valve;
+using nts::plant::WaterSource;
 
 Pipe pipe(double length, double from, double to) {
     return Pipe{.length_m = length,
@@ -394,7 +395,31 @@ std::vector<Mistake> mistakes() {
                 connect(n, "valve.outlet", "after.inlet");
                 connect(n, "after.outlet", "cold.side");
             },
-            "valve", "holds the temperature and is closed")};
+            "valve", "holds the temperature and is closed"),
+        at_component(
+            "AValveOfAnotherCircuitHoldsTheTemperature",
+            [](LoopNetwork& n) {
+                n.components.push_back(
+                    {.name = "source",
+                     .count = 1,
+                     .data = WaterSource{.flow_kg_per_s = 1.0, .enthalpy_j_per_kg = 2.0e5}});
+                n.components.push_back({.name = "before", .count = 1, .data = pipe(9.0, 4.0, 4.0)});
+                n.components.push_back({.name = "valve",
+                                        .count = 1,
+                                        .data = Valve{.elevation_m = 4.0,
+                                                      .volume_m3 = 0.1,
+                                                      .flow_area_m2 = 0.1,
+                                                      .loss_coefficient = 1.0,
+                                                      .holds_temperature = true}});
+                n.components.push_back({.name = "after", .count = 1, .data = pipe(9.0, 4.0, 4.0)});
+                n.components.push_back(
+                    {.name = "end", .count = 1, .data = PressureBoundary{.pressure_pa = 6.0e5}});
+                connect(n, "source", "before.inlet");
+                connect(n, "before.outlet", "valve.inlet");
+                connect(n, "valve.outlet", "after.inlet");
+                connect(n, "after.outlet", "end");
+            },
+            "valve", "only in the circuit of the core")};
 }
 
 // One loop that stands for several may have the plenum to itself.

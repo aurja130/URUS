@@ -513,7 +513,7 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 | `schedules/feedwater_temperature` | `time`, `temperature` | float64 `[n]`, n ≥ 1 | `s`, `K` | the first time is ≥ 0 and may lie after the start; else below; in [273.16, 638]. Up to the first time the feedwater has the temperature of its table |
 | `schedules/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1. With this schedule, also a constant one, the core flow is imposed; without it the pumps hold their speeds and the flow follows. Needs a pump that drives the core flow and runs at the start |
-| `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; rejected together with `schedules/flow` |
+| `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; one that drives the core flow is rejected together with `schedules/flow` |
 |  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over the steady state's of the running pumps, which is one, and over the rated speed of a pump that does not drive the core flow or when no coolant pump runs at the start; the first is 1, for a pump at rest 0 |
 |  | `trip_time` | float64 scalar | `s` | in the place of the other two: ≥ 0; from then on the pump has no motor; rejected for a pump at rest |
 | `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |

@@ -410,7 +410,7 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `uo2_clamped_rings` | integer | — | rings whose UO₂ conductivity was evaluated at a clamped temperature (TM §14.7), summed over rods |
 | `zircaloy_clamped_rings` | integer | — | the same for Zircaloy |
 | `friction_out_of_range` | integer | — | cells whose Reynolds number lies outside the friction law's range (TM §16.2) |
-| `dittus_boelter_out_of_range` | integer | — | cells outside the Dittus–Boelter range (TM §16.3) |
+| `dittus_boelter_out_of_range` | integer | — | cells outside the Dittus–Boelter range where that law decides (TM §16.3); changed 2027-01-02: with `rod_pitch` the heat transfer in slow flow may decide instead |
 | `rod_bundle_out_of_range` | integer | — | cells outside the range of the heat transfer in slow flow (TM §16.3), where the largest of its laws is taken; 0 without `rod_pitch` |
 | `thom_out_of_range` | integer | — | cells outside Thom's range (TM §16.3) |
 | `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |

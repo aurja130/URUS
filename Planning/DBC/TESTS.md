@@ -220,7 +220,7 @@ BENCHMARKS; this file lists the automated tests.
 | `tools/inputs/tests/test_residual_heat.py` | Added 2027-01-02: the trains against Wolf Creek's printed values, the bypass valve that keeps a train's flow, a train out of service, its size, its legs on the Zion plant, the bypass as a pipe | `ResidualHeatRemoval`, `InputWriter` |
 | `tests/unit/th/closures_test.cpp` | Added 2027-01-02: the largest of the three laws in a rod bundle, its range, no jump between them, fast flow unchanged | `WallHeatTransfer`, `Closures` |
 | `tests/unit/plant/plant_parts_test.cpp` | Added 2027-01-02: the residual heat exchanger at its design point | `ResidualHeatRemoval` |
-| `tests/unit/plant/loop_network_test.cpp` | Added 2027-01-02: no pump drives the core flow; a closed valve holds the temperature | `ResidualHeatRemoval`, `PrimaryLoop` |
-| `tests/unit/io/problem_plant_test.cpp` | Added 2027-01-02: a pump that leaves the core flow to others | `ProblemInput`, `ResidualHeatRemoval` |
+| `tests/unit/plant/loop_network_test.cpp` | Added 2027-01-02: no pump drives the core flow; a closed valve, or one of another circuit, holds the temperature | `ResidualHeatRemoval`, `PrimaryLoop` |
+| `tests/unit/io/problem_plant_test.cpp` | Added 2027-01-02: a pump that leaves the core flow to others; a valve that holds the temperature, with its schedule | `ProblemInput`, `ResidualHeatRemoval` |
 | `tests/unit/io/problem_thermal_hydraulics_test.cpp` | Added 2027-01-02: the rod pitch, optional and in its range | `ProblemInput`, `WallHeatTransfer` |
 | `tests/end_to_end/second_core_test.cpp` | Added 2027-01-02: a train holds the plant without coolant pumps: 1000 steps without change; then it trips, or a coolant pump starts, with mass and energy kept | `ResidualHeatRemoval`, `Coupling` |

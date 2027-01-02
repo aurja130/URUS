@@ -15,17 +15,17 @@
 #include "nts/th/metal_wall.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <format>
-#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace nts::plant {
@@ -43,6 +43,17 @@ double speed_for(const Pump& pump, double relative_flow, double head) {
         (evaluate(pump.head, relative_flow, middle).value < head ? low : high) = middle;
     }
     return 0.5 * (low + high);
+}
+
+// In the circuit of the core, by itself and not for the core flow.
+bool a_pump_turns(const LoopMesh& mesh, const LoopConditions& conditions) {
+    for (std::size_t pump = 0; pump < mesh.pumps.size(); ++pump) {
+        if (mesh.circuit_of(mesh.junctions[mesh.pumps[pump].junction]) == 0 &&
+            conditions.pumps[pump].relative_speed > 0.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // TM §17.8, the start.
@@ -73,7 +84,7 @@ std::expected<LoopUnknowns, std::string> steady_start(const LoopNetwork& network
     const auto running =
         std::ranges::find(conditions.pumps, PumpDrive::core_flow, &PumpCondition::drive);
     double speed = 0.0;
-    if (running == conditions.pumps.end() && *rise > 1.0) {
+    if (a_pump_turns(mesh, conditions) && running == conditions.pumps.end() && *rise > 1.0) {
         // A pump that turns by itself would have to do more than it can for the guessed flow.
         const double slower = 1.0 / std::sqrt(*rise);
         for (std::size_t j = 0; j < mesh.junctions.size(); ++j) {
@@ -351,6 +362,13 @@ solve_from(const NetworkEquations& equations, LoopUnknowns start, CoreDerivative
     return std::pair{*iterations, std::move(*now)};
 }
 
+double core_height_m(const LoopNetwork& network, const LoopMesh& mesh) {
+    const ComponentData& data = network.components[mesh.cells[mesh.core].component].data;
+    const std::optional<double> outlet = std::get<Core>(data).outlet_elevation_m;
+    NTS_ASSERT(outlet.has_value(), "a checked network knows its core's outlet");
+    return outlet.value_or(0.0);
+}
+
 // A core with the heat of `core` and its pressure drop at its flow; elsewhere the loss goes with
 // the flow to the 1.8 and the weight with the mean enthalpy. It costs nothing to solve.
 CoreFunction simple_core(const SteadyCore& core, double height_m) {
@@ -395,9 +413,7 @@ public:
     SimpleLoop(const LoopNetwork& network, const LoopMesh& mesh, const SteadyCore& core,
                LoopConditions conditions)
         : heat_w_(core.heat_w), mesh_(&mesh), conditions_(std::move(conditions)),
-          simple_(simple_core(
-              core, std::get<Core>(network.components[mesh.cells[mesh.core].component].data)
-                        .outlet_elevation_m.value())),
+          simple_(simple_core(core, core_height_m(network, mesh))),
           equations_(network, mesh, conditions_, simple_) {}
     SimpleLoop(const SimpleLoop&) = delete;
     SimpleLoop& operator=(const SimpleLoop&) = delete;
@@ -441,18 +457,7 @@ public:
             }
             moved = true;
             if (holds) {
-                // At first the valves let pass what removes the heat, so that no cold or warm water
-                // is left in a branch that hardly moves; then what gives the temperature.
-                constexpr double round_s = 500.0;    // about once around the loops
-                constexpr double exchanger_s = 20.0; // once through an exchanger
-                const double late = step_s / (step_s + round_s);
-                there->x.holding_opening *= std::pow(opening_off(*there), late);
-                const double by_heat =
-                    std::pow(heat_off(*there), (1.0 - late) * step_s / (step_s + exchanger_s));
-                if (by_heat < 1.0 || there->x.holding_opening < 1.0) {
-                    there->x.holding_opening *= by_heat;
-                }
-                set_opening(there->x.holding_opening);
+                follow(*there, step_s);
             }
             x = std::move(there->x);
             step_s = std::min(longest_s, step_s * (change < 0.5 ? 2.0 : 1.0));
@@ -461,6 +466,21 @@ public:
     }
 
 private:
+    // Moves the valves that hold the temperature after a step that led to `there`.
+    void follow(LoopIterate& there, double step_s) {
+        // At first the valves let pass what removes the heat, so that no cold or warm water
+        // is left in a branch that hardly moves; then what gives the temperature.
+        constexpr double round_s = 500.0;    // about once around the loops
+        constexpr double exchanger_s = 20.0; // once through an exchanger
+        const double late = step_s / (step_s + round_s);
+        there.x.holding_opening *= std::pow(opening_off(there), late);
+        const double by_heat =
+            std::pow(heat_off(there), (1.0 - late) * step_s / (step_s + exchanger_s));
+        if (by_heat < 1.0 || there.x.holding_opening < 1.0) {
+            there.x.holding_opening *= by_heat;
+        }
+        set_opening(there.x.holding_opening);
+    }
     // Of the valves that hold the temperature.
     void set_opening(double opening) {
         for (std::size_t v = 0; v < mesh_->valves.size(); ++v) {
@@ -598,6 +618,62 @@ std::expected<void, std::string> settle_opening(LoopUnknowns& x) {
     return {};
 }
 
+// A core whose flow, heat and pressure drop are those of `core`, which outlives it. The mean at the
+// inlet being imposed, that at its outlet is known.
+CoreFunction imposed_core(const SteadyCore& core) {
+    return [&core](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
+        const std::vector<double>& gain = core.streams.gain_j_per_kg;
+        std::vector<double> outlet(gain.size());
+        for (std::size_t c = 0; c < gain.size(); ++c) {
+            outlet[c] = gain[c] + (inlet.stream_enthalpy_j_per_kg.empty()
+                                       ? inlet.enthalpy_j_per_kg
+                                       : inlet.stream_enthalpy_j_per_kg[c]);
+        }
+        return CoreAnswer{.outlet_flow_kg_per_s = inlet.flow_kg_per_s,
+                          .outlet_enthalpy_j_per_kg =
+                              core.inlet_enthalpy_j_per_kg + (core.heat_w / core.flow_kg_per_s),
+                          .pressure_drop_pa = core.pressure_drop_pa,
+                          .streams = {.inlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_flow_kg_per_s = core.streams.flow_kg_per_s,
+                                      .outlet_enthalpy_j_per_kg = std::move(outlet)}};
+    };
+}
+
+// What gives the core its flow (TM §17.8, §17.12).
+enum class FlowDriver : std::uint8_t {
+    coolant_pumps,
+    buoyancy,
+    low_flow // a pump beside the coolant pumps at rest, or valves that hold the temperature
+};
+
+FlowDriver flow_driver(const LoopMesh& mesh, const LoopConditions& conditions) {
+    if (conditions.pumps.empty() ||
+        std::ranges::contains(conditions.pumps, PumpDrive::core_flow, &PumpCondition::drive)) {
+        return FlowDriver::coolant_pumps;
+    }
+    return conditions.unknown == SteadyUnknown::valve_opening || a_pump_turns(mesh, conditions)
+               ? FlowDriver::low_flow
+               : FlowDriver::buoyancy;
+}
+
+// The secondary sides at the solution `now`, into `loop`.
+std::expected<void, std::string> add_steam_side(const LoopNetwork& network, const LoopIterate& now,
+                                                SteadyLoop& loop) {
+    std::vector<double> heat_w;
+    heat_w.reserve(now.tube_heat.size());
+    for (std::size_t shell = 0; shell < now.tube_heat.size(); ++shell) {
+        heat_w.push_back(now.tube_heat[shell].at(now.x.shell_temperature_k[shell]));
+    }
+    std::expected<SteamSideResult, std::string> steam = steady_steam_side(
+        network, now.x.secondary_temperature_k, now.x.shell_temperature_k, heat_w);
+    if (!steam) {
+        return std::unexpected(std::move(steam.error()));
+    }
+    loop.state.steam_side = steam->state;
+    loop.steam_side = std::move(*steam);
+    return {};
+}
+
 } // namespace
 
 std::expected<SteadyLoop, std::string>
@@ -614,16 +690,9 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
         return std::unexpected(given.error());
     }
     LoopConditions& conditions = *given;
-    const bool circulates = !mesh->pumps.empty() &&
-                            std::ranges::none_of(conditions.pumps, [](const PumpCondition& pump) {
-                                return pump.drive == PumpDrive::core_flow;
-                            });
+    const FlowDriver driver = flow_driver(*mesh, conditions);
+    const bool low_flow = driver == FlowDriver::low_flow;
     const bool holds = conditions.unknown == SteadyUnknown::valve_opening;
-    // A pump beside the coolant pumps at rest, or the valves, decide the flow with the buoyancy.
-    const bool low_flow =
-        circulates && (holds || std::ranges::any_of(conditions.pumps, [](const PumpCondition& own) {
-                           return own.relative_speed > 0.0;
-                       }));
     // [OURS] Somewhat more than conduction does in still water between cells of a square metre,
     // 0.3 m apart: 2 W/K.
     constexpr double still_exchange_kg_per_s = 1.0e-3;
@@ -633,34 +702,19 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
                     core.streams.flow_kg_per_s.size() == core.streams.place.size() &&
                     core.streams.gain_j_per_kg.size() == core.streams.place.size()),
                "sectors need the streams of the core");
-    // The mean at the inlet being imposed, that at the core's outlet is known.
-    const CoreFunction imposed =
-        [&core](const CoreInlet& inlet) -> std::expected<CoreAnswer, std::string> {
-        const std::vector<double>& gain = core.streams.gain_j_per_kg;
-        std::vector<double> outlet(gain.size());
-        for (std::size_t c = 0; c < gain.size(); ++c) {
-            outlet[c] = gain[c] + (inlet.stream_enthalpy_j_per_kg.empty()
-                                       ? inlet.enthalpy_j_per_kg
-                                       : inlet.stream_enthalpy_j_per_kg[c]);
-        }
-        return CoreAnswer{.outlet_flow_kg_per_s = inlet.flow_kg_per_s,
-                          .outlet_enthalpy_j_per_kg =
-                              core.inlet_enthalpy_j_per_kg + (core.heat_w / core.flow_kg_per_s),
-                          .pressure_drop_pa = core.pressure_drop_pa,
-                          .streams = {.inlet_flow_kg_per_s = core.streams.flow_kg_per_s,
-                                      .outlet_flow_kg_per_s = core.streams.flow_kg_per_s,
-                                      .outlet_enthalpy_j_per_kg = std::move(outlet)}};
-    };
     CoreDerivatives derivatives;
     derivatives.by_flow.outlet_flow_kg_per_s = 1.0;
     derivatives.by_enthalpy.streams.outlet_enthalpy_j_per_kg.assign(core.streams.place.size(), 1.0);
 
-    const NetworkEquations equations(network, *mesh, conditions, circulates ? answers : imposed);
+    const CoreFunction imposed = imposed_core(core);
+    const NetworkEquations equations(network, *mesh, conditions,
+                                     driver == FlowDriver::coolant_pumps ? imposed : answers);
     // Without coolant pumps the losses are a small part of the pressure scale, a pump's rise.
-    const LoopTolerance wanted =
-        low_flow ? LoopTolerance{tolerance, std::max(1.0e-3 * tolerance, 1.0e-12)}
-                 : LoopTolerance{tolerance, tolerance};
-    const double renew_above = low_flow ? 0.5 : (circulates ? 0.1 : 1.0);
+    const LoopTolerance wanted{.balances = tolerance,
+                               .momentum =
+                                   low_flow ? std::max(1.0e-3 * tolerance, 1.0e-12) : tolerance};
+    constexpr std::array<double, 3> renewals{1.0, 0.1, 0.5}; // by the driver
+    const double renew_above = renewals[static_cast<std::size_t>(driver)];
     std::expected<std::pair<std::size_t, LoopIterate>, std::string> solved =
         std::unexpected(std::string("not tried"));
     if (low_flow && before != nullptr) {
@@ -691,18 +745,9 @@ solve_steady_loop(const LoopNetwork& network, const SteadyCore& core,
         loop.holding_opening = now->x.holding_opening;
     }
     if (!mesh->shells.empty()) {
-        std::vector<double> heat_w;
-        heat_w.reserve(mesh->shells.size());
-        for (std::size_t shell = 0; shell < mesh->shells.size(); ++shell) {
-            heat_w.push_back(now->tube_heat[shell].at(now->x.shell_temperature_k[shell]));
+        if (const auto added = add_steam_side(network, *now, loop); !added) {
+            return std::unexpected(added.error());
         }
-        std::expected<SteamSideResult, std::string> steam = steady_steam_side(
-            network, now->x.secondary_temperature_k, now->x.shell_temperature_k, heat_w);
-        if (!steam) {
-            return std::unexpected(std::move(steam.error()));
-        }
-        loop.state.steam_side = steam->state;
-        loop.steam_side = std::move(*steam);
     }
     return loop;
 }

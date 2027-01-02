@@ -199,11 +199,14 @@ std::optional<ChannelError> check_description(const ChannelDescription& descript
         return invalid_input("friction law: coefficient, exponent and Reynolds bounds must be "
                              "finite and positive");
     }
-    if (const std::optional<double>& ratio = description.rod_pitch_to_diameter;
-        ratio && !(*ratio >= rod_bundle_min_pitch_ratio && *ratio <= rod_bundle_max_pitch_ratio)) {
-        return invalid_input(std::format("rod pitch over diameter {:.9g} is outside {} to {}",
-                                         *ratio, rod_bundle_min_pitch_ratio,
-                                         rod_bundle_max_pitch_ratio));
+    if (const std::optional<double>& ratio = description.rod_pitch_to_diameter) {
+        const bool inside =
+            *ratio >= rod_bundle_min_pitch_ratio && *ratio <= rod_bundle_max_pitch_ratio;
+        if (!inside) {
+            return invalid_input(std::format("rod pitch over diameter {:.9g} is outside {} to {}",
+                                             *ratio, rod_bundle_min_pitch_ratio,
+                                             rod_bundle_max_pitch_ratio));
+        }
     }
     return std::nullopt;
 }

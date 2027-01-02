@@ -14,6 +14,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -245,10 +246,7 @@ distribute_equal_pressure_drop(const ChannelSolver& solve, const FlowDistributio
         }
 
         // ΔΔp_c = (s + Σ r_i/d_i) / Σ(1/d_i), s = W_core − Σ W_i; ΔW_i = (ΔΔp_c − r_i)/d_i.
-        double flow_sum_kg_per_s = 0.0;
-        for (const double flow : flows) {
-            flow_sum_kg_per_s += flow;
-        }
+        const double flow_sum_kg_per_s = std::accumulate(flows.begin(), flows.end(), 0.0);
         const double flow_surplus_kg_per_s = core_flow_kg_per_s - flow_sum_kg_per_s;
         const double pressure_step_pa =
             (flow_surplus_kg_per_s + sum_residual_over_derivative) / sum_inverse_derivative;

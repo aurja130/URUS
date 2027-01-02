@@ -767,6 +767,10 @@ void check_low_flow(const LoopNetwork& network, PlantKind kind, std::vector<Netw
                 faults.push_back({.component = c,
                                   .connection = std::nullopt,
                                   .message = "holds_temperature needs a core"});
+            } else if (circuit[c] != 0) {
+                faults.push_back({.component = c,
+                                  .connection = std::nullopt,
+                                  .message = "holds_temperature only in the circuit of the core"});
             } else if (valve->opening <= 0.0) {
                 faults.push_back({.component = c,
                                   .connection = std::nullopt,
