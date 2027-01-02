@@ -1596,7 +1596,7 @@ TEST(RodOutput, WritesBanksFractionsAndWeightsOfEveryNode) {
     EXPECT_EQ(int_dataset(group, "partly_rodded_nodes"), 3);
     EXPECT_EQ(string_dataset(group, "cusping_note"),
               "rod cusping uncorrected: 3 partly rodded nodes mixed with w = alpha zeta and input "
-              "alpha (TM §8.2); the cusping correction (TM §8.3) comes with milestone 5");
+              "alpha (TM §8.2); the cusping correction (TM §8.3) is off");
 
     const H5::Group methods = h5.openGroup("run_record").openGroup("methods");
     EXPECT_EQ(string_dataset(methods, "rod_mixing"),

@@ -144,19 +144,20 @@ namespace {
 
 // The cross sections of the nodes of the input at `knobs`: their states with the boron change
 // added, the rod banks at their positions, and the neighbour states of `steady` and the poison
-// densities `poisons` held.
+// densities `poisons` held; `shapes` are those of the partly rodded nodes (TM §8.3).
 CrossSectionField cross_sections_at(const Problem& problem, std::span<const NodeState> node_states,
                                     const SteadyState& steady,
                                     const std::optional<PoisonDensities>& poisons,
-                                    const Knobs& knobs) {
+                                    const Knobs& knobs, std::span<const TipShape> shapes) {
     std::vector<NodeState> states(node_states.begin(), node_states.end());
     for (NodeState& state : states) {
         state.boron_ppm += knobs.boron_change_ppm;
     }
-    CrossSectionField field = evaluate_cross_sections(problem, states, knobs.rod_bank_position);
-    apply_neighbour_correction(field.nodes, steady.neighbour_states);
+    CrossSectionField field =
+        evaluate_cross_sections(problem, states, knobs.rod_bank_position, shapes);
+    apply_neighbour_correction(field, steady.neighbour_states);
     if (poisons) {
-        apply_poison_absorption(field.nodes, *poisons);
+        apply_poison_absorption(field, *poisons);
     }
     return field;
 }
@@ -175,6 +176,7 @@ public:
           poisons_(poisons), steady_(&steady), parallelism_(&parallelism),
           steady_kernel_history_(steady.kernel_history) {
         coupling_.d_hat = steady.coupling_corrections;
+        cusping_.shapes = steady.tip_shapes;
     }
 
     void set_knobs(const Knobs& knobs) {
@@ -199,10 +201,14 @@ public:
     void save() {
         saved_corrections_ = coupling_.d_hat;
         saved_removal_ = removal_;
+        saved_shapes_ = cusping_.shapes;
+        saved_tips_ = updated_tips_;
     }
     void restore() {
         coupling_.d_hat = saved_corrections_;
         removal_ = saved_removal_;
+        cusping_.shapes = saved_shapes_;
+        updated_tips_ = saved_tips_;
         stale_ = true;
     }
 
@@ -211,6 +217,9 @@ public:
     [[nodiscard]] bool needs_nodal_update(double threshold) const {
         if (problem_->input.solver_options.kernel == KernelChoice::finite_difference) {
             return false;
+        }
+        if (tips_now() != updated_tips_) {
+            return true; // a rodded fraction has changed (TM §8.3)
         }
         double largest = 0.0;
         for (std::size_t node = 0; node < nodes_.size(); ++node) {
@@ -235,8 +244,13 @@ public:
                                                       steady_kernel_history_.end());
         const NodalUpdateRecord record = update_coupling_corrections(
             mesh_->solve(), nodes_, problem_->input.solver_options, values(flux), k_eff, coupling_,
-            *parallelism_, values(added_leakage), kernel_history);
-        system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
+            *parallelism_, values(added_leakage), kernel_history, &cusping_);
+        if (cusping_.tips.empty()) {
+            system_ = assemble_cmfd_system(mesh_->solve(), coupling_, nodes_, *parallelism_);
+        } else { // the weights of the tips are new
+            NTS_ASSERT(knobs_.has_value(), "an update follows an evaluation");
+            evaluate(Knobs(*knobs_));
+        }
         store_removal();
         return record;
     }
@@ -247,6 +261,11 @@ public:
     [[nodiscard]] const std::optional<PoisonDensities>& poisons() const { return poisons_; }
     [[nodiscard]] std::span<const NodeState> node_states() const { return node_states_; }
     [[nodiscard]] const CmfdSystem& system() const { return system_; }
+    [[nodiscard]] std::span<const TipShape> tip_shapes() const { return cusping_.shapes; }
+    // No node with a tip was refused by the last nodal update (TM §8.3).
+    [[nodiscard]] bool tips_hold() const {
+        return cusping_.tips.empty() || cusping_.last.refused_nodes == 0;
+    }
     [[nodiscard]] const std::vector<double>& coupling_corrections() const {
         return coupling_.d_hat;
     }
@@ -260,8 +279,10 @@ public:
 
 private:
     void evaluate(const Knobs& knobs) {
-        coarse_ = cross_sections_at(*problem_, node_states_, *steady_, poisons_, knobs);
+        coarse_ =
+            cross_sections_at(*problem_, node_states_, *steady_, poisons_, knobs, cusping_.shapes);
         nodes_ = mesh_->expand(coarse_.nodes, expanded_);
+        cusping_.tips = mesh_->parts_of(coarse_.tips);
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh_->solve(), nodes_);
         if (!coupling_.d_hat.empty()) {
             NTS_ASSERT(coupling_.d_hat.size() == rebuilt.d_hat.size(),
@@ -277,7 +298,19 @@ private:
         stale_ = false;
     }
 
+    // The partly rodded nodes with the heights of their materials.
+    [[nodiscard]] std::vector<std::pair<std::size_t, double>> tips_now() const {
+        std::vector<std::pair<std::size_t, double>> tips;
+        for (const TipNode& tip : coarse_.tips) {
+            for (const RodSegment& segment : tip.segments) {
+                tips.emplace_back(tip.node, segment.top);
+            }
+        }
+        return tips;
+    }
+
     void store_removal() {
+        updated_tips_ = tips_now();
         removal_.resize(nodes_.size());
         for (std::size_t node = 0; node < nodes_.size(); ++node) {
             removal_[node] = nodes_[node].removal_per_cm;
@@ -301,6 +334,10 @@ private:
     std::vector<std::array<double, energy_group_count>> removal_;
     std::vector<double> saved_corrections_;
     std::vector<std::array<double, energy_group_count>> saved_removal_;
+    CuspingState cusping_;
+    std::vector<std::pair<std::size_t, double>> updated_tips_; // at the last nodal update
+    std::vector<TipShape> saved_shapes_;
+    std::vector<std::pair<std::size_t, double>> saved_tips_;
     bool stale_ = false; // the system is that of a rejected step
 };
 
@@ -548,7 +585,7 @@ StepSolution solve_step(CoreData& core, const StepProblem& step, const Transient
         solve();
         solution.nodal.power_change =
             largest_power_change(core.nodes(), before, solution.flux, parallelism);
-        settled = solution.nodal.power_change <= options.nodal_update_tolerance;
+        settled = core.tips_hold() && solution.nodal.power_change <= options.nodal_update_tolerance;
     }
     solution.accepted = solution.accepted && settled;
     return solution;
@@ -655,10 +692,14 @@ public:
                           bool corrections_moved) {
         Knobs rods = start_;
         rods.rod_bank_position = knobs.rod_bank_position;
-        renew(rods, rods_at_, rods_);
+        // The flux around a tip moves on while the rod stands.
+        if (!core.tip_shapes().empty() && rods != start_) {
+            rods_at_ = start_;
+        }
+        renew(rods, rods_at_, rods_, core.tip_shapes());
         Knobs boron = start_;
         boron.boron_change_ppm = knobs.boron_change_ppm;
-        renew(boron, boron_at_, boron_);
+        renew(boron, boron_at_, boron_, steady_->tip_shapes);
         if (problem_->input.control_signals.schedules.charged_boron_ppm) {
             boron_ = state_cause(core.node_states(), Cause::boron); // carried by the water
         }
@@ -667,8 +708,8 @@ public:
             moderator_ = state_cause(core.node_states(), Cause::moderator);
         }
         if (moving_poisons_) {
-            const CrossSectionField field =
-                cross_sections_at(*problem_, node_states_, *steady_, core.poisons(), start_);
+            const CrossSectionField field = cross_sections_at(
+                *problem_, node_states_, *steady_, core.poisons(), start_, steady_->tip_shapes);
             std::vector<NodeCrossSections> storage;
             moved_poisons_ = system_of(mesh_->expand(field.nodes, storage), start_corrections_);
         }
@@ -728,13 +769,14 @@ private:
             }
         }
         const CrossSectionField field =
-            cross_sections_at(*problem_, states, *steady_, *poisons_, start_);
+            cross_sections_at(*problem_, states, *steady_, *poisons_, start_, steady_->tip_shapes);
         std::vector<NodeCrossSections> storage;
         return system_of(mesh_->expand(field.nodes, storage), start_corrections_);
     }
 
     // The operator with one knob moved, none while it stands at the start.
-    void renew(const Knobs& knobs, Knobs& at, std::optional<CmfdSystem>& system) const {
+    void renew(const Knobs& knobs, Knobs& at, std::optional<CmfdSystem>& system,
+               std::span<const TipShape> shapes) const {
         if (knobs == at) {
             return;
         }
@@ -744,7 +786,7 @@ private:
             return;
         }
         const CrossSectionField field =
-            cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs);
+            cross_sections_at(*problem_, node_states_, *steady_, *poisons_, knobs, shapes);
         std::vector<NodeCrossSections> storage;
         system = system_of(mesh_->expand(field.nodes, storage), start_corrections_);
     }

@@ -17,10 +17,36 @@
 #include <Eigen/Core>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
+#include <vector>
 
 namespace nts {
+
+// A solve node with a rod tip, one of the parts of the input's node `tip`.
+struct SolveTip {
+    std::size_t node = 0;
+    const TipNode* tip = nullptr;
+};
+
+struct CuspingUpdateRecord {
+    std::int64_t refused_nodes = 0; // nodes of the input whose shape was kept
+    double largest_change = std::numeric_limits<double>::infinity(); // of a weight w_{a,g}
+    double flux_miss = 0.0; // the largest |fine mean flux / node flux − 1| of a solve node
+};
+
+// A change of a weight above this bars convergence (TM §8.3).
+inline constexpr double cusping_tolerance = 1.0e-5;
+
+// The cusping correction of one solve (TM §8.3): the nodes with a tip, and how high the flux stands
+// in their materials by the last update.
+struct CuspingState {
+    std::vector<SolveTip> tips;   // the parts of a node of the input together
+    std::vector<TipShape> shapes; // of the nodes of the input, in their order
+    CuspingUpdateRecord last;
+};
 
 struct NodalUpdateRecord {
     std::int64_t skipped_face_updates = 0; // face-group updates skipped in this update, interior
@@ -75,6 +101,8 @@ missing_neighbour_leakage(const Eigen::Vector2d& self_average,
 // one entry per node, fresh at the start of the solve; the update reads and advances it
 // (settle_kernel, TM §5.8). A time step passes that of its steady state. Empty: the choice is made
 // by TM Eq. (5.27) alone.
+// `cusping`, if given and with tips, gets new shapes, and the faces of its nodes along z take the
+// currents of the three-node problem in the place of the two-node ones (TM §8.3).
 // Preconditions: options.kernel != finite_difference; every discontinuity factor finite and
 // > 0; k_eff > 0; sizes consistent with `reactor`; added_leakage empty or of the flux's size;
 // kernel_history empty or one entry per node.
@@ -82,6 +110,7 @@ missing_neighbour_leakage(const Eigen::Vector2d& self_average,
     const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
     const SolverOptions& options, std::span<const double> flux, double k_eff,
     CmfdCoupling& coupling, const Parallelism& parallelism,
-    std::span<const double> added_leakage = {}, std::span<NodeKernelHistory> kernel_history = {});
+    std::span<const double> added_leakage = {}, std::span<NodeKernelHistory> kernel_history = {},
+    CuspingState* cusping = nullptr);
 
 } // namespace nts

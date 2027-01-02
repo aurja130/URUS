@@ -126,6 +126,7 @@ struct RodOutput {
     std::span<const RodBank> banks;
     std::span<const double> positions;
     const RodWeights& weights;
+    bool cusping_corrected = false; // TM §8.3
 };
 
 // Output contract §5c: the transient of the run and the delayed-fraction ratio of each input
@@ -162,8 +163,7 @@ struct LoopOutput {
 // text after the eigenvalue.
 inline std::string rod_cusping_note(std::size_t partly_rodded_nodes) {
     return std::format("rod cusping uncorrected: {} partly rodded nodes mixed with w = alpha zeta "
-                       "and input alpha (TM §8.2); the cusping correction (TM §8.3) comes with "
-                       "milestone 5",
+                       "and input alpha (TM §8.2); the cusping correction (TM §8.3) is off",
                        partly_rodded_nodes);
 }
 

@@ -208,7 +208,7 @@ start_coupled_steady_state(const Problem& problem, const Parallelism& parallelis
     }
     CrossSectionField cross_sections = evaluate_cross_sections(problem, thermal->node_states);
     if (problem.input.xenon_samarium == PoisonOption::input) {
-        apply_poison_absorption(cross_sections.nodes,
+        apply_poison_absorption(cross_sections,
                                 input_poison_densities(problem.input.operating_state));
     }
     return CoupledStart{.layout = std::move(layout),
@@ -280,6 +280,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
     NeighbourCorrection neighbours(options, reactor.node_count());
+    CuspingState cusping{.tips = mesh.parts_of(cross_sections.tips), .shapes = {}, .last = {}};
     std::optional<ThermalHydraulicFailure> failure;
     // TM §6.3: the boron search starts at the inlet boron of the core conditions; its range-end
     // stop ends the solve not converged.
@@ -306,7 +307,10 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         } else {
             update.record =
                 update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
-                                            coupling, parallelism, {}, kernel_history);
+                                            coupling, parallelism, {}, kernel_history, &cusping);
+            if (!cusping.tips.empty()) {
+                update.cusping_update = cusping.last;
+            }
         }
         // TM §18.2 step 1: node powers from the flux, scaled to the thermal power, relaxed. The
         // powers are summed over the solve nodes of each coarse node (§3).
@@ -368,12 +372,15 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
         thermal = std::move(next->state);
         // TM §18.2 step 6: the cross sections at the new states, and D̃ from them with the
         // current D̂ kept.
-        cross_sections = evaluate_cross_sections(problem, thermal.node_states);
-        neighbours.apply(cross_sections.nodes);
+        cross_sections = evaluate_cross_sections(problem, thermal.node_states,
+                                                 problem.input.control_signals.rod_bank_position,
+                                                 cusping.shapes);
+        neighbours.apply(cross_sections);
         if (poisons.has_value()) {
-            apply_poison_absorption(cross_sections.nodes, *poisons);
+            apply_poison_absorption(cross_sections, *poisons);
         }
         solve_nodes = mesh.expand(cross_sections.nodes, expanded);
+        cusping.tips = mesh.parts_of(cross_sections.tips);
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh.solve(), solve_nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);
         coupling = std::move(rebuilt);
@@ -391,6 +398,7 @@ solve_coupled_steady_state(const Problem& problem, CoupledStart start,
     SteadyState steady = finish_steady_state(mesh, solve_nodes, options, thermal_power_w,
                                              initial_system, std::move(eigen), parallelism);
     steady.neighbour_states = neighbours.states();
+    steady.tip_shapes = std::move(cusping.shapes);
     if (options.kernel != KernelChoice::finite_difference) { // what a transient starts from
         steady.coupling_corrections = std::move(coupling.d_hat);
         steady.kernel_history = std::move(kernel_history);

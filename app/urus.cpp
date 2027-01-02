@@ -204,12 +204,12 @@ std::expected<Forward, int> solve_forward(const nts::Problem& problem,
             print_diagnostics(solvable);
             return std::unexpected(exit_rejected);
         }
-        // The critical boron search, the equilibrium poison update and the neighbour correction run
-        // at each nodal-update point (TM §6.3, §7.6, §10.2); otherwise the steady state is solved
-        // at the stated node states.
+        // The critical boron search, the equilibrium poison update, the neighbour and the cusping
+        // correction run at each nodal-update point (TM §6.3, §7.6, §8.3, §10.2); otherwise the
+        // steady state is solved at the stated node states.
         if (problem.input.critical_boron.search ||
             problem.input.xenon_samarium == nts::PoisonOption::equilibrium ||
-            options.neighbour_correction) {
+            options.neighbour_correction || !field.tips.empty()) {
             nts::couple::StatedSteadyState stated =
                 nts::couple::solve_stated_with_updates(problem, parallelism);
             return Forward{.state = std::move(stated.steady),
@@ -558,11 +558,13 @@ int run_urus(int argc, char** argv) {
     std::optional<nts::RodWeights> rod_weights_value;
     std::optional<nts::RodOutput> rods;
     if (!problem.input.rod_banks.empty()) {
-        rod_weights_value = nts::rod_weights(problem.input.reactor, problem.input.rod_banks,
-                                             problem.input.control_signals.rod_bank_position);
+        rod_weights_value =
+            nts::rod_weights(problem.input.reactor, problem.input.rod_banks,
+                             problem.input.control_signals.rod_bank_position, state.tip_shapes);
         rods.emplace(nts::RodOutput{.banks = problem.input.rod_banks,
                                     .positions = problem.input.control_signals.rod_bank_position,
-                                    .weights = *rod_weights_value});
+                                    .weights = *rod_weights_value,
+                                    .cusping_corrected = options.cusping_correction});
     }
     std::optional<nts::TransientOutput> transient_output;
     if (transient) {
@@ -601,7 +603,8 @@ int run_urus(int argc, char** argv) {
                      "eigenvalue deviation = {:.3e}",
                      search.boron_ppm, search.history.size(), boron_change, eigenvalue_deviation);
     }
-    if (rod_weights_value && rod_weights_value->partly_rodded_node_count > 0) {
+    if (rod_weights_value && rod_weights_value->partly_rodded_node_count > 0 &&
+        !options.cusping_correction) {
         std::println("{}", nts::rod_cusping_note(rod_weights_value->partly_rodded_node_count));
     }
     std::println("converged = {}, outer iterations = {}, eigenvalue change = {:.3e}",

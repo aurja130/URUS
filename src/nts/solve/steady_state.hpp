@@ -50,6 +50,9 @@ struct SteadyState {
     // The neighbour states of the coarse nodes at the end of the solve (TM §7.6), which a transient
     // keeps; empty without the correction.
     std::vector<NeighbourState> neighbour_states;
+    // How high the flux stands in the materials of the partly rodded nodes at the end of the solve
+    // (TM §8.3); empty without the correction or without such nodes.
+    std::vector<TipShape> tip_shapes;
 };
 
 // The smallest accepted Wielandt shift (TM Eq. (4.8)). k_s = k + shift rounds to k once the

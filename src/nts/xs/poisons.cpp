@@ -266,25 +266,41 @@ PoisonUpdateRecord poison_update(std::span<const NodeCrossSections> cross_sectio
     return record;
 }
 
+namespace {
+
+void add_absorption(NodeCrossSections& xs, double xenon, double samarium) {
+    NTS_ASSERT(xs.poison.has_value(), "every node has the poison data");
+    const PoisonData& poison = *xs.poison;
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        xs.absorption_per_cm[g] = xs.absorption_per_cm[g] +
+                                  (poison.xenon_absorption_cm2[g] * xenon) +
+                                  (poison.samarium_absorption_cm2[g] * samarium);
+    }
+    // TM §7.4 step 3: the removal is formed again from the new absorption.
+    xs.removal_per_cm[0] = xs.absorption_per_cm[0] + xs.down_scatter_per_cm;
+    xs.removal_per_cm[1] = xs.absorption_per_cm[1];
+}
+
+} // namespace
+
 void apply_poison_absorption(std::span<NodeCrossSections> cross_sections,
                              const PoisonDensities& densities) {
     NTS_ASSERT(densities.xenon_per_cm3.size() == cross_sections.size() &&
                    densities.samarium_per_cm3.size() == cross_sections.size(),
                "the xenon and samarium densities have one entry per node");
     for (std::size_t node = 0; node < cross_sections.size(); ++node) {
-        NodeCrossSections& xs = cross_sections[node];
-        NTS_ASSERT(xs.poison.has_value(), "every node has the poison data");
-        const PoisonData& poison = *xs.poison;
-        const double xenon = densities.xenon_per_cm3[node];
-        const double samarium = densities.samarium_per_cm3[node];
-        for (std::size_t g = 0; g < energy_group_count; ++g) {
-            xs.absorption_per_cm[g] = xs.absorption_per_cm[g] +
-                                      (poison.xenon_absorption_cm2[g] * xenon) +
-                                      (poison.samarium_absorption_cm2[g] * samarium);
+        add_absorption(cross_sections[node], densities.xenon_per_cm3[node],
+                       densities.samarium_per_cm3[node]);
+    }
+}
+
+void apply_poison_absorption(CrossSectionField& field, const PoisonDensities& densities) {
+    apply_poison_absorption(std::span(field.nodes), densities);
+    for (TipNode& tip : field.tips) {
+        for (NodeCrossSections& material : tip.materials) {
+            add_absorption(material, densities.xenon_per_cm3[tip.node],
+                           densities.samarium_per_cm3[tip.node]);
         }
-        // TM §7.4 step 3: the removal is formed again from the new absorption.
-        xs.removal_per_cm[0] = xs.absorption_per_cm[0] + xs.down_scatter_per_cm;
-        xs.removal_per_cm[1] = xs.absorption_per_cm[1];
     }
 }
 

@@ -358,6 +358,16 @@ The pressure falls to 5.43 MPa and the power settles 11 % higher. *Time:* as man
 **Builds.** The three-node problem on a fine mesh (TM §8.3, PARCS), steady and in time; the kernel form (D5) only if the first is too slow or its step at a node border shows.
 **Acceptance.** §5; the LMW and NEACRP cases again; the BEAVRS bank worths where a bank stands inside a node. Closes C10.
 
+*Contract, frozen 2027-01-02* (equations: TM §8.3, *As built*):
+- *Setting* `cusping_correction`, 0 or 1. 1 needs rod banks, a nodal kernel and no `flux_weighting_factor` in a bank, which is a correction by hand. When absent it is on where it can be on.
+- *So old inputs change* where a tip stands inside a node, the kernel is nodal and no factor is given: BEAVRS, NEACRP. Every other run stays bit-identical.
+- *Engine:* the fine-mesh problem of PARCS; the weights it gives in every mixed cross section, poisons and neighbour correction included; its currents on the two faces. Steady and in time, with and without thermal hydraulics.
+- *Output:* the weights as applied, the number of refused nodes, the largest change of a weight, and by how much the fine solution's mean flux misses the node's. The cusping note only without the correction.
+- *Not here:* the kernel form (D5), unless the step at a node border or the time it takes shows; tips of two banks in one assembly, which the input cannot have.
+
+*Tolerances fixed at the freeze.* One fine problem against an independent solution (Python, another method): 1e-9 on equal meshes; second order ± 0.2 towards the exact solution. k over the tip's position across one node against the same core with the node split at the tip: within 5 pcm at every position, where volume weighting misses by many times that (shown beside it); no second difference of k that changes sign by more than 1 pcm. In time: a rod drawn slowly through three nodes gives a power whose ripple against the split mesh is below a tenth of that without correction. A tip on a node border: bit-identical with the correction off. *Hand estimate:* volume weighting overstates the absorption of a half-rodded 15 to 30 cm node by some 10 to 30 %, 10 to 100 pcm for one bank.
+*Time:* at most 10 % on a BEAVRS steady state with bank D inside a node.
+
 ### 5.7 Operator and long runs
 
 **Builds.** Controllers: mean coolant temperature by steam dump, or cooling rate by residual heat removal; pressurizer level by letdown on the published programme (25 % at 557 °F to 61.5 % at 584.7 °F); pressure of the full system by letdown; boron towards a target by the water charged; rods in sequence with overlap, holding first the startup rate, then the coolant temperature. A procedure of phases. Steps that size themselves by how fast the plant changes, between given limits. A run stored at any step and continued bit for bit.

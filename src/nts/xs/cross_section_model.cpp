@@ -436,6 +436,25 @@ std::vector<Participant> participants_of(const Problem& problem, std::size_t inp
     return participants;
 }
 
+// The materials of a partly rodded node, each with the data of its composition.
+TipNode tip_of(const Problem& problem, std::size_t input, const NodeRods& rods,
+               const NodeState& state) {
+    TipNode tip{.node = rods.node,
+                .zone_count = rods.zones.size(),
+                .segments = rods.segments,
+                .materials = {}};
+    tip.materials.reserve(tip.segments.size());
+    for (const RodSegment& segment : tip.segments) {
+        const std::size_t composition =
+            segment.zone < 0
+                ? input
+                : static_cast<std::size_t>(
+                      rods.zones[static_cast<std::size_t>(segment.zone)].rodded_composition);
+        tip.materials.push_back(interpolate_input(problem, composition, state).cross_sections);
+    }
+    return tip;
+}
+
 // The sum of the participants' values of one quantity, weighted by the weight of `group` and
 // summed in participant order (TM Eq. (8.2)).
 template <typename Value>
@@ -593,13 +612,14 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
 
 CrossSectionField evaluate_cross_sections(const Problem& problem,
                                           std::span<const NodeState> node_states,
-                                          std::span<const double> rod_bank_position) {
+                                          std::span<const double> rod_bank_position,
+                                          std::span<const TipShape> shapes) {
     const ReactorDescription& reactor = problem.input.reactor;
     NTS_ASSERT(node_states.size() == reactor.node_count(), "there is one node state per node");
     // The rod weights at the bank positions (TM §8.1, §8.2); none without rod banks.
     RodWeights rods;
     if (!problem.input.rod_banks.empty()) {
-        rods = rod_weights(reactor, problem.input.rod_banks, rod_bank_position);
+        rods = rod_weights(reactor, problem.input.rod_banks, rod_bank_position, shapes);
     }
     std::size_t next_rod_node = 0; // rods.nodes is in node order
     const auto is_library = [](const BoundaryCondition& condition) {
@@ -619,8 +639,12 @@ CrossSectionField evaluate_cross_sections(const Problem& problem,
         const auto input = static_cast<std::size_t>(reactor.composition_map[position]);
         InterpolatedComposition interpolated;
         if (next_rod_node < rods.nodes.size() && rods.nodes[next_rod_node].node == node) {
-            interpolated = mix_participants(
-                participants_of(problem, input, rods.nodes[next_rod_node], node_states[node]));
+            const NodeRods& own = rods.nodes[next_rod_node];
+            interpolated =
+                mix_participants(participants_of(problem, input, own, node_states[node]));
+            if (own.partly_rodded && problem.input.solver_options.cusping_correction) {
+                field.tips.push_back(tip_of(problem, input, own, node_states[node]));
+            }
             ++next_rod_node;
         } else {
             interpolated = interpolate_input(problem, input, node_states[node]);

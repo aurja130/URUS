@@ -74,6 +74,7 @@ add_library(nts_core STATIC
     nts/kinetics/transient.cpp
     nts/nodal/interface_solve.cpp
     nts/nodal/nodal_update.cpp
+    nts/nodal/three_node.cpp
     nts/nodal/node_response.cpp
     nts/solve/adjoint.cpp
     nts/solve/neighbour_correction.cpp

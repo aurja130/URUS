@@ -69,6 +69,54 @@ double flux_weight(double rodded, double alpha) {
     return alpha * rodded;
 }
 
+// The materials of the node [bottom_cm, top_cm] from the bottom up; `zones` are the edges of the
+// bank's zones, which rise, and `entry` tells which of them act.
+std::vector<RodSegment> segments_of(const NodeRods& entry,
+                                    std::span<const std::array<double, 2>> zones, double bottom_cm,
+                                    double top_cm) {
+    const double height_cm = top_cm - bottom_cm;
+    std::vector<RodSegment> segments;
+    double filled = 0.0;
+    for (std::size_t a = 0; a < zones.size(); ++a) {
+        if (entry.zones[a].rodded_composition < 0 || entry.zones[a].rodded_fraction == 0.0) {
+            continue;
+        }
+        const double low = std::max(0.0, (zones[a][0] - bottom_cm) / height_cm);
+        const double high = std::min(1.0, (zones[a][1] - bottom_cm) / height_cm);
+        if (low > filled) {
+            segments.push_back({.bottom = filled, .top = low, .zone = -1});
+        }
+        segments.push_back({.bottom = low, .top = high, .zone = static_cast<std::int64_t>(a)});
+        filled = high;
+    }
+    if (filled < 1.0) {
+        segments.push_back({.bottom = filled, .top = 1.0, .zone = -1});
+    }
+    return segments;
+}
+
+// TM §8.3: the weights of a partly rodded node from the flux around the tip.
+void weigh_by_flux(const TipShape& shape, NodeRods& entry) {
+    NTS_ASSERT(shape.zones.size() == entry.zones.size(), "a shape has every zone of the bank");
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        double sum = 0.0;
+        double rodded = 0.0;
+        for (std::size_t a = 0; a < entry.zones.size(); ++a) {
+            if (entry.zones[a].rodded_composition >= 0) {
+                sum += entry.zones[a].rodded_fraction * shape.zones[a][g];
+                rodded += entry.zones[a].rodded_fraction;
+            }
+        }
+        sum += std::max(0.0, 1.0 - rodded) * shape.unrodded[g];
+        for (std::size_t a = 0; a < entry.zones.size(); ++a) {
+            if (entry.zones[a].rodded_composition >= 0) {
+                entry.zones[a].flux_weight[g] =
+                    entry.zones[a].rodded_fraction * shape.zones[a][g] / sum;
+            }
+        }
+    }
+}
+
 } // namespace
 
 double tip_elevation_cm(const RodBank& bank, double position_steps) {
@@ -94,7 +142,7 @@ double unrodded_weight(const NodeRods& node, std::size_t group) {
 }
 
 RodWeights rod_weights(const ReactorDescription& reactor, std::span<const RodBank> banks,
-                       std::span<const double> positions_steps) {
+                       std::span<const double> positions_steps, std::span<const TipShape> shapes) {
     NTS_ASSERT(positions_steps.size() == banks.size(), "there is one bank position per bank");
     const std::size_t radial_count = reactor.nx() * reactor.ny();
     const std::vector<std::int64_t> bank_at = radial_bank_map(reactor, banks);
@@ -154,6 +202,11 @@ RodWeights rod_weights(const ReactorDescription& reactor, std::span<const RodBan
             entry.zones.push_back(weight);
         }
         if (entry.partly_rodded) {
+            entry.segments = segments_of(entry, zones_of_bank[bank], bottom_cm, top_cm);
+            const auto shape = std::ranges::lower_bound(shapes, node, {}, &TipShape::node);
+            if (shape != shapes.end() && shape->node == node) {
+                weigh_by_flux(*shape, entry);
+            }
             ++result.partly_rodded_node_count;
         }
         result.nodes.push_back(std::move(entry));

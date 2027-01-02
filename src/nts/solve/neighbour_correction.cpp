@@ -124,9 +124,31 @@ NeighbourCorrection::propose(const NodalMesh& mesh,
     return record;
 }
 
-void NeighbourCorrection::apply(std::span<NodeCrossSections> cross_sections) const {
-    apply_neighbour_correction(cross_sections, states_);
+void NeighbourCorrection::apply(CrossSectionField& field) const {
+    apply_neighbour_correction(field, states_);
 }
+
+namespace {
+
+void correct(NodeCrossSections& xs, const NeighbourState& state) {
+    if (!xs.neighbour) {
+        return;
+    }
+    const auto change = [&](std::size_t x) { return change_of(*xs.neighbour, state, x); };
+    for (std::size_t g = 0; g < energy_group_count; ++g) {
+        xs.absorption_per_cm[g] += change(g);
+        xs.nu_fission_per_cm[g] += change(3 + g);
+        xs.kappa_fission_j_per_cm[g] += change(corrected_count + g);
+        if (xs.fission_per_cm) {
+            (*xs.fission_per_cm)[g] += change(corrected_count + energy_group_count + g);
+        }
+    }
+    xs.down_scatter_per_cm += change(2);
+    xs.removal_per_cm[0] = xs.absorption_per_cm[0] + xs.down_scatter_per_cm;
+    xs.removal_per_cm[1] = xs.absorption_per_cm[1];
+}
+
+} // namespace
 
 void apply_neighbour_correction(std::span<NodeCrossSections> cross_sections,
                                 std::span<const NeighbourState> states) {
@@ -135,24 +157,19 @@ void apply_neighbour_correction(std::span<NodeCrossSections> cross_sections,
     }
     NTS_ASSERT(states.size() == cross_sections.size(), "one state per coarse node is needed");
     for (std::size_t node = 0; node < states.size(); ++node) {
-        NodeCrossSections& xs = cross_sections[node];
-        if (!xs.neighbour) {
-            continue;
+        correct(cross_sections[node], states[node]);
+    }
+}
+
+void apply_neighbour_correction(CrossSectionField& field, std::span<const NeighbourState> states) {
+    apply_neighbour_correction(std::span(field.nodes), states);
+    if (states.empty()) {
+        return;
+    }
+    for (TipNode& tip : field.tips) {
+        for (NodeCrossSections& material : tip.materials) {
+            correct(material, states[tip.node]);
         }
-        const auto change = [&](std::size_t x) {
-            return change_of(*xs.neighbour, states[node], x);
-        };
-        for (std::size_t g = 0; g < energy_group_count; ++g) {
-            xs.absorption_per_cm[g] += change(g);
-            xs.nu_fission_per_cm[g] += change(3 + g);
-            xs.kappa_fission_j_per_cm[g] += change(corrected_count + g);
-            if (xs.fission_per_cm) {
-                (*xs.fission_per_cm)[g] += change(corrected_count + energy_group_count + g);
-            }
-        }
-        xs.down_scatter_per_cm += change(2);
-        xs.removal_per_cm[0] = xs.absorption_per_cm[0] + xs.down_scatter_per_cm;
-        xs.removal_per_cm[1] = xs.absorption_per_cm[1];
     }
 }
 

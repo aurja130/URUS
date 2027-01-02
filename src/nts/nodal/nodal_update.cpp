@@ -11,6 +11,7 @@
 #include "nts/io/problem.hpp"
 #include "nts/nodal/interface_solve.hpp"
 #include "nts/nodal/node_response.hpp"
+#include "nts/nodal/three_node.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <Eigen/Core>
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <vector>
@@ -406,6 +408,244 @@ struct DominanceSummary {
         });
 }
 
+// The three-node problems of TM §8.3 of one nodal update.
+class TipProblems {
+public:
+    TipProblems(const ReactorDescription& reactor,
+                std::span<const NodeCrossSections> cross_sections, const SolverOptions& options,
+                std::span<const double> flux, double k_eff, const CmfdCoupling& coupling,
+                const std::vector<AxisTransverse>& transverse, CuspingState& cusping)
+        : reactor_(reactor), cross_sections_(cross_sections), options_(options), flux_(flux),
+          inverse_k_(1.0 / k_eff), coupling_(coupling), transverse_(transverse), cusping_(cusping) {
+        for (std::size_t t = 0; t < cusping.tips.size(); ++t) {
+            tip_at_.emplace(cusping.tips[t].node, t);
+        }
+    }
+
+    void solve(const Parallelism& parallelism) {
+        solutions_.resize(cusping_.tips.size());
+        for_each_block(parallelism, solutions_.size(), [&](std::size_t t) {
+            const ThreeNodeProblem problem = problem_of(cusping_.tips[t].node);
+            const auto positive = [](const std::optional<ColumnNode>& node) {
+                return !node || node->average_flux.minCoeff() > 0.0;
+            };
+            if (positive(problem.below) && positive(problem.tip) && positive(problem.above)) {
+                solutions_[t] = solve_three_nodes(problem);
+            }
+        });
+    }
+
+    // D̂ of the two faces along z of every solved node.
+    void replace(Candidates& candidates) const {
+        for (std::size_t t = 0; t < solutions_.size(); ++t) {
+            if (solutions_[t]) {
+                set(candidates, t, false);
+                set(candidates, t, true);
+            }
+        }
+    }
+
+    // The new shapes of the nodes of the input, and the record.
+    void update_shapes() {
+        CuspingUpdateRecord record{.refused_nodes = 0, .largest_change = 0.0, .flux_miss = 0.0};
+        std::vector<TipShape> next;
+        for (std::size_t t = 0; t < cusping_.tips.size();) {
+            const TipNode& tip = *cusping_.tips[t].tip;
+            std::size_t end = t;
+            while (end < cusping_.tips.size() && cusping_.tips[end].tip == &tip) {
+                ++end;
+            }
+            TipShape old{.node = tip.node};
+            old.zones.assign(tip.zone_count, {1.0, 1.0});
+            const auto kept =
+                std::ranges::lower_bound(cusping_.shapes, tip.node, {}, &TipShape::node);
+            if (kept != cusping_.shapes.end() && kept->node == tip.node) {
+                old = *kept;
+            }
+            std::optional<TipShape> shape = shape_of(tip, t, end, record.flux_miss);
+            if (shape) {
+                record.largest_change =
+                    std::max(record.largest_change, weight_change(tip, old, *shape));
+            } else {
+                ++record.refused_nodes;
+            }
+            next.push_back(shape ? std::move(*shape) : std::move(old));
+            t = end;
+        }
+        cusping_.shapes = std::move(next);
+        cusping_.last = record;
+    }
+
+private:
+    [[nodiscard]] ColumnNode column_node(std::size_t node) const {
+        constexpr std::size_t axis = 2;
+        const TransverseShape shape =
+            shapes_of(reactor_, coupling_, options_, transverse_, node)[axis];
+        ColumnNode own{.height_cm = node_width_cm(reactor_, node, axis),
+                       .average_flux = average_flux_of(flux_, node),
+                       .leakage_average = transverse_[node][axis],
+                       .leakage_linear = shape.linear,
+                       .leakage_quadratic = shape.quadratic,
+                       .materials = {}};
+        const auto tip = tip_at_.find(node);
+        if (tip == tip_at_.end()) {
+            own.materials.push_back(
+                {.bottom = 0.0, .top = 1.0, .cross_sections = &cross_sections_[node]});
+            return own;
+        }
+        const TipNode& parts = *cusping_.tips[tip->second].tip;
+        for (std::size_t m = 0; m < parts.segments.size(); ++m) {
+            own.materials.push_back({.bottom = parts.segments[m].bottom,
+                                     .top = parts.segments[m].top,
+                                     .cross_sections = &parts.materials[m]});
+        }
+        return own;
+    }
+
+    [[nodiscard]] ThreeNodeProblem problem_of(std::size_t node) const {
+        const auto across = [&](Face face) -> const NodeFace& {
+            return coupling_.faces[node][static_cast<std::size_t>(face)];
+        };
+        ThreeNodeProblem problem{.below = std::nullopt,
+                                 .tip = column_node(node),
+                                 .above = std::nullopt,
+                                 .albedo_below = across(Face::z_minus).albedo,
+                                 .albedo_above = across(Face::z_plus).albedo,
+                                 .inverse_eigenvalue = inverse_k_,
+                                 .meshes = static_cast<std::size_t>(options_.cusping_meshes)};
+        if (const std::int64_t below = across(Face::z_minus).neighbour; below >= 0) {
+            problem.below = column_node(static_cast<std::size_t>(below));
+        }
+        if (const std::int64_t above = across(Face::z_plus).neighbour; above >= 0) {
+            problem.above = column_node(static_cast<std::size_t>(above));
+        }
+        return problem;
+    }
+
+    // D̂ of one face of tip `t`, TM Eqs. (4.3) and (5.26), with the fine mean flux of its node: that
+    // belongs to the currents before the solve has converged, and is the node's after.
+    [[nodiscard]] double correction(std::size_t t, bool plus, std::size_t slot,
+                                    std::int64_t neighbour, Eigen::Index group) const {
+        const ThreeNodeSolution& solved = *solutions_[t];
+        const double current = (plus ? solved.current_above : solved.current_below)[group];
+        const double own = solved.average_flux[group];
+        if (neighbour < 0) {
+            return boundary_coupling_correction(current, coupling_.d_tilde[slot], own,
+                                                plus ? FaceSide::plus : FaceSide::minus);
+        }
+        const double far = average_flux_of(flux_, static_cast<std::size_t>(neighbour))[group];
+        return interior_coupling_correction(current, coupling_.d_tilde[slot], plus ? own : far,
+                                            plus ? far : own);
+    }
+
+    // The candidates of one face of tip `t`; between two nodes with tips the mean of both.
+    void set(Candidates& candidates, std::size_t t, bool plus) const {
+        const std::size_t node = cusping_.tips[t].node;
+        const Face face = plus ? Face::z_plus : Face::z_minus;
+        const Face opposite = plus ? Face::z_minus : Face::z_plus;
+        const std::int64_t neighbour =
+            coupling_.faces[node][static_cast<std::size_t>(face)].neighbour;
+        const auto beside =
+            neighbour < 0 ? tip_at_.end() : tip_at_.find(static_cast<std::size_t>(neighbour));
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            const auto i = static_cast<Eigen::Index>(g);
+            const std::size_t slot = face_slot(node, face, g);
+            double value = correction(t, plus, slot, neighbour, i);
+            if (beside != tip_at_.end() && solutions_[beside->second]) {
+                value = 0.5 * (value + correction(beside->second, !plus, slot,
+                                                  static_cast<std::int64_t>(node), i));
+            }
+            candidates.value[slot] = value;
+            candidates.set[slot] = 1;
+            if (neighbour >= 0) {
+                const std::size_t beyond =
+                    face_slot(static_cast<std::size_t>(neighbour), opposite, g);
+                candidates.value[beyond] = value;
+                candidates.set[beyond] = 1;
+            }
+        }
+    }
+
+    // The shape of `tip` from its parts [begin, end), which have equal volumes; nullopt when one
+    // of them has no solution.
+    [[nodiscard]] std::optional<TipShape> shape_of(const TipNode& tip, std::size_t begin,
+                                                   std::size_t end, double& flux_miss) const {
+        std::vector<Eigen::Vector2d> zone(tip.zone_count + 1, Eigen::Vector2d::Zero());
+        std::vector<double> height(tip.zone_count + 1, 0.0); // the last: outside the zones
+        Eigen::Vector2d whole = Eigen::Vector2d::Zero();
+        for (std::size_t t = begin; t < end; ++t) {
+            if (!solutions_[t]) {
+                return std::nullopt;
+            }
+            const ThreeNodeSolution& solved = *solutions_[t];
+            whole += solved.average_flux;
+            const Eigen::Vector2d node = average_flux_of(flux_, cusping_.tips[t].node);
+            flux_miss = std::max(
+                flux_miss, (solved.average_flux - node).cwiseQuotient(node).cwiseAbs().maxCoeff());
+            for (std::size_t m = 0; m < tip.segments.size(); ++m) {
+                const std::size_t z = place(tip, m);
+                const double part = tip.segments[m].top - tip.segments[m].bottom;
+                zone[z] += part * solved.material_flux[m];
+                height[z] += part;
+            }
+        }
+        whole /= static_cast<double>(end - begin);
+        const auto ratio = [&](std::size_t z) -> std::array<double, energy_group_count> {
+            if (height[z] == 0.0) {
+                return {1.0, 1.0};
+            }
+            const Eigen::Vector2d mean = zone[z] / height[z];
+            return {mean[0] / whole[0], mean[1] / whole[1]};
+        };
+        TipShape shape{.node = tip.node, .unrodded = ratio(tip.zone_count), .zones = {}};
+        for (std::size_t z = 0; z < tip.zone_count; ++z) {
+            shape.zones.push_back(ratio(z));
+        }
+        return shape;
+    }
+
+    // Where segment m counts: its zone, or behind the last one.
+    [[nodiscard]] static std::size_t place(const TipNode& tip, std::size_t m) {
+        return tip.segments[m].zone < 0 ? tip.zone_count
+                                        : static_cast<std::size_t>(tip.segments[m].zone);
+    }
+
+    // The largest change of a material's weight between two shapes.
+    [[nodiscard]] static double weight_change(const TipNode& tip, const TipShape& old,
+                                              const TipShape& next) {
+        const auto of = [&](const TipShape& shape, std::size_t m, std::size_t g) {
+            const std::size_t z = place(tip, m);
+            const double ratio = z == tip.zone_count ? shape.unrodded[g] : shape.zones[z][g];
+            return (tip.segments[m].top - tip.segments[m].bottom) * ratio;
+        };
+        double largest = 0.0;
+        for (std::size_t g = 0; g < energy_group_count; ++g) {
+            double old_sum = 0.0;
+            double next_sum = 0.0;
+            for (std::size_t m = 0; m < tip.segments.size(); ++m) {
+                old_sum += of(old, m, g);
+                next_sum += of(next, m, g);
+            }
+            for (std::size_t m = 0; m < tip.segments.size(); ++m) {
+                largest = std::max(
+                    largest, std::abs((of(next, m, g) / next_sum) - (of(old, m, g) / old_sum)));
+            }
+        }
+        return largest;
+    }
+
+    const ReactorDescription& reactor_;
+    std::span<const NodeCrossSections> cross_sections_;
+    const SolverOptions& options_;
+    std::span<const double> flux_;
+    double inverse_k_;
+    const CmfdCoupling& coupling_;
+    const std::vector<AxisTransverse>& transverse_;
+    CuspingState& cusping_;
+    std::map<std::size_t, std::size_t> tip_at_; // by solve node: its index in the tips
+    std::vector<std::optional<ThreeNodeSolution>> solutions_; // per tip
+};
+
 } // namespace
 
 NeighbourLeakage missing_neighbour_leakage(const Eigen::Vector2d& self_average,
@@ -439,7 +679,7 @@ NodalUpdateRecord update_coupling_corrections(
     const ReactorDescription& reactor, std::span<const NodeCrossSections> cross_sections,
     const SolverOptions& options, std::span<const double> flux, double k_eff,
     CmfdCoupling& coupling, const Parallelism& parallelism, std::span<const double> added_leakage,
-    std::span<NodeKernelHistory> kernel_history) {
+    std::span<NodeKernelHistory> kernel_history, CuspingState* cusping) {
     const std::size_t node_count = reactor.node_count();
     NTS_ASSERT(options.kernel != KernelChoice::finite_difference,
                "the nodal update requires a nodal kernel");
@@ -485,8 +725,15 @@ NodalUpdateRecord update_coupling_corrections(
 
     // Steps 4.3–5: new D̂ from the responses, then the relaxed application and the dominance
     // count of the applied D̂.
-    const Candidates candidates =
+    Candidates candidates =
         form_candidates(reactor, cross_sections, flux, responses, coupling, parallelism);
+    if (cusping != nullptr && !cusping->tips.empty()) {
+        TipProblems tips(reactor, cross_sections, options, flux, k_eff, coupling, transverse,
+                         *cusping);
+        tips.solve(parallelism);
+        tips.replace(candidates);
+        tips.update_shapes();
+    }
     NodalUpdateRecord record;
     record.skipped_face_updates = candidates.skipped;
     record.largest_change =

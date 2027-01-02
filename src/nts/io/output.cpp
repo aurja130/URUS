@@ -409,7 +409,7 @@ void write_rods(const H5::H5File& file, const ReactorDescription& reactor, const
     write_double_array(group, "flux_weight", weight, weight_dims, dimensionless_units);
     const std::size_t partly = rods.weights.partly_rodded_node_count;
     write_scalar_int(group, "partly_rodded_nodes", static_cast<std::int64_t>(partly));
-    if (partly > 0) {
+    if (partly > 0 && !rods.cusping_corrected) {
         write_scalar_string(group, "cusping_note", rod_cusping_note(partly));
     }
 }
@@ -451,6 +451,16 @@ void write_poison_convergence(const H5::Group& group, const ConvergenceState& co
     write_scalar_int(group, "poison_skipped_nodes", convergence.poison_update.skipped_nodes);
     write_scalar_double(group, "xenon_density_change",
                         convergence.poison_update.xenon_density_change, dimensionless_units);
+}
+
+// Output contract §6, convergence/ with the cusping correction: its updates in the forward solve.
+void write_cusping_convergence(const H5::Group& group, const ConvergenceState& convergence) {
+    write_scalar_int(group, "cusping_updates", convergence.cusping_updates);
+    write_scalar_int(group, "cusping_refused_nodes", convergence.cusping_update.refused_nodes);
+    write_scalar_double(group, "cusping_weight_change", convergence.cusping_update.largest_change,
+                        dimensionless_units);
+    write_scalar_double(group, "cusping_flux_miss", convergence.cusping_update.flux_miss,
+                        dimensionless_units);
 }
 
 // Output contract §6, convergence/ with the neighbour correction: its updates in the forward solve.
@@ -498,6 +508,8 @@ void write_options(const H5::Group& run_record, const RunRecord& record) {
     write_scalar_double(group, "coupling_relaxation", options.coupling_relaxation);
     write_scalar_int(group, "adjoint", options.adjoint ? 1 : 0);
     write_scalar_int(group, "neighbour_correction", options.neighbour_correction ? 1 : 0);
+    write_scalar_int(group, "cusping_correction", options.cusping_correction ? 1 : 0);
+    write_scalar_int(group, "cusping_meshes", options.cusping_meshes);
     write_scalar_double(group, "neighbour_correction_tolerance",
                         options.neighbour_correction_tolerance);
     write_scalar_int(group, "allow_table_clamps", record.allow_table_clamps ? 1 : 0);
@@ -1641,6 +1653,9 @@ void write_run_record(const H5::H5File& file, const RunRecord& record,
                       record.convergence.largest_coupling_correction_ratio);
     if (record.xenon_samarium == PoisonOption::equilibrium) {
         write_poison_convergence(group.openGroup("convergence"), record.convergence);
+    }
+    if (record.options.cusping_correction) {
+        write_cusping_convergence(group.openGroup("convergence"), record.convergence);
     }
     if (record.options.neighbour_correction) {
         write_neighbour_convergence(group.openGroup("convergence"), record.convergence);

@@ -122,6 +122,7 @@ struct RodBank {
     std::vector<std::vector<std::int64_t>> rodded_composition;
     // α_{a,g} per zone, 0 < α <= 1; filled with 1 when the input omits it.
     std::vector<std::array<double, energy_group_count>> flux_weighting_factor;
+    bool factor_given = false; // not the default of 1
 };
 
 // ----- Library binding (§5) ----------------------------------------------------------------
@@ -289,6 +290,9 @@ struct SolverOptions {
     // TM §7.6; on when the library holds its data for the map, unless the settings say otherwise.
     bool neighbour_correction = false;
     double neighbour_correction_tolerance = 1.0e-5;
+    // TM §8.3; on where the input allows it, unless the settings say otherwise.
+    bool cusping_correction = false;
+    std::int64_t cusping_meshes = 80; // N_fine, of every material
 };
 
 // The coupling options (§8): the feedback switch and the coupled solve's tolerances and

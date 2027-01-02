@@ -11,6 +11,7 @@
 // reactor and cross sections themselves.
 
 #include "nts/io/problem.hpp"
+#include "nts/nodal/nodal_update.hpp"
 #include "nts/xs/cross_section_model.hpp"
 
 #include <array>
@@ -45,6 +46,9 @@ public:
     [[nodiscard]] std::span<const NodeCrossSections>
     expand(std::span<const NodeCrossSections> coarse_xs,
            std::vector<NodeCrossSections>& storage) const;
+
+    // The solve nodes of every node with a tip, the parts of one together. They point into `tips`.
+    [[nodiscard]] std::vector<SolveTip> parts_of(std::span<const TipNode> tips) const;
 
     // Per coarse node: the sum of the values of its solve nodes (powers, volumes), in solve-node
     // order. m = 1: `solve_values` itself, moved, not copied.

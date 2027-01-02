@@ -1411,6 +1411,17 @@ own problem, with the other treated as heterogeneous too, on a five-node problem
 node-average flux of P that the fine solution implies is compared with the CMFD value and
 the difference is reported.
 
+**As built [OURS, 5.6, frozen 2027-01-02].**
+
+- *Mesh.* $N_\text{fine}$ meshes in every material segment of P, in U and in R, in the place of $N_\text{fine}$ in all of P: the number of meshes then does not jump while a tip moves. A neighbour that is itself partly rodded keeps its own segments; the current through the face between two such nodes is the mean of both problems'. This replaces the five-node problem named above.
+- *Outer ends.* The fluxes on the outer faces of U and R are the four unknowns that the closure fixes: the banded system of all meshes is solved once for the leakage and once per outer flux, and the averages of U and R give the four. Where U or R is missing, the end of P takes (4.4) and there is no average to meet.
+- *Factors.* An interface with discontinuity factors, which P has only on its own two faces, takes (5.23) and, with a factor matrix, (5.29); inside P they are 1.
+- *Fixed source.* In time the leakage of every mesh includes what the step adds to it (11.10), the node's value in all meshes.
+- *What is kept.* Of every partly rodded node of the input, per segment and group, the mean flux over that of the node, $r=\bar\phi_\text{seg}/\bar\phi_P$, averaged with the flux over the solve nodes of one assembly node. The weights are $w_{a,g}=\zeta_a r_{a,g}/\sum\zeta r$, the unrodded part counting as one segment with its own $\zeta$. A rod that moves changes $\zeta$ at once and $r$ at the next nodal update; a node the tip has just entered starts with $r=1$. Without the correction $w=\alpha\zeta$ as before.
+- *When.* At every nodal update of a steady solve, after which the cross sections of the partly rodded nodes are mixed again; the solve ends only when no weight changed by more than $10^{-5}$. In a time step that changed the rodded fraction of a node, the nodal update of §11.7 is made whatever its threshold says.
+- *Refused nodes.* If a mesh flux of P is not positive or the fine equations are not met to $10^{-8}$, the node keeps its weights and the two-node currents, is counted, and bars convergence.
+- It needs a nodal kernel: with finite differences on the coarse mesh the nodes are as coarse as the error.
+
 SIMULATE-5 removes the problem at its root: its axial subnodes are materially homogeneous by
 construction and a 1D axial solve per assembly supplies the flux weights (S5 §2.1, §2.3
 step 1). The three-node problem is the same idea applied only where a rod tip is.

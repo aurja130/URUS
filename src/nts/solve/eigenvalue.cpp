@@ -505,6 +505,12 @@ bracket_after_update(const CmfdSystem& active, const Eigen::VectorXd& phi,
         may_converge = may_converge && update.neighbour_update->skipped_nodes == 0 &&
                        update.neighbour_update->largest_change <= neighbour_tolerance;
     }
+    if (update.cusping_update) {
+        ++conv.cusping_updates;
+        conv.cusping_update = *update.cusping_update;
+        may_converge = may_converge && update.cusping_update->refused_nodes == 0 &&
+                       update.cusping_update->largest_change <= cusping_tolerance;
+    }
     return may_converge;
 }
 
@@ -661,10 +667,10 @@ EigenvalueSolution solve_eigenvalue(const CmfdSystem& system, const SolverOption
             active = &*rebuilt;
             since_update = 0;
             updated = true;
-            refresh_fission_source(update.coupled_pass.has_value() ||
-                                       update.boron_step.has_value() ||
-                                       update.neighbour_update.has_value(),
-                                   *active, fissile, fission_rows, phi, psi_new, parallelism);
+            refresh_fission_source(
+                update.coupled_pass.has_value() || update.boron_step.has_value() ||
+                    update.neighbour_update.has_value() || update.cusping_update.has_value(),
+                *active, fissile, fission_rows, phi, psi_new, parallelism);
             std::tie(bracket_lo, bracket_hi) =
                 bracket_after_update(*active, phi, psi_new, fission_rows, options, parallelism,
                                      m_matrix, w, f_w, conv.inner_iterations);

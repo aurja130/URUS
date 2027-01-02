@@ -180,7 +180,7 @@ node's assembly position.
 | `rodded_fraction` | float64 `[Z_max][nz][ny][nx]` | `1` | ζ_a, TM Eq. (8.1); 0 at a node without a bank and for a zone the bank does not have; NaN at excluded positions |
 | `flux_weight` | float64 `[Z_max][2][nz][ny][nx]` | `1` | w_{a,g} as applied (problem input contract §6a): 0 for a zone that does not act on the node; 0 and NaN as for `rodded_fraction` |
 | `partly_rodded_nodes` | integer scalar | — | nodes with an acting zone of 0 < ζ_a < 1 |
-| `cusping_note` | string scalar, present exactly when `partly_rodded_nodes` > 0 | — | `rod cusping uncorrected: <n> partly rodded nodes mixed with w = alpha zeta and input alpha (TM §8.2); the cusping correction (TM §8.3) comes with milestone 5` |
+| `cusping_note` | string scalar, present exactly when `partly_rodded_nodes` > 0 and the setting `cusping_correction` is 0 | — | `rod cusping uncorrected: <n> partly rodded nodes mixed with w = alpha zeta and input alpha (TM §8.2); the cusping correction (TM §8.3) is off` |
 
 `urus` also prints the cusping note, when there is one, on standard output after the
 eigenvalue.

@@ -71,16 +71,17 @@ public:
             layout_ = make_core_layout(problem_);
         }
         // The rates of the start, with its cross sections.
-        LevelState first{
-            .steady = *start.steady,
-            .cross_sections = evaluate_cross_sections(
-                problem_, start.node_states, problem_.input.control_signals.rod_bank_position),
-            .node_states = {start.node_states.begin(), start.node_states.end()},
-            .poisons = *start.poisons,
-            .thermal = start.thermal == nullptr
-                           ? std::nullopt
-                           : std::optional<ThermalHydraulicState>(*start.thermal)};
-        apply_neighbour_correction(first.cross_sections.nodes, first.steady.neighbour_states);
+        LevelState first{.steady = *start.steady,
+                         .cross_sections = evaluate_cross_sections(
+                             problem_, start.node_states,
+                             problem_.input.control_signals.rod_bank_position,
+                             start.steady->tip_shapes),
+                         .node_states = {start.node_states.begin(), start.node_states.end()},
+                         .poisons = *start.poisons,
+                         .thermal = start.thermal == nullptr
+                                        ? std::nullopt
+                                        : std::optional<ThermalHydraulicState>(*start.thermal)};
+        apply_neighbour_correction(first.cross_sections, first.steady.neighbour_states);
         keep(std::move(first));
         record(grid_.levels.front(), {});
     }
@@ -200,11 +201,12 @@ private:
                            .thermal_hydraulics = *last_.thermal,
                            .cross_sections = evaluate_cross_sections(
                                problem_, last_.thermal->node_states,
-                               problem_.input.control_signals.rod_bank_position)};
+                               problem_.input.control_signals.rod_bank_position,
+                               last_.steady.tip_shapes)};
         for (double& power : start.node_power_w) {
             power *= scale;
         }
-        apply_poison_absorption(start.cross_sections.nodes, step_.start);
+        apply_poison_absorption(start.cross_sections, step_.start);
         std::expected<CoupledSteadyState, ThermalHydraulicFailure> solved =
             solve_coupled_steady_state(problem_, std::move(start), *parallelism_, &step_);
         if (!solved) {

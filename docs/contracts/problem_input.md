@@ -244,7 +244,7 @@ each rod is a stack of Z **absorber zones**, zone 0 the lowest, the tip.
 | `maximum_step` | float64 scalar | `1` | finite, > 0: the largest bank position, fully withdrawn |
 | `zone_length` | float64 `[Z]`, Z ≥ 1 | `cm` | each finite, > 0: L_a |
 | `rodded_composition` | integer `[Z][K]` | — | entry [a][c]: the input composition a node made of input composition c becomes where zone a fills it, or −1: zone a leaves composition c unchanged |
-| `flux_weighting_factor` | float64 `[Z][2]` | `1` | optional: α_{a,g}, each finite, 0 < α ≤ 1; absent means 1 everywhere (volume weighting) |
+| `flux_weighting_factor` | float64 `[Z][2]` | `1` | optional: α_{a,g}, each finite, 0 < α ≤ 1; absent means 1 everywhere (volume weighting). With the cusping correction (§8) the weights come from the flux around the tip, and the factors may not be given |
 
 **Geometry (TM §8.1).** At position s steps (§9) the tip is at z_tip = z_tip(0) + s Δz_step;
 zone a runs from z_a^lo = z_tip + Σ_{b<a} L_b (summed in zone order) to z_a^hi = z_a^lo + L_a.
@@ -380,6 +380,7 @@ default. Every member is a scalar dataset.
 | `boron_tolerance` | ε_B of TM §6.3, in ppm | float64 | finite, > 0 | 0.05 | milestone 2 plan §2.1 |
 | `xenon_samarium` | the poison option of TM §10.5 | string | `none`, `equilibrium` (TM Eq. (10.3) at every nodal-update point) or `input` (the input densities of §7) | `none` | — (version 3 behaviour) |
 | `neighbour_correction` | the correction of TM §7.6 | integer | 0 (off) or 1 (on); 1 needs `leakage_coefficient` in the library set of some composition of the map and `/geometry/nodes_per_assembly` ≥ 2 | 1 when the library holds that data for the map, else 0 | milestone 2 plan §3 2.8 |
+| `cusping_correction` | the three-node problem around a rod tip inside a node, TM §8.3 | integer | 0 (off) or 1 (on); 1 needs rod banks, a nodal `kernel` and no `flux_weighting_factor` in a bank | 1 where that is so, else 0 |
 | `neighbour_correction_tolerance` | largest change of a bracket of TM Eq. (7.6) from one update to the next | float64 | 0 < ε < 1 | 1e-5 | 1e-5 of a cross section is about 1 pcm |
 
 The first fourteen are the **solver options**; `feedback` and the twelve after it are the

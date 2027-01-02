@@ -166,6 +166,22 @@ std::vector<double> NodalMesh::average_flux(std::span<const double> solve_flux) 
     return flux;
 }
 
+std::vector<SolveTip> NodalMesh::parts_of(std::span<const TipNode> tips) const {
+    std::vector<SolveTip> parts;
+    for (const TipNode& tip : tips) {
+        if (!refined()) {
+            parts.push_back({.node = tip.node, .tip = &tip});
+            continue;
+        }
+        for (std::size_t node = 0; node < parent_.size(); ++node) {
+            if (parent_[node] == tip.node) {
+                parts.push_back({.node = node, .tip = &tip});
+            }
+        }
+    }
+    return parts;
+}
+
 std::vector<NodalMesh::FluxRise> NodalMesh::flux_rise(std::span<const double> solve_flux,
                                                       std::span<const double> average) const {
     NTS_ASSERT(refined(), "the flux rise needs two solve nodes on a side");

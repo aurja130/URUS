@@ -66,9 +66,9 @@ void refresh_cross_sections(CrossSectionField& cross_sections, const CrossSectio
                             const NeighbourCorrection& neighbours,
                             const std::optional<PoisonDensities>& poisons) {
     cross_sections = evaluated;
-    neighbours.apply(cross_sections.nodes);
+    neighbours.apply(cross_sections);
     if (poisons.has_value()) {
-        apply_poison_absorption(cross_sections.nodes, *poisons);
+        apply_poison_absorption(cross_sections, *poisons);
     }
 }
 
@@ -109,7 +109,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
         step != nullptr || problem.input.xenon_samarium == PoisonOption::equilibrium;
     NTS_ASSERT(stated.size() == reactor.node_count(), "one node state is needed per node");
     NTS_ASSERT(problem.input.critical_boron.search || poison_updates ||
-                   options.neighbour_correction,
+                   options.neighbour_correction || options.cusping_correction,
                "the stated solve with updates needs something to update");
     NTS_ASSERT(!poison_updates || problem.library.decay_chains.has_value(),
                "the poison update needs the decay chains");
@@ -134,7 +134,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
     CrossSectionField evaluated = evaluate_cross_sections(problem, node_states);
     CrossSectionField cross_sections = evaluated;
     if (poisons.has_value()) {
-        apply_poison_absorption(cross_sections.nodes, *poisons);
+        apply_poison_absorption(cross_sections, *poisons);
     }
     // The solve nodes: the expanded cross sections (§3), kept in `expanded` and refreshed with
     // `cross_sections`.
@@ -146,6 +146,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
         assemble_cmfd_system(mesh.solve(), coupling, solve_nodes, parallelism);
     std::vector<NodeKernelHistory> kernel_history(solve_nodes.size());
     NeighbourCorrection neighbours(options, reactor.node_count());
+    CuspingState cusping{.tips = mesh.parts_of(cross_sections.tips), .shapes = {}, .last = {}};
     // The records of a range-end stop: the solve does not record the update that stopped it.
     std::optional<RangeEndStop> stop;
 
@@ -161,7 +162,10 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
         } else {
             update.record =
                 update_coupling_corrections(mesh.solve(), solve_nodes, options, flux, k_eff,
-                                            coupling, parallelism, {}, kernel_history);
+                                            coupling, parallelism, {}, kernel_history, &cusping);
+            if (!cusping.tips.empty()) {
+                update.cusping_update = cusping.last;
+            }
         }
         // TM §7.6, before the boron step: a search must not stop at a range end for a k that the
         // correction is still moving.
@@ -190,15 +194,22 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
             return update;
         }
         neighbours.accept();
-        // The cross sections are evaluated again only when the boron changed; they take the
-        // current neighbour states and densities whenever something changed them.
+        // The cross sections are evaluated again only when the boron or a tip changed; they take
+        // the current neighbour states and densities whenever something changed them.
         if (boron_changed) {
             set_boron(node_states, search->boron_ppm());
-            evaluated = evaluate_cross_sections(problem, node_states);
         }
-        if (poison_record.has_value() || boron_changed || update.neighbour_update.has_value()) {
+        const bool tips_changed = update.cusping_update.has_value();
+        if (boron_changed || tips_changed) {
+            evaluated = evaluate_cross_sections(problem, node_states,
+                                                problem.input.control_signals.rod_bank_position,
+                                                cusping.shapes);
+        }
+        if (poison_record.has_value() || boron_changed || update.neighbour_update.has_value() ||
+            tips_changed) {
             refresh_cross_sections(cross_sections, evaluated, neighbours, poisons);
             solve_nodes = mesh.expand(cross_sections.nodes, expanded);
+            cusping.tips = mesh.parts_of(cross_sections.tips);
         }
         CmfdCoupling rebuilt = make_cmfd_coupling(mesh.solve(), solve_nodes);
         rebuilt.d_hat = std::move(coupling.d_hat);
@@ -223,6 +234,7 @@ StatedSteadyState solve_stated_with_updates(const Problem& problem, const Parall
         steady.kernel_history = std::move(kernel_history);
     }
     steady.neighbour_states = neighbours.states();
+    steady.tip_shapes = std::move(cusping.shapes);
     std::optional<CriticalBoronResult> search_result;
     if (search.has_value()) {
         steady.convergence.boron_range_end_stop = search->result().stopped_at_range_end;

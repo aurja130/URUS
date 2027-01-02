@@ -329,6 +329,8 @@ class SolverOptions:
     nodal_update_period: int | None = None
     coupling_relaxation: float | None = None
     adjoint: bool | None = None
+    cusping_correction: bool | None = None
+    cusping_meshes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1052,6 +1054,10 @@ def _write_settings(root: _Group, settings: SettingsDocument) -> None:
             _put(root, name, np.asarray(limit, dtype=np.int64))
     if options.adjoint is not None:
         _put(root, "adjoint", np.asarray(options.adjoint, dtype=np.int64))
+    if options.cusping_correction is not None:
+        _put(root, "cusping_correction", np.asarray(options.cusping_correction, dtype=np.int64))
+    if options.cusping_meshes is not None:
+        _put(root, "cusping_meshes", np.asarray(options.cusping_meshes, dtype=np.int64))
     _write_coupling_options(root, settings.coupling_options)
     _write_critical_boron_options(root, settings.critical_boron_options)
     if settings.allow_table_clamps is not None:
@@ -1782,6 +1788,8 @@ def _read_solver_options(group: _Group) -> SolverOptions:
         nodal_update_period=_optional_int(group, "nodal_update_period"),
         coupling_relaxation=_optional_float(group, "coupling_relaxation"),
         adjoint=_optional_flag(group, "adjoint"),
+        cusping_correction=_optional_flag(group, "cusping_correction"),
+        cusping_meshes=_optional_int(group, "cusping_meshes"),
     )
 
 

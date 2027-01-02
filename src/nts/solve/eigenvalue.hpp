@@ -97,6 +97,9 @@ struct ConvergenceState {
     // TM §7.6: updates of the neighbour correction run by the hook and the record of the last one.
     std::int64_t neighbour_updates = 0;
     NeighbourUpdateRecord neighbour_update;
+    // TM §8.3: updates of the cusping correction run by the hook and the record of the last one.
+    std::int64_t cusping_updates = 0;
+    CuspingUpdateRecord cusping_update;
 };
 
 // One coupled pass (TM §18.2 step 3) reported by the hook: the field changes of TM §18.2 step 4.
@@ -122,6 +125,9 @@ struct NodalUpdate {
     // When the hook updated the neighbour correction (TM §7.6): a change above the tolerance or a
     // skipped node bars convergence at the next outer iteration. It changes νΣ_f.
     std::optional<NeighbourUpdateRecord> neighbour_update = std::nullopt;
+    // When the hook updated the cusping correction (TM §8.3): a change of a weight above
+    // cusping_tolerance or a refused node bars convergence at the next outer iteration.
+    std::optional<CuspingUpdateRecord> cusping_update = std::nullopt;
     bool stop = false; // the hook failed or the search stopped: the solve ends not converged
 };
 

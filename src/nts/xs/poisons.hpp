@@ -108,5 +108,7 @@ struct PoisonStep {
 // cross_sections.size() entries.
 void apply_poison_absorption(std::span<NodeCrossSections> cross_sections,
                              const PoisonDensities& densities);
+// The same for the nodes of a field and the materials of its tips.
+void apply_poison_absorption(CrossSectionField& field, const PoisonDensities& densities);
 
 } // namespace nts

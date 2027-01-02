@@ -58,7 +58,7 @@ public:
     [[nodiscard]] bool settled() const { return settled_; }
     void accept() { states_ = proposed_; }
     // TM Eq. (7.6) with the accepted states: apply_neighbour_correction.
-    void apply(std::span<NodeCrossSections> cross_sections) const;
+    void apply(CrossSectionField& field) const;
     // One per coarse node; empty without the option.
     [[nodiscard]] const std::vector<NeighbourState>& states() const { return states_; }
 
@@ -73,5 +73,7 @@ private:
 // before apply_poison_absorption. No states: no correction.
 void apply_neighbour_correction(std::span<NodeCrossSections> cross_sections,
                                 std::span<const NeighbourState> states);
+// The same for the nodes of a field and the materials of its tips, each by its own data.
+void apply_neighbour_correction(CrossSectionField& field, std::span<const NeighbourState> states);
 
 } // namespace nts

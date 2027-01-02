@@ -13,6 +13,7 @@
 
 #include "nts/io/nodal_library.hpp"
 #include "nts/io/problem.hpp"
+#include "nts/xs/control_rods.hpp"
 
 #include <array>
 #include <cstddef>
@@ -113,8 +114,17 @@ interpolate_composition(const CompositionSet& set, std::size_t composition, cons
 // Clamp totals: [StateAxis][0] below, [StateAxis][1] above, counted over nodes.
 using ClampCounts = std::array<std::array<std::size_t, 2>, state_axis_count>;
 
+// A partly rodded node with its materials apart (TM §8.3), from the bottom up.
+struct TipNode {
+    std::size_t node = 0;
+    std::size_t zone_count = 0; // of its bank
+    std::vector<RodSegment> segments;
+    std::vector<NodeCrossSections> materials; // per segment, at the node's state
+};
+
 struct CrossSectionField {
     std::vector<NodeCrossSections> nodes; // per node
+    std::vector<TipNode> tips;            // with the cusping correction, in node order
     std::vector<StateClamps> clamps;      // per node
     ClampCounts clamp_counts{};
 };
@@ -132,8 +142,10 @@ struct CrossSectionField {
 // The same with the rod banks at `rod_bank_position` (steps, one per bank; ignored without banks):
 // a time level of a transient. With Problem::delayed_fraction_ratio set, β_k of every input
 // composition taking part is multiplied by its ratio before the mixing of a rodded node (TM §9.3).
+// `shapes` are those of rod_weights.
 [[nodiscard]] CrossSectionField evaluate_cross_sections(const Problem& problem,
                                                         std::span<const NodeState> node_states,
-                                                        std::span<const double> rod_bank_position);
+                                                        std::span<const double> rod_bank_position,
+                                                        std::span<const TipShape> shapes = {});
 
 } // namespace nts

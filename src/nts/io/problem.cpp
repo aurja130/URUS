@@ -223,7 +223,7 @@ constexpr std::array<std::string_view, 12> operating_state_members{
     "thermal_power", "doppler_temperature", "moderator_density", "moderator_temperature",
     "boron",         "system_pressure",     "inlet_temperature", "core_flow",
     "xenon_density", "samarium_density",    "iodine_density",    "promethium_density"};
-constexpr std::array<std::string_view, 37> settings_members{"kernel",
+constexpr std::array<std::string_view, 39> settings_members{"kernel",
                                                             "kernel_switch_threshold",
                                                             "transverse_leakage",
                                                             "wielandt_shift_rule",
@@ -259,6 +259,8 @@ constexpr std::array<std::string_view, 37> settings_members{"kernel",
                                                             "xenon_samarium",
                                                             "neighbour_correction",
                                                             "neighbour_correction_tolerance",
+                                                            "cusping_correction",
+                                                            "cusping_meshes",
                                                             "transient"};
 // The members of the control signals document (§9) and of a rod bank group (§6a).
 constexpr std::array<std::string_view, 3> control_signals_members{"rod_bank_position",
@@ -1285,6 +1287,7 @@ RodBankRead read_rod_bank(Reporter& reporter, const H5::Group& group, const std:
     }
     if (flux) {
         out.flux_weighting_factor = *flux;
+        out.factor_given = group.nameExists("flux_weighting_factor");
     }
     result.usable = reporter.count() == before && name && positions && step && tip && maximum &&
                     zone_length && rodded && flux;
@@ -2107,6 +2110,29 @@ void check_neighbour_correction(Reporter& reporter, const Document& settings, bo
     }
 }
 
+// The cusping correction (§8): on by itself where the input allows it.
+void check_cusping_correction(Reporter& reporter, const Document& settings,
+                              std::span<const RodBank> banks, SolverOptions& options) {
+    const auto factor_given = [](const RodBank& bank) { return bank.factor_given; };
+    const bool nodal = options.kernel != KernelChoice::finite_difference;
+    const bool by_hand = std::ranges::any_of(banks, factor_given);
+    const std::string name = "cusping_correction";
+    if (!settings.root || !settings.root->nameExists(name)) {
+        options.cusping_correction = nodal && !banks.empty() && !by_hand;
+    }
+    if (!options.cusping_correction) {
+        return;
+    }
+    const std::string location = child_location(settings.root_path, name);
+    if (banks.empty()) {
+        reporter.add(location, "needs rod banks");
+    } else if (!nodal) {
+        reporter.add(location, "needs a nodal kernel");
+    } else if (by_hand) {
+        reporter.add(location, "a bank has flux_weighting_factor, a correction by hand");
+    }
+}
+
 // Check 16 (§4, §10 item 16): each composition set bound by a node with a face of kind library
 // holds the albedo, reported once per face group and set. Nothing is checked when the library or an
 // input composition does not resolve, or the map is unusable.
@@ -2241,6 +2267,8 @@ constexpr std::array solver_integer_options{
                                  .member = &SolverOptions::outer_iteration_limit},
     IntegerOption<SolverOptions>{.name = "nodal_update_period",
                                  .member = &SolverOptions::nodal_update_period},
+    IntegerOption<SolverOptions>{.name = "cusping_meshes",
+                                 .member = &SolverOptions::cusping_meshes},
 };
 
 constexpr std::array coupling_float_options{
@@ -2365,6 +2393,8 @@ void read_settings(Reporter& reporter, const Document& settings, SolverOptions& 
     read_flag(reporter, group, settings.root_path, "adjoint", options.adjoint);
     read_flag(reporter, group, settings.root_path, "neighbour_correction",
               options.neighbour_correction);
+    read_flag(reporter, group, settings.root_path, "cusping_correction",
+              options.cusping_correction);
     read_flag(reporter, group, settings.root_path, "allow_table_clamps", allow_table_clamps);
     read_flag(reporter, group, settings.root_path, "feedback", coupling.feedback);
     read_named_choice(reporter, group, settings.root_path, "initial_power_shape",
@@ -2654,6 +2684,13 @@ std::expected<Problem, Diagnostics> load_problem(const std::filesystem::path& fi
         check_neighbour_correction(neighbour_reporter, settings, geometry.map, library,
                                    compositions, input.reactor, input.solver_options);
         reporter.append(neighbour_reporter.take());
+
+        if (rod_banks_usable || !rod_banks_present) {
+            Reporter cusping_reporter(settings.file.string());
+            check_cusping_correction(cusping_reporter, settings, input.rod_banks,
+                                     input.solver_options);
+            reporter.append(cusping_reporter.take());
+        }
 
         // Check 17 (§8.1, §10 item 17): the transient group, reported in the settings document.
         Reporter transient_reporter(settings.file.string());
