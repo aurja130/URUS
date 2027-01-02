@@ -714,6 +714,13 @@ void write_parts(const H5::Group& group, const LoopOutput& output) {
                                     pump->rated_speed_rad_per_s,
                                 speed_units);
         }
+        if (const auto* valve = std::get_if<plant::Valve>(&component.data)) {
+            write_scalar_double(own, "opening",
+                                valve->holds_temperature
+                                    ? loop.holding_opening.value_or(valve->opening)
+                                    : valve->opening,
+                                dimensionless_units);
+        }
     }
     for (const plant::Component& component : network.components) {
         if (std::holds_alternative<plant::Pressurizer>(component.data) && loop.pressurizer) {
@@ -886,6 +893,7 @@ void write_coupled_convergence(const H5::Group& run_record, const ConvergenceSta
     double pressure_change = 0.0;
     std::int64_t friction = 0;
     std::int64_t dittus_boelter = 0;
+    std::int64_t rod_bundle = 0;
     std::int64_t thom = 0;
     std::int64_t two_phase = 0;
     std::int64_t nucleate_boiling = 0;
@@ -894,6 +902,7 @@ void write_coupled_convergence(const H5::Group& run_record, const ConvergenceSta
         pressure_change = std::max(pressure_change, std::abs(channel.last_pressure_change_pa));
         friction += channel.out_of_range.friction;
         dittus_boelter += channel.out_of_range.dittus_boelter;
+        rod_bundle += channel.out_of_range.rod_bundle;
         thom += channel.out_of_range.thom;
         two_phase += channel.two_phase_cells;
         nucleate_boiling += channel.nucleate_boiling_cells;
@@ -926,6 +935,7 @@ void write_coupled_convergence(const H5::Group& run_record, const ConvergenceSta
                      static_cast<std::int64_t>(state.zircaloy_clamped_rings));
     write_scalar_int(group, "friction_out_of_range", friction);
     write_scalar_int(group, "dittus_boelter_out_of_range", dittus_boelter);
+    write_scalar_int(group, "rod_bundle_out_of_range", rod_bundle);
     write_scalar_int(group, "thom_out_of_range", thom);
     write_scalar_int(group, "two_phase_cells", two_phase);
     write_scalar_int(group, "nucleate_boiling_cells", nucleate_boiling);

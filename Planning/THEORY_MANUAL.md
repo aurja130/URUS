@@ -2665,6 +2665,17 @@ three are evaluated as written outside their ranges, as CTF (§12.6, §12.8) and
 outside IAPWS-IF97 regions 1, 2 and 4 are errors (§16.1). Clamping (16.2) at 13.79 MPa would
 lower the boiling heat flux of BEAVRS by a third.
 
+**Slow flow in a rod bundle [OURS, 5.4, frozen 2027-01-02].** In slow flow (16.1) has no meaning: it falls below the laminar limit, and water in bundles was measured to carry more heat. For an assembly type whose rod pitch $P$ is given, with $D$ the outer diameter of its rods,
+
+$$
+h_w=\frac{k_l}{D_h}\max\left\{\mathrm{Nu}_\text{DB},\ A\,\mathrm{Re}^{B}\mathrm{Pr}^{0.33},\ \mathrm{Nu}_0\right\},\qquad
+A=2.97-1.76\frac PD,\quad B=0.56\frac PD-0.30,\quad
+\mathrm{Nu}_0=-5.6605\left(\frac PD\right)^2+31.061\frac PD-24.473 .
+\tag{16.1a}
+$$
+
+The second is El-Genk, Su and Guo's fit to water in square bundles at $P/D$ 1.25, 1.38 and 1.50, Re 250 to 30,000 and Pr 3 to 9; the third a fit to Kim and Li's exact laminar values (both as in the TRACE V5.0 Theory Manual, Eqs. (6-32) to (6-38)). TRACE takes El-Genk's turbulent formula in the place of (16.1); here (16.1) stays, so that nothing changes in fast flow. The maximum has no jump. BEAVRS has $P/D=1.378$: $\mathrm{Nu}_0=7.58$, and (16.1) passes the second at Re some 15,000. An evaluation of the second outside its range is counted. Natural convection at the rods, which TRACE also compares, is left out: it would only raise $h_w$. Without a rod pitch (16.1) stands alone.
+
 ### 16.4 Subcooled boiling and drift-flux parameters
 
 Net vapour generation starts where the bulk subcooling falls to the Saha–Zuber value (Kolev
@@ -3199,6 +3210,22 @@ d\,W_\text{full}+\sum W_v=\sum_i\frac{Q_i}{h_g(T_L)-h_\text{fw}(d)},
 $$
 
 one root in $d$ unless the feedwater table is so steep that more demand with warmer feedwater needs less heat; then the engine takes one of them. Zion's table gives one. A valve at a steam generator that would take more than boils there at $T_L$ is refused, though (17.17) would allow that steam generator to stand below the line. With equal loops the primary side is that of (17.7) in every number. The shell's metal has the temperature of the steam.
+
+### 17.12 Residual heat removal, pumps at rest, the bypass as a pipe [OURS, 5.4, frozen 2027-01-02]
+
+No new balance is needed: the circuit of residual heat removal is made of pipes, pumps and valves of the core's circuit (§17.1, §17.10), and heat connections (17.12) lead to an open circuit of cooling water.
+
+**Pumps beside the coolant pumps.** A pump of the core's circuit may be marked as not driving the core flow. It turns at its rated speed at the steady state, or stands still, whatever the core flow; in time by its own schedule or trip. Only the others have the common speed of §17.8, get seal water, and measure the spray.
+
+**Steady state with every coolant pump at rest.** Then the core flow is a result, as in natural circulation (§17.8): $W_\text{core}$ follows from (17.5) with the core's own pressure drop at that flow. The mean enthalpy that enters the core stays imposed. In the coupled solve (§18.2) the loop is solved in every pass with the channels answering at any flow for the heat of that pass, and gives the flow and the inlets of the next; the pass has converged only when the flow, like the inlets, changes by less than the tolerance of the fields. The flow of the operating state is the first guess.
+
+**Water that stands.** Without coolant pumps some branches lie near balance: the bypass, the upper head, a loop whose water weighs the same on both sides. Carried by the flow alone, the enthalpy of a cell there is undetermined at $W=0$ and jumps with the sign of $W$, so that no steady solution need exist. Two cells joined with the flow $W$ therefore also exchange water [OURS]: with $\hat W=\sqrt{W^2+W_0^2}$ the energy $\tfrac12(\hat W-|W|)(h_a-h_b)$ passes beside $W h_\text{up}$, and the loss of (17.5) is taken with $W\hat W$. $W_0=10^{-3}$ kg/s carries about 4 W/K, of the size of conduction through a square metre of water 0.3 m thick, 2 W/K. It acts only at a steady state without coolant pumps but with a pump beside them or valves that hold the temperature, and in the transient that starts from it; above 1 kg/s it changes nothing that can be seen. A steady state like this need not be the only one: a loop may also stand with cold water in it. The one found is the one that the start below leads to.
+
+**The start.** Newton's method needs a start on the right side of every such branch. It is found with a simple core, whose loss goes as $W^{1.8}$ and whose weight is that of water of its mean enthalpy, both set from the real core at the flow last found, until that flow changes by less than $10^{-3}$. With it the balances are followed in time, implicitly, in steps that grow from 0.1 to above $10^4$ s, from water at the inlet enthalpy everywhere. Valves that hold the temperature are moved after each step: in short steps so that they remove the heat of core and pumps, in long ones so that the core gets its inlet enthalpy. This leaves no trace in the solution, which meets the balances themselves.
+
+**What holds the temperature.** At a steady state something takes what core and pumps give. So far these are the steam generators, and $T_\text{sec}$ is the unknown that closes the balance. Valves may be marked to hold the temperature instead. Then their common opening $\varphi$ is the unknown, and the steam generators give and take nothing: no cell of the tubes passes heat to an imposed $T_\text{sec}$, and with a secondary side every boiling volume has the temperature at which its tubes give as much as they take, without steam demand. $W\propto\varphi$ nearly, so Newton's method finds it. An opening above 1 means that the exchangers cannot carry the heat: the run is refused and says so. A transient starts with the opening found, and a schedule of such a valve is a fraction of it.
+
+**The bypass as a pipe.** The bypass of §15.1 gets a fixed part of the core flow, upwards. Instead a pipe of the loop may join the lower to the upper plenum beside the core, whose channels then get the whole core flow. Its flow follows from (17.5), in either direction; its walls are those of a pipe; in a plenum with sectors it has no direction (§17.2a). Its loss coefficient is the one with which it takes the bypass fraction at full flow. Radial reflector nodes then see the water that enters the core, as in a core without a bypass.
 
 ## 18. Coupling and calculation control
 

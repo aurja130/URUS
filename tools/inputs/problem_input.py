@@ -246,6 +246,7 @@ class AssemblyType:
     gap_gas_mole_fractions: tuple[float, ...] | None = None  # five values, 1
     fuel_emissivity: float | None = None  # 1
     clad_emissivity: float | None = None  # 1
+    rod_pitch_m: float | None = None  # m; given, heat transfer in slow flow as in a rod bundle
 
 
 @dataclass(frozen=True)
@@ -931,6 +932,7 @@ def _write_assembly_type(group: _Group, assembly: AssemblyType) -> None:
     _put(group, "fuel_rod_count", np.asarray(assembly.fuel_rod_count, dtype=np.int64))
     _put(group, "guide_tube_count", np.asarray(assembly.guide_tube_count, dtype=np.int64))
     _put_float(group, "guide_tube_outer_radius", assembly.guide_tube_outer_radius_m, units="m")
+    _put_float_if(group, "rod_pitch", assembly.rod_pitch_m, units="m")
     _put_float(group, "pellet_radius", assembly.pellet_radius_m, units="m")
     _put_float(group, "clad_inner_radius", assembly.clad_inner_radius_m, units="m")
     _put_float(group, "clad_outer_radius", assembly.clad_outer_radius_m, units="m")
@@ -1489,6 +1491,7 @@ def _read_assembly_type(group: _Group) -> AssemblyType:
         ),
         fuel_emissivity=_optional_float(group, "fuel_emissivity"),
         clad_emissivity=_optional_float(group, "clad_emissivity"),
+        rod_pitch_m=_optional_float(group, "rod_pitch"),
     )
 
 

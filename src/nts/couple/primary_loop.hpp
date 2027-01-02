@@ -29,14 +29,19 @@
 namespace nts::couple {
 
 // The loop initialization (TM §18.2 step 5): the steady loop around the converged core `thermal`.
-// The operating state imposes the mean at the core's inlet; the loop decides only how it differs
-// from channel to channel. Precondition: the problem has a loop network and passed load_problem.
+// The operating state imposes the mean at the core's inlet; the loop decides how it differs from
+// channel to channel, and the flow where no coolant pump runs (loop_gives_flow): then the channels
+// answer with the heat of `thermal`. Precondition: the problem has a loop network and passed
+// load_problem.
 [[nodiscard]] std::expected<plant::SteadyLoop, ThermalHydraulicFailure>
 initialize_loop(const Problem& problem, const CoreLayout& layout,
-                const ThermalHydraulicState& thermal);
+                const ThermalHydraulicState& thermal, const Parallelism& parallelism);
 
 // Whether the plant's plenum below the core has sectors, so that the loop shapes the core's inlet.
 [[nodiscard]] bool loop_shapes_inlet(const Problem& problem);
+// The flow into the core of a steady loop, kg/s.
+[[nodiscard]] double core_flow_kg_per_s(const plant::LoopNetwork& network,
+                                        const plant::SteadyLoop& loop);
 
 // The loop of a transient, step by step (TM §17.8, §18.3). It starts from the steady loop `steady`
 // of `network`, with its pumps `at_rest` standing still, whose core had `boundary` and the

@@ -734,6 +734,53 @@ TEST_F(PlantTest, APumpMayStandStillAtTheStart) {
     expect_one(rejected(), at, "needs a plant");
 }
 
+// A pump beside the coolant pumps (contract §9a): the plant needs one that drives the core flow.
+TEST_F(PlantTest, APumpMayLeaveTheCoreFlowToOthers) {
+    components().at("pump").datasets["drives_core_flow"] = integer_scalar(2);
+    expect_one(rejected(), "/plant/components/pump/drives_core_flow", "0 or 1");
+    components().at("pump").datasets["drives_core_flow"] = integer_scalar(0);
+    expect_one(rejected(), "/plant/components", "drives the core flow");
+}
+
+// A valve that holds the temperature (contract §9a): its flag, and a schedule that is a part of the
+// opening found.
+TEST_F(PlantTest, AValveMayHoldTheTemperature) {
+    FixtureGroup& valve = components()["valve"];
+    valve.attributes["kind"] = "valve";
+    valve.datasets["elevation"] = float64_scalar(1.0, "m");
+    valve.datasets["volume"] = float64_scalar(0.1, "m^3");
+    valve.datasets["flow_area"] = float64_scalar(0.4, "m^2");
+    valve.datasets["loss_coefficient"] = float64_scalar(2.0, "1");
+    valve.datasets["opening"] = float64_scalar(0.25, "1");
+    valve.datasets["holds_temperature"] = integer_scalar(1);
+    valve.datasets["count"] = integer_scalar(2);
+    components()["after"] = pipe(5.0, 1.0, 1.0);
+    components()["after"].datasets["count"] = integer_scalar(2);
+    set_connections(
+        {"bottom", "core.outlet", "top", "hot.outlet", "boiler.outlet", "suction.outlet",
+         "valve.outlet", "after.outlet", "pump.outlet", "cold.outlet", "hot.side"},
+        {"core.inlet", "top", "hot.inlet", "boiler.inlet", "suction.inlet", "valve.inlet",
+         "after.inlet", "pump.inlet", "cold.inlet", "bottom", "pressure"});
+    add_transient(settings());
+    FixtureGroup& schedule = control_signals().groups["schedules"].groups["valves"].groups["valve"];
+    schedule.datasets["time"] = float64_array({0.0, 1.0}, {2}, "s");
+    schedule.datasets["opening"] = float64_array({1.0, 3.0}, {2}, "1");
+    const nts::Problem loaded = accepted();
+    const LoopNetwork network = loaded.input.loop_network.value_or(LoopNetwork{});
+    const auto& read = std::get<nts::plant::Valve>(named(network, "valve").data);
+    EXPECT_TRUE(read.holds_temperature);
+    EXPECT_EQ(read.opening, 0.25);
+
+    const std::string at = "/control_signals/schedules/valves/valve/opening";
+    schedule.datasets["opening"] = float64_array({0.25, 1.0}, {2}, "1");
+    expect_one(rejected(), at, "is not 1");
+    schedule.datasets["opening"] = float64_array({1.0, -0.5}, {2}, "1");
+    EXPECT_TRUE(has_entry_diagnostic(rejected(), at, "index 1", ""));
+    control_signals().groups.clear();
+    components()["valve"].datasets["holds_temperature"] = integer_scalar(2);
+    expect_one(rejected(), "/plant/components/valve/holds_temperature", "0 or 1");
+}
+
 FixtureGroup device(double capacity, const std::string& units, double none_at, double full_at) {
     FixtureGroup group;
     group.datasets["capacity"] = float64_scalar(capacity, units);

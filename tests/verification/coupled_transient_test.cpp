@@ -247,7 +247,8 @@ public:
         }
         std::optional<plant::SteadyLoop> loop;
         if (problem.input.loop_network) {
-            auto solved = couple::initialize_loop(problem, layout, steady->thermal_hydraulics);
+            auto solved =
+                couple::initialize_loop(problem, layout, steady->thermal_hydraulics, parallelism);
             if (!solved) {
                 fail(solved.error().message);
             }

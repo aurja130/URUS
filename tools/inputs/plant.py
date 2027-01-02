@@ -160,6 +160,8 @@ class Pump:
     walls: Mapping[str, Wall] = field(
         default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
     )
+    # 0: no coolant pump, such as one of residual heat removal; at rated speed at the steady state.
+    drives_core_flow: int | None = field(default=None, metadata=_stored("drives_core_flow", None))
 
 
 @dataclass(frozen=True)
@@ -257,6 +259,8 @@ class Valve:
     walls: Mapping[str, Wall] = field(
         default_factory=dict[str, Wall], metadata=_stored(WALLS, None)
     )
+    # 1: at the steady state it finds the opening with which the steam generators take no heat.
+    holds_temperature: int | None = field(default=None, metadata=_stored("holds_temperature", None))
 
 
 @dataclass(frozen=True)

@@ -422,14 +422,21 @@ std::vector<double> spray_reference_flow(const LoopNetwork& network, const LoopM
     const auto count_of = [&network](std::size_t component) {
         return static_cast<double>(network.components[component].count);
     };
-    double running = 0.0; // the largest flow through one pump of the core's circuit
-    for (const LoopPump& pump : mesh.pumps) {
-        if (mesh.circuit_of(mesh.junctions[pump.junction]) == 0) {
+    double running = 0.0; // the largest flow through one coolant pump
+    double rated = 0.0;   // the same as rated, for a start with all of them at rest
+    bool one_turns = false;
+    for (std::size_t index = 0; index < mesh.pumps.size(); ++index) {
+        const LoopPump& pump = mesh.pumps[index];
+        if (pump.drives_core) {
+            const Pump& data = std::get<Pump>(network.components[pump.component].data);
             running =
                 std::max(running, steady.flow_kg_per_s[pump.junction] / count_of(pump.component));
+            rated = std::max(rated, data.rated_density_kg_per_m3 * data.rated_flow_m3_per_s);
+            one_turns = one_turns || steady.relative_speed[index] > 0.0;
         }
     }
-    NTS_ASSERT(mesh.spray_legs.empty() || running > 0.0, "a pump runs at the steady state");
+    running = one_turns ? running : rated;
+    NTS_ASSERT(mesh.spray_legs.empty() || running > 0.0, "the core's circuit has a coolant pump");
     std::vector<double> reference;
     for (const SprayLeg& leg : mesh.spray_legs) {
         const double own = steady.flow_kg_per_s[leg.junction];

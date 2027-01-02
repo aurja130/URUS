@@ -5,6 +5,7 @@
 #include "nts/couple/primary_loop.hpp"
 
 #include "nts/common/invariant.hpp"
+#include "nts/common/parallel.hpp"
 #include "nts/couple/field_exchange.hpp"
 #include "nts/couple/plant_parts.hpp"
 #include "nts/io/problem.hpp"
@@ -87,6 +88,28 @@ plant::SteadyCore::Streams streams_of(const CoreLayout& layout,
     return streams;
 }
 
+// TM (17.11) of the steady channels.
+plant::CoreAnswer steady_answer(const th::FlowDistributionSolution& flow) {
+    plant::CoreAnswer answer;
+    double enthalpy_w = 0.0;
+    const auto add = [&](const th::ChannelSolution& channel, double own) {
+        answer.outlet_flow_kg_per_s += own;
+        enthalpy_w += own * channel.edge_enthalpy_j_per_kg.back();
+        answer.streams.inlet_flow_kg_per_s.push_back(own);
+        answer.streams.outlet_flow_kg_per_s.push_back(own);
+        answer.streams.outlet_enthalpy_j_per_kg.push_back(channel.edge_enthalpy_j_per_kg.back());
+    };
+    for (std::size_t c = 0; c < flow.channels.size(); ++c) {
+        add(flow.channels[c], flow.mass_flow_kg_per_s[c]);
+    }
+    if (flow.bypass) {
+        add(*flow.bypass, flow.bypass_mass_flow_kg_per_s);
+    }
+    answer.outlet_enthalpy_j_per_kg = enthalpy_w / answer.outlet_flow_kg_per_s;
+    answer.pressure_drop_pa = flow.core_pressure_drop_pa;
+    return answer;
+}
+
 std::optional<kinetics::ChargingLevel> charging_level(const plant::ChargedWater& water,
                                                       double heat_w) {
     if (water.enters.empty()) {
@@ -114,11 +137,33 @@ bool loop_shapes_inlet(const Problem& problem) {
     });
 }
 
+double core_flow_kg_per_s(const plant::LoopNetwork& network, const plant::SteadyLoop& loop) {
+    const auto into_core =
+        std::ranges::find_if(network.connections, [&network](const plant::Connection& c) {
+            return std::holds_alternative<plant::Core>(network.components[c.to.component].data);
+        });
+    return loop.connection_flow_kg_per_s[static_cast<std::size_t>(into_core -
+                                                                  network.connections.begin())];
+}
+
 std::expected<plant::SteadyLoop, ThermalHydraulicFailure>
 initialize_loop(const Problem& problem, const CoreLayout& layout,
-                const ThermalHydraulicState& thermal) {
+                const ThermalHydraulicState& thermal, const Parallelism& parallelism) {
     NTS_ASSERT(problem.input.loop_network.has_value(), "the problem has a loop network");
-    const CoreBoundary boundary = imposed_core_boundary(problem);
+    const CoreBoundary boundary = steady_core_boundary(problem, thermal);
+    const plant::CoreFunction core =
+        [&](const plant::CoreInlet& inlet) -> std::expected<plant::CoreAnswer, std::string> {
+        return core_flow_at(
+                   problem, layout, thermal,
+                   CoreBoundary{
+                       .system_pressure_pa = inlet.system_pressure_pa,
+                       .core_flow_kg_per_s = inlet.flow_kg_per_s,
+                       .inlet_enthalpy_j_per_kg = inlet.enthalpy_j_per_kg,
+                       .stream_inlet_enthalpy_j_per_kg = {inlet.stream_enthalpy_j_per_kg.begin(),
+                                                          inlet.stream_enthalpy_j_per_kg.end()}},
+                   parallelism)
+            .transform(steady_answer);
+    };
     std::expected<plant::SteadyLoop, std::string> loop = plant::solve_steady_loop(
         *problem.input.loop_network,
         plant::SteadyCore{.system_pressure_pa = boundary.system_pressure_pa,
@@ -127,8 +172,8 @@ initialize_loop(const Problem& problem, const CoreLayout& layout,
                           .heat_w = thermal.coolant_heat_w,
                           .pressure_drop_pa = thermal.flow.core_pressure_drop_pa,
                           .streams = streams_of(layout, thermal.flow)},
-        problem.input.control_signals.pumps_at_rest, plant::CoreFunction{},
-        plant::network_tolerance);
+        problem.input.control_signals.pumps_at_rest, core, plant::network_tolerance,
+        thermal.loop_start ? &*thermal.loop_start : nullptr);
     if (const plant::Pressurizer* vessel = plant::pressurizer_of(*problem.input.loop_network);
         loop && vessel != nullptr) {
         const std::optional<KnobTable>& by_hand =
@@ -162,6 +207,11 @@ LoopInTime::LoopInTime(const plant::LoopNetwork& network, const plant::SteadyLoo
       steady_mass_kg_(plant::loop_mass_kg(mesh_, steady.state)), committed_(steady.state),
       committed_circuit_heat_w_(steady.circuit_heat_w.front()),
       committed_vessel_(steady.pressurizer), boundary_(boundary) {
+    for (plant::LoopValve& valve : mesh_.valves) {
+        if (valve.holds) { // the steady state has found it
+            valve.opening = steady.holding_opening.value_or(valve.opening);
+        }
+    }
     level_.heat_load_w = steady.heat_load_w;
     level_.pump_power_w = steady.pump_power_w;
     level_.core_flow_kg_per_s = boundary.core_flow_kg_per_s;
@@ -325,15 +375,13 @@ void LoopInTime::forget_step() {
 std::vector<plant::PumpCondition>
 LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
     std::vector<plant::PumpCondition> pumps = plant::pumps_for_core_flow(mesh_);
-    double running = 0.0; // the speed of every pump of the core's circuit that is not at rest
-    const auto beside_core = [this](std::size_t pump) {
-        return mesh_.circuit_of(mesh_.junctions[mesh_.pumps[pump].junction]) != 0;
-    };
+    double running = 0.0; // the speed of every coolant pump that is not at rest
     for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
-        running = beside_core(pump) ? running : std::max(running, steady_speed_[pump]);
+        running = mesh_.pumps[pump].drives_core ? std::max(running, steady_speed_[pump]) : running;
     }
     for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
-        if (knobs.flow_fraction && steady_speed_[pump] > 0.0 && !beside_core(pump)) {
+        const bool coolant_pump = mesh_.pumps[pump].drives_core;
+        if (knobs.flow_fraction && steady_speed_[pump] > 0.0 && coolant_pump) {
             continue;
         }
         pumps[pump] = {.drive = plant::PumpDrive::imposed, .relative_speed = steady_speed_[pump]};
@@ -343,7 +391,9 @@ LoopInTime::pump_conditions(const kinetics::PlantKnobs& knobs) const {
             pumps[pump] = {.drive = plant::PumpDrive::coasting,
                            .relative_speed = committed_.x.relative_speed[pump]};
         } else if (knob != knobs.pumps.end()) {
-            pumps[pump].relative_speed = (beside_core(pump) ? 1.0 : running) * knob->speed_fraction;
+            // Rated speed for the others, and where every coolant pump stood still.
+            const double unit = coolant_pump && running > 0.0 ? running : 1.0;
+            pumps[pump].relative_speed = unit * knob->speed_fraction;
         }
     }
     return pumps;

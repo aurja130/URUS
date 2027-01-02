@@ -753,6 +753,38 @@ void check_steam_side(const LoopNetwork& network, PlantKind kind,
     }
 }
 
+// Which pumps give the core its flow, and which valves hold the temperature (TM §17.12).
+void check_low_flow(const LoopNetwork& network, PlantKind kind, std::vector<NetworkFault>& faults) {
+    const std::vector<std::size_t> circuit = circuits_of(network);
+    bool one_drives = false;
+    for (std::size_t c = 0; c < network.components.size(); ++c) {
+        const ComponentData& data = network.components[c].data;
+        if (const auto* pump = std::get_if<Pump>(&data)) {
+            one_drives = one_drives || (circuit[c] == 0 && pump->drives_core_flow);
+        } else if (const auto* valve = std::get_if<Valve>(&data);
+                   valve != nullptr && valve->holds_temperature) {
+            if (kind == PlantKind::alone) {
+                faults.push_back({.component = c,
+                                  .connection = std::nullopt,
+                                  .message = "holds_temperature needs a core"});
+            } else if (circuit[c] != 0) {
+                faults.push_back({.component = c,
+                                  .connection = std::nullopt,
+                                  .message = "holds_temperature only in the circuit of the core"});
+            } else if (valve->opening <= 0.0) {
+                faults.push_back({.component = c,
+                                  .connection = std::nullopt,
+                                  .message = "holds the temperature and is closed"});
+            }
+        }
+    }
+    if (kind == PlantKind::with_core && !one_drives) {
+        faults.push_back({.component = std::nullopt,
+                          .connection = std::nullopt,
+                          .message = "no pump of the core's circuit drives the core flow"});
+    }
+}
+
 } // namespace
 
 const Pressurizer* pressurizer_of(const LoopNetwork& network) {
@@ -780,6 +812,9 @@ std::vector<NetworkFault> check_network(const LoopNetwork& network, PlantKind ki
     check_sectors(network, faults);
     check_spray(network, faults);
     check_steam_side(network, kind, faults);
+    if (faults.empty()) {
+        check_low_flow(network, kind, faults);
+    }
     return faults;
 }
 

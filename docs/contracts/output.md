@@ -305,13 +305,14 @@ last outer iteration, `pass_state_change` as below; the heats are those of the l
 |---|---|---|---|
 | `heat_load` | float64 scalar | `W` | what all steam generators remove: the core's `coolant_heat` and `pump_power` (TM (17.8)), less the `charging/heat_loss` of a plant with charging |
 | `pump_power` | float64 scalar | `W` | shaft power of all pumps, all of it heat of the coolant (TM §17.4) |
-| `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump over its rated speed, such that the core gets its flow; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
+| `relative_pump_speed` | float64 scalar | `1` | the speed of every running pump that drives the core flow over its rated speed, such that the core gets its flow, 0 when none runs; pumps at rest (problem input contract §9) have 0 in `components/<pump>/speed` |
 | `secondary_temperature` | float64 scalar | `K` | T_sec of TM (17.7), common to all steam generators; with a secondary side the temperature of the common line |
 | `steam/…` | float64 scalar | | with a secondary side the members of `transient/history/steam/` but for the two defects; the demand is the one that takes up the heat load (TM (17.19)) |
 | `charging/flow`, `seal_flow`, `heat_loss` | float64 scalar | `kg s^-1`, `kg s^-1`, `W` | as in `transient/history/charging/`; present for a plant with charging |
 | `components/<name>/enthalpy`, `temperature`, `density`, `pressure`, `quality`, `boron` | float64 `[N]` | `J kg^-1`, `K`, `kg m^-3`, `Pa`, `1`, `ppm` | the cells of a component in flow order (TM §17.1): a pipe's, a plenum's one, a steam generator's inlet plenum, tubes and outlet plenum, a pump's one; `quality` is the part of the mass that is steam; for `core` the state at its outlet and the pressure at its inlet; no group for the pressure boundary |
 | `components/<pressurizer>/pressure`, `water_mass`, `steam_mass`, `water_enthalpy`, `steam_enthalpy`, `heat_loss` | float64 scalar | `Pa`, `kg`, `kg`, `J kg^-1`, `J kg^-1`, `W` | the pressurizer, both regions saturated, or water alone at its `water_temperature` with `steam_mass` and `heat_loss` 0 (TM §17.3); else the heat loss is what its heaters give |
 | `components/<pump>/speed` | float64 scalar | `rad s^-1` | the pump's speed |
+| `components/<valve>/opening` | float64 scalar | `1` | at the steady state; of a valve with `holds_temperature` the one found (TM §17.12) |
 | `connections/from`, `connections/to` | string `[M]` | — | the ends each connection of the plant document joins, in its order |
 | `connections/flow` | float64 `[M]` | `kg s^-1` | the flow, positive from `from` to `to`, of all parallel ones together |
 | `sectors/<plenum>/share` | float64 `[C, n]` | `1` | per channel the part of its water that comes from, or goes to, each loop of the plenum's `component` list; other streams, among them loops on the side of the channels, make up the rest to 1 (TM (17.3a)) |
@@ -409,7 +410,8 @@ stopping pass's coupling-correction update is not counted, so with a nodal kerne
 | `uo2_clamped_rings` | integer | — | rings whose UO₂ conductivity was evaluated at a clamped temperature (TM §14.7), summed over rods |
 | `zircaloy_clamped_rings` | integer | — | the same for Zircaloy |
 | `friction_out_of_range` | integer | — | cells whose Reynolds number lies outside the friction law's range (TM §16.2) |
-| `dittus_boelter_out_of_range` | integer | — | cells outside the Dittus–Boelter range (TM §16.3) |
+| `dittus_boelter_out_of_range` | integer | — | cells outside the Dittus–Boelter range where that law decides (TM §16.3); changed 2027-01-02: with `rod_pitch` the heat transfer in slow flow may decide instead |
+| `rod_bundle_out_of_range` | integer | — | cells outside the range of the heat transfer in slow flow (TM §16.3), where the largest of its laws is taken; 0 without `rod_pitch` |
 | `thom_out_of_range` | integer | — | cells outside Thom's range (TM §16.3) |
 | `two_phase_cells` | integer | — | cells with a mixture quality above 0 (TM §15.3) |
 | `nucleate_boiling_cells` | integer | — | cells whose wall is in nucleate boiling (TM §16.3) |
@@ -550,4 +552,5 @@ removed member) needs a new format version.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.8: the option `--progress` and the progress file (§2, §2a). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): heat connections and the histories of the parts of a plant (§5d), a plant without a reactor (§5e). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): `history/steam/` (§5c), `primary_loop/steam/` (§5d) and two columns of the progress file (§2a), present with a secondary side; `secondary_temperature` is then that of the common line. |
+| 2027-01-02 | Additive, format version 3 kept, milestone 5 sub-milestone 5.4 (milestone 5 plan §3 5.4): `components/<valve>/opening` of the steady loop (§5d), `rod_bundle_out_of_range` (§6). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `history/charging/letdown_flow` and `auxiliary_spray_flow` (§5c), a column of the progress file (§2a). |

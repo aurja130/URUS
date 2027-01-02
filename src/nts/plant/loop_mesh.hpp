@@ -59,6 +59,7 @@ struct LoopJunction {
 struct LoopPump {
     std::size_t component = 0;
     std::size_t junction = 0; // at its outlet
+    bool drives_core = false; // a coolant pump of the core's circuit
 };
 
 // A steam generator with a shell, all parallel ones.
@@ -73,6 +74,7 @@ struct LoopValve {
     std::size_t junction = 0; // at its outlet
     double loss = 0.0;        // fully open, on the density of its own water, 1/m^4
     double opening = 1.0;     // at the steady state
+    bool holds = false;       // holds the temperature there
 };
 
 struct LoopSource {

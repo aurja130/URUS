@@ -58,6 +58,7 @@ target_compile_definitions(nts_verification_tests PRIVATE
     NTS_SLAB_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/slab_kinetics_reference.csv"
     NTS_INFINITE_MEDIUM_KINETICS_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/infinite_medium_kinetics_reference.csv"
     NTS_PRIMARY_LOOP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/primary_loop_reference.csv"
+    NTS_LOW_FLOW_LOOP_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/low_flow_loop_reference.csv"
     NTS_SECONDARY_SIDE_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/secondary_side_reference.csv"
     NTS_FULL_PRESSURIZER_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/full_pressurizer_reference.csv"
     NTS_ROCOM_REFERENCE="${PROJECT_SOURCE_DIR}/tests/verification/rocom_reference.csv"

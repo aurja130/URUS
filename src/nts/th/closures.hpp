@@ -10,6 +10,8 @@
 // as written and flagged (TM §16.3, "Ranges of the flow correlations"); the caller counts the
 // flags. Units: Pa, K, W m⁻², W m⁻² K⁻¹, W m⁻¹ K⁻¹, m, kg m⁻³.
 
+#include <optional>
+
 namespace nts::th {
 
 // The friction law f = max(64/Re, a Re^−b) (TM §16.2). The defaults are McAdams (1942)
@@ -45,6 +47,19 @@ inline constexpr double dittus_boelter_min_reynolds = 2100.0;
                                                        double thermal_conductivity_w_per_m_k,
                                                        double hydraulic_diameter_m);
 
+// The range of the pitch over the diameter of the rods that both fits below hold in [OURS]: theirs
+// are 1.25 to 1.50 (El-Genk) and beyond (Kim and Li).
+inline constexpr double rod_bundle_min_pitch_ratio = 1.25;
+inline constexpr double rod_bundle_max_pitch_ratio = 1.50;
+
+// Slow flow along a square bundle of rods: the larger of the last two terms of TM Eq. (16.1a).
+// Flagged where El-Genk's fit is the larger outside Re 250 to 30,000 or Pr 3 to 9. Arguments > 0
+// and the pitch ratio in its range (asserted).
+[[nodiscard]] ClosureResult rod_bundle_coefficient(double reynolds, double prandtl,
+                                                   double thermal_conductivity_w_per_m_k,
+                                                   double hydraulic_diameter_m,
+                                                   double pitch_to_diameter);
+
 // Thom range: 750–2000 psi (Thom et al. 1965 via CTF §12.8), 1 psi = 6894.757293168 Pa.
 inline constexpr double pascal_per_psi = 6894.757293168;
 inline constexpr double thom_min_pressure_pa = 750.0 * pascal_per_psi;
@@ -69,17 +84,20 @@ struct WallConditions {
     double prandtl = 0.0;
     double thermal_conductivity_w_per_m_k = 0.0;
     double hydraulic_diameter_m = 0.0;
+    // Of the rods; set where h_DB is not to fall below rod_bundle_coefficient.
+    std::optional<double> pitch_to_diameter = std::nullopt;
 };
 
 struct WallTemperature {
     double wall_temperature_k = 0.0;
-    double convective_coefficient_w_per_m2_k = 0.0; // h_DB
+    double convective_coefficient_w_per_m2_k = 0.0; // h_DB, or the larger one of a rod bundle
     // q''/(T_w − T_b) on the boiling branch; h_DB when T_w = T_c (including q'' = 0) or when
     // T_w − T_b is not positive at round-off.
     double effective_coefficient_w_per_m2_k = 0.0;
     // The nucleate boiling temperature T_sat + √(q''/C) is below the convective T_c.
     bool nucleate_boiling = false;
-    bool dittus_boelter_out_of_range = false;
+    bool dittus_boelter_out_of_range = false; // where it decides, as the next one
+    bool rod_bundle_out_of_range = false;
     // Set only when Thom is evaluated (T_c > T_sat).
     bool thom_out_of_range = false;
 };

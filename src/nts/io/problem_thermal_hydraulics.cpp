@@ -10,6 +10,7 @@
 #include "nts/io/hdf5_reading.hpp"
 #include "nts/io/problem.hpp"
 #include "nts/io/problem_reading.hpp"
+#include "nts/th/closures.hpp"
 #include "nts/th/coolant_channel.hpp"
 #include "nts/th/fuel_materials.hpp"
 #include "nts/th/fuel_rod.hpp"
@@ -36,9 +37,10 @@ constexpr std::array<std::string_view, 7> thermal_hydraulics_members{
     "channel_map",      "first_heated_layer",      "last_heated_layer", "bypass_fraction",
     "bypass_flow_area", "bypass_wetted_perimeter", "assembly_types"};
 
-constexpr std::array<std::string_view, 21> assembly_type_members{"fuel_rod_count",
+constexpr std::array<std::string_view, 22> assembly_type_members{"fuel_rod_count",
                                                                  "guide_tube_count",
                                                                  "guide_tube_outer_radius",
+                                                                 "rod_pitch",
                                                                  "pellet_radius",
                                                                  "clad_inner_radius",
                                                                  "clad_outer_radius",
@@ -212,6 +214,19 @@ void read_radii(Reporter& reporter, const H5::Group& group, const std::string& p
     type.fuel_rod.pellet_radius_m = pellet.value_or(0.0);
     type.fuel_rod.clad_inner_radius_m = clad_inner.value_or(0.0);
     type.fuel_rod.clad_outer_radius_m = clad_outer.value_or(0.0);
+    if (group.nameExists("rod_pitch")) {
+        type.rod_pitch_m =
+            read_ruled_scalar(reporter, group, path, "rod_pitch", unit_metre, positive_rule);
+        const double ratio = type.rod_pitch_m.value_or(0.0) / (2.0 * clad_outer.value_or(1.0));
+        if (type.rod_pitch_m && clad_outer &&
+            (ratio < th::rod_bundle_min_pitch_ratio || ratio > th::rod_bundle_max_pitch_ratio)) {
+            reporter.add(child_location(path, "rod_pitch"),
+                         std::format("is {} times the diameter of the rods; the heat transfer in "
+                                     "slow flow holds for {} to {}",
+                                     ratio, th::rod_bundle_min_pitch_ratio,
+                                     th::rod_bundle_max_pitch_ratio));
+        }
+    }
 }
 
 // The grid spacers (§6) of assembly type `type`: elevations within the heated length of `layers`

@@ -214,7 +214,8 @@ std::expected<SteadyLoop, std::string> solve_steady_alone(const LoopNetwork& net
         return std::unexpected(std::move(now.error()));
     }
     const std::expected<std::size_t, std::string> iterations =
-        solve_network(equations, tolerance, /*renew=*/false, derivatives, *now);
+        solve_network(equations, LoopTolerance{.balances = tolerance, .momentum = tolerance},
+                      /*renew_above=*/1.0, derivatives, *now);
     if (!iterations) {
         return std::unexpected(iterations.error());
     }

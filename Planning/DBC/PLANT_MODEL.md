@@ -26,7 +26,8 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 | Downcomer | `LoopLegs` | A quarter per loop, with vessel wall, thermal shield and core barrel | FLECHT; BEMUSE Tables A.27 to A.40 | No flow between the quarters |
 | Lower and upper plenum | `Plena` | A part per loop, with vessel and internals | UFSAR, FLECHT, BEMUSE | Shape of the internals |
 | Upper head | `Plena` | One mixed volume with metal, small flow in from the downcomers and out to the upper plenum | BEMUSE | Openings derived from one printed flow, 22.2 kg/s |
-| Core bypass | `CoolantChannel` | One channel beside the assemblies, with baffle and core barrel | BEAVRS input (5 %); BEMUSE | One path for guide tubes, baffle and nozzle leakage together |
+| Core bypass | `CoolantChannel` | One channel beside the assemblies, with baffle and core barrel | BEAVRS input (5 %); BEMUSE | One path for guide tubes, baffle and nozzle leakage together. By choice a pipe of the loop, whose flow may turn (5.4) |
+| Residual heat removal | `ResidualHeatRemoval` | Two trains: pump, heat exchanger of 20 cells, two valves, pipes from hot legs 1 and 4 to the cold legs; cooling water of given flow and temperature | Wolf Creek Table 5.4-8, Fig. 5.4-8; pump curve of Vogtle | No check valves; water volume and inertia of the pump are ours; valves by schedule only |
 | Surge line | `LoopLegs` | A pipe with metal on the hot leg of loop 4 | UFSAR; BEMUSE Table A.26; Zion system sourcebook | Its loss; its heights |
 | Pressurizer | `Pressurizer` | Water and steam, each with one temperature, at one pressure; proportional and backup heaters, spray from two cold legs, relief and safety valves, each following the pressure between two set points or worked by hand. It may start full of water, and its valves then pass water | UFSAR; volumes, dead band and opening of the safety valves from the Westinghouse manual, §3.2 and §10.2 | Which loops give the spray is a like plant's (SNUPPS); constant heat loss set so that the plant stands still; no heat of the wall |
 | Relief tank | `Pressurizer` | Water and nitrogen at one temperature that condense the steam, until the rupture disks break | UFSAR; nitrogen pressure from the manual | What leaves after the disks break is not followed |
@@ -64,7 +65,6 @@ Any other plant can be put together from the same parts (5.1): circuits, valves,
 | Temperature sensors in bypass lines of the legs | What control and trips see, with its delay | P10 |
 | Loop stop valves, two per loop; Zion has them, most such plants do not | Isolating a loop; a stopped loop without backflow; starting a cold loop | Not planned |
 | Safety injection and accumulators | Loss of coolant, steam line break | Not planned |
-| Residual heat removal | Shutdown below some 450 K | Milestone 5, §4 |
 
 ### 1.4 Phenomena not modelled
 
@@ -116,13 +116,13 @@ One run of a day or more through every state of the plant. **Today** a run start
 
 | Phase | What happens | Missing in the engine | Missing data |
 |---|---|---|---|
-| Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump; heat transfer in very slow flow | At hand 2026-12-31: places of the sources (Zion), their strength (Salem 2), flow and heat of the residual heat removal (Zion) |
+| Cold shutdown | Core subcritical by boron and rods, coolant cold, pressure low, pumps at rest | Subcritical core held up by a neutron source; residual heat removal, and a steady loop without a running pump; heat transfer in very slow flow. The last three built 2027-01-02 (5.4) | At hand 2026-12-31: places of the sources (Zion), their strength (Salem 2); 2027-01-02: residual heat removal (Wolf Creek) |
 | Drawing the bubble | Pressurizer full of water; its heaters boil the first steam | Nothing since 2027-01-01 | Procedure and pressures at hand |
 | Heating | Pumps heat plant and metal over hours | The water of the steam generators' secondary side, some 300 t, which takes part of the heat; losses that change with the Reynolds number are left out, expected to matter by some per cent | Limits of the heating rate at hand; pump torque in cold water |
 | First criticality | Rods out, boron diluted, the count rate rises | The source, as above; steps that follow a core still below critical | Procedure |
 | Rise to full power | Heat load, rods and boron together, while xenon builds | An operator | Programs of coolant temperature and pressurizer level over the load |
 | Shutdown | Load down, rods in, xenon peaks after hours | An operator | — |
-| Cooling | Steam generators first, then residual heat removal; boron up before the water cools | Residual heat removal; steam dump, for which the heat load stands today | Limits of the cooling rate |
+| Cooling | Steam generators first, then residual heat removal; boron up before the water cools | Residual heat removal (built 2027-01-02, by hand or at a steady state; no control of the rate); steam dump, for which the heat load stands today | Limits of the cooling rate |
 
 - *Operator:* rules that read the plant and move the knobs. Today only the devices of the pressurizer react to what they measure; load, rods, boron, charging and pumps follow schedules fixed before the run.
 - *Long runs:* storing a run and continuing it. Today every run begins at a steady state.

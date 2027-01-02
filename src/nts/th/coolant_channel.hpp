@@ -77,6 +77,8 @@ struct ChannelDescription {
     double inlet_loss_coefficient = 0.0;  // lower plenum to the first edge
     double outlet_loss_coefficient = 0.0; // last edge to the upper plenum
     FrictionLaw friction;
+    // Of the rods, within the range of rod_bundle_coefficient; unset: Dittus–Boelter at any flow.
+    std::optional<double> rod_pitch_to_diameter = std::nullopt;
 };
 
 // Heat per cell in W, each ≥ 0; an empty vector means zero. Wall heat passes through the heated
@@ -135,6 +137,7 @@ struct ChannelCell {
 struct OutOfRangeCounts {
     int friction = 0;
     int dittus_boelter = 0;
+    int rod_bundle = 0;
     int thom = 0;
 };
 

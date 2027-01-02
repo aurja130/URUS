@@ -235,6 +235,20 @@ TEST_F(ThermalHydraulicsTest, RejectsAGridElevationOutsideTheHeatedLength) {
                                      "assembly type 0 index 1", "is not finite and within"));
 }
 
+// The heat transfer in slow flow holds for 1.25 to 1.50 (TM §16.3).
+TEST_F(ThermalHydraulicsTest, TheRodPitchIsOptionalAndHasARange) {
+    make_feedback();
+    FixtureDataset& pitch = assembly_type("0").datasets["rod_pitch"];
+    pitch = float64_scalar(1.3 * 0.0096, "m");
+    const Problem problem = accepted();
+    const auto& types = checked(problem.input.thermal_hydraulics).assembly_types;
+    EXPECT_DOUBLE_EQ(types[0].rod_pitch_m.value_or(0.0), 1.3 * 0.0096);
+    EXPECT_FALSE(types[1].rod_pitch_m.has_value());
+    pitch = float64_scalar(1.6 * 0.0096, "m");
+    EXPECT_TRUE(has_diagnostic(rejected(), "/reactor/thermal_hydraulics/assembly_types/0/rod_pitch",
+                               "times the diameter of the rods"));
+}
+
 TEST_F(ThermalHydraulicsTest, RejectsAnAssemblyTypeNoChannelUses) {
     make_feedback();
     // A type group holds datasets only; copying them avoids copying the recursive group type.

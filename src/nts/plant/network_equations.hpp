@@ -44,6 +44,9 @@ struct LoopWater {
 [[nodiscard]] std::expected<LoopWater, std::string> loop_water(double pressure_pa,
                                                                double enthalpy_j_per_kg);
 
+// What the secondary temperature says while no heat is taken out: above all water of the loop.
+inline constexpr double no_heat_secondary_k = 623.15; // the output contract, §5c
+
 // The state of a network: a value per cell or junction of its mesh.
 struct LoopUnknowns {
     std::vector<double> enthalpy_j_per_kg;
@@ -53,6 +56,8 @@ struct LoopUnknowns {
     // Of all steam generators; with a secondary side that of the common line, and each has its own.
     double secondary_temperature_k = 0.0;
     std::vector<double> shell_temperature_k; // per shell of the mesh; set by evaluate()
+    // Steady state, of the valves that hold the temperature (TM §17.12): their one opening.
+    double holding_opening = 0.0;
     // With a mixing plane: what entered each stream of the core in its last solve. No unknown; the
     // shares below the core are those of these flows.
     std::vector<double> core_stream_flow_kg_per_s;
@@ -152,6 +157,15 @@ struct CircuitConditions {
     double pressure_scale_pa = 0.0;
 };
 
+// What the steady equations of a plant with a core find in return for the imposed enthalpy at the
+// core's inlet.
+enum class SteadyUnknown : std::uint8_t {
+    secondary_temperature,
+    valve_opening,  // of the valves that hold the temperature; the steam generators take no heat
+    inlet_enthalpy, // that enthalpy itself, then not imposed; no heat to the steam generators
+                    // either
+};
+
 // What the equations hold fixed. The flow into the core is imposed when a pump is driven for it,
 // and is then the flow scale of its circuit; so is, at steady state, the enthalpy that enters the
 // core, and over a time step the heat load.
@@ -161,6 +175,11 @@ struct LoopConditions {
     double core_inlet_enthalpy_j_per_kg = 0.0; // steady state
     double heat_load_w = 0.0;                  // time step
     std::optional<LoopStepStart> start;        // set over a time step
+    SteadyUnknown unknown = SteadyUnknown::secondary_temperature;
+    // Where no coolant pump drives the steady state (TM §17.12): cells trade as much water both
+    // ways while nothing flows between them, less of it the more flows, and a flow smaller than
+    // this loses pressure in proportion to it.
+    double still_exchange_kg_per_s = 0.0;
     std::span<const PlaneVector> core_streams; // where they are; needed with a mixing plane
     std::vector<th::WallExchange> metal;       // per cell over the step; empty without walls
     SprayDraw spray = {};                      // time step with a pressurizer
@@ -190,6 +209,16 @@ struct LoopResiduals {
     double energy = 0.0;
     double momentum = 0.0;
     [[nodiscard]] double largest() const { return std::max({mass, energy, momentum}); }
+};
+
+// What the largest residual of each kind may be.
+struct LoopTolerance {
+    double balances = 0.0; // of mass and energy
+    double momentum = 0.0;
+    [[nodiscard]] bool met(const LoopResiduals& residuals) const {
+        return std::max(residuals.mass, residuals.energy) <= balances &&
+               residuals.momentum <= momentum;
+    }
 };
 
 // The rated shaft power and the largest rated pressure rise of the pumps of a circuit, W and Pa.
@@ -265,13 +294,18 @@ public:
     // Each measure has its blind spot: over a long step a small residual may hide a large error of
     // the loop's temperature; where a flow turns round, the matrix is that of the other side. The
     // error says why there is no such step.
-    [[nodiscard]] std::expected<void, std::string>
-    newton_move(LoopIterate& now, const CoreDerivatives& derivatives, double tolerance) const;
+    [[nodiscard]] std::expected<void, std::string> newton_move(LoopIterate& now,
+                                                               const CoreDerivatives& derivatives,
+                                                               LoopTolerance tolerance) const;
+    // The whole step of Newton's method for the steady equations as if the water had to be heated
+    // and set in motion over `step_s`: a step in time in all but the loss of the energy stored on
+    // the way. Short ones always lead on, long ones are those of Newton's method.
+    [[nodiscard]] std::expected<LoopIterate, std::string>
+    settling_move(const LoopIterate& now, const CoreDerivatives& derivatives, double step_s) const;
 
     // The flows and pressures with every loss linear about the last iterate, from those in `x`, at
     // one density and one pressure drop of the core; returns the pressure rise of every running
-    // pump over its rated one. Pumps with an imposed speed only resist, as at rest, unless none
-    // is driven for the core flow; then all drive it.
+    // pump over its rated one.
     [[nodiscard]] std::expected<double, std::string>
     linear_flows(double density_kg_per_m3, double core_pressure_drop_pa, LoopUnknowns& x) const;
 
@@ -333,12 +367,20 @@ private:
     [[nodiscard]] const CircuitConditions& core_circuit() const {
         return conditions_->circuits.front();
     }
-    // Of linear_flows, for a flow of this size: the loss per flow over the core flow, and the rise
-    // of a pump that is driven, both over the pressure scale.
-    [[nodiscard]] std::pair<double, double> linear_junction(const LoopJunction& junction,
-                                                            double density_kg_per_m3,
-                                                            double flow_kg_per_s,
-                                                            bool some_run) const;
+    // Of linear_flows, for a flow of this size, all over the pressure scale: the loss per flow over
+    // the core flow, the rise of a pump that drives the flow, and that of one that turns beside it.
+    struct LinearJunction {
+        double loss = 0.0;
+        double rise_unit = 0.0;
+        double rise = 0.0;
+    };
+    // The pumps whose common rise gives the core its flow: those driven for it, else those that
+    // turn, else all.
+    enum class Drivers : std::uint8_t { core_flow, turning, all };
+    [[nodiscard]] Drivers drivers() const;
+    [[nodiscard]] LinearJunction linear_junction(const LoopJunction& junction,
+                                                 double density_kg_per_m3, double flow_kg_per_s,
+                                                 Drivers drivers) const;
     // The balances that linear_flows solves, about the flows of `x`.
     void add_linear_balances(double density_kg_per_m3, double core_pressure_drop_pa,
                              const LoopUnknowns& x, std::vector<Eigen::Triplet<double>>& entries,
@@ -368,11 +410,11 @@ private:
     mutable std::size_t core_solves_ = 0;
 };
 
-// Newton's method from `now` until the largest residual is at most `tolerance`; returns the steps
-// taken. With `renew`, the core's derivatives are taken anew when a step has lowered the residual
-// by less than a factor of 10.
+// Newton's method from `now` until `tolerance` is met; returns the steps taken. The core's
+// derivatives are taken anew when a step leaves more than `renew_above` of the residual; with 1
+// never.
 [[nodiscard]] std::expected<std::size_t, std::string>
-solve_network(const NetworkEquations& equations, double tolerance, bool renew,
+solve_network(const NetworkEquations& equations, LoopTolerance tolerance, double renew_above,
               CoreDerivatives& derivatives, LoopIterate& now);
 
 } // namespace nts::plant

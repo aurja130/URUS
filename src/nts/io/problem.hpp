@@ -53,6 +53,7 @@ struct AssemblyType {
     std::size_t fuel_rod_count = 0;
     std::size_t guide_tube_count = 0;
     double guide_tube_outer_radius_m = 0.0;
+    std::optional<double> rod_pitch_m; // set: heat transfer in slow flow as TM (16.1a)
     // Radii, models and their constants; porosity from fuel_density (TM §14.7). pellet_rings and
     // clad_rings are 0 here: the field exchange sets them from the coupling options.
     th::FuelRodDescription fuel_rod;

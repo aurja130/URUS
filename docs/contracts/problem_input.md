@@ -203,6 +203,7 @@ average fuel rod of every assembly of that type (TM §14.1, §15.2).
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
 | `fuel_rod_count` | integer scalar | — | N_fr ≥ 1 |
+| `rod_pitch` | float64 scalar | `m` | optional: the distance between neighbouring rods, 1.25 to 1.50 times their diameter. With it the heat transfer in slow flow is that of a rod bundle (TM §16.3); without it (16.1) holds at any flow |
 | `guide_tube_count` | integer scalar | — | ≥ 0 |
 | `guide_tube_outer_radius` | float64 scalar | `m` | finite, > 0 |
 | `pellet_radius`, `clad_inner_radius`, `clad_outer_radius` | float64 scalars | `m` | finite, 0 < R_f ≤ R_ci < R_co |
@@ -487,7 +488,7 @@ The control signals document holds the knobs: the positions of the rod banks, an
 | Dataset | Type and shape | Units | Rule |
 |---|---|---|---|
 | `rod_bank_position` | float64 `[B]` | `1` | s_b, the position of bank b in steps (§6a); each finite, 0 ≤ s_b ≤ `maximum_step` of its bank; required when the reactor has rod banks, rejected otherwise |
-| `pumps_at_rest` | string `[n]` | — | optional, with a plant (§9a): pumps of the plant that stand still at the start, each named once, not all of them. The others then give the core its `core_flow` |
+| `pumps_at_rest` | string `[n]` | — | optional, with a plant (§9a): pumps of the plant that stand still at the start, each named once, not all of them. The others then give the core its `core_flow`; when none that `drives_core_flow` is left, the core flow is a result of the pumps beside them and of the buoyancy, and `core_flow` is a first guess (TM §17.12) |
 
 A reactor with rod banks therefore needs the control signals document. Without rod banks the
 document may be absent or empty.
@@ -511,9 +512,9 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 |  | `opening` | float64 `[n]` | `1` | in [0, 1]: of all valves of this name, at any pressure. Up to the first time, and at the steady state, they follow the pressure |
 | `schedules/feedwater_temperature` | `time`, `temperature` | float64 `[n]`, n ≥ 1 | `s`, `K` | the first time is ≥ 0 and may lie after the start; else below; in [273.16, 638]. Up to the first time the feedwater has the temperature of its table |
 | `schedules/flow` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
-|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1. With this schedule, also a constant one, the core flow is imposed; without it the pumps hold their speeds and the flow follows |
-| `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; rejected together with `schedules/flow` |
-|  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over the steady state's of the running pumps, which is one; the first is 1, for a pump at rest 0 |
+|  | `fraction` | float64 `[n]` | `1` | finite, > 0; the flow into the core over `core_flow`; the first is 1. With this schedule, also a constant one, the core flow is imposed; without it the pumps hold their speeds and the flow follows. Needs a pump that drives the core flow and runs at the start |
+| `schedules/pumps/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` is a pump of the plant; one that drives the core flow is rejected together with `schedules/flow` |
+|  | `speed` | float64 `[n]` | `1` | finite, ≥ 0; its speed over the steady state's of the running pumps, which is one, and over the rated speed of a pump that does not drive the core flow or when no coolant pump runs at the start; the first is 1, for a pump at rest 0 |
 |  | `trip_time` | float64 scalar | `s` | in the place of the other two: ≥ 0; from then on the pump has no motor; rejected for a pump at rest |
 | `schedules/pressure` | `time` | float64 `[n]`, n ≥ 1 | `s` | below |
 |  | `change` | float64 `[n]` | `Pa` | finite; the change of the system pressure against `system_pressure`; the first is 0. Rejected with a pressurizer, which decides the pressure |
@@ -532,7 +533,7 @@ The optional group `schedules`, only with a transient (§8.1), holds one group p
 | `schedules/letdown/flow`, `pressure`, `water_volume` | `time` | float64 `[n]`, n ≥ 1 | `s` | the first is ≥ 0 and may lie after the start; else below; only for a plant with charging, the last two with a pressurizer and `largest_letdown` of the charging. The one that began last holds; no two begin at the same time. Until the first begins the letdown is what comes into the loop |
 | the same, in the order of the names | `flow`, `pressure` or `water_volume` | float64 `[n]` | `kg s^-1`, `Pa`, `m^3` | the letdown itself, ≥ 0 and at most `largest_letdown` where given; the pressure, from that of saturation at 273.15 K (§7) and below 20 MPa; the water in the pressurizer, > 0 and below its `volume`. The letdown that reaches the last two at the end of each step, between 0 and `largest_letdown` (TM §17.7) |
 | `schedules/valves/<name>`, `heaters/<name>`, `water_sources/<name>` | `time` | float64 `[n]`, n ≥ 1 | `s` | below; `<name>` a valve, a pipe with `heat` or a water source of the plant (§9a) |
-| the same | `opening` of a valve, else `fraction` | float64 `[n]` | `1` | 0 to 1, the first that of the plant; ≥ 0 of the steady heat or flow, the first 1 |
+| the same | `opening` of a valve, else `fraction` | float64 `[n]` | `1` | 0 to 1, the first that of the plant; of a valve with `holds_temperature` over the opening found at the steady state, the first 1, and never more than fully open; ≥ 0 of the steady heat or flow, the first 1 |
 
 `<b>` is the index of a rod bank, written as in §6a. Times are finite, the first is 0 (but for those of `schedules/letdown`, `schedules/charging/boron` and `auxiliary_spray`, and the three of the secondary side), and none is smaller than the one before.
 Between two points a knob is linear in time; after the last it keeps its value. **Two points at one time are a jump**: the knob has the
@@ -586,6 +587,7 @@ identical ones in parallel; its data are those of one.
 | | `rated_density` | float64 | `kg m^-3` | > 0: the torque goes with the density of the water over this one; the head in m does not depend on it |
 | | `inertia` | float64 | `kg m^2` | > 0: the rotor with its motor |
 | | `head_curve`, `torque_curve` | groups | — | the homologous curves, below |
+| | `drives_core_flow` | integer | — | 0 or 1, 1 when absent. 0: a pump beside the coolant pumps, which turns at its rated speed at the steady state unless it is in `pumps_at_rest`, whatever `core_flow` or `schedules/flow` says, and takes no seal water (TM §17.12). One pump of the circuit of the core has 1. In other circuits it means nothing |
 | `core` | `inlet_loss_coefficient` | float64 | `1` | optional, ≥ 0, on `inlet_flow_area`: a loss of the whole core flow at its inlet; default 0 |
 | | `inlet_flow_area` | float64 | `m^2` | > 0; given exactly with a loss coefficient. The core is the channels and the bypass of §6; its inlet is at elevation 0, its outlet at the heated length |
 | `pressure_boundary` | `insurge_enthalpy` | float64 | `J kg^-1` | > 0: of the water that enters the loop there, taken at most as that of saturated water. The pressure is `system_pressure` (§7) |
@@ -722,6 +724,7 @@ unless they are in `pumps_at_rest`, and carry its water whatever `schedules/flow
 | --- | --- | --- | --- | --- |
 | `valve` | `elevation`, `volume`, `flow_area`, `loss_coefficient` | float64 | `m`, `m^3`, `m^2`, `1` | finite; the others > 0. The loss coefficient holds fully open, on the flow area |
 | `valve` | `opening` | float64 | `1` | 0 to 1, 1 when absent: at the steady state. The loss grows as 1 / opening²; at 0 no water passes |
+| `valve` | `holds_temperature` | integer | — | 0 or 1, 0 when absent; only in the circuit of the core. With 1 the valves so marked get the one opening at which `inlet_temperature` holds with steam generators that take no heat (TM §17.12); `opening`, > 0, is then a first guess. The run is refused when more than fully open would be needed |
 | `water_source` | `flow`, `temperature` | float64 | `kg s^-1`, `K` | > 0; liquid at the pressure of its circuit. Joined to the inlet of a pipe, outside the circuit of the core |
 | `pipe` | `heat` | float64 | `W` | ≥ 0, 0 when absent: into the water of one pipe, in equal parts to its cells |
 
@@ -908,4 +911,5 @@ changes and of the problem input.
 | 2026-12-30 | Additive, format version 3 kept, milestone 4 sub-milestone 4.7 (milestone 4 plan §3 4.7): `/charging/` of the plant document (§9a), `schedules/charging/flow` and `boron` (§9). |
 | 2026-12-31 | Additive, format version 3 kept, milestone 5 sub-milestone 5.1 (milestone 5 plan §3 5.1): kinds `valve` and `water_source`, pipe `heat`, `pressure` of a pressure boundary, `/heat_connections/`, circuits (§9a); `schedules/valves`, `heaters` and `water_sources` (§9); a plant without a reactor (§9b). |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.2 (milestone 5 plan §3 5.2): the secondary side, `shell` of a steam generator and `/steam_side/` (§9a); `schedules/steam_demand`, `steam_valves` and `feedwater_temperature` (§9). A plant without them keeps its meaning and its result bit for bit. |
+| 2027-01-02 | Additive, format version 3 kept, milestone 5 sub-milestone 5.4 (milestone 5 plan §3 5.4): `rod_pitch` of an assembly type (§6); `drives_core_flow` of a pump and `holds_temperature` of a valve (§9a); `pumps_at_rest` may name every coolant pump when another pump runs (§7); the schedule of a valve that holds the temperature (§9). A plant without them keeps its meaning. |
 | 2027-01-01 | Additive, format version 3 kept, milestone 5 sub-milestone 5.3 (milestone 5 plan §3 5.3): `water_temperature` of a pressurizer, whose `water_volume` may now be all of its `volume`; `largest_flow`, `largest_letdown` and `auxiliary_spray_temperature` of the charging (§9a); `schedules/letdown` and `schedules/charging/auxiliary_spray` (§9). A plant without them keeps its meaning. |

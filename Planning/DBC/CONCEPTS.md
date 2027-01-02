@@ -466,7 +466,8 @@ Closures -->|heat transfer coefficient| FuelRod
 CoolantChannel -->|mass flux| BoronTransport["Boron transport"]
 class CrossFlow planned
 class BoronTransport implemented
-class WaterProperties,Closures implemented
+class WaterProperties implemented
+class Closures implemented
 class FlowDistribution implemented
 class CoolantChannel implemented
 class FuelRod implemented
@@ -574,12 +575,13 @@ DriftFluxParameters["Drift-flux parameters"]
 DnbMonitor["DNB monitor"]
 WallHeatTransfer -->|wall heat flux| DnbMonitor
 class DriftFluxParameters,DnbMonitor planned
-class WallHeatTransfer,WallFriction implemented
+class WallFriction implemented
+class WallHeatTransfer implemented
 ```
 
 | Node | Meaning | Terms | Status |
 | --- | --- | --- | --- |
-| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow. | heat transfer coefficient, onset of nucleate boiling, out-of-range count | implemented |
+| `WallHeatTransfer` | The heat transfer coefficient between cladding and coolant in single-phase and subcooled boiling flow, in slow flow that of a rod bundle. Changed 2027-01-02: slow flow added. | heat transfer coefficient, onset of nucleate boiling, out-of-range count | implemented |
 | `WallFriction` | Wall friction and the form losses of grids and nozzles. | pressure drop, form loss, out-of-range count | implemented |
 | `DriftFluxParameters` | The distribution parameter and drift velocity of the drift-flux model; no slip until a correlation valid at PWR pressure is chosen. | drift-flux model | planned |
 | `DnbMonitor` | The ratio of critical to actual heat flux, reported as a margin; it does not change the solution. | DNB ratio | planned |
@@ -606,7 +608,8 @@ Plena -->|water of each loop| VesselMixing["Vessel mixing"]
 AuxiliarySystems["Systems beside the loop"] -->|water, heat, boron| LoopLegs
 class PlantParts,LoopNetwork,LoopClosure,SystemPressure implemented
 class Plena,LoopLegs,Pump,VesselMixing implemented
-class Pressurizer,AuxiliarySystems implemented
+class Pressurizer implemented
+class AuxiliarySystems implemented
 class SteamGenerator implemented
 ```
 
@@ -622,7 +625,7 @@ class SteamGenerator implemented
 | `SystemPressure` | The pressure of the primary coolant: a result of the pressurizer, or imposed by the input. Changed 2026-12-29 on the Captain's decision; was "The primary pressure, imposed rather than modelled with a pressurizer." Since 2026-12-31 every other circuit has a pressure of its own. | system pressure | implemented |
 | `Pressurizer` | The vessel of water and steam that takes up the loop's expansion and holds its pressure with heaters, spray, relief valves and safety valves; their steam goes to a relief tank. It may be full of water, when a little water more or less moves the pressure much. Added 2026-12-29 on the Captain's decision; safety valves and relief tank 2026-12-30; full of water 2027-01-01. | pressurizer, surge flow, surge line, relief valve, safety valve, relief tank, full pressurizer, first steam | implemented |
 | `VesselMixing` | How the water of the loops is shared among the assemblies at the core's inlet, and theirs among the hot legs: each loop has a sector as wide as its share of the flow, which widens, narrows and closes with it, and a mixing width blurs the borders, so that each assembly gets its own inlet temperature and boron. Changed 2026-12-30 on the Captain's decision; was "… the vessel in quarters, one per loop, and a mixing fraction …". | sector, mixing plane, mixing width | implemented |
-| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side; residual heat removal to come. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
+| `AuxiliarySystems` | What is joined to the loop and works on it from the side: charging and letdown, the secondary side, residual heat removal. Added 2026-12-31. | charging flow, residual heat removal, secondary side | implemented |
 
 #### L3 · Parts (`PlantParts`)
 ```mermaid
@@ -662,7 +665,7 @@ Charging -->|part of its flow| AuxiliarySpray["Auxiliary spray"]
 ResidualHeatRemoval["Residual heat removal"] -->|cooled water| LoopLegs
 SecondarySide["Secondary side"] -->|takes heat, or gives it back| SteamGenerator["Steam generator"]
 class Charging,Letdown,AuxiliarySpray implemented
-class ResidualHeatRemoval planned
+class ResidualHeatRemoval implemented
 class SecondarySide implemented
 class LoopLegs,SteamGenerator external
 ```
@@ -672,7 +675,7 @@ class LoopLegs,SteamGenerator external
 | `Charging` | Water that comes into the loop from outside, the charging flow into one cold leg and seal water into the pumps: it carries the boron of the operator and cools the loop a little. Added 2026-12-30. Changed 2027-01-01: the letdown has a node of its own. | charging flow, seal water, charged water, boron | implemented |
 | `Letdown` | Water taken out of the loop: as much as comes in, a flow by hand, or what holds a pressure or a water content, up to its largest. Added 2027-01-01; was part of `Charging` and always as much as comes in. | letdown | implemented |
 | `AuxiliarySpray` | Charging water led into the pressurizer's steam in the place of the loop, colder than the charging and free of the pumps. Added 2027-01-01. | auxiliary spray | implemented |
-| `ResidualHeatRemoval` | Pumps and heat exchangers that move and cool the coolant when the plant is too cold for its steam generators. Added 2026-12-31. | residual heat removal | planned |
+| `ResidualHeatRemoval` | Two trains of pump, heat exchanger and valves that move and cool the coolant when the plant is too cold for its steam generators. At the steady state their valves find the opening that holds the temperature, also with every coolant pump at rest. Added 2026-12-31. | residual heat removal, train, coolant pump, still exchange | implemented |
 | `SecondarySide` | The boiling water and steam around the tubes of each steam generator, with steam demand, steam dump and feedwater. Added 2026-12-31. | secondary side, steam demand, steam dump, feedwater | implemented |
 | `LoopLegs` | Where the water of these systems enters and leaves. | hot leg, cold leg | external |
 | `SteamGenerator` | Whose tubes the secondary side surrounds. | steam generator | external |
@@ -722,7 +725,8 @@ ConvergenceTest -.->|ends the passes| TransientStep
 class TransientStep implemented
 class TimeStepControl,PowerHeld implemented
 class FieldExchange implemented
-class SteadyCoupledSolve,ConvergenceTest implemented
+class ConvergenceTest implemented
+class SteadyCoupledSolve implemented
 ```
 
 | Node | Meaning | Terms | Status |

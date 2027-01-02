@@ -391,7 +391,8 @@ private:
             mesh_.valves.push_back(LoopValve{.component = before,
                                              .junction = junction,
                                              .loss = valve->loss_coefficient / (2.0 * area * area),
-                                             .opening = valve->opening});
+                                             .opening = valve->opening,
+                                             .holds = valve->holds_temperature});
         } else if (const std::optional<std::size_t> source = mesh_.cells[from.cell].source) {
             own.source = source;
             mesh_.sources[*source].junction = junction;
@@ -648,6 +649,10 @@ std::string cut_off_message(const LoopNetwork& network, std::size_t component) {
 std::expected<LoopMesh, std::string> make_loop_mesh(const LoopNetwork& network,
                                                     std::span<const std::size_t> at_rest) {
     LoopMesh mesh = Builder(network).build();
+    for (LoopPump& pump : mesh.pumps) {
+        pump.drives_core = mesh.has_core() && mesh.circuit_of(mesh.junctions[pump.junction]) == 0 &&
+                           std::get<Pump>(network.components[pump.component].data).drives_core_flow;
+    }
     if (const std::optional<std::size_t> component = cut_off(mesh, steady_openings(mesh))) {
         return std::unexpected(cut_off_message(network, *component));
     }

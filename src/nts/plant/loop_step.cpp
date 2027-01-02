@@ -219,7 +219,8 @@ std::expected<LoopIterate, std::string> solve_step(const NetworkEquations& equat
         return now;
     }
     const std::expected<std::size_t, std::string> taken =
-        solve_network(equations, tolerance, /*renew=*/true, derivatives, *now);
+        solve_network(equations, LoopTolerance{.balances = tolerance, .momentum = tolerance},
+                      /*renew_above=*/0.1, derivatives, *now);
     if (!taken) {
         return std::unexpected(taken.error());
     }
@@ -234,7 +235,7 @@ std::expected<LoopIterate, std::string> solve_step(const NetworkEquations& equat
 std::vector<PumpCondition> pumps_for_core_flow(const LoopMesh& mesh) {
     std::vector<PumpCondition> pumps(mesh.pumps.size());
     for (std::size_t pump = 0; pump < pumps.size(); ++pump) {
-        if (mesh.circuit_of(mesh.junctions[mesh.pumps[pump].junction]) != 0) {
+        if (!mesh.pumps[pump].drives_core) {
             pumps[pump] = {.drive = PumpDrive::imposed, .relative_speed = 1.0};
         }
     }
@@ -330,6 +331,7 @@ std::expected<LoopStep, std::string> advance_loop(const LoopNetwork& network, co
                                                 .density_kg_per_m3 = &start.density_kg_per_m3,
                                                 .flow_kg_per_s = &start.x.flow_kg_per_s,
                                                 .step_s = step_s},
+                              .still_exchange_kg_per_s = start.still_exchange_kg_per_s,
                               .core_streams = knobs.core_streams,
                               .metal = {},
                               .spray = knobs.spray,

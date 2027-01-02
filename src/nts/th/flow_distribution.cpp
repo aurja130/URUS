@@ -13,6 +13,8 @@
 #include <expected>
 #include <format>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -209,7 +211,10 @@ distribute_equal_pressure_drop(const ChannelSolver& solve, const FlowDistributio
     double core_pressure_drop_pa = flow_weighted_pressure_drop(flows, solutions);
 
     int iterations = 0;
-    double last_relative_change = 0.0;
+    double last_relative_change = std::numeric_limits<double>::infinity();
+    // In slow flow the losses are so small that the round-off of the pressures decides the flows
+    // before they meet the tolerance: some units in the last place of 10 MPa.
+    constexpr double round_off_pa = 1.0e-8;
     for (;;) {
         ++iterations;
 
@@ -241,16 +246,14 @@ distribute_equal_pressure_drop(const ChannelSolver& solve, const FlowDistributio
         }
 
         // ΔΔp_c = (s + Σ r_i/d_i) / Σ(1/d_i), s = W_core − Σ W_i; ΔW_i = (ΔΔp_c − r_i)/d_i.
-        double flow_sum_kg_per_s = 0.0;
-        for (const double flow : flows) {
-            flow_sum_kg_per_s += flow;
-        }
+        const double flow_sum_kg_per_s = std::accumulate(flows.begin(), flows.end(), 0.0);
         const double flow_surplus_kg_per_s = core_flow_kg_per_s - flow_sum_kg_per_s;
         const double pressure_step_pa =
             (flow_surplus_kg_per_s + sum_residual_over_derivative) / sum_inverse_derivative;
 
         std::vector<double> next_flows(count);
         double largest_relative_change = 0.0;
+        double largest_miss_pa = 0.0;
         for (std::size_t i = 0; i < count; ++i) {
             const double flow_step_kg_per_s =
                 (pressure_step_pa - residual_pa[i]) / derivative_pa_s_per_kg[i];
@@ -265,12 +268,16 @@ distribute_equal_pressure_drop(const ChannelSolver& solve, const FlowDistributio
             }
             largest_relative_change =
                 std::max(largest_relative_change, std::abs(flow_step_kg_per_s) / flows[i]);
+            largest_miss_pa =
+                std::max(largest_miss_pa, std::abs(pressure_step_pa - residual_pa[i]));
         }
+        const bool at_round_off =
+            largest_miss_pa <= round_off_pa && largest_relative_change > 0.5 * last_relative_change;
 
         flows = std::move(next_flows);
         core_pressure_drop_pa += pressure_step_pa;
         last_relative_change = largest_relative_change;
-        if (last_relative_change <= options.flow_tolerance) {
+        if (last_relative_change <= options.flow_tolerance || at_round_off) {
             break;
         }
         if (iterations >= options.max_iterations) {

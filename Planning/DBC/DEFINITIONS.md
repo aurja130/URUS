@@ -146,7 +146,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | hydraulic diameter | D_h = 4A/P_w, four times the flow area over the wetted perimeter; the length in the friction and heat-transfer correlations. | TM §15.1 |
 | heated diameter | D_e = 4A/P_h, four times the flow area over the heated perimeter (the fuel rods only, not the guide tubes); 12 % larger than the hydraulic diameter in a BEAVRS assembly. Not used: Dittus–Boelter takes the hydraulic diameter (decided 2026-12-05; before: "The alternative length in Dittus–Boelter."). | TM §16.3; McAdams (1942) p. 200; Captain, 2026-12-05 |
 | loss coefficient | K, the pressure loss of a form loss divided by ½ρv²; one per spacer grid and per nozzle. In a loop component one number for all that it loses, wall friction included; it does not hold what height and speed do to the pressure. Changed 2026-12-29: the loop added. | TM §16.2 |
-| bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel. | TM §15.1 |
+| bypass | The part of the core flow that does not pass the heated channels (BEAVRS Table 1: 5 %), modelled as one unheated channel with a fixed share, or as a pipe of the loop whose flow follows from the pressures and may turn. Changed 2027-01-02; was the channel only. | TM §15.1, §17.12 |
 | onset of nucleate boiling | The point where the wall exceeds saturation enough for bubbles to form while the bulk coolant stays subcooled; the wall heat transfer switches from Dittus–Boelter to Thom there. | TM §16.3 |
 | homogeneous equilibrium model | Two-phase flow with both phases at saturation and at one velocity; the fallback when the bulk coolant of a cell reaches saturation. | TM §15.3 |
 | cross flow | Lateral flow between neighbouring assemblies; optional. | TM §15.9 |
@@ -439,7 +439,7 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | Term | Meaning | Decision |
 | --- | --- | --- |
 | hot zero power | The reactor critical at operating temperature and pressure with negligible fission power, so no fuel or coolant feedback; the state of the BEAVRS startup physics tests. | BEAVRS §3; TM §19.2 |
-| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. No run can start there yet; planned at 333 K and 2.5 MPa with the pressurizer full. | Project plan P15, 2026-12-30; milestone 5 plan §1.2 |
+| cold shutdown | The plant at rest: core well below critical, coolant below its boiling point at ambient pressure. A run can start there, at 333 K and 2.5 MPa with the pressurizer full, when the core is critical or $k_\text{eff}$ is divided out; truly below critical from 5.5 on. Changed 2027-01-02; no run could start there. | Project plan P15, 2026-12-30; milestone 5 plan §1.2 |
 | roundtrip | One run from cold shutdown through heating, first criticality and full power back to cold shutdown. | The Captain, 2026-12-31; project plan P15 |
 | operator | The part of a run that reads the plant and works the knobs, following a procedure. Planned. | Project plan P15; milestone 5 plan §3 5.7, 2026-12-31 |
 | procedure | What the operator follows: phases in order, each with its set points and the condition that ends it. Planned. | Milestone 5 plan §3 5.7, 2026-12-31 |
@@ -447,7 +447,10 @@ O1–O14 the decisions recorded in TM §20.2 and §21. The notation of the equat
 | subcritical core | A core whose fissions alone cannot keep the flux up, k below 1; with a neutron source its flux settles at a level that grows as 1/(1 − k). | Milestone 5 plan §3 5.5, 2026-12-31 |
 | inverse count rate | The count rate at a reference state over the present one; it falls to zero as the core comes to critical, and tells the operator how far it is. | Salem 2 startup report §4; milestone 5 plan §3 5.5, 2026-12-31 |
 | startup rate | How fast the flux grows, in decades per minute. | Salem 2 startup report §4, 2026-12-31 |
-| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators, and moves the coolant when all pumps stand. Not modelled. | Project plan P15, 2026-12-30; milestone 5 plan §3 5.4 |
+| residual heat removal | The system that carries off the decay heat once the coolant is too cold for the steam generators, and moves the coolant when all coolant pumps stand. Two trains of pump, heat exchanger and valves beside the loops, with the data of Wolf Creek. Changed 2027-01-02; was not modelled. | Project plan P15, 2026-12-30; milestone 5 plan §3 5.4; TM §17.12 |
+| train | One of the two equal halves of residual heat removal, each able to work alone: pump, heat exchanger with its valve, a way past the exchanger with a valve, and the pipes from a hot leg to two cold legs. | Milestone 5 plan §3 5.4, 2027-01-02 |
+| coolant pump | A pump of the loops that drives the core flow, one per loop; the pump of a train is none. | TM §17.12, 2027-01-02 |
+| still exchange | The small exchange of water between neighbouring cells that keeps the temperature of standing water defined; about as much as conduction. Only without coolant pumps. Our assumption. | TM §17.12, 2027-01-02 |
 | hot full power | The reactor at rated power with its operating temperatures and flows. | TM §19.2 |
 | power defect | The reactivity lost between hot zero power and hot full power, from the fuel and coolant temperature rise. | TM §19.2 |
 | bank worth | The reactivity a rod bank removes when inserted, measured at hot zero power. Compared with the plant at the falling boron. | BEAVRS §3.2; TM §19.2 |

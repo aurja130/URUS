@@ -20,6 +20,7 @@
 #include <format>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -1022,7 +1023,21 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
     Reporter silent(""); // read_schedules has diagnosed the group itself
     const std::optional<H5::Group> schedules =
         open_group(silent, *control.root, control.root_path, "schedules");
-    if (!schedules || !schedules->nameExists("pumps")) {
+    if (!schedules) {
+        return;
+    }
+    const std::vector<std::size_t> circuit = plant::circuits_of(*network);
+    const auto coolant_pump = [&](std::size_t component) {
+        const auto* pump = std::get_if<plant::Pump>(&network->components[component].data);
+        return pump != nullptr && circuit[component] == 0 && pump->drives_core_flow;
+    };
+    if (schedules->nameExists("flow") &&
+        std::ranges::none_of(
+            std::views::iota(std::size_t{0}, network->components.size()),
+            [&](std::size_t c) { return coolant_pump(c) && !std::ranges::contains(at_rest, c); })) {
+        reporter.add(child_location(path, "flow"), "needs a coolant pump that runs at the start");
+    }
+    if (!schedules->nameExists("pumps")) {
         return;
     }
     const std::string pumps_path = child_location(path, "pumps");
@@ -1031,10 +1046,9 @@ void read_pump_schedules(Reporter& reporter, const Document& control, bool trans
     if (!group || !guarded_read(reporter, pumps_path, [&] { names = member_names(*group); })) {
         return;
     }
-    const std::vector<std::size_t> circuit = plant::circuits_of(*network);
     const auto imposed = [&](const std::string& name) {
         const std::optional<std::size_t> pump = find_pump(*network, name);
-        return pump && circuit[*pump] == 0;
+        return pump && coolant_pump(*pump);
     };
     if (std::ranges::any_of(names, imposed) && schedules->nameExists("flow")) {
         reporter.add(pumps_path, "rejected with schedules/flow, which imposes the core flow");
@@ -1066,7 +1080,8 @@ struct PartKind {
 // when it is no such part.
 std::optional<double> first_value(const PartKind& kind, const plant::Component& component) {
     if (const auto* valve = std::get_if<plant::Valve>(&component.data)) {
-        return kind.group == "valves" ? std::optional(valve->opening) : std::nullopt;
+        const double first = valve->holds_temperature ? 1.0 : valve->opening;
+        return kind.group == "valves" ? std::optional(first) : std::nullopt;
     }
     const auto* pipe = std::get_if<plant::Pipe>(&component.data);
     const bool heated = kind.group == "heaters" && pipe != nullptr && pipe->heat_w > 0.0;
@@ -1093,10 +1108,11 @@ void read_schedules_of(Reporter& reporter, const H5::Group& schedules, const std
                          std::format("is not {} of the plant", kind.what));
             continue;
         }
+        const auto* valve = std::get_if<plant::Valve>(&found->data);
+        const bool opening = valve != nullptr && !valve->holds_temperature;
         std::optional<KnobTable> table;
         read_knob_schedule(reporter, *group, own_path, name, kind.value, "1",
-                           kind.group == "valves" ? zero_to_one_closed_rule : non_negative_rule,
-                           first, table);
+                           opening ? zero_to_one_closed_rule : non_negative_rule, first, table);
         if (table) {
             parts.push_back(
                 {.component = static_cast<std::size_t>(found - network.components.begin()),
